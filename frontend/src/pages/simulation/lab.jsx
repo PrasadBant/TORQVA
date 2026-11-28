@@ -144,6 +144,31 @@ export default function Lab({ role, isPhys = false }) {
               { key: 'status', label: 'Status', render: (x) => <Pill tone={x.status === 'completed' ? 'ok' : 'wait'}>{x.status}</Pill> },
             ]} />
         </Card>
+
+        {/* Experiments sit in the right-hand column under Sessions, beside the tall recording form (they were a full-width band under it, leaving the right column empty). */}
+        <Card title="Intervention experiments (matched conditions)" id="c-lab-exp" icon={Repeat} right={<ProvBadge kind="SIMULATED" />}
+          sub="Every action from identical starting conditions">
+          <p className="tq-muted tq-small">This is a simulation experiment: it does <strong>not</strong> validate the predictions on hardware.</p>
+          <form className="tq-form" onSubmit={(e) => { e.preventDefault(); runExperiment(); }} aria-label="New experiment">
+            <div className="tq-row tq-lab-exp-row">
+              <label className="tq-inline">Fault<select value={xf.fault} onChange={(e) => setXf({ ...xf, fault: e.target.value })} disabled={!ctl}>{FAULTS.map((f) => <option key={f}>{f}</option>)}</select></label>
+              <label className="tq-inline">Regime<select value={xf.regime} onChange={(e) => setXf({ ...xf, regime: e.target.value })} disabled={!ctl}>{regimes.map((r) => <option key={r.name}>{r.name}</option>)}</select></label>
+              <label className="tq-inline">Repeats<input type="number" min="1" max="10" value={xf.repeats} onChange={(e) => setXf({ ...xf, repeats: e.target.value })} disabled={!ctl} /></label>
+              <button type="submit" className="tq-btn" disabled={!ctl || ex.busy}>{ex.busy ? 'Running…' : 'Run experiment'}</button>
+            </div>
+          </form>
+          <ErrorBox error={ex.error} />
+          {!experiments.length ? <Empty>No experiments yet.</Empty> : experiments.slice().reverse().slice(0, 3).map((x) => (
+            <article key={x.id} className="tq-outcome tq-lab-exp">
+              <h4>{x.id} · {x.fault} @ {x.severity} · {x.regime} <ProvBadge kind="SIMULATED" /></h4>
+              <p className="tq-small">Starting conditions matched: <Pill tone={x.matched_starting_conditions ? 'ok' : 'crit'}>{x.matched_starting_conditions ? 'yes' : 'NO'}</Pill> ·
+                ranking matched measured best: <strong>{x.ranking_agreement}</strong> ({x.ranking_ties} tied on limits) · risk Brier <span className="tq-num">{fmt(x.risk_brier_score, 3)}</span></p>
+              <div className="tq-table-wrap"><table className="tq-table"><thead><tr><th scope="col">Action / signal</th><th scope="col">MAE (model)</th><th scope="col">MAE (persistence)</th><th scope="col">90% interval coverage</th></tr></thead>
+                <tbody>{Object.entries(x.per_action_signal).filter(([k]) => /\/(housing|vib_rms)$/.test(k)).map(([k, v]) => (
+                  <tr key={k}><td>{k.replace('_', ' ')}</td><td className="tq-num">{fmt(v.mae, 3)}</td><td className="tq-num">{fmt(v.persistence_mae, 3)}</td>
+                    <td className="tq-num">{fmt(v.interval_coverage * 100, 0)}%</td></tr>))}</tbody></table></div>
+            </article>))}
+        </Card>
       </div>
 
       {selected && (
@@ -197,29 +222,6 @@ export default function Lab({ role, isPhys = false }) {
           </div>
         </Card>)}
 
-      <Card title="Intervention experiments (matched conditions)" id="c-lab-exp" icon={Repeat} right={<ProvBadge kind="SIMULATED" />}
-        sub="Every action from identical starting conditions">
-        <p className="tq-muted tq-small">This is a simulation experiment: it does <strong>not</strong> validate the predictions on hardware.</p>
-        <form className="tq-form" onSubmit={(e) => { e.preventDefault(); runExperiment(); }} aria-label="New experiment">
-          <div className="tq-row tq-lab-exp-row">
-            <label className="tq-inline">Fault<select value={xf.fault} onChange={(e) => setXf({ ...xf, fault: e.target.value })} disabled={!ctl}>{FAULTS.map((f) => <option key={f}>{f}</option>)}</select></label>
-            <label className="tq-inline">Regime<select value={xf.regime} onChange={(e) => setXf({ ...xf, regime: e.target.value })} disabled={!ctl}>{regimes.map((r) => <option key={r.name}>{r.name}</option>)}</select></label>
-            <label className="tq-inline">Repeats<input type="number" min="1" max="10" value={xf.repeats} onChange={(e) => setXf({ ...xf, repeats: e.target.value })} disabled={!ctl} /></label>
-            <button type="submit" className="tq-btn" disabled={!ctl || ex.busy}>{ex.busy ? 'Running…' : 'Run experiment'}</button>
-          </div>
-        </form>
-        <ErrorBox error={ex.error} />
-        {!experiments.length ? <Empty>No experiments yet.</Empty> : experiments.slice().reverse().slice(0, 3).map((x) => (
-          <article key={x.id} className="tq-outcome tq-lab-exp">
-            <h4>{x.id} · {x.fault} @ {x.severity} · {x.regime} <ProvBadge kind="SIMULATED" /></h4>
-            <p className="tq-small">Starting conditions matched: <Pill tone={x.matched_starting_conditions ? 'ok' : 'crit'}>{x.matched_starting_conditions ? 'yes' : 'NO'}</Pill> ·
-              ranking matched measured best: <strong>{x.ranking_agreement}</strong> ({x.ranking_ties} tied on limits) · risk Brier <span className="tq-num">{fmt(x.risk_brier_score, 3)}</span></p>
-            <div className="tq-table-wrap"><table className="tq-table"><thead><tr><th scope="col">Action / signal</th><th scope="col">MAE (model)</th><th scope="col">MAE (persistence)</th><th scope="col">90% interval coverage</th></tr></thead>
-              <tbody>{Object.entries(x.per_action_signal).filter(([k]) => /\/(housing|vib_rms)$/.test(k)).map(([k, v]) => (
-                <tr key={k}><td>{k.replace('_', ' ')}</td><td className="tq-num">{fmt(v.mae, 3)}</td><td className="tq-num">{fmt(v.persistence_mae, 3)}</td>
-                  <td className="tq-num">{fmt(v.interval_coverage * 100, 0)}%</td></tr>))}</tbody></table></div>
-          </article>))}
-      </Card>
     </div>
   );
 }

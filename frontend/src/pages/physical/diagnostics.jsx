@@ -136,7 +136,9 @@ export function PhysicalDiagnosticsPage({ stream, go }) {
         </div>
       </div>
 
-      <div className="tq-grid tq-grid-2">
+      {/* Two independent columns (severity + sensor table | recommendation + hypotheses): in shared grid rows the short recommendation card left a ~120 px blank band. */}
+      <div className="tq-dx-pair">
+      <div className="tq-stack">
         <Card title="Physical Anomaly Severity" id="p-c1-score" icon={Microscope}
           right={<Pill tone={score >= 1.0 ? 'crit' : score >= 0.7 ? 'warn' : 'ok'}>{score.toFixed(2)} × threshold</Pill>}>
           <div className="tq-mon-stat" style={{ padding: '1rem 0' }}>
@@ -158,24 +160,7 @@ export function PhysicalDiagnosticsPage({ stream, go }) {
           </div>
         </Card>
 
-        <Card title="Investigative Recommendation" id="p-c1-rec" icon={Compass}
-          right={<Pill tone="info">RECOMMENDED STEP</Pill>}>
-          <p className="tq-small">
-            {anomalous ? 'An anomaly is suspected based on current physical telemetry. Running a diagnostic test sequence is recommended to isolate whether the anomaly is mechanical imbalance, bearing friction, or thermal stress.'
-                       : 'All physical signals are consistent with the learned nominal operating baseline. No anomaly is suspected. Continue continuous monitoring or execute a baseline calibration.'}
-          </p>
-          <div className="tq-row tq-mt">
-            <button type="button" className="tq-btn tq-primary" onClick={() => go('workflow')}>
-              <Workflow size={14} aria-hidden="true" /> Open Diagnostic Workflow
-            </button>
-            <button type="button" className="tq-btn" onClick={() => go('tests')}>
-              <TestTube2 size={14} aria-hidden="true" /> Run Diagnostic Test
-            </button>
-          </div>
-        </Card>
-      </div>
-
-      <Card title="Live Physical Sensor Features" id="p-c1-features" icon={Gauge} className="tq-mt"
+      <Card title="Live Physical Sensor Features" id="p-c1-features" icon={Gauge}
         sub="Deviations from learned healthy operating point" right={<ProvBadge kind="MEASURED" />}>
         <div className="tq-table-wrap">
           <table className="tq-table tq-small">
@@ -204,8 +189,25 @@ export function PhysicalDiagnosticsPage({ stream, go }) {
           </table>
         </div>
       </Card>
+      </div>
+      <div className="tq-stack">
+        <Card title="Investigative Recommendation" id="p-c1-rec" icon={Compass}
+          right={<Pill tone="info">RECOMMENDED STEP</Pill>}>
+          <p className="tq-small">
+            {anomalous ? 'An anomaly is suspected based on current physical telemetry. Running a diagnostic test sequence is recommended to isolate whether the anomaly is mechanical imbalance, bearing friction, or thermal stress.'
+                       : 'All physical signals are consistent with the learned nominal operating baseline. No anomaly is suspected. Continue continuous monitoring or execute a baseline calibration.'}
+          </p>
+          <div className="tq-row tq-mt">
+            <button type="button" className="tq-btn tq-primary" onClick={() => go('workflow')}>
+              <Workflow size={14} aria-hidden="true" /> Open Diagnostic Workflow
+            </button>
+            <button type="button" className="tq-btn" onClick={() => go('tests')}>
+              <TestTube2 size={14} aria-hidden="true" /> Run Diagnostic Test
+            </button>
+          </div>
+        </Card>
 
-      <Card title="Competing Fault Hypotheses" id="p-c1-hypotheses" icon={Activity} className="tq-mt"
+      <Card title="Competing Fault Hypotheses" id="p-c1-hypotheses" icon={Activity}
         sub="Bayesian evidence ranking from observed physical telemetry">
         <ul className="tq-list">
           {c1.hypotheses.map((h, i) => (
@@ -227,6 +229,8 @@ export function PhysicalDiagnosticsPage({ stream, go }) {
           ))}
         </ul>
       </Card>
+      </div>
+      </div>
     </>
   );
 }

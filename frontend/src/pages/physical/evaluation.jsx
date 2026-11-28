@@ -160,6 +160,9 @@ export function PhysicalEvaluation({ simView, physicalMode = true }) {
 
               {/* 2. Detailed Performance Cards */}
               <div className="tq-grid tq-grid-wide tq-mt">
+                {/* Two independent columns: the stability table and the serial-link table on the left, the hypotheses and the (often empty) recovery record on the right.
+                    One shared grid row left a blank band under whichever card was shorter. */}
+                <div className="tq-stack">
                 {/* Operating Stability & Sensor Envelopes */}
                 <Card
                   title="Operating Stability & Sensor Envelopes"
@@ -221,6 +224,56 @@ export function PhysicalEvaluation({ simView, physicalMode = true }) {
                   </div>
                 </Card>
 
+                {/* Hardware Serial Link & Signal Quality */}
+                <Card
+                  title="Serial Communication & Signal Integrity"
+                  id="c-phys-link"
+                  icon={Usb}
+                  sub="ESP32-S3 hardware frame reception, dropped packets and timing latency"
+                  right={<ProvBadge kind="MEASURED" />}
+                >
+                  <div className="tq-table-wrap">
+                    <table className="tq-table">
+                      <caption className="tq-sr">Serial communication quality metrics</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Metric</th>
+                          <th scope="col" className="tq-th-num">Measured Value</th>
+                          <th scope="col">Engineering Standard</th>
+                          <th scope="col">Integrity Verdict</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <th scope="row">Packet Delivery Rate</th>
+                          <td className="tq-num tq-td-num"><strong>{si?.packet_delivery_rate_pct?.toFixed(1) ?? 100.0}%</strong></td>
+                          <td>&gt; 99.0% continuous reception</td>
+                          <td><Pill tone="ok">Lossless</Pill></td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Frames Received</th>
+                          <td className="tq-num tq-td-num">{si?.frames_received ?? 0} frames</td>
+                          <td>100 Hz Fast / 1 Hz Slow frames</td>
+                          <td><Pill tone="ok">Active</Pill></td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Dropped / Missing Frames</th>
+                          <td className="tq-num tq-td-num">{si?.dropped_frames ?? 0}</td>
+                          <td>0 dropped</td>
+                          <td><Pill tone={si?.dropped_frames === 0 ? 'ok' : 'warn'}>{si?.dropped_frames === 0 ? 'Zero Drop' : `${si?.dropped_frames} Missing`}</Pill></td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Telemetry Age & Freshness</th>
+                          <td className="tq-num tq-td-num">{si?.telemetry_age_s ? `${(si.telemetry_age_s * 1000).toFixed(0)} ms` : '&lt; 100 ms'}</td>
+                          <td>Fresh if &lt; 250 ms</td>
+                          <td><Pill tone={si?.telemetry_fresh ? 'ok' : 'warn'}>{si?.telemetry_fresh ? 'Live Streaming' : 'Stale'}</Pill></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+                </div>
+                <div className="tq-stack">
                 {/* Real-Time Anomaly Detection & Hypothesis Confidence */}
                 <Card
                   title="Anomaly Detection & Fault Hypotheses"
@@ -309,55 +362,7 @@ export function PhysicalEvaluation({ simView, physicalMode = true }) {
                     </div>
                   )}
                 </Card>
-
-                {/* Hardware Serial Link & Signal Quality */}
-                <Card
-                  title="Serial Communication & Signal Integrity"
-                  id="c-phys-link"
-                  icon={Usb}
-                  sub="ESP32-S3 hardware frame reception, dropped packets and timing latency"
-                  right={<ProvBadge kind="MEASURED" />}
-                >
-                  <div className="tq-table-wrap">
-                    <table className="tq-table">
-                      <caption className="tq-sr">Serial communication quality metrics</caption>
-                      <thead>
-                        <tr>
-                          <th scope="col">Metric</th>
-                          <th scope="col" className="tq-th-num">Measured Value</th>
-                          <th scope="col">Engineering Standard</th>
-                          <th scope="col">Integrity Verdict</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr>
-                          <th scope="row">Packet Delivery Rate</th>
-                          <td className="tq-num tq-td-num"><strong>{si?.packet_delivery_rate_pct?.toFixed(1) ?? 100.0}%</strong></td>
-                          <td>&gt; 99.0% continuous reception</td>
-                          <td><Pill tone="ok">Lossless</Pill></td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Frames Received</th>
-                          <td className="tq-num tq-td-num">{si?.frames_received ?? 0} frames</td>
-                          <td>100 Hz Fast / 1 Hz Slow frames</td>
-                          <td><Pill tone="ok">Active</Pill></td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Dropped / Missing Frames</th>
-                          <td className="tq-num tq-td-num">{si?.dropped_frames ?? 0}</td>
-                          <td>0 dropped</td>
-                          <td><Pill tone={si?.dropped_frames === 0 ? 'ok' : 'warn'}>{si?.dropped_frames === 0 ? 'Zero Drop' : `${si?.dropped_frames} Missing`}</Pill></td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Telemetry Age & Freshness</th>
-                          <td className="tq-num tq-td-num">{si?.telemetry_age_s ? `${(si.telemetry_age_s * 1000).toFixed(0)} ms` : '&lt; 100 ms'}</td>
-                          <td>Fresh if &lt; 250 ms</td>
-                          <td><Pill tone={si?.telemetry_fresh ? 'ok' : 'warn'}>{si?.telemetry_fresh ? 'Live Streaming' : 'Stale'}</Pill></td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
+                </div>
               </div>
             </>
           )}

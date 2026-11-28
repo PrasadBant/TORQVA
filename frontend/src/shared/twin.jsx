@@ -419,10 +419,10 @@ export function DigitalTwin({ model, go, aside }) {
       <TwinStatusBar model={model} />
       <Kpis model={model} onSelect={setSelected} selected={selected} />
       <div className="tq-tw-work">
+        {/* Two independent columns: the model stage with the findings under it, and the component panel with the data-source card under it
+            (the side panel is the taller of the two, so the cards used to start below a blank band). */}
+        <div className="tq-tw-main">
         <Stage model={model} items={items} selected={selected} setSelected={setSelected} />
-        <ComponentInfo model={model} items={items} selected={selected} setSelected={setSelected} go={go} />
-      </div>
-      <div className="tq-grid tq-tw-support">
         <Card title="Findings" id="tw-findings" sub="Evidence linked to the rig, with the page that has the details.">
           {!model.findings.length ? <Empty>No findings to report.</Empty> : (
             <ul className="tq-tw-findings" data-testid="twin-findings">
@@ -436,10 +436,14 @@ export function DigitalTwin({ model, go, aside }) {
             </ul>
           )}
         </Card>
+        </div>
+        <div className="tq-tw-main">
+        <ComponentInfo model={model} items={items} selected={selected} setSelected={setSelected} go={go} />
         <Card title="Data source" id="tw-source" right={<SourceTag kind={model.sourceTag || 'UNKNOWN'} />}>
           <dl className="tq-tw-facts">{model.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           {aside}
         </Card>
+        </div>
       </div>
       <div className="tq-tw-more">
         <Disclosure summary="Sensor inventory" meta="parts, what they measure, intended interface">

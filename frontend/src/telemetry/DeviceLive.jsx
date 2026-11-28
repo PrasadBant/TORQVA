@@ -106,6 +106,8 @@ export function DeviceLive({ stream }) {
             </span>
             {snap?.last_rx_unix && <span className="tq-small tq-muted">Last seen: {ago(snap.last_rx_unix)}</span>}
           </div>
+          {/* Copy Summary lives in the health strip: in the chart toolbar it wrapped alone onto a second line on laptop widths. */}
+          <CopySummaryButton mode="PHYSICAL" />
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontSize: '0.75rem' }}>
             {['rpm', 'current', 'voltage', 'power', 'housing'].map((k) => {
               const item = vals[k];
@@ -123,19 +125,20 @@ export function DeviceLive({ stream }) {
       </div>
 
       <div className="tq-toolbar">
-        <div className="tq-seg" role="group" aria-label="Chart view mode" style={{ marginRight: '8px' }}>
+        <div className="tq-seg" role="group" aria-label="Chart view mode">
           <button type="button" className="tq-btn tq-small" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')}>Individual Channels</button>
           <button type="button" className="tq-btn tq-small" aria-pressed={viewMode === 'shared'} onClick={() => setViewMode('shared')} data-testid="btn-shared-axis">Shared Time Axis (Overlay)</button>
         </div>
         <TelemetryWindowControl seconds={seconds} onChange={setSeconds} />
-        <CopySummaryButton mode="PHYSICAL" />
-        <span className="tq-grow" />
-        <SourceTag kind={stale && snap?.handshake ? 'STALE' : o.physical ? 'PHYSICAL' : snap?.handshake ? 'SIMULATED' : 'UNKNOWN'} />
       </div>
 
-      <p className={`tq-callout ${o.physical ? '' : 'warn'}`} role="note">
-        {o.physical ? 'Values below are measurements reported by the connected ESP32-S3.' : snap?.handshake ? 'The connected firmware reports SIMULATION mode: these are not physical measurements.' : 'No device is connected. There is no physical-device telemetry; nothing here is simulated or invented.'}
-        {' '}Gaps mean invalid readings or a disconnect; they are never drawn as zero.
+      {/* The data-source tag shares the note's row: on its own it wrapped onto an otherwise empty line under the toolbar. */}
+      <p className={`tq-callout tq-callout-source ${o.physical ? '' : 'warn'}`} role="note">
+        <span>
+          {o.physical ? 'Values below are measurements reported by the connected ESP32-S3.' : snap?.handshake ? 'The connected firmware reports SIMULATION mode: these are not physical measurements.' : 'No device is connected. There is no physical-device telemetry; nothing here is simulated or invented.'}
+          {' '}Gaps mean invalid readings or a disconnect; they are never drawn as zero.
+        </span>
+        <SourceTag kind={stale && snap?.handshake ? 'STALE' : o.physical ? 'PHYSICAL' : snap?.handshake ? 'SIMULATED' : 'UNKNOWN'} />
       </p>
       {stale && snap?.handshake && (
         <AlertPanel tone="warn" title={`Telemetry is STALE: last frame ${fmt(snap.telemetry_age_s, 1)} s ago. Showing the last readings, not live data.`} testid="dev-stale" />)}

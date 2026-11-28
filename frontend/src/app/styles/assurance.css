@@ -49,8 +49,7 @@
 .tq-as-life .tq-life-step p { overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- C5: recovery */
-.tq-as-rec { align-items: stretch; }
-.tq-as-rec > .tq-card { height: 100%; }
+.tq-as-rec { align-items: start; }
 .tq-as-outcomes { display: grid; gap: 0; }
 .tq-as-outcome h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
 .tq-as-outcome p { margin: 6px 0; font-size: 13.5px; }

@@ -6,8 +6,9 @@
 // merged per (scene node, component, material), which keeps the scene to a few dozen draw calls.
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Group, Matrix4, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, Path, Quaternion, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, BackSide,
+  MeshPhysicalMaterial, Path, Quaternion, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, BackSide,
 } from 'three';
+import { brushedTexture, grainTexture, motorLabelTexture, pcbTexture } from './look.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AXIS, EXPLODE } from '../twinParts.js';
@@ -49,12 +50,37 @@ export const MATERIALS = {
   ledAmber: { color: '#7a5418', metalness: 0, roughness: 0.25 }, ledBlue: { color: '#1d3a7a', metalness: 0, roughness: 0.25 },
   psu: { color: '#c8cdd3', metalness: 0.7, roughness: 0.5 },
   stainless: { color: '#c9ced4', metalness: 0.9, roughness: 0.3 },
+  fr4: { color: '#8f8a5a', metalness: 0, roughness: 0.62 },        // glass-epoxy core, seen on the milled board edges
   wireRed: { color: '#b3261e', metalness: 0, roughness: 0.55 }, wireBlack: { color: '#1d1f22', metalness: 0, roughness: 0.6 },
   wireGrey: { color: '#7e848d', metalness: 0, roughness: 0.6 }, wirePurple: { color: '#6b5fa8', metalness: 0, roughness: 0.6 },
   wireBlue: { color: '#2f6db5', metalness: 0, roughness: 0.6 }, wireOrange: { color: '#cf7a2d', metalness: 0, roughness: 0.6 },
   usb: { color: '#2b2e33', metalness: 0, roughness: 0.65 },
 };
 export const SECTION_COLOR = '#c8553d';
+
+/** Physically based extras per material (clear coat on solder mask, glass and lenses; turned-metal anisotropy on the can and its face). */
+const PHYSICAL = {
+  // Few distinct feature sets on purpose: every combination of clearcoat / anisotropy / map is its own shader program to compile.
+  can: { anisotropy: 0.55, roughness: 0.3, clearcoat: 0.15, clearcoatRoughness: 0.4 },
+  face: { anisotropy: 0.35, roughness: 0.32, clearcoat: 0.1, clearcoatRoughness: 0.4 },
+  alu: { roughness: 0.46, metalness: 0.8 },
+  bracket: { roughness: 0.42 },
+  heatsink: { color: '#b9c0c8', roughness: 0.38, clearcoat: 0.2, clearcoatRoughness: 0.5 },
+  label: { clearcoat: 0.6, clearcoatRoughness: 0.25, roughness: 0.45 },
+  pcbBlack: { clearcoat: 0.7, clearcoatRoughness: 0.28 }, pcbRed: { clearcoat: 0.7, clearcoatRoughness: 0.28 },
+  pcbBlue: { clearcoat: 0.7, clearcoatRoughness: 0.28 }, pcbPurple: { clearcoat: 0.7, clearcoatRoughness: 0.28 }, pcbGreen: { clearcoat: 0.7, clearcoatRoughness: 0.28 },
+  chip: { clearcoat: 0.35, clearcoatRoughness: 0.5, roughness: 0.55 },
+  glass: { clearcoat: 1, clearcoatRoughness: 0.03 },
+  ledRed: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledGreen: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledAmber: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledBlue: { clearcoat: 1, clearcoatRoughness: 0.05 },
+  terminal: { clearcoat: 0.3, clearcoatRoughness: 0.4 },
+  basePlate: { color: '#3a414b', roughness: 0.62, clearcoat: 0.12, clearcoatRoughness: 0.7 },
+  wireRed: { roughness: 0.45 }, wireBlack: { roughness: 0.5 },
+  psu: { roughness: 0.4, clearcoat: 0.25, clearcoatRoughness: 0.5 },
+};
+const PCB_SEED = { pcbBlack: 3, pcbRed: 5, pcbBlue: 9, pcbPurple: 13, pcbGreen: 17 };
+
+/** Seeded RNG for the small surface-mount parts, so the boards look the same on every load. */
+function seeded(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // ---------------------------------------------------------------- geometry helpers
 
@@ -195,14 +221,24 @@ function buildMotor(c) {
 
 function buildBaseAndBracket(c) {
   c.add(box(300, 12, 220, 3), 'base', 'base', 'basePlate', T(-20, -6, 0));
-  for (const [x, z] of [[-160, -100], [-160, 100], [120, -100], [120, 100]]) c.add(post(10, 4, 28), 'base', 'base', 'rubber', T(x, -16, z));
+  for (const [x, z] of [[-160, -100], [-160, 100], [120, -100], [120, 100]]) {
+    c.add(post(10, 4, 28), 'base', 'base', 'rubber', T(x, -16, z));
+    c.add(new CylinderGeometry(3.6, 3.6, 1.6, 24), 'base', 'base', 'fastener', T(x + (x < 0 ? 8 : -8), 0.8, z + (z < 0 ? 8 : -8)));     // countersunk foot screw
+    c.add(new CylinderGeometry(1.4, 1.4, 1.7, 6), 'base', 'base', 'dark', T(x + (x < 0 ? 8 : -8), 0.9, z + (z < 0 ? 8 : -8)));          // its hex socket
+  }
   // angle bracket: upright bolted to the motor face, foot screwed to the base, two gussets
-  c.add(box(4, 92, 64, 1), 'bracket', 'base', 'bracket', T(33, 46, AXIS.z));
-  c.add(box(36, 4, 64, 1), 'bracket', 'base', 'bracket', T(13, 2, AXIS.z));
+  // formed from one 4 mm plate: upright and foot joined by a bend (inner radius 2 mm, outer 6 mm) instead of two blocks meeting at a sharp corner
+  const L = new Shape(), Ro = 6, Ri = 2;
+  L.moveTo(-5, 0); L.lineTo(35 - Ro, 0); L.absarc(35 - Ro, Ro, Ro, -Math.PI / 2, 0, false); L.lineTo(35, 92); L.lineTo(31, 92); L.lineTo(31, 4 + Ri);
+  L.absarc(31 - Ri, 4 + Ri, Ri, 0, -Math.PI / 2, true); L.lineTo(-5, 4); L.closePath();
+  c.add(new ExtrudeGeometry(L, { depth: 63, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 0.5, bevelSegments: 2, curveSegments: 10 }), 'bracket', 'base', 'bracket', T(0, 0, AXIS.z - 31.5));
   const g = new Shape(); g.moveTo(31, 4); g.lineTo(31, 40); g.lineTo(6, 4); g.closePath();
   for (const z of [AXIS.z - 31, AXIS.z + 28]) c.add(new ExtrudeGeometry(g, { depth: 3, bevelEnabled: false }), 'bracket', 'base', 'bracket', T(0, 0, z));
   for (const z of [AXIS.z - 20, AXIS.z + 20]) c.add(new CylinderGeometry(4, 4, 2.6, 6), 'bracket', 'base', 'fastener', T(4, 5.3, z));
-  for (const z of [-14.5, 14.5]) c.add(new CylinderGeometry(3.3, 3.3, 2.4, 24).rotateZ(Math.PI / 2), 'bracket', 'base', 'fastener', T(36.2, AXIS.y, AXIS.z + z));
+  for (const z of [-14.5, 14.5]) {
+    c.add(revolve([[35, 0], [35, 3.3], [36.9, 3.3], [37.4, 2.8], [37.4, 0]], 28), 'bracket', 'base', 'fastener', T(0, AXIS.y, AXIS.z + z));   // socket-head cap screw, chamfered
+    c.add(new CylinderGeometry(1.35, 1.35, 0.5, 6).rotateZ(Math.PI / 2), 'bracket', 'base', 'dark', T(37.3, AXIS.y, AXIS.z + z));         // its hex socket
+  }
   // rear cradle with a rubber pad under the can
   c.add(box(14, 34, 30, 1.5), 'base', 'base', 'bracket', T(-26, 17, AXIS.z));
   c.add(box(14, 3, 26), 'base', 'base', 'rubber', T(-26, 35.5, AXIS.z));
@@ -235,9 +271,24 @@ function buildSensors(c) {
 }
 
 /** A breakout board on four stand-offs: returns the y of the board top. */
-function board(c, node, part, mat, cx, cz, w, d, lift = 5, t = 1.6) {
-  for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) c.add(post(1.6, lift, 12), node, part, 'brass', T(cx + sx * (w / 2 - 2.6), 0, cz + sz * (d / 2 - 2.6)));
-  c.add(box(w, t, d, 0.4), node, part, mat, T(cx, lift + t / 2, cz));
+function board(c, node, part, mat, cx, cz, w, d, lift = 5, t = 1.6, smd = 0) {
+  for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+    const x = cx + sx * (w / 2 - 2.6), z = cz + sz * (d / 2 - 2.6);
+    c.add(post(1.6, lift, 12), node, part, 'brass', T(x, 0, z));
+    c.add(new CylinderGeometry(1.45, 1.45, 0.9, 16), node, part, 'nickel', T(x, lift + t + 0.45, z));                 // pan-head screw on the stand-off
+    c.add(box(1.7, 0.25, 0.35), node, part, 'fastener', T(x, lift + t + 0.92, z, 0, 45, 0));                           // its cross recess
+    c.add(box(0.35, 0.25, 1.7), node, part, 'fastener', T(x, lift + t + 0.92, z, 0, 45, 0));
+  }
+  // the board: a glass-epoxy core whose milled edge shows, with the solder mask (and its artwork) on both faces
+  c.add(box(w, t - 0.1, d, 0.3), node, part, 'fr4', T(cx, lift + t / 2, cz));
+  for (const y of [lift + t - 0.04, lift + 0.04]) c.add(box(w - 0.12, 0.08, d - 0.12), node, part, mat, T(cx, y, cz));
+  // small surface-mount passives (0805-like): a dark body with tinned ends; placement is illustrative
+  const R = seeded(Math.round(cx * 31 + cz * 17 + w));
+  for (let k = 0; k < smd; k++) {
+    const x = cx + (R() - 0.5) * (w - 8), z = cz + (R() - 0.5) * (d - 8), rot = R() < 0.5 ? 0 : 90, y = lift + t;
+    c.add(box(1.4, 0.55, 1.25), node, part, R() < 0.35 ? 'ferrite' : 'chip', T(x, y + 0.28, z, 0, rot, 0));
+    for (const e of [-1, 1]) c.add(box(0.4, 0.6, 1.28), node, part, 'nickel', T(x, y + 0.3, z, 0, rot, 0).multiply(T(e * 0.85, 0, 0)));
+  }
   return lift + t;
 }
 function header(c, node, part, x, y, z, n, along = 'x', down = false) {
@@ -245,7 +296,10 @@ function header(c, node, part, x, y, z, n, along = 'x', down = false) {
   c.add(box(along === 'x' ? L : 2.5, 2.5, along === 'x' ? 2.5 : L), node, part, 'dark', T(x, y + (down ? -1.25 : 1.25), z));
   for (let k = 0; k < n; k++) {
     const o = -L / 2 + 1.27 + k * 2.54;
-    c.add(box(0.64, 6, 0.64), node, part, 'gold', T(x + (along === 'x' ? o : 0), y + (down ? -2.6 : 3), z + (along === 'x' ? 0 : o)));
+    const px = x + (along === 'x' ? o : 0), pz = z + (along === 'x' ? 0 : o);
+    c.add(box(0.64, 6, 0.64), node, part, 'gold', T(px, y + (down ? -2.6 : 3), pz));
+    // pins pushed up through the board from below are soldered on its top face: a small tinned fillet round each pin (the visible side)
+    if (down) c.add(new CylinderGeometry(0.42, 0.95, 0.7, 12), node, part, 'nickel', T(px, y + 1.6 + 0.35, pz));
   }
 }
 function screwTerminal(c, node, part, x, y, z, n, along = 'z') {
@@ -259,25 +313,37 @@ function screwTerminal(c, node, part, x, y, z, n, along = 'z') {
 
 function buildElectronics(c) {
   // INA219 breakout: shunt, chip, supply terminal block, header
-  const yi = board(c, 'ina', 'ina', 'pcbBlue', -47, -69, 25.5, 22.3);
+  const yi = board(c, 'ina', 'ina', 'pcbBlue', -47, -69, 25.5, 22.3, 5, 1.6, 7);
   c.add(box(6.3, 1, 3.2), 'ina', 'ina', 'shield', T(-46, yi + 0.5, -63));
   c.add(box(5, 1.5, 4), 'ina', 'ina', 'chip', T(-45, yi + 0.75, -72));
+  // gull-wing leads of the 8-lead package (1.27 mm pitch), soldered to the board; illustrative of the package type, not read from this board
+  for (let k = 0; k < 4; k++) for (const s of [-1, 1]) {
+    const x = -45 - 1.905 + k * 1.27;
+    c.add(box(0.42, 0.7, 0.22), 'ina', 'ina', 'nickel', T(x, yi + 0.5, -72 + s * 2.08));
+    c.add(box(0.42, 0.2, 0.9), 'ina', 'ina', 'nickel', T(x, yi + 0.1, -72 + s * 2.55));
+  }
   screwTerminal(c, 'ina', 'ina', -56.5, yi, -69, 2);
   header(c, 'ina', 'ina', -36.2, yi, -69, 6, 'z');
 
   // BTS7960 / IBT-2: red board, finned heat sink, motor/supply terminals, logic header
-  const yd = board(c, 'driver', 'driver', 'pcbRed', 5, -75, 50, 50);
+  const yd = board(c, 'driver', 'driver', 'pcbRed', 5, -75, 50, 50, 5, 1.6, 6);
   c.add(box(40, 4, 44, 0.8), 'driver', 'driver', 'heatsink', T(7, yd + 2, -75));
   for (let k = 0; k < 9; k++) c.add(box(1.8, 16, 44, 0.5), 'driver', 'driver', 'heatsink', T(7 - 17.6 + k * 4.4, yd + 12, -75));
   screwTerminal(c, 'driver', 'driver', -15.5, yd, -75, 4);
   header(c, 'driver', 'driver', 27.6, yd, -75, 8, 'z');
 
   // ESP32-S3 DevKitC-1 class board: module with shield and antenna, two USB-C, buttons, pin headers underneath
-  const yc = board(c, 'controller', 'controller', 'pcbBlack', 84, -82, 69, 26, 7);
+  const yc = board(c, 'controller', 'controller', 'pcbBlack', 84, -82, 69, 26, 7, 1.6, 10);
   c.add(box(25.5, 0.8, 18, 0.2), 'controller', 'controller', 'pcbBlack', T(105.5, yc + 0.4, -82));
   c.add(box(17.6, 2.4, 15.6, 0.3), 'controller', 'controller', 'shield', T(102, yc + 2, -82));
   c.add(box(6, 0.2, 16), 'controller', 'controller', 'gold', T(114.5, yc + 0.9, -82));
-  for (const z of [-88, -76]) c.add(box(7.4, 3.2, 9, 1.2), 'controller', 'controller', 'shield', T(53, yc + 1.6, z));
+  // castellated pads round the module's edge (the module type has them on both long sides and the short end; the count is illustrative)
+  for (let k = 0; k < 14; k++) for (const s of [-1, 1]) c.add(box(0.9, 0.84, 0.5), 'controller', 'controller', 'gold', T(94.2 + k * 1.27, yc + 0.4, -82 + s * 9));
+  for (let k = 0; k < 9; k++) c.add(box(0.5, 0.84, 0.9), 'controller', 'controller', 'gold', T(92.75, yc + 0.4, -87.1 + k * 1.27));
+  for (const z of [-88, -76]) {
+    c.add(box(7.4, 3.2, 9, 1.2), 'controller', 'controller', 'shield', T(53, yc + 1.6, z));                                 // USB-C receptacle
+    c.add(box(0.6, 2.1, 7.4, 0.25), 'controller', 'controller', 'dark', T(49.25, yc + 1.6, z));                            // its opening
+  }
   for (const z of [-92.5, -71.5]) { c.add(box(4, 1.6, 3, 0.3), 'controller', 'controller', 'shield', T(61, yc + 0.8, z)); c.add(post(0.9, 2.2, 10), 'controller', 'controller', 'dark', T(61, yc + 0.5, z)); }
   c.add(box(1.6, 0.9, 1.6), 'controller', 'controller', 'nickel', T(66, yc + 0.45, -72));
   for (const z of [-93.7, -70.3]) header(c, 'controller', 'controller', 84, yc - 1.6, z, 22, 'x', true);
@@ -326,9 +392,13 @@ function buildHarness(c) {
  * Build the rig. Returns the root group, its scene nodes (explode / spin transforms), the merged meshes with their component ids, the section-cap
  * meshes for the cutaway, the materials it created and a dispose() that frees everything it owns.
  */
-export function buildRig({ clippingPlane = null } = {}) {
+export function buildRig({ clipping = null, clippingPlane = null } = {}) {
+  // clipping: { motor, section, none } planes (see TwinEngine). Every material gets two planes, the motor plane (or `none` for parts the motor section
+  // must not cut) and the whole-assembly section plane, so cut and uncut parts share their shader programs. `clippingPlane` alone: the motor section only.
+  const planes = clipping || (clippingPlane ? { motor: clippingPlane, section: null, none: null } : null);
   const c = new Collector();
   buildMotor(c); buildBaseAndBracket(c); buildSensors(c); buildElectronics(c); buildHarness(c);
+  const marks = { tGeometry: performance.now() };
 
   const root = new Group(); root.name = 'torqva-rig';
   const nodes = {};
@@ -339,6 +409,21 @@ export function buildRig({ clippingPlane = null } = {}) {
     nodes[name] = g; root.add(g);
   }
   const meshes = [], caps = [], materials = [], geometries = [];
+  // Surface textures (drawn once; null without a 2D canvas, e.g. in tests: the flat colours are then used as before).
+  const textures = {};
+  const pcbTex = {};
+  for (const [k, seed] of Object.entries(PCB_SEED)) pcbTex[k] = pcbTexture(MATERIALS[k].color, seed);
+  textures.label = motorLabelTexture(); textures.grain = grainTexture(); textures.brushed = brushedTexture();
+  const ownTextures = [...Object.values(pcbTex), ...Object.values(textures)].filter(Boolean);
+  marks.tTextures = performance.now();
+  const makeMaterial = (mat) => {
+    const m = new MeshPhysicalMaterial({ ...MATERIALS[mat], ...(PHYSICAL[mat] || {}), envMapIntensity: 1 });
+    if (pcbTex[mat]) { m.map = pcbTex[mat]; m.color.set('#ffffff'); }
+    if (mat === 'label' && textures.label) { m.map = textures.label; m.color.set('#ffffff'); }
+    if (mat === 'basePlate' && textures.grain) { m.roughnessMap = textures.grain; }
+    if (['can', 'face'].includes(mat) && textures.brushed) { m.roughnessMap = textures.brushed; }
+    return m;
+  };
   const unshift = new Matrix4().makeTranslation(0, -AXIS.y, -AXIS.z);
   for (const { node, part, mat, cut, geos } of c.groups.values()) {
     const flat = geos.map((g) => { const ng = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv'].includes(k)) ng.deleteAttribute(k); return ng; });
@@ -346,8 +431,9 @@ export function buildRig({ clippingPlane = null } = {}) {
     geos.forEach((g) => g.dispose()); flat.forEach((g) => g.dispose());
     if (SPIN_NODES.includes(node)) geo.applyMatrix4(unshift);
     geo.computeBoundingBox(); geo.computeBoundingSphere();
-    const m = new MeshStandardMaterial({ ...MATERIALS[mat], envMapIntensity: 1 });
-    if (cut && clippingPlane) m.clippingPlanes = [clippingPlane];
+    const m = makeMaterial(mat);
+    const clip = planes ? [cut ? planes.motor : planes.none, planes.section].filter(Boolean) : [];
+    if (clip.length) { m.clippingPlanes = clip; m.clipShadows = true; }   // a removed part casts no shadow either
     m.userData.baseColor = m.color.clone();
     const mesh = new Mesh(geo, m);
     mesh.castShadow = node !== 'harness' || mat === 'usb';
@@ -355,14 +441,16 @@ export function buildRig({ clippingPlane = null } = {}) {
     mesh.userData = { part, node, mat, cut };
     nodes[node].add(mesh);
     meshes.push(mesh); materials.push(m); geometries.push(geo);
-    if (cut && clippingPlane) {                                    // back faces of a cut closed solid read as its section
-      const cm = new MeshBasicMaterial({ color: SECTION_COLOR, side: BackSide, clippingPlanes: [clippingPlane] });
-      const cap = new Mesh(geo, cm); cap.visible = false; cap.userData = { part, node, cap: true };
+    // back faces of a cut closed solid read as its section face. Every solid gets one when the whole assembly can be cut; the cables (open tubes)
+    // get none, so a cut cable shows no false section face
+    if (clip.length && (cut || (planes.section && node !== 'harness'))) {
+      const cm = new MeshBasicMaterial({ color: SECTION_COLOR, side: BackSide, clippingPlanes: clip });
+      const cap = new Mesh(geo, cm); cap.visible = false; cap.userData = { part, node, cap: true, cut };
       nodes[node].add(cap); caps.push(cap); materials.push(cm);
     }
   }
   return {
-    root, nodes, meshes, caps, materials,
-    dispose() { geometries.forEach((g) => g.dispose()); materials.forEach((m) => m.dispose()); },
+    root, nodes, meshes, caps, materials, marks,
+    dispose() { geometries.forEach((g) => g.dispose()); materials.forEach((m) => m.dispose()); ownTextures.forEach((t) => t.dispose()); },
   };
 }

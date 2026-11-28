@@ -3,12 +3,29 @@
 // motion, and it never fetches, computes a reading or sends a command. Markers and callouts are real DOM buttons, so every part stays reachable by
 // keyboard and screen reader; their positions are written straight to the DOM on each rendered frame (no React render per frame).
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { RotateCcw, Maximize, Tag, MapPin, Gauge, Scissors, Focus, Expand, Layers, PenTool, AlertTriangle, Box, Zap } from 'lucide-react';
+import { RotateCcw, Maximize, Tag, MapPin, Gauge, Scissors, Focus, Expand, Layers, PenTool, AlertTriangle, Box, Zap, Sparkles, Camera, Activity, Fullscreen, Minimize2, Undo2, FileImage } from 'lucide-react';
 import { TwinEngine, PRESETS } from './engine.js';
 import { layoutCallouts } from './overlay.js';
 import { ProvBadge } from '../../components/components.jsx';
 
 const CARD_W = 170, CARD_H = 50;
+const PROV_TEXT = { SIMULATED: 'simulated', MEASURED: 'measured on hardware', DERIVED: 'derived', COMMAND: 'commanded', PREDICTED: 'model prediction', HUMAN_CONFIRMED: 'confirmed by a person' };
+/** Data layer: what the part's own lead reading is, from the mode mapping only (status and provenance); mechanical parts have none. */
+export const layerTones = (list) => Object.fromEntries(list.filter((i) => i.sensor).map((i) => [i.id, layerStatus(i)]));
+export function layerStatus(i) {
+  if (!i?.sensor) return undefined;
+  // the reading's own status decides (a part's tone can also come from its connection, e.g. a disconnected controller: that is "no reading", not an invalid one)
+  if (i.status === 'invalid') return 'invalid';
+  if (i.status === 'stale') return 'stale';
+  if (!i.prov || i.status !== 'ok') return 'none';
+  if (i.prov === 'SIMULATED') return 'sim';
+  if (i.prov === 'MEASURED') return 'live';
+  return 'derived';
+}
+const LAYER_LEGEND = [['live', 'Live reading (hardware)'], ['sim', 'Simulated reading'], ['derived', 'Derived or commanded value'], ['stale', 'Stale: last value received'],
+  ['invalid', 'Invalid reading'], ['none', 'No current reading']];
+const SECTION_LABEL = { axis: 'Motor axis', x: 'X', y: 'Y', z: 'Z' };
+const stamp = (d = new Date()) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
 /** Write an overlay element's visibility and position only when they change (no style work for a still camera or an unchanged value). */
 function put(el, visible, transform) {
   if (!el) return;
@@ -21,14 +38,15 @@ function readTheme(el) {
   const v = (n, d) => cs.getPropertyValue(n).trim() || d;
   const dark = document.documentElement.getAttribute('data-theme') === 'dark' || !!el.closest('.tq-theme-dark');
   return { dark, accent: v('--tq-accent', '#2563EB'), crit: v('--tq-crit', '#C8222E'), stop: v('--tq-stop', '#C8222E'), warn: v('--tq-warn', '#A15C07'), info: v('--tq-accent', '#2563EB'), sim: v('--tq-sim', '#6941C6'),
+    ok: v('--tq-ok', '#08875D'), derived: v('--tq-t3-derived', '#0E8C9A'), bg: v('--tq-s1', dark ? '#14171C' : '#FFFFFF'), text: v('--tq-text', dark ? '#E8ECF1' : '#141A22'), muted: v('--tq-muted', '#6B7480'),
     grid: dark ? '#262c34' : '#dde1e7', gridMajor: dark ? '#38404b' : '#c2c8d0', edge: dark ? '#cfd6df' : '#1d232b' };
 }
 
-function Tool({ on, onClick, icon: Icon, label, disabled, title, testid, short }) {
+function Tool({ on, onClick, icon: Icon, label, disabled, title, testid, short, iconOnly }) {
   return (
-    <button type="button" className={`tq-t3-tool${on ? ' is-on' : ''}`} onClick={onClick} disabled={disabled} aria-pressed={on === undefined ? undefined : !!on}
+    <button type="button" className={`tq-t3-tool${on ? ' is-on' : ''}${iconOnly ? ' is-icon' : ''}`} onClick={onClick} disabled={disabled} aria-pressed={on === undefined ? undefined : !!on}
       title={title || label} aria-label={label} data-testid={testid}>
-      <Icon size={15} aria-hidden="true" /><span className="tq-t3-tool-text">{short || label}</span>
+      <Icon size={15} aria-hidden="true" />{!iconOnly && <span className="tq-t3-tool-text">{short || label}</span>}
     </button>
   );
 }
@@ -39,7 +57,7 @@ function Tool({ on, onClick, icon: Icon, label, disabled, title, testid, short }
  */
 export default function TwinViewport({ items, selected, onSelect, motion, freshness, source, alerts, onFallback }) {
   const wrapRef = useRef(null), hostRef = useRef(null), hoverRef = useRef(null);
-  const markerRefs = useRef({}), cardRefs = useRef({}), lineRefs = useRef({});
+  const markerRefs = useRef({}), cardRefs = useRef({}), lineRefs = useRef({}), axisRefs = useRef({});
   const engineRef = useRef(null), selRef = useRef(selected), optsRef = useRef(null), alertIdx = useRef(0), snapRef = useRef(null);
   const motionRef = useRef(motion), alertsRef = useRef(alerts);
   motionRef.current = motion; alertsRef.current = alerts;
@@ -49,14 +67,24 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
   const [hint, setHint] = useState(false);
   const [preset, setPreset] = useState('iso');
   const wide = typeof window === 'undefined' || window.innerWidth >= 760;
-  const [opts, setOpts] = useState({ labels: !wide, markers: true, overlays: wide, isolate: false, explode: false, cutaway: false, edges: false, ortho: false, lowPower: false });
+  const [opts, setOpts] = useState({ labels: !wide, markers: true, overlays: wide, isolate: false, explode: false, explodeAmount: 1, cutaway: false, section: 'axis', sectionPos: null,
+    sectionFlip: false, layer: false, edges: false, ortho: false, lowPower: false, ultra: false });
+  const [full, setFull] = useState(false);
   selRef.current = selected; optsRef.current = opts;
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
   const itemsRef = useRef(byId); itemsRef.current = byId;
 
   // positions of markers, callouts and leader lines, written on every rendered frame
-  const onProject = useCallback((pts, w, h) => {
+  const onProject = useCallback((pts, w, h, axes) => {
     const o = optsRef.current;
+    if (axes) for (const a of axes) {                                // orientation indicator: the rig axes as the camera sees them
+      const g = axisRefs.current[a.id]; if (!g) continue;
+      const x = (a.x * 17).toFixed(1), y = (-a.y * 17).toFixed(1), key = `${x},${y},${a.z < -0.05 ? 1 : 0}`;
+      if (g._k === key) continue; g._k = key;
+      g.firstChild.setAttribute('x2', x); g.firstChild.setAttribute('y2', y);
+      g.lastChild.setAttribute('x', (a.x * 24).toFixed(1)); g.lastChild.setAttribute('y', (-a.y * 24 + 3.5).toFixed(1));
+      g.toggleAttribute('data-back', a.z < -0.05);
+    }
     // labels that would overlap an already placed one are hidden (the selected part and front-facing parts are placed first)
     const order = pts.slice().sort((a, b) => (b.id === selRef.current) - (a.id === selRef.current) || a.back - b.back);
     const taken = [];
@@ -88,6 +116,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     if (!el) return;
     const next = { camera: `${info.az},${info.polar},${info.dist},${info.zoom}`, projection: info.ortho ? 'orthographic' : 'perspective', frames: info.frames,
       calls: info.calls, triangles: info.triangles, geometries: info.geometries, textures: info.textures, programs: info.programs, pixelRatio: info.ratio };
+    for (const [k, v] of Object.entries(info.timing || {})) if (typeof v === 'number') next[k] = Math.round(v);   // start-up marks (performance.now(), ms): data-t-*
     for (const [k, v] of Object.entries(next)) { const t = String(v); if (el.dataset[k] !== t) el.dataset[k] = t; }
   }, []);
 
@@ -112,7 +141,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     if (gen > 0) {                                        // bring the replacement up to the current state at once
       engine.setSelection(selRef.current || null);
       engine.setMotion(motionRef.current.spinning, motionRef.current.rpm);
-      engine.setStates(null, Object.fromEntries(alertsRef.current.map((a) => [a.part, a.tone])));
+      engine.setStates(layerTones(Object.values(itemsRef.current)), Object.fromEntries(alertsRef.current.map((a) => [a.part, a.tone])));
       engine.setOptions({ ...optsRef.current, inset: optsRef.current.overlays ? Math.round(CARD_W * 0.62) : 0 });
       engine.settle();
     }
@@ -124,7 +153,14 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
   useEffect(() => { engineRef.current?.setSelection(selected || null); }, [selected]);
   useEffect(() => { engineRef.current?.setMotion(motion.spinning, motion.rpm); }, [motion.spinning, motion.rpm]);
   const alertKey = alerts.map((a) => `${a.part}:${a.tone}`).join('|');
-  useEffect(() => { engineRef.current?.setStates(null, Object.fromEntries(alerts.map((a) => [a.part, a.tone]))); }, [alertKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tones = layerTones(items);
+  const toneKey = Object.entries(tones).map(([k, v]) => `${k}:${v}`).join('|');
+  useEffect(() => { engineRef.current?.setStates(tones, Object.fromEntries(alerts.map((a) => [a.part, a.tone]))); }, [alertKey, toneKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const on = () => setFull(!!document.fullscreenElement && document.fullscreenElement === wrapRef.current);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
   useEffect(() => { const e = engineRef.current; if (!e) return; e.setOptions({ ...opts, inset: opts.overlays ? Math.round(CARD_W * 0.62) : 0 }); e.requestProjection(); }, [opts]);
   // markers and callouts mounted or re-styled: place them once; a plain telemetry update (new values in the same cards) needs no frame
   useEffect(() => { engineRef.current?.requestProjection(); }, [items.length, selected]);
@@ -140,7 +176,45 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
 
   const set = (k) => setOpts((o) => ({ ...o, [k]: !o[k] }));
   const eng = () => engineRef.current;
+  // Still images. The engine draws the current view at 2x, accumulated over sub-pixel-shifted frames, and returns a PNG; nothing is sent anywhere,
+  // the file is saved locally. 'clean': the model only, transparent background (for presentations). 'annotated': on the page background with the
+  // sensor callouts as shown (name, value, provenance, status), the source and its freshness, the time, and the illustrative-model note.
+  const download = (url, name) => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  const saveSnapshot = (kind = 'clean') => {
+    const en = eng(); if (!en) return;
+    const when = new Date();
+    if (kind === 'clean') { const url = en.snapshot(2, { samples: 8, grid: false }); if (url) download(url, `torqva-twin-${stamp(when)}.png`); return; }
+    const th = readTheme(wrapRef.current);
+    const list = items.filter((i) => i.sensor);
+    const url = en.snapshot(2, { samples: 8, background: th.bg, decorate: (g, { pts, scale, width, height }) => {
+      const s = scale, W = width / s, H = height / s;
+      const inView = pts.filter((p) => p.inView && list.some((i) => i.id === p.id));
+      const cards = layoutCallouts(inView, { w: W, h: H - 40, cardW: 190, cardH: 46 });
+      g.save(); g.scale(s, s); g.textBaseline = 'middle';
+      for (const c of cards) {
+        const it = byId[c.id]; const tone = { ok: th.ok, warn: th.warn, crit: th.crit, sim: th.sim }[it.tone] || th.muted;
+        const ex = c.side === 'left' ? c.x + 190 : c.x;
+        g.strokeStyle = th.muted; g.lineWidth = 1; g.beginPath(); g.moveTo(ex, c.y + 23); g.lineTo(c.ax, c.ay); g.stroke();
+        g.fillStyle = tone; g.beginPath(); g.arc(c.ax, c.ay, 3.5, 0, Math.PI * 2); g.fill();
+        g.fillStyle = th.bg; g.strokeStyle = tone; g.lineWidth = 1.2; g.beginPath(); g.roundRect?.(c.x, c.y, 190, 46, 8); g.fill(); g.stroke();
+        g.fillStyle = th.muted; g.font = '600 11px Arial, sans-serif'; g.fillText(it.short, c.x + 10, c.y + 14);
+        g.fillStyle = th.text; g.font = '650 14px Arial, sans-serif'; g.fillText(it.value, c.x + 10, c.y + 32);
+        const meta = [it.prov && PROV_TEXT[it.prov], it.tag].filter(Boolean).join(' · ');
+        if (meta) { g.fillStyle = th.muted; g.font = '10px Arial, sans-serif'; g.textAlign = 'right'; g.fillText(meta, c.x + 182, c.y + 32); g.textAlign = 'left'; }
+      }
+      g.fillStyle = th.text; g.font = '600 13px Arial, sans-serif';
+      g.fillText(`TORQVA Digital Twin · ${source === 'SIMULATION' ? 'Simulation' : 'Physical rig'} · ${freshness === 'live' ? 'current values' : freshness === 'stale' ? 'STALE values (last received)' : 'no data: geometry only'}`, 14, 18);
+      g.fillStyle = th.muted; g.font = '11px Arial, sans-serif';
+      g.fillText(`${when.toLocaleString()} · Illustrative model, not CAD-accurate: positions and internals are typical, not measured on the rig.`, 14, H - 14);
+      g.restore();
+    } });
+    if (url) download(url, `torqva-twin-annotated-${stamp(when)}.png`);
+  };
   const goPreset = (p) => { setPreset(p); eng()?.view(p); };
+  const restore = () => { setOpts((o) => ({ ...o, isolate: false, explode: false, explodeAmount: 1, cutaway: false })); goPreset('iso'); };
+  const pickSection = (k) => setOpts((o) => ({ ...o, section: k, sectionFlip: false, sectionPos: k === 'axis' ? null : eng()?.sectionDefault?.(k) ?? 0.5 }));
+  const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen?.(); else wrapRef.current?.requestFullscreen?.().catch(() => {}); };
   const onKeyDown = (e) => {
     const en = eng(); if (!en || e.target !== e.currentTarget) return;
     const k = e.key, step = e.shiftKey ? 0.12 : 8;
@@ -151,7 +225,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
       ArrowDown: () => (e.shiftKey ? en.nudge({ pan: [0, -step] }) : en.nudge({ orbit: [0, -step] })),
       '+': () => en.nudge({ zoom: 1.15 }), '=': () => en.nudge({ zoom: 1.15 }), '-': () => en.nudge({ zoom: 1 / 1.15 }),
       0: () => goPreset('iso'), Home: () => goPreset('iso'), f: () => en.fit(), F: () => en.fit(),
-      1: () => goPreset('iso'), 2: () => goPreset('front'), 3: () => goPreset('side'), 4: () => goPreset('top'),
+      1: () => goPreset('iso'), 2: () => goPreset('front'), 3: () => goPreset('side'), 4: () => goPreset('top'), 5: () => goPreset('rear'), 6: () => goPreset('left'),
     };
     if (map[k]) { e.preventDefault(); map[k](); }
   };
@@ -167,17 +241,22 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     : freshness === 'none' ? (source === 'SIMULATION' ? 'No simulation data: the model shows geometry only.' : 'No live device data: the model shows geometry only, not the state of the rig.') : null;
 
   return (
-    <div className="tq-t3" ref={wrapRef} data-testid="twin-model" data-renderer="webgl" data-status={status} data-spinning={motion.spinning ? 'yes' : 'no'} data-selected={selected || ''}
-      data-explode={opts.explode ? 'on' : 'off'} data-cutaway={opts.cutaway ? 'on' : 'off'} data-isolate={opts.isolate ? 'on' : 'off'}>
+    <div className={`tq-t3${full ? ' is-full' : ''}`} ref={wrapRef} data-testid="twin-model" data-renderer="webgl" data-status={status} data-spinning={motion.spinning ? 'yes' : 'no'} data-selected={selected || ''}
+      data-explode={opts.explode ? 'on' : 'off'} data-cutaway={opts.cutaway ? 'on' : 'off'} data-section={opts.cutaway ? opts.section : 'off'} data-isolate={opts.isolate ? 'on' : 'off'} data-layer={opts.layer ? 'on' : 'off'}>
       <div className="tq-t3-toolbar" role="toolbar" aria-label="3D view tools">
         <div className="tq-t3-group" role="group" aria-label="Camera">
           <Tool icon={RotateCcw} label="Reset view" short="Reset" onClick={() => goPreset('iso')} testid="t3-reset" />
           <Tool icon={Maximize} label="Fit assembly to view" short="Fit" onClick={() => eng()?.fit()} testid="t3-fit" />
           <Tool icon={Focus} label="Focus the selected part" short="Focus" disabled={!selected} title={selected ? 'Frame the selected part' : 'Select a part first'} onClick={() => eng()?.focus(selected)} testid="t3-focus" />
+          {canFull && <Tool icon={full ? Minimize2 : Fullscreen} label={full ? 'Leave full screen' : 'Inspect in full screen'} short={full ? 'Exit' : 'Full screen'} on={full} onClick={toggleFull} testid="t3-fullscreen" iconOnly />}
+        </div>
+        <div className="tq-t3-group" role="group" aria-label="Export">
+          <Tool icon={Camera} label="Save a high-resolution image of the model (PNG, transparent background, no annotations)" short="Snapshot" onClick={() => saveSnapshot('clean')} disabled={status !== 'ready'} testid="t3-snapshot" iconOnly />
+          <Tool icon={FileImage} label="Save an annotated engineering image (PNG with the sensor callouts, source, freshness and time)" short="Annotated" onClick={() => saveSnapshot('annotated')} disabled={status !== 'ready'} testid="t3-snapshot-annotated" iconOnly />
         </div>
         <div className="tq-t3-group tq-t3-seg" role="group" aria-label="View presets">
           {Object.entries(PRESETS).map(([k, p]) => (
-            <button key={k} type="button" className={`tq-t3-seg-btn${preset === k ? ' is-on' : ''}`} aria-pressed={preset === k} onClick={() => goPreset(k)} title={`${p.label} view`} data-testid={`t3-view-${k}`}>{k === 'side' ? 'Side' : p.label}</button>
+            <button key={k} type="button" className={`tq-t3-seg-btn${preset === k ? ' is-on' : ''}`} aria-pressed={preset === k} onClick={() => goPreset(k)} title={`${p.label} view`} data-testid={`t3-view-${k}`}>{k === 'side' ? 'Side' : k === 'left' ? 'Left' : p.label}</button>
           ))}
           <button type="button" className={`tq-t3-seg-btn${opts.ortho ? ' is-on' : ''}`} aria-pressed={opts.ortho} onClick={() => set('ortho')} title="Orthographic projection (no perspective) for technical inspection" data-testid="t3-ortho">Ortho</button>
         </div>
@@ -185,19 +264,63 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
           <Tool icon={MapPin} label="Sensor markers" short="Markers" on={opts.markers} onClick={() => set('markers')} testid="t3-markers" />
           <Tool icon={Tag} label="Part labels" short="Labels" on={opts.labels} onClick={() => set('labels')} testid="t3-labels" />
           <Tool icon={Gauge} label="Measurement callouts" short="Readouts" on={opts.overlays} onClick={() => set('overlays')} testid="t3-overlays" />
-          <Tool icon={PenTool} label="Technical edges" short="Edges" on={opts.edges} onClick={() => set('edges')} testid="t3-edges" />
-          <Tool icon={Zap} label="Low-power mode (30 fps cap)" short="Low Power" on={opts.lowPower} onClick={() => set('lowPower')} testid="t3-lowpower" />
+          <Tool icon={PenTool} label="Technical edges" short="Edges" on={opts.edges} onClick={() => set('edges')} testid="t3-edges" iconOnly />
+          <Tool icon={Activity} label="Data layer: colour the sensor parts by the status of their readings" short="Status" on={opts.layer} onClick={() => set('layer')} testid="t3-layer" />
+          <Tool icon={Zap} label="Low-power mode (30 fps cap)" short="Low Power" on={opts.lowPower} onClick={() => setOpts((o) => ({ ...o, lowPower: !o.lowPower, ultra: false }))} testid="t3-lowpower" iconOnly />
+          <Tool icon={Sparkles} label="Ultra quality (supersampled still frames, more occlusion samples)" short="Ultra" on={opts.ultra} onClick={() => setOpts((o) => ({ ...o, ultra: !o.ultra, lowPower: false }))} testid="t3-ultra" iconOnly />
         </div>
         <div className="tq-t3-group" role="group" aria-label="Inspect">
           <Tool icon={Box} label="Isolate the selected part" short="Isolate" on={opts.isolate} disabled={!selected && !opts.isolate} title={selected ? 'Show only the selected part' : 'Select a part first'} onClick={() => set('isolate')} testid="t3-isolate" />
           <Tool icon={Expand} label="Exploded view" short="Explode" on={opts.explode} onClick={() => set('explode')} testid="t3-explode" />
-          <Tool icon={Scissors} label="Section view through the motor axis" short="Section" on={opts.cutaway} onClick={() => set('cutaway')} testid="t3-cutaway" />
+          <Tool icon={Scissors} label="Section view (motor axis, or the whole assembly along X, Y or Z)" short="Section" on={opts.cutaway} onClick={() => set('cutaway')} testid="t3-cutaway" />
+          <Tool icon={Undo2} label="Restore the complete assembly (no isolation, explode or section) and reset the view" short="Restore" disabled={!opts.isolate && !opts.explode && !opts.cutaway} onClick={restore} testid="t3-restore" />
           {alerts.length > 0 && <Tool icon={AlertTriangle} label={`Inspect evidence (${alerts.length} part${alerts.length > 1 ? 's' : ''})`} short={`Evidence ${alerts.length}`} onClick={nextEvidence} testid="t3-evidence" />}
         </div>
       </div>
+      {(opts.explode || opts.cutaway || opts.layer) && (
+        <div className="tq-t3-panel" role="group" aria-label="Inspection settings" data-testid="t3-panel">
+          {opts.layer && (
+            <div className="tq-t3-legend" data-testid="t3-legend" aria-label="Data layer legend">
+              <span className="tq-t3-panel-label">Reading status</span>
+              {LAYER_LEGEND.filter(([k]) => Object.values(tones).includes(k)).map(([k, l]) => <span key={k} className={`tq-t3-legend-item is-${k}`}><i aria-hidden="true" />{l}</span>)}
+              <span className="tq-t3-legend-item is-struct"><i aria-hidden="true" />No sensor of its own (dimmed)</span>
+            </div>
+          )}
+          {opts.explode && (
+            <label className="tq-t3-range">
+              <span>Explode</span>
+              <input type="range" min="0" max="100" step="1" value={Math.round(opts.explodeAmount * 100)} data-testid="t3-explode-amount" aria-label="Explode distance"
+                aria-valuetext={`${Math.round(opts.explodeAmount * 100)} % of the full exploded view`} onChange={(e) => setOpts((o) => ({ ...o, explodeAmount: +e.target.value / 100 }))} />
+              <output className="tq-num">{Math.round(opts.explodeAmount * 100)} %</output>
+            </label>
+          )}
+          {opts.cutaway && (
+            <div className="tq-t3-panel-row">
+              <span className="tq-t3-panel-label">Section</span>
+              <div className="tq-t3-seg tq-t3-seg-sm" role="group" aria-label="Section plane">
+                {Object.entries(SECTION_LABEL).map(([k, l]) => (
+                  <button key={k} type="button" className={`tq-t3-seg-btn${opts.section === k ? ' is-on' : ''}`} aria-pressed={opts.section === k} onClick={() => pickSection(k)} data-testid={`t3-section-${k}`}
+                    title={k === 'axis' ? 'Cut the motor through its shaft axis (the half facing you is removed)' : `Cut the whole assembly with a plane across the ${l} axis`}>{l}</button>
+                ))}
+              </div>
+              {opts.section !== 'axis' && (
+                <>
+                  <label className="tq-t3-range">
+                    <input type="range" min="0" max="100" step="1" value={Math.round((opts.sectionPos ?? 0.5) * 100)} data-testid="t3-section-pos" aria-label="Section plane position"
+                      aria-valuetext={`${Math.round((opts.sectionPos ?? 0.5) * 100)} % along ${SECTION_LABEL[opts.section]}`} onChange={(e) => setOpts((o) => ({ ...o, sectionPos: +e.target.value / 100 }))} />
+                    <output className="tq-num">{Math.round((opts.sectionPos ?? 0.5) * 100)} %</output>
+                  </label>
+                  <button type="button" className={`tq-t3-mini${opts.sectionFlip ? ' is-on' : ''}`} aria-pressed={opts.sectionFlip} onClick={() => set('sectionFlip')} data-testid="t3-section-flip"
+                    title="Keep the other side of the plane">Flip</button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className={`tq-t3-host${freshness !== 'live' ? ' is-dim' : ''}`} ref={hostRef} tabIndex={0} role="group" aria-roledescription="3D viewport"
-        aria-label="Interactive 3D model of the TORQVA rig. Arrow keys orbit, Shift plus arrow keys pan, plus and minus zoom, 1 to 4 choose a view, F fits the assembly."
+        aria-label="Interactive 3D model of the TORQVA rig. Arrow keys orbit, Shift plus arrow keys pan, plus and minus zoom, 1 to 6 choose a view, F fits the assembly."
         aria-describedby="t3-help" onKeyDown={onKeyDown}>
         <svg className="tq-t3-lines" aria-hidden="true">{opts.overlays && sensors.map((i) => <path key={i.id} ref={(el) => { lineRefs.current[i.id] = el; }} className={`tq-tw-tone-${i.tone}${selected === i.id ? ' is-sel' : ''}`} />)}</svg>
         {opts.overlays && sensors.map((i) => (
@@ -218,6 +341,11 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
         ))}
         {hv && <div className="tq-t3-hover" ref={hoverRef} role="presentation"><strong>{hv.name}</strong>{hv.sensor ? <span className="tq-num">{hv.value}</span> : <span>{hv.part}</span>}</div>}
         {banner && <div className={`tq-t3-banner tq-${freshness === 'stale' ? 'warn' : 'off'}`} role="status" data-testid="t3-banner">{banner}</div>}
+        {status === 'starting' && <div className="tq-t3-starting" role="status" data-testid="t3-starting"><span className="tq-t3-spinner" aria-hidden="true" />Preparing the 3D model…</div>}
+        <svg className="tq-t3-axes" viewBox="-32 -32 64 64" aria-hidden="true" data-testid="t3-axes">
+          <circle r="30" />
+          {['x', 'y', 'z'].map((a) => <g key={a} className={`is-${a}`} ref={(el) => { axisRefs.current[a] = el; }}><line x1="0" y1="0" x2="0" y2="0" /><text textAnchor="middle">{a.toUpperCase()}</text></g>)}
+        </svg>
         {hint && <div className="tq-t3-hint" role="status">Hold Ctrl (⌘ on Mac) and scroll, or pinch, to zoom</div>}
         {status === 'lost' && (
           <div className="tq-t3-lost" role="alert">
@@ -228,11 +356,12 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
         <div className="tq-t3-foot">
           <span className="tq-t3-chip"><Layers size={12} aria-hidden="true" />{status === 'ready' ? '3D · WebGL 2' : status === 'lost' ? '3D · context lost' : '3D · starting'}</span>
           <span className="tq-t3-chip">{opts.ortho ? 'Orthographic' : 'Perspective'}</span>
-          {opts.cutaway && <span className="tq-t3-chip tq-t3-chip-cut">Section: motor housing cut through its axis</span>}
-          {opts.explode && <span className="tq-t3-chip">Exploded · wiring hidden</span>}
+          {opts.cutaway && <span className="tq-t3-chip tq-t3-chip-cut">{opts.section === 'axis' ? 'Section: motor housing cut through its axis' : `Section: whole assembly, ${SECTION_LABEL[opts.section]} plane · parts other than the motor are drawn as solid envelopes`}</span>}
+          {opts.explode && <span className="tq-t3-chip">Exploded {Math.round(opts.explodeAmount * 100)} % · wiring hidden</span>}
+          {opts.layer && <span className="tq-t3-chip">Status layer · from the readings shown</span>}
         </div>
       </div>
-      <p id="t3-help" className="tq-t3-help">Drag to orbit · right-drag or Shift-drag to pan · Ctrl + scroll or pinch to zoom · double-click a part to frame it · keyboard: arrows, Shift + arrows, + / −, 1–4, F.</p>
+      <p id="t3-help" className="tq-t3-help">Drag to orbit · right-drag or Shift-drag to pan · Ctrl + scroll or pinch to zoom (towards the pointer) · double-click a part to frame it · keyboard: arrows, Shift + arrows, + / −, 1–6, F.</p>
     </div>
   );
 }

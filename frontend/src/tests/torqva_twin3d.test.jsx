@@ -15,7 +15,9 @@ vi.mock('../shared/twin3d/engine.js', () => {
       if (globalThis.__failEngine) throw new Error('no context');
       this.opts = opts; this.calls = []; engines.push(this);
       const log = (name) => (...a) => this.calls.push([name, ...a]);
-      for (const m of ['setSelection', 'setMotion', 'setStates', 'setOptions', 'setTheme', 'invalidate', 'requestProjection', 'view', 'fit', 'focus', 'nudge', 'settle']) this[m] = log(m);
+      for (const m of ['setSelection', 'setMotion', 'setStates', 'setOptions', 'setTheme', 'invalidate', 'requestProjection', 'view', 'fit', 'focus', 'nudge', 'settle', 'snapshot']) this[m] = log(m);
+      this.sectionDefault = (axis) => ({ x: 0.5, y: 0.4, z: 0.6 }[axis] ?? null);
+      this.snapshot = (...a) => { this.calls.push(['snapshot', ...a]); return null; };   // no image in the test DOM: nothing is downloaded
       this.cameraState = () => ({ snapshot: engines.indexOf(this) });
       this.dispose = () => { this.disposed = true; };
       opts.onStatus?.('ready');
@@ -106,7 +108,7 @@ describe('procedural geometry', () => {
     expect(rig.caps).toHaveLength(cut.length);
     for (const name of SPIN_NODES) expect(rig.nodes[name].children.length).toBeGreaterThan(0);
     expect(rig.meshes.filter((m) => SPIN_NODES.includes(m.userData.node)).every((m) => ['shaft', 'motor'].includes(m.userData.part))).toBe(true);
-    expect(rig.meshes.length).toBeLessThan(90);                                               // merged per node, part and material
+    expect(rig.meshes.length).toBeLessThan(96);                                               // merged per node, part and material (V3: + board-edge core, socket-head detail)
     const spy = vi.spyOn(rig.meshes[0].geometry, 'dispose');
     rig.dispose();
     expect(spy).toHaveBeenCalled();
@@ -252,6 +254,53 @@ describe('3D viewport (engine mocked)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('inspection controls: explode distance, X / Y / Z sections with position and flip, restore; the data layer shows a legend of the statuses present', () => {
+    render(<TwinViewport {...base} selected={null} onSelect={() => {}} />);
+    const e = engines[0];
+    const lastOpts = () => e.calls.filter(([n]) => n === 'setOptions').pop()[1];
+    expect(screen.queryByTestId('t3-panel')).toBeNull();
+    fireEvent.click(screen.getByTestId('t3-explode'));
+    fireEvent.change(screen.getByTestId('t3-explode-amount'), { target: { value: '40' } });
+    expect(lastOpts()).toMatchObject({ explode: true, explodeAmount: 0.4 });
+    fireEvent.click(screen.getByTestId('t3-cutaway'));
+    expect(screen.queryByTestId('t3-section-pos')).toBeNull();                       // the motor-axis section has no position
+    fireEvent.click(screen.getByTestId('t3-section-y'));
+    expect(lastOpts()).toMatchObject({ cutaway: true, section: 'y', sectionPos: 0.4, sectionFlip: false });   // starts through the shaft axis (engine default)
+    fireEvent.change(screen.getByTestId('t3-section-pos'), { target: { value: '70' } });
+    fireEvent.click(screen.getByTestId('t3-section-flip'));
+    expect(lastOpts()).toMatchObject({ section: 'y', sectionPos: 0.7, sectionFlip: true });
+    expect(screen.getByText(/whole assembly, Y plane/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('t3-restore'));
+    expect(lastOpts()).toMatchObject({ explode: false, cutaway: false, isolate: false });
+    expect(e.calls).toContainEqual(['view', 'iso']);
+    expect(screen.getByTestId('t3-restore')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('t3-layer'));
+    expect(lastOpts()).toMatchObject({ layer: true });
+    const legend = screen.getByTestId('t3-legend');
+    expect(legend).toHaveTextContent(/Simulated reading/);                           // simulation items: simulated readings only
+    expect(legend).not.toHaveTextContent(/Live reading \(hardware\)/);
+    const tones = e.calls.filter(([n]) => n === 'setStates').pop()[1];
+    expect(Object.keys(tones).every((id) => items.find((i) => i.id === id)?.sensor)).toBe(true);   // mechanical parts carry no status
+    fireEvent.click(screen.getByTestId('t3-snapshot-annotated'));
+    const snap = e.calls.filter(([n]) => n === 'snapshot').pop();
+    expect(snap[1]).toBe(2); expect(typeof snap[2].decorate).toBe('function'); expect(snap[2].background).toBeTruthy();
+    fireEvent.click(screen.getByTestId('t3-snapshot'));
+    expect(e.calls.filter(([n]) => n === 'snapshot').pop()[2]).not.toHaveProperty('decorate');
+  });
+
+  it('the data layer status comes only from the reading status and provenance', async () => {
+    const { layerStatus } = await import('../shared/twin3d/viewport.jsx');
+    expect(layerStatus({ sensor: false })).toBeUndefined();
+    expect(layerStatus({ sensor: true, status: 'ok', tone: 'ok', prov: 'MEASURED' })).toBe('live');
+    expect(layerStatus({ sensor: true, status: 'ok', tone: 'ok', prov: 'SIMULATED' })).toBe('sim');
+    expect(layerStatus({ sensor: true, status: 'ok', tone: 'ok', prov: 'DERIVED' })).toBe('derived');
+    expect(layerStatus({ sensor: true, status: 'stale', tone: 'warn', prov: null })).toBe('stale');
+    expect(layerStatus({ sensor: true, status: 'invalid', tone: 'crit', prov: null })).toBe('invalid');
+    expect(layerStatus({ sensor: true, status: 'unavailable', tone: 'off', prov: null })).toBe('none');
+    expect(layerStatus({ sensor: true, status: 'ok', tone: 'ok', prov: null })).toBe('none');        // no value shown: never claimed live
+    expect(layerStatus({ sensor: true, status: 'unavailable', tone: 'crit', prov: null })).toBe('none'); // a connection fault is not an invalid reading
+  });
+
   it('a renderer that cannot start reports it so the page can fall back', () => {
     globalThis.__failEngine = true;
     const onFallback = vi.fn();
@@ -286,7 +335,7 @@ describe('twin page without WebGL 2 (jsdom)', () => {
 describe('source guard', () => {
   it('the 3D modules fetch nothing, send nothing and import no mode-specific data module', () => {
     const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'shared');
-    for (const f of ['twinParts.js', 'twin3d/assembly.js', 'twin3d/engine.js', 'twin3d/overlay.js', 'twin3d/support.js', 'twin3d/viewport.jsx']) {
+    for (const f of ['twinParts.js', 'twin3d/assembly.js', 'twin3d/engine.js', 'twin3d/overlay.js', 'twin3d/support.js', 'twin3d/viewport.jsx', 'twin3d/look.js', 'twin3d/quality.js']) {
       const src = fs.readFileSync(path.join(dir, f), 'utf8');
       expect(src, f).not.toMatch(/\bfetch\(|WebSocket|XMLHttpRequest|sendBeacon|EventSource/);
       expect(src, f).not.toMatch(/from ['"][./]*((?:shared\/)?api\.js|.*physical\/|.*simulation\/)/);
