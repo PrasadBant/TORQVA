@@ -69,7 +69,27 @@ export function decimateMinMax(points, maxPoints = 300) {
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 /** A value at a fixed precision, or as given when it is not a number. Large values never carry decimals on an axis. */
-export const fixed = (v, digits, axis = false) => (!isNum(v) ? v : Number(v).toFixed(axis && Math.abs(v) >= 100 ? 0 : digits));
+// A value that rounds to zero is shown as 0, never "-0.00" (a sensor's noise around zero must not print a sign).
+export const fixed = (v, digits, axis = false) => {
+  if (!isNum(v)) return v;
+  const s = Number(v).toFixed(axis && Math.abs(v) >= 100 ? 0 : digits);
+  return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s;
+};
+// Y axis for an auto-scaled trace: ticks on a 1/2/5 step that is never finer than the display precision, so two ticks can never print the same number
+// (a nearly flat trace would otherwise show "0.00 0.00 0.00 …"). Returns {} when there is nothing finite to scale, leaving the chart's own default.
+export const axisScale = (rows, keys, digits) => {
+  let lo = Infinity, hi = -Infinity;
+  for (const r of rows || []) for (const k of keys) { const v = r?.[k]; if (isNum(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } }
+  if (!(lo <= hi)) return {};
+  const unit = 10 ** -digits;
+  const raw = Math.max((hi - lo) / 4, unit);
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const step = Math.max([1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw), unit);
+  const a = Math.floor(lo / step + 1e-9) * step, b = Math.max(Math.ceil(hi / step - 1e-9) * step, a + step);
+  const ticks = [];
+  for (let t = a; t <= b + step / 2; t += step) ticks.push(Number(t.toFixed(digits + 2)));
+  return { domain: [ticks[0], ticks[ticks.length - 1]], ticks };
+};
 /** Tooltip text for one series value: the number at the chart's precision with its unit; a [low, high] pair as an interval. */
 export const tipValue = (v, digits, unit = '') => {
   const u = unit ? ` ${unit}` : '';
@@ -160,6 +180,7 @@ export const TrendLines = React.memo(function TrendLines({ data, lines, height, 
   const displayData = useMemo(() => {
     return Array.isArray(data) && data.length > 300 ? decimateMinMax(data, 300) : data;
   }, [data]);
+  const scale = useMemo(() => (yDomain ? {} : axisScale(displayData, (lines || []).map((l) => l.key), digits)), [displayData, lines, yDomain, digits]);
 
   const handleClick = (e) => {
     if (!e || !e.activePayload || !e.activePayload.length) return;
@@ -186,7 +207,7 @@ export const TrendLines = React.memo(function TrendLines({ data, lines, height, 
         <LineChart data={displayData} onClick={handleClick} margin={{ top: unit ? 22 : 6, right: 10, bottom: 0, left: 0 }}>
           <CartesianGrid {...GRID} />
           <XAxis dataKey="t" minTickGap={28} tickFormatter={(x) => `${Math.round(x)}s`} {...AXIS} />
-          <YAxis domain={yDomain || ['auto', 'auto']} width={54} tickFormatter={(v) => fixed(v, digits, true)} label={unitLabel(unit)} {...AXIS} axisLine={false} />
+          <YAxis {...(yDomain ? {} : scale)} domain={yDomain || scale.domain || ['auto', 'auto']} width={54} tickFormatter={(v) => fixed(v, digits, true)} label={unitLabel(unit)} {...AXIS} axisLine={false} />
           <Tooltip {...TOOLTIP} formatter={(v) => tipValue(v, digits, unit)} labelFormatter={(x) => `t = ${Math.round(x)} s`} />
           <Legend {...LEGEND} />
           {lines.map((l) => (
@@ -236,6 +257,7 @@ export const HistoryChart = React.memo(function HistoryChart({ data, name, heigh
   const displayData = useMemo(() => {
     return Array.isArray(data) && data.length > 400 ? decimateMinMax(data, 400) : data;
   }, [data]);
+  const scale = useMemo(() => axisScale(displayData, ['v'], digits), [displayData, digits]);
 
   const handleClick = (e) => {
     if (!e || !e.activePayload || !e.activePayload.length) return;
@@ -262,7 +284,7 @@ export const HistoryChart = React.memo(function HistoryChart({ data, name, heigh
         <LineChart data={displayData} onClick={handleClick} margin={{ top: unit ? 22 : 6, right: 10, bottom: 0, left: 0 }}>
           <CartesianGrid {...GRID} />
           <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(x) => new Date(x * 1000).toLocaleTimeString()} minTickGap={40} {...AXIS} />
-          <YAxis width={54} domain={['auto', 'auto']} tickFormatter={(v) => fixed(v, digits, true)} label={unitLabel(unit)} {...AXIS} axisLine={false} />
+          <YAxis width={54} {...scale} domain={scale.domain || ['auto', 'auto']} tickFormatter={(v) => fixed(v, digits, true)} label={unitLabel(unit)} {...AXIS} axisLine={false} />
           <Tooltip labelFormatter={(x) => new Date(x * 1000).toLocaleTimeString()} formatter={(v) => tipValue(v, digits, unit)} {...TOOLTIP} />
           <Line dataKey="v" name={name} stroke={color} strokeWidth={2} dot={false} activeDot={{ r: 4.5, strokeWidth: 0, cursor: 'pointer' }} isAnimationActive={false} connectNulls={false} />
         </LineChart>

@@ -319,7 +319,7 @@ export function PhysicalLearningPage({ stream, go, role, d, simView, physicalMod
             >
               <StepTracker label={`Lifecycle of ${detail.id}`} steps={steps} testid="att-lifecycle" />
 
-              <div className="tq-as-cols tq-mt">
+              <div className="tq-as-cols tq-as-cols--stack tq-mt">
                 <section aria-label="Physical telemetry summary">
                   <h4 className="tq-as-h4">
                     Physical Telemetry Summary <ProvBadge kind="MEASURED" />
@@ -342,27 +342,32 @@ export function PhysicalLearningPage({ stream, go, role, d, simView, physicalMod
 
                 <section aria-label="Deterministic eligibility checks">
                   <h4 className="tq-as-h4">10 Deterministic Eligibility Checks</h4>
-                  <table className="tq-table">
-                    <caption className="tq-sr">Eligibility checks</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Check</th>
-                        <th scope="col">Result</th>
-                        <th scope="col">Measurement Detail</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(detail.checks || []).map((c) => (
-                        <tr key={c.name}>
-                          <td><strong>{c.name.replace(/_/g, ' ')}</strong></td>
-                          <td>
-                            {c.passed ? <Pill tone="ok">pass</Pill> : <Pill tone="crit">fail</Pill>}
-                          </td>
-                          <td className="tq-small">{c.detail}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {/* The ten checks are shown as two five-row tables side by side on a wide screen (one tall table left its right half empty). */}
+                  <div className="tq-as-checks2">
+                    {[(detail.checks || []).slice(0, 5), (detail.checks || []).slice(5)].filter((half) => half.length > 0).map((half, hi) => (
+                      <table className="tq-table" key={hi}>
+                        <caption className="tq-sr">Eligibility checks {hi + 1}</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Check</th>
+                            <th scope="col">Result</th>
+                            <th scope="col">Measurement Detail</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {half.map((c) => (
+                            <tr key={c.name}>
+                              <td><strong>{c.name.replace(/_/g, ' ')}</strong></td>
+                              <td>
+                                {c.passed ? <Pill tone="ok">pass</Pill> : <Pill tone="crit">fail</Pill>}
+                              </td>
+                              <td className="tq-small">{c.detail}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ))}
+                  </div>
                 </section>
               </div>
 

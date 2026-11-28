@@ -172,9 +172,9 @@ export function DevicePage({ stream, role, go, simMode = false, embedded = false
               <dl className="tq-kv">{Object.entries(snap.counters).map(([k, v]) => (<React.Fragment key={k}><dt>{title(k)}</dt><dd className="tq-num">{v}</dd></React.Fragment>))}</dl>)}
           </Disclosure>
         </Card>
-      </div>
 
-      <Card title="Sensor status" id="c-devsens" icon={Activity} className="tq-mt" sub="Invalid or stale readings are never shown as numbers">
+        {/* Sensor status shares the grid: on a wide screen it fills the area under Device information / Connection health, beside the tall connection card. */}
+        <Card title="Sensor status" id="c-devsens" icon={Activity} sub="Invalid or stale readings are never shown as numbers">
         {!sensors.length ? <Empty>No device data.</Empty> : (
           <ul className="tq-mon-sensors" aria-label="Sensor availability" data-testid="dev-sensors">
             {sensors.map(([k, v]) => {
@@ -187,7 +187,8 @@ export function DevicePage({ stream, role, go, simMode = false, embedded = false
                 </li>);
             })}
           </ul>)}
-      </Card>
+        </Card>
+      </div>
 
       <Card title="Recent device events" id="c-devev" icon={Radio} className="tq-mt" sub="This session">
         {!events.length ? <Empty>No events yet.</Empty> : (

@@ -6,13 +6,17 @@
 // runs. At most one animation frame is ever queued (schedule()), however many sources ask for one in the same frame. The loop stops when idle, when
 // the canvas is off screen and when the page is hidden. dispose() frees every GPU resource it created.
 import {
-  ACESFilmicToneMapping, Box3, Color, DirectionalLight, EdgesGeometry, GridHelper, HemisphereLight, LineBasicMaterial, LineSegments, Mesh,
-  MOUSE, OrthographicCamera, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Raycaster, Scene, ShadowMaterial,
-  Spherical, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, setConsoleFunction,
+  Box3, Color, DirectionalLight, EdgesGeometry, GridHelper, HalfFloatType, HemisphereLight, LineBasicMaterial, LineSegments, Mesh,
+  MOUSE, NeutralToneMapping, OrthographicCamera, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PMREMGenerator, Quaternion, Raycaster, Scene, ShadowMaterial,
+  Spherical, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget, setConsoleFunction,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildRig } from './assembly.js';
+import { canvas2d, studioEnvironment } from './look.js';
 import { QualityGovernor } from './quality.js';
 import { AXIS, COMPONENT, EXPLODE, advanceAngle } from '../twinParts.js';
 
@@ -23,6 +27,8 @@ export const PRESETS = {
   iso: { az: 138, polar: 57, label: 'Isometric' },
   front: { az: 180, polar: 90, label: 'Front' },
   side: { az: 90, polar: 90, label: 'Side (shaft end)' },
+  rear: { az: 0, polar: 90, label: 'Rear' },
+  left: { az: 270, polar: 90, label: 'Left (rear bell end)' },
   top: { az: 180, polar: 0.05, label: 'Top' },
 };
 const LIMITS = { minDistance: 60, maxDistance: 1500, minZoom: 0.35, maxZoom: 8 };
@@ -30,6 +36,18 @@ const PAN_BOX = new Box3(new Vector3(-190, -20, -140), new Vector3(150, 140, 130
 const ORTHO_H = 160;                                                                   // half-height of the orthographic frustum at zoom 1
 const ZERO3 = [0, 0, 0];
 const COMPONENT_INDEX = Object.fromEntries(Object.keys(COMPONENT).map((id, i) => [id, i]));
+const clamp01 = (v) => Math.min(1, Math.max(0, +v || 0));
+const planeOff = (pl) => { pl.normal.set(0, -1, 0); pl.constant = 1e6; };        // a clipping plane that removes nothing
+/** Section planes of the whole assembly: which side is kept and where the camera looks from (towards the removed side, onto the cut face). */
+const SECTION_AXES = {
+  x: { n: [-1, 0, 0], view: [125, 62], flipView: [235, 62] },      // keep x <= p: the shaft / disc end is removed
+  y: { n: [0, -1, 0], view: [150, 32], flipView: [170, 82] },      // keep y <= p: everything above the plane is removed
+  z: { n: [0, 0, 1], view: [160, 64], flipView: [20, 64] },        // keep z >= p: the electronics (front) side is removed
+};
+/** Sub-pixel offsets (in pixels) for accumulated still images: a rotated-grid pattern, so edges and the occlusion noise are averaged. */
+const JITTER = [[0.125, 0.375], [-0.375, 0.125], [0.375, -0.125], [-0.125, -0.375], [0.3125, 0.3125], [-0.3125, -0.3125], [0.0625, -0.4375], [-0.4375, 0.0625]];
+/** Data layer: which theme colour marks each reading status, and how strongly. 'none' (no reading) dims the part instead of tinting it. */
+const LAYER = { live: ['ok', 0.2], sim: ['sim', 0.2], derived: ['derived', 0.18], stale: ['warn', 0.2], invalid: ['crit', 0.24] };
 
 // Three.js logs the compiler notes some drivers (ANGLE on Direct3D) attach to programs that linked successfully. Only that informational message is
 // dropped; everything else, including real shader errors, goes to the console unchanged.
@@ -55,10 +73,11 @@ function returnRenderer(lease, broken) {
   lease.busy = false;
   lease.canvas.remove();
   lease.canvas.style.cursor = '';
-  if (lease === shared && !broken) return;                          // kept for the next mount
+  if (lease === shared && !broken) return;                          // kept for the next mount, with its reflection map
   if (lease === shared) shared = null;
   try {
-    if (!broken) lease.renderer.dispose();                           // a context that was lost owns no live GPU objects: deleting them would only raise WebGL errors
+    if (!broken) { lease.env?.dispose?.(); lease.renderer.dispose(); }   // a context that was lost owns no live GPU objects: deleting them would only raise WebGL errors
+    lease.env = null;
     lease.renderer.forceContextLoss();
   } catch { /* already lost */ }
 }
@@ -73,6 +92,8 @@ export class TwinEngine {
    * cb: { onPick(id, {double}), onHover(id, x, y), onProject(points), onStatus('ready' | 'lost' | 'restored'), onCamera(info) }
    */
   constructor({ host, restore = null, ...cb }) {
+    // start-up timing marks (performance.now(), ms), exposed as data attributes so the start-up cost can be measured in the browser
+    this.timing = { tStart: performance.now() };
     this.lease = borrowRenderer();                                   // throws when WebGL 2 cannot start: the page falls back to the 2D drawing
     const canvas = this.lease.canvas;
     host.prepend(canvas);
@@ -84,38 +105,52 @@ export class TwinEngine {
     this.quality = new QualityGovernor(Math.min(window.devicePixelRatio || 1, 2));
     r.setPixelRatio(this.quality.ratio);
     r.outputColorSpace = SRGBColorSpace;
-    r.toneMapping = ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+    r.toneMapping = NeutralToneMapping; r.toneMappingExposure = 1.05;      // Khronos PBR Neutral: true-to-material colours (status tints stay recognisable)
     r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap; r.shadowMap.autoUpdate = false;
     r.localClippingEnabled = true;
     r.setClearColor(0x000000, 0);
 
-    this.scene = new Scene();
-    this.pmrem = new PMREMGenerator(r);
-    this.envScene = new RoomEnvironment();
-    this.env = this.pmrem.fromScene(this.envScene, 0.04).texture;
-    this.scene.environment = this.env;
-    this.scene.environmentIntensity = 0.85;
+    // Production builds do not read back every program's compile status: each read is a synchronous wait on the GPU process, which is what held the
+    // page still while the shaders compiled. Development builds keep three's shader diagnostics.
+    if (r.debug) r.debug.checkShaderErrors = !!import.meta.env?.DEV;
 
-    const hemi = new HemisphereLight(0xdfe7f2, 0x2a2f36, 0.35);
-    const key = new DirectionalLight(0xffffff, 2.3);
+    this.scene = new Scene();
+    this.scene.environmentIntensity = 0.95;
+    // Studio reflections (soft boxes and strip lights): metal reads as machined metal, not grey plastic. Made in compileAhead() (in the background
+    // when the browser can compile shaders in parallel) and kept with the shared renderer, so a revisit of the twin does not make it again.
+
+    const hemi = new HemisphereLight(0xe6edf7, 0x23272e, 0.28);
+    const key = new DirectionalLight(0xfff8f0, 2.6);                    // warm key from above-front-left
     key.position.set(-150, 340, -270); key.target.position.copy(TARGET);
     key.castShadow = true;
     Object.assign(key.shadow.camera, { left: -230, right: 230, top: 200, bottom: -200, near: 50, far: 900 });
-    key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.6; key.shadow.radius = 4;
-    const rim = new DirectionalLight(0xcfdcff, 0.75); rim.position.set(240, 170, 330);
-    this.scene.add(hemi, key, key.target, rim);
-    this.lights = [hemi, key, rim];
+    // 4096 px: measured A/B on Intel UHD, 2048 px saved no start-up time (the cost is elsewhere), so the crisper map stays
+    key.shadow.mapSize.set(4096, 4096); key.shadow.bias = -0.0003; key.shadow.normalBias = 0.45; key.shadow.radius = 6;   // drawn only when something moved
+    const rim = new DirectionalLight(0xd6e2ff, 1.1); rim.position.set(240, 170, 330);                                   // cool rim separating the parts from the floor
+    const fill = new DirectionalLight(0xe8eeff, 0.45); fill.position.set(320, 90, -160);                               // lifts the shadow side of the electronics
+    this.scene.add(hemi, key, key.target, rim, fill);
+    this.lights = [hemi, key, rim, fill];
 
-    this.clip = new Plane(new Vector3(0, -1, 0), 1e6);           // effectively off until the cutaway is enabled
-    this.rig = buildRig({ clippingPlane: this.clip });
+    // Clipping: every part carries the same two planes, so a part with and without a section shares one shader program. The motor section (through
+    // the shaft axis) cuts only the motor's solids, the X / Y / Z section cuts the whole assembly; parts the motor section must not cut carry a
+    // plane that never moves in its place. All three remove nothing until a section is switched on.
+    this.clip = new Plane(new Vector3(0, -1, 0), 1e6);
+    this.clipSection = new Plane(new Vector3(0, -1, 0), 1e6);
+    this.clipNone = new Plane(new Vector3(0, -1, 0), 1e6);
+    this.rig = buildRig({ clipping: { motor: this.clip, section: this.clipSection, none: this.clipNone } });
+    Object.assign(this.timing, this.rig.marks);
+    this.timing.tRig = performance.now();
     this.scene.add(this.rig.root);
     this.byPart = {};
     for (const m of this.rig.meshes) (this.byPart[m.userData.part] ||= []).push(m);
+    this.bounds = new Box3();                                          // the assembled rig (without the USB lead), for the section positions
+    for (const m of this.rig.meshes) if (m.userData.mat !== 'usb') this.bounds.expandByObject(m);
 
     this.shadowPlane = new Mesh(new PlaneGeometry(1400, 1400), new ShadowMaterial({ opacity: 0.22 }));
     this.shadowPlane.rotation.x = -Math.PI / 2; this.shadowPlane.position.y = -16.05; this.shadowPlane.receiveShadow = true;
     this.gridMinor = new GridHelper(900, 90); this.gridMajor = new GridHelper(900, 18);
-    for (const [g, o] of [[this.gridMinor, 0.18], [this.gridMajor, 0.34]]) { g.position.y = -16; g.material.transparent = true; g.material.opacity = o; g.material.depthWrite = false; }
+    // single-colour grid lines (setTheme sets the colour); decided here, before the programs are compiled ahead, so no recompile follows
+    for (const [g, o] of [[this.gridMinor, 0.18], [this.gridMajor, 0.34]]) { g.position.y = -16; g.material.transparent = true; g.material.opacity = o; g.material.depthWrite = false; g.material.vertexColors = false; }
     this.scene.add(this.shadowPlane, this.gridMinor, this.gridMajor);
 
     this.persp = new PerspectiveCamera(32, 1, 2, 8000);
@@ -123,28 +158,186 @@ export class TwinEngine {
     this.camera = this.persp;
     this.controls = new OrbitControls(this.persp, canvas);
     this.doc = canvas.getRootNode();                                   // where OrbitControls registered its key listeners (the document)
+    // zoomToCursor: the point under the pointer stays put while zooming (inspection zooms into what is being looked at, as in CAD viewers)
     Object.assign(this.controls, { enableDamping: true, dampingFactor: this.reduced ? 0.35 : 0.12, rotateSpeed: 0.8, panSpeed: 0.9, zoomSpeed: 0.9, screenSpacePanning: true,
-      maxPolarAngle: Math.PI / 2, ...LIMITS });
+      zoomToCursor: true, maxPolarAngle: Math.PI / 2, ...LIMITS });
     this.controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
     this.controls.addEventListener('change', () => { this.clampTarget(); this.invalidate(); });
     this.controls.addEventListener('start', () => { this.tween = null; this.userMoved = true; this.moveSeq = (this.moveSeq || 0) + 1; });
 
-    this.state = { selected: null, hover: null, tones: {}, alerts: {}, spinning: false, rpm: null, explode: 0, explodeTarget: 0,
-      isolate: false, cutaway: false, edges: false, ortho: false, theme: null };
+    this.state = { selected: null, hover: null, tones: {}, alerts: {}, spinning: false, rpm: null, explode: 0, explodeTarget: 0, exploded: false, explodeAmount: 1,
+      isolate: false, cutaway: false, section: 'axis', sectionPos: null, sectionFlip: false, layer: false, edges: false, ortho: false, theme: null };
     this.angle = 0; this.frames = 0; this.raf = 0; this.dirty = true; this.visible = true; this.lost = false;
     this.tick = (t) => { this.raf = 0; this.frame(t); };
     this.projKey = new Float64Array(22); this.reproject = true; this.lastReport = 0; this.rect = null;
     this.pts = Object.keys(COMPONENT).map((id) => ({ id, x: 0, y: 0, inView: false, back: false }));
     this.ray = new Raycaster(); this.ndc = new Vector2(); this.pointer = null; this.down = null;
     this.edgeCache = new Map();
-    this._v = new Vector3(); this._n = new Vector3(); this._c = new Vector3(); this._c2 = new Vector3();
+    this._v = new Vector3(); this._n = new Vector3(); this._c = new Vector3(); this._c2 = new Vector3(); this._q = new Quaternion();
+    this.axes = [{ id: 'x', dir: [1, 0, 0] }, { id: 'y', dir: [0, 1, 0] }, { id: 'z', dir: [0, 0, 1] }].map((a) => ({ ...a, x: 0, y: 0, z: 0 }));
 
+    this.post = this.makePost();
     this.bind();
     this.resize();
     this.view('iso', { instant: true });
     if (restore) this.restoreCamera(restore);
     r.shadowMap.needsUpdate = true;
-    this.cb.onStatus?.('ready');
+    this.compileAhead();
+  }
+
+  /**
+   * Compile every shader program before the first frame, without blocking the page: with KHR_parallel_shader_compile the driver compiles them on its
+   * own threads (in parallel) while the page stays responsive; the first frame is drawn when they are ready, complete with ambient occlusion. Without
+   * the extension (or with a stand-in renderer) the first frame compiles them as before.
+   */
+  async compileAhead() {
+    const r = this.renderer;
+    const ready = () => { this.timing.tCompiled = performance.now(); this.compiling = false; this.cb.onStatus?.('ready'); this.invalidate(); };
+    if (typeof r.compileAsync !== 'function' || !r.extensions?.has?.('KHR_parallel_shader_compile')) { this.makeEnvironment(); this.aoWarm = false; ready(); return; }
+    this.compiling = true;
+    // compiled while a render target is bound: the frames (and the reflection map) are drawn into one (no tone mapping, linear output; OutputPass
+    // finishes the image), so these are the same programs the frames use
+    const rt = this.post?.target || new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+    const start = (scene, camera) => { r.setRenderTarget(rt); try { return r.compileAsync(scene, camera); } finally { r.setRenderTarget(null); } };
+    try {
+      // The reflection map is made directly: measured on Intel UHD, compiling its shaders ahead (warmEnvironment) only added ~450 ms of waiting,
+      // because its cost is the GPU filtering work, not the compile. It is made once per renderer and re-used on every later visit.
+      this.makeEnvironment();
+      const jobs = [start(this.scene, this.camera)];                     // the scene's materials need the reflection map to exist (it is part of their programs)
+      if (this.post) {
+        const { ao } = this.post, quad = new PlaneGeometry(2, 2);
+        const warm = new Scene();
+        for (const m of [ao.gtaoMaterial, ao.pdMaterial, ao.blendMaterial, ao.normalMaterial]) if (m) warm.add(new Mesh(quad, m));
+        jobs.push(start(warm, this.persp).finally(() => quad.dispose()));
+      }
+      this.aoWarm = !!this.post;
+      // never wait forever: a driver that does not report completion (or a context lost mid-compile) falls back to compiling on the first frame
+      await Promise.race([Promise.all(jobs), new Promise((r) => { setTimeout(r, 8000); })]);
+    } catch { if (!this.env && !this.disposed) this.makeEnvironment(); /* compiling ahead is only an optimisation */ }
+    if (rt !== this.post?.target) rt.dispose();
+    if (!this.disposed) ready();
+  }
+  /** The studio reflection map: made once per renderer (it does not depend on the scene) and kept with it; disposed with the renderer. */
+  makeEnvironment() {
+    if (!this.lease.env) {
+      const p = this.pmrem ||= new PMREMGenerator(this.renderer);
+      this.envScene ||= studioEnvironment();
+      this.lease.env = p.fromScene(this.envScene, 0.02);
+    }
+    if (this.envScene) { this.envScene.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); this.envScene = null; }
+    if (this.pmrem) { this.pmrem.dispose(); this.pmrem = null; }       // its blur / GGX materials and ping-pong target are only needed to make the map
+    this.envTarget = this.lease.env;
+    this.env = this.envTarget.texture;
+    this.scene.environment = this.env;
+    this.timing.tEnv = performance.now();
+  }
+
+  /**
+   * Ambient occlusion (GTAO) for still frames: contact shading where parts meet (boards on stand-offs, the can in its cradle, wires on the base),
+   * which is what makes an assembly read as solid objects. Only on a real WebGL 2 renderer; a stand-in renderer (tests) or any failure draws
+   * directly as before. While the view moves or the shaft turns frames are drawn directly (see render()), and the still frame that follows gets it.
+   */
+  makePost() {
+    const r = this.renderer;
+    if (!r.capabilities?.isWebGL2) return null;
+    try {
+      const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
+      const composer = new EffectComposer(r, target);
+      const render = new RenderPass(this.scene, this.persp);
+      const ao = new GTAOPass(this.scene, this.persp, 1, 1);
+      ao.updateGtaoMaterial({ radius: 26, distanceExponent: 1.3, thickness: 18, scale: 2.2, samples: 16, distanceFallOff: 1 });
+      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+      ao.blendIntensity = 1;
+      const out = new OutputPass();
+      composer.addPass(render); composer.addPass(ao); composer.addPass(out);
+      return { composer, target, render, ao, out };
+    } catch { return null; }
+  }
+  /**
+   * Quality profile. 'low' = Low Power (30 fps cap, no occlusion); 'balanced' (default) = device pixel ratio up to 2, occlusion on still frames;
+   * 'ultra' = supersampled still frames (up to 1.5x the device ratio, at most 3) and more occlusion samples. Only resolution and sampling change.
+   */
+  setQuality(profile) {
+    if (profile === this.profile) return;
+    this.profile = profile;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const max = profile === 'ultra' ? Math.min(3, dpr * 1.5) : dpr;
+    this.quality = new QualityGovernor(max);
+    this.post?.ao.updateGtaoMaterial({ samples: profile === 'ultra' ? 24 : 16 });
+    if (this.w) this.setPixelRatio(this.quality.ratio);
+    this.invalidate();
+  }
+  /**
+   * Presentation still of the current view, as a PNG data URL. Drawn at `scale` x the current resolution (the long edge at most 4096 px) and
+   * accumulated over `samples` sub-pixel-shifted frames (anti-aliasing and occlusion noise averaged, like a progressive renderer's still). `background`
+   * (a CSS colour) fills behind the model, otherwise it is transparent; `decorate(ctx, { pts, scale, width, height })` draws annotations on top,
+   * from the anchors projected for this exact view. Nothing leaves the page. The live view returns to its normal resolution straight after.
+   */
+  snapshot(scale = 2, { samples = 8, background = null, decorate = null, grid = true } = {}) {
+    const prev = this.renderer.getPixelRatio();
+    const grids = [this.gridMinor, this.gridMajor], shown = grids.map((g) => g.visible);
+    if (!grid) for (const g of grids) g.visible = false;              // product-style still: the floor shadow stays, the grid goes
+    const ratio = Math.max(prev, Math.min(prev * scale, 4096 / Math.max(this.w || 1, this.h || 1), 4));
+    this.setPixelRatio(ratio);
+    this.updateClip();
+    const W = this.canvas.width, H = this.canvas.height;
+    const out = canvas2d(W, H);
+    const n = out ? Math.max(1, Math.min(samples, JITTER.length)) : 1;
+    const cam = this.camera;
+    for (let i = 0; i < n; i++) {
+      if (n > 1) cam.setViewOffset(W, H, JITTER[i][0], JITTER[i][1], W, H);
+      this.render(this.aoAllowed());
+      if (out) { out.g.globalAlpha = 1 / (i + 1); out.g.drawImage(this.canvas, 0, 0); }   // running mean, read in the same task as the draw
+    }
+    if (n > 1) { cam.clearViewOffset(); if (cam === this.persp) { cam.aspect = (this.w || 1) / (this.h || 1); cam.updateProjectionMatrix(); } }   // setViewOffset rewrote the aspect
+    let url = null;
+    if (out) {
+      out.g.globalAlpha = 1;
+      if (decorate) { this.reproject = true; this.project(); decorate(out.g, { pts: this.pts, scale: ratio, width: W, height: H }); }
+      if (background) { out.g.globalCompositeOperation = 'destination-over'; out.g.fillStyle = background; out.g.fillRect(0, 0, W, H); out.g.globalCompositeOperation = 'source-over'; }
+      url = out.c.toDataURL('image/png');
+    }                                                                  // without a 2D canvas (test DOM) the frame is drawn but no image is made
+    grids.forEach((g, i) => { g.visible = shown[i]; });
+    this.setPixelRatio(prev);
+    this.reproject = true;
+    this.invalidate();
+    return url;
+  }
+  aoAllowed() { return !!this.post && !this.lowPower && !this.state.cutaway && this.camera === this.persp; }
+  /**
+   * Render the scene once: a still frame with occlusion through the composer, every other frame (moving, Low Power, sections, ortho) straight to the
+   * canvas. Measured on Intel UHD at device pixel ratio 1.5: sending the moving frames through the composer's half-float multisampled target too
+   * cost ~40 % of the frame rate (shaft turning: 57–71 fps against 112–115 fps drawn directly).
+   */
+  render(ao) {
+    const info = this.renderer.info;
+    if (info && 'autoReset' in info) { info.autoReset = false; info.reset?.(); }   // statistics of the whole frame (scene + every pass), not just the last pass
+    if (this.post && ao) { this.post.render.camera = this.camera; this.post.composer.render(); }
+    else this.renderer.render(this.scene, this.camera);
+  }
+  /**
+   * The programs for frames drawn straight to the canvas (tone mapping in the material shaders) differ from the composer's. They are compiled in the
+   * background once the first (occlusion) frame is up, so the first orbit does not stall on them.
+   */
+  compileDirect() {
+    const r = this.renderer;
+    if (this.disposed || this.lost || this.directWarm || !this.post || typeof r.compileAsync !== 'function' || !r.extensions?.has?.('KHR_parallel_shader_compile')) return;
+    this.directWarm = true;
+    try { r.setRenderTarget(null); r.compileAsync(this.scene, this.camera).catch(() => {}); } catch { /* only an optimisation */ }
+  }
+  /** Draw one frame: with ambient occlusion when the view is still, without while it moves. */
+  draw(moving) {
+    // without programs compiled ahead the very first frame skips the occlusion, so the model appears before those shaders are compiled
+    const ao = !moving && (this.frames > 0 || this.aoWarm) && this.aoAllowed();
+    this.render(ao);
+    this.drewAO = ao;
+    if (!this.timing.tFirst) { this.timing.tFirst = performance.now(); setTimeout(() => this.compileDirect(), 0); }   // after the first frame is on screen
+    if (ao && !this.timing.tAo) this.timing.tAo = performance.now();
+    if (this.canvas.dataset) this.canvas.dataset.ao = this.post ? (ao ? 'on' : 'off') : 'unavailable';   // inspectable: was the last frame drawn with ambient occlusion
+  }
+  setPixelRatio(ratio) {
+    this.renderer.setPixelRatio(ratio); this.renderer.setSize(this.w, this.h, false);
+    if (this.post) { this.post.composer.setPixelRatio(ratio); this.post.composer.setSize(this.w, this.h); }
   }
 
   /** Camera, projection and framing state, so a replacement engine can continue where this one stopped. */
@@ -209,6 +402,7 @@ export class TwinEngine {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    clearTimeout(this.pendingTimer);
     if (this.idleId && typeof cancelIdleCallback === 'function') cancelIdleCallback(this.idleId);
     const c = this.canvas;
     c.removeEventListener('webglcontextlost', this.onLost); c.removeEventListener('webglcontextrestored', this.onRestored);
@@ -229,9 +423,12 @@ export class TwinEngine {
     for (const l of this.edgeCache.values()) { l.geometry.dispose(); l.material.dispose(); }
     this.shadowPlane.geometry.dispose(); this.shadowPlane.material.dispose();
     for (const g of [this.gridMinor, this.gridMajor]) g.dispose();
-    this.env.dispose(); this.pmrem.dispose();
-    this.envScene.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
-    for (const l of this.lights) l.shadow?.map?.dispose();
+    if (this.post) { const p = this.post; p.ao.dispose(); p.out.dispose(); p.composer.dispose(); p.target.dispose(); }
+    // the reflection map belongs to the renderer lease (kept for the next mount, disposed with the renderer: see returnRenderer); only the
+    // generator and the studio scene, if still held (disposed while compiling), are this engine's
+    this.pmrem?.dispose();
+    this.envScene?.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+    for (const l of this.lights) { if (l.shadow?.dispose) l.shadow.dispose(); else l.shadow?.map?.dispose(); }
     this.renderer.renderLists.dispose();
     this.renderer.info.reset();
     returnRenderer(this.lease, false);                                // the renderer is kept for the next mount; everything this engine made is freed
@@ -242,6 +439,7 @@ export class TwinEngine {
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h; this.rect = null; this.reproject = true;
     this.renderer.setSize(w, h, false);
+    if (this.post) { this.post.composer.setPixelRatio(this.renderer.getPixelRatio()); this.post.composer.setSize(w, h); }
     this.persp.aspect = w / h; this.persp.updateProjectionMatrix();
     const a = w / h;
     Object.assign(this.ortho, { left: -ORTHO_H * a, right: ORTHO_H * a, top: ORTHO_H, bottom: -ORTHO_H }); this.ortho.updateProjectionMatrix();
@@ -275,32 +473,79 @@ export class TwinEngine {
   }
   setTheme(theme) {
     this.state.theme = theme;
-    this.colors = Object.fromEntries(['accent', 'crit', 'stop', 'warn', 'info', 'sim'].map((k) => [k, new Color(theme[k] || theme.crit)]));
+    this.colors = Object.fromEntries(['accent', 'crit', 'stop', 'warn', 'info', 'sim', 'ok', 'derived'].map((k) => [k, new Color(theme[k] || theme.accent || theme.crit)]));
     const minor = new Color(theme.grid), major = new Color(theme.gridMajor);
     this.gridMinor.material.color.copy(minor); this.gridMajor.material.color.copy(major);
-    this.gridMinor.material.vertexColors = false; this.gridMajor.material.vertexColors = false;
-    this.gridMinor.material.needsUpdate = true; this.gridMajor.material.needsUpdate = true;
     this.shadowPlane.material.opacity = theme.dark ? 0.42 : 0.2;
     for (const l of this.edgeCache.values()) l.material.color.set(l.userData.sel ? theme.accent : theme.edge);
     this.applyHighlight(); this.invalidate();
   }
-  setOptions({ explode, isolate, cutaway, edges, ortho, inset, lowPower }) {
+  /**
+   * View options. explode / explodeAmount: the exploded view at a fraction (0..1) of the documented explode offsets (never beyond them);
+   * cutaway + section ('axis' = the motor cut through its shaft axis, or 'x' | 'y' | 'z' = the whole assembly cut by an axis-aligned plane at
+   * sectionPos, 0..1 of the assembly's extent, sectionFlip keeps the other side); layer: tint the sensor parts by the status of their readings
+   * (from setStates); lowPower / ultra: quality profile; inset: room kept free for the callout columns.
+   */
+  setOptions({ explode, explodeAmount, isolate, cutaway, section, sectionPos, sectionFlip, layer, edges, ortho, inset, lowPower, ultra }) {
     const s = this.state;
     if (lowPower !== undefined && lowPower !== s.lowPower) { s.lowPower = !!lowPower; this.lowPower = !!lowPower; this.invalidate(); }
+    if (lowPower !== undefined || ultra !== undefined) this.setQuality(s.lowPower ? 'low' : ultra ? 'ultra' : 'balanced');
     if (inset !== undefined && inset !== this.inset) { this.inset = inset; if (!this.userMoved) this.view(this.preset || 'iso', { instant: this.frames === 0 }); }
-    if (explode !== undefined && (explode ? 1 : 0) !== s.explodeTarget) { s.explodeTarget = explode ? 1 : 0; this.explodeSeq = this.moveSeq; if (this.reduced) this.applyExplode(s.explodeTarget); }
+    const toggled = explode !== undefined && !!explode !== s.exploded;
+    if (toggled) s.exploded = !!explode;
+    if (explodeAmount !== undefined) s.explodeAmount = clamp01(explodeAmount);
+    const target = s.exploded ? s.explodeAmount : 0;
+    if (target !== s.explodeTarget) {
+      s.explodeTarget = target;
+      this.explodeSeq = toggled ? this.moveSeq : -1;                 // switching the view refits the camera when the parts arrive; dragging the amount does not
+      if (this.reduced) this.applyExplode(target);
+    }
     if (isolate !== undefined && isolate !== s.isolate) { s.isolate = isolate; this.applyIsolation(true); }
+    const kind = section !== undefined && ['axis', 'x', 'y', 'z'].includes(section) ? section : s.section;
+    const aimed = kind !== s.section || (sectionFlip !== undefined && !!sectionFlip !== s.sectionFlip);
+    if (kind !== s.section) { s.section = kind; if (sectionPos === undefined) s.sectionPos = null; }
+    if (sectionPos !== undefined) s.sectionPos = sectionPos === null ? null : clamp01(sectionPos);
+    if (sectionFlip !== undefined) s.sectionFlip = !!sectionFlip;
     if (cutaway !== undefined && cutaway !== s.cutaway) {
       s.cutaway = cutaway;
-      for (const c of this.rig.caps) c.visible = cutaway && (!s.isolate || !s.selected || c.userData.part === s.selected);
-      // the section is about the motor: look at it from the front quarter, where the bracket does not hide the cut
-      if (cutaway) { if (!s.isolate) { const az = 208, polar = 66; this.goTo({ az, polar, ...this.frameBox(this.fitBox('motor'), az, polar) }); } }
-      else this.clip.set(new Vector3(0, -1, 0), 1e6);
-    }
+      if (cutaway) this.aimSection(); else { planeOff(this.clip); planeOff(this.clipSection); }
+    } else if (s.cutaway && aimed) this.aimSection();
+    this.applyCaps();
+    if (layer !== undefined && !!layer !== s.layer) { s.layer = !!layer; this.applyHighlight(); }
     if (edges !== undefined && edges !== s.edges) { s.edges = edges; this.applyEdges(); }
     if (ortho !== undefined && ortho !== s.ortho) { s.ortho = ortho; this.switchCamera(ortho); }
     this.invalidate();
   }
+
+  /** Section plane position (0..1 of the assembly's extent along its axis); by default through the shaft axis (y, z) or the middle (x). */
+  sectionFraction(axis = this.state.section) { return this.state.sectionPos != null ? this.state.sectionPos : this.sectionDefault(axis); }
+  sectionDefault(axis) {
+    if (!['x', 'y', 'z'].includes(axis)) return null;
+    const b = this.bounds, lo = b.min[axis], hi = b.max[axis];
+    const at = axis === 'y' ? AXIS.y : axis === 'z' ? AXIS.z : (lo + hi) / 2;
+    return hi > lo ? clamp01((at - lo) / (hi - lo)) : 0.5;
+  }
+  /** Turn the camera towards the cut face of the current section. */
+  aimSection() {
+    const s = this.state;
+    if (s.isolate && s.selected) return;
+    if (s.section === 'axis') {                                      // the motor section: from the front quarter, where the bracket does not hide the cut
+      const az = 208, polar = 66; this.goTo({ az, polar, ...this.frameBox(this.fitBox('motor'), az, polar) }); return;
+    }
+    const ax = s.section, [az, polar] = SECTION_AXES[ax][s.sectionFlip ? 'flipView' : 'view'];
+    // frame what is left: the assembly's box cut at the plane, on the kept side
+    const box = this.fitBox(null), p = this.sectionAt(ax), keepLow = (SECTION_AXES[ax].n['xyz'.indexOf(ax)] < 0) !== s.sectionFlip;
+    if (keepLow) box.max[ax] = Math.max(box.min[ax] + 20, Math.min(box.max[ax], p + 4)); else box.min[ax] = Math.min(box.max[ax] - 20, Math.max(box.min[ax], p - 4));
+    this.goTo({ az, polar, ...this.frameBox(box, az, polar) });
+  }
+  /** Section faces: the back faces of the cut solids, shown for the parts the current section cuts (and only the isolated part when isolating). */
+  applyCaps() {
+    const s = this.state;
+    const show = (part) => !s.isolate || !s.selected || part === s.selected;
+    for (const c of this.rig.caps) c.visible = s.cutaway && (s.section !== 'axis' || c.userData.cut) && show(c.userData.part);   // caps cast no shadow: the shadow map stays
+  }
+  /** What the section currently is, for the page (no dimensions: the model is illustrative). */
+  sectionInfo() { const s = this.state; return { on: s.cutaway, kind: s.section, pos: s.section === 'axis' ? null : this.sectionFraction(), flip: s.sectionFlip }; }
 
   // ---------------------------------------------------------------- camera
 
@@ -422,6 +667,7 @@ export class TwinEngine {
   /** Keyboard camera moves: orbit by degrees, pan by a fraction of the view, zoom by a factor. */
   nudge({ orbit, pan, zoom }) {
     this.tween = null;
+    this.nudgedAt = performance.now();                                 // keyboard steps count as camera motion for a moment (see frame())
     const ctl = this.controls, cam = this.camera;
     const off = this._v.copy(cam.position).sub(ctl.target);
     const s = new Spherical().setFromVector3(off);
@@ -455,19 +701,23 @@ export class TwinEngine {
   // ---------------------------------------------------------------- appearance
 
   applyHighlight() {
-    const { selected, hover, alerts, theme } = this.state;
+    const { selected, hover, alerts, theme, layer, tones } = this.state;
     if (!theme) return;
     const accent = this.colors.accent;
     for (const m of this.rig.meshes) {
       const part = m.userData.part, mat = m.material;
       const alert = alerts[part];
+      // data layer: the status of the part's own readings, as decided by the mode mapping (live / simulated / derived / stale / invalid / none)
+      const status = layer ? tones[part] : undefined;
       let col = null, k = 0;
-      if (part === selected) { col = accent; k = 0.32; }
-      else if (part === hover) { col = accent; k = 0.16; }
+      if (part === selected) { col = accent; k = 0.18; }                         // restrained tint: the outline carries the selection, the material stays readable
+      else if (part === hover) { col = accent; k = 0.09; }
       else if (alert) { col = this.colors[alert] || this.colors.crit; k = 0.07; }   // evidence-backed alert only: a faint steady tint plus an outline
+      else if (status && LAYER[status]) { col = this.colors[LAYER[status][0]] || this.colors.accent; k = LAYER[status][1]; }
       if (col) mat.emissive.copy(col).multiplyScalar(k); else mat.emissive.setRGB(0, 0, 0);
       mat.color.copy(mat.userData.baseColor);
       if (selected && part !== selected && !this.state.isolate) mat.color.multiplyScalar(theme.dark ? 0.62 : 0.78);   // the selection stays bright
+      else if (layer && part !== selected && (status === undefined || status === 'none')) mat.color.multiplyScalar(theme.dark ? 0.6 : 0.72);   // no reading of its own: recedes
     }
     this.applyEdges();
   }
@@ -500,8 +750,8 @@ export class TwinEngine {
     const { isolate, selected } = this.state;
     const show = (part) => !isolate || !selected || part === selected;
     for (const m of this.rig.meshes) m.visible = show(m.userData.part) && !(m.userData.node === 'harness' && this.state.explode > 0.02);
-    for (const c of this.rig.caps) c.visible = this.state.cutaway && show(c.userData.part);
     this.renderer.shadowMap.needsUpdate = true;
+    this.applyCaps();
     if (refit) this.fit(isolate && selected ? selected : null);
     this.applyHighlight();
   }
@@ -517,15 +767,35 @@ export class TwinEngine {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  updateClip() {
-    if (!this.state.cutaway) return;
-    // Section through the shaft axis, removing the half that faces the camera, so the inside is always visible.
-    const n = this._n.set(0, this.camera.position.y - AXIS.y, this.camera.position.z - AXIS.z);
-    if (n.lengthSq() < 1e-6) n.set(0, 0, 1);
-    n.normalize();
-    const a = this._c.set(0, AXIS.y, AXIS.z);
-    this.clip.normal.copy(n).negate(); this.clip.constant = n.dot(a);
+  updateClip(moving = false) {
+    const s = this.state;
+    if (!s.cutaway) { planeOff(this.clip); planeOff(this.clipSection); }
+    else if (s.section !== 'axis') {                                   // whole assembly, axis-aligned plane at the chosen position
+      planeOff(this.clip);
+      const ax = s.section, p = this.sectionAt(ax);
+      const [nx, ny, nz] = SECTION_AXES[ax].n, f = s.sectionFlip ? -1 : 1;
+      this.clipSection.normal.set(nx * f, ny * f, nz * f);
+      this.clipSection.constant = -this.clipSection.normal.getComponent('xyz'.indexOf(ax)) * p;   // the plane passes through p on its axis
+    } else {
+      planeOff(this.clipSection);
+      // Section through the shaft axis, removing the half that faces the camera, so the inside is always visible.
+      const n = this._n.set(0, this.camera.position.y - AXIS.y, this.camera.position.z - AXIS.z);
+      if (n.lengthSq() < 1e-6) n.set(0, 0, 1);
+      n.normalize();
+      const a = this._c.set(0, AXIS.y, AXIS.z);
+      this.clip.normal.copy(n).negate(); this.clip.constant = n.dot(a);
+    }
+    // The shadows are clipped too (a removed part casts none): redraw the shadow map when a plane moved. The motor section's plane follows the
+    // camera, so while the view moves that redraw waits for the still frame (a 4096 px shadow pass per orbit frame halved the frame rate).
+    const last = (this._clipLast ||= [new Plane(), new Plane()]);
+    if (!last[0].equals(this.clip) || !last[1].equals(this.clipSection)) {
+      const motorOnly = last[1].equals(this.clipSection);
+      last[0].copy(this.clip); last[1].copy(this.clipSection);
+      if (motorOnly && moving) this.shadowPending = true; else this.renderer.shadowMap.needsUpdate = true;
+    } else if (this.shadowPending && !moving) { this.shadowPending = false; this.renderer.shadowMap.needsUpdate = true; }
   }
+  /** World coordinate of the X / Y / Z section plane on its axis. */
+  sectionAt(ax) { const b = this.bounds; return b.min[ax] + (b.max[ax] - b.min[ax]) * this.sectionFraction(ax); }
 
   // ---------------------------------------------------------------- picking
 
@@ -535,7 +805,8 @@ export class TwinEngine {
     this.ray.setFromCamera(this.ndc, this.camera);
     const hits = this.ray.intersectObjects(this.rig.meshes.filter((m) => m.visible), false);
     for (const h of hits) {
-      if (this.state.cutaway && h.object.userData.cut && this.clip.distanceToPoint(h.point) < 0) continue;   // clicked where the section removed material
+      const planes = h.object.material.clippingPlanes;
+      if (this.state.cutaway && planes && planes.some((pl) => pl.distanceToPoint(h.point) < 0)) continue;   // clicked where the section removed material
       return h.object.userData.part;
     }
     return null;
@@ -553,6 +824,7 @@ export class TwinEngine {
 
   frame(now) {
     if (this.disposed || this.lost || (typeof document !== 'undefined' && document.hidden)) return;
+    if (this.compiling) return;                                       // shader programs still compiling in the background: compileAhead() asks for the first frame
     if (this.lowPower && this.last != null) {
       const minInterval = 1000 / 30 - 2; // ~30 fps cap in low-power mode
       if (now - this.last < minInterval) {
@@ -586,20 +858,26 @@ export class TwinEngine {
     }
     if (continuous && dt > 0) {                                       // continuous drawing: let a slow device trade resolution for fluency
       const ratio = this.quality.frame(dt * 1000);
-      if (ratio !== this.renderer.getPixelRatio()) { this.renderer.setPixelRatio(ratio); this.renderer.setSize(this.w, this.h, false); }
+      if (ratio !== this.renderer.getPixelRatio()) this.setPixelRatio(ratio);
     }
     if (this.dirty || continuous) {
       this.dirty = false;
-      this.updateClip();
-      this.renderer.render(this.scene, this.camera);
+      // the camera (or the parts) are moving, including a burst of keyboard steps; a turning shaft alone is not
+      this.updateClip(active || performance.now() - (this.nudgedAt || -1e9) < 250);
+      this.draw(continuous);
       this.frames += 1;
       this.project();
     }
     if (continuous || this.dirty) { this.schedule(); this.report(false); return; }
-    // the scene is now still: draw it once more at full resolution if it was reduced, report the final state, and stop
+    // the scene is now still: draw it once more at full resolution if it was reduced (and with ambient occlusion if the last frame was a moving one),
+    // report the final state, and stop
     this.last = null;
     this.prewarmEdges();
-    if (this.quality.idle()) { this.renderer.setPixelRatio(this.quality.ratio); this.renderer.setSize(this.w, this.h, false); this.invalidate(); }
+    if (this.quality.idle()) { this.setPixelRatio(this.quality.ratio); this.invalidate(); }
+    else if (!this.drewAO && this.aoAllowed()) this.invalidate();     // the still frame with occlusion
+    else if (this.shadowPending && !this.pendingTimer) {             // a shadow redraw that waited for the camera to settle (after a keyboard burst: 250 ms)
+      this.pendingTimer = setTimeout(() => { this.pendingTimer = 0; this.nudgedAt = 0; this.invalidate(); }, 260);
+    }
     this.report(true);
   }
 
@@ -621,7 +899,11 @@ export class TwinEngine {
       const plain = lines.find((l) => !l.material.clippingPlanes), clipped = lines.find((l) => l.material.clippingPlanes);
       const warm = new Scene();
       for (const l of [plain, clipped]) if (l) warm.add(new LineSegments(l.geometry, l.material));
-      try { this.renderer.compile(warm, this.camera); } catch { /* compiling ahead is only an optimisation */ }
+      const r = this.renderer;
+      try {
+        if (this.post) r.setRenderTarget(this.post.target);           // the variant the composer's frames use
+        if (typeof r.compileAsync === 'function') r.compileAsync(warm, this.camera).catch(() => {}); else r.compile(warm, this.camera);
+      } catch { /* compiling ahead is only an optimisation */ } finally { r.setRenderTarget(null); }
     };
     this.idleId = requestIdleCallback(work, { timeout: 2000 });
   }
@@ -633,7 +915,7 @@ export class TwinEngine {
     this.lastReport = now;
     const info = this.renderer.info;
     this.cb.onCamera?.({ ...this.cameraInfo(), frames: this.frames, calls: info.render.calls, triangles: info.render.triangles, geometries: info.memory.geometries,
-      textures: info.memory.textures, programs: info.programs?.length ?? 0, ratio: this.renderer.getPixelRatio() });
+      textures: info.memory.textures, programs: info.programs?.length ?? 0, ratio: this.renderer.getPixelRatio(), timing: this.timing });
   }
 
   /**
@@ -659,6 +941,9 @@ export class TwinEngine {
       pt.x = ((p.x + 1) / 2) * this.w; pt.y = ((1 - p.y) / 2) * this.h; pt.back = facing < -0.15;
       pt.inView = p.z < 1 && Math.abs(p.x) <= 1.02 && Math.abs(p.y) <= 1.02 && shown && !(pt.id === 'harness' && f > 0.02);
     }
-    this.cb.onProject?.(this.pts, this.w, this.h);
+    // orientation indicator: the rig's x / y / z axes in screen space (x right, y up, z towards the viewer), from the camera's rotation only
+    const inv = this._q.copy(cam.quaternion).invert();
+    for (const a of this.axes) { const v = this._v.set(...a.dir).applyQuaternion(inv); a.x = v.x; a.y = v.y; a.z = v.z; }
+    this.cb.onProject?.(this.pts, this.w, this.h, this.axes);
   }
 }

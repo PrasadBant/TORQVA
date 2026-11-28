@@ -22,6 +22,7 @@ import './styles/analysis.css';
 import './styles/assurance.css';
 import './styles/twin-sim.css';
 import './styles/layout.css';
+import './styles/refine.css';
 
 // The analyst's path through the product, top to bottom: watch the motor, diagnose and decide, verify and learn, then the engineering tools.
 // Labels are the product names only; internal layer identifiers never appear in the interface.

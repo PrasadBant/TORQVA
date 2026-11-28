@@ -194,6 +194,13 @@
 
 /* Supporting cards */
 .tq-tw-support { margin-top: 14px; }
+/* Findings and Data source sit under the stage, in the same column: the side panel is the taller of the two, and below it they used to start under a blank band. */
+.tq-tw-main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+/* The two columns end on the same line: the last card of each (Findings / Data source) takes the remaining height, so no blank band is left under the shorter one. */
+@media (min-width: 1101px) {
+  .tq-tw-work { align-items: stretch; }
+  .tq-tw-main > :last-child { flex: 1 1 auto; }
+}
 .tq-tw-findings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .tq-tw-findings li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
 .tq-tw-facts { margin: 0; display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 8px 14px; font-size: 13px; }
@@ -313,6 +320,45 @@
 @media (prefers-reduced-motion: reduce) { .tq-t3-hot, .tq-t3-hot-ring, .tq-t3-canvas { transition: none !important; } }
 .tq-t3-hot[data-nolabel] .tq-t3-hot-label { display: none; }
 .tq-t3-hot.is-sel { z-index: 2; }
+
+/* --- Digital Twin V3: inspection panel, data layer, orientation indicator, start-up state, full screen --- */
+:root, .tq-theme-light { --tq-t3-derived: #0E8C9A; --tq-t3-x: #D04545; --tq-t3-y: #2F9E52; --tq-t3-z: #3B6FD8; }
+:root[data-theme="dark"], .tq-theme-dark { --tq-t3-derived: #3FC1CF; --tq-t3-x: #F07272; --tq-t3-y: #5CCB7E; --tq-t3-z: #79A2F2; }
+.tq-t3-tool.is-icon { padding: 4px 7px; min-width: 32px; justify-content: center; }
+.tq-t3-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 7px 10px; border: 1px solid var(--tq-border-soft); border-radius: 9px; background: var(--tq-s2); }
+.tq-t3-panel-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tq-t3-panel-label, .tq-t3-range > span { font-size: 12px; font-weight: 600; color: var(--tq-muted); }
+.tq-t3-range { display: inline-flex; align-items: center; gap: 8px; }
+.tq-t3-range input[type="range"] { width: clamp(110px, 16vw, 200px); accent-color: var(--tq-accent); }
+.tq-t3-range output { min-width: 3.4em; font-size: 12px; color: var(--tq-text-2); text-align: right; }
+.tq-t3-seg-sm .tq-t3-seg-btn { min-height: 24px; padding: 2px 9px; font-size: 12px; }
+.tq-t3-mini { min-height: 26px; padding: 2px 10px; border: 1px solid var(--tq-border); border-radius: 7px; background: var(--tq-s1); color: var(--tq-text-2); font: inherit; font-size: 12px; cursor: pointer; }
+.tq-t3-mini.is-on { border-color: var(--tq-accent); color: var(--tq-accent); background: var(--tq-accent-soft); }
+.tq-t3-mini:focus-visible, .tq-t3-range input:focus-visible { outline: none; box-shadow: var(--tq-ring); }
+.tq-t3-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 12px; color: var(--tq-text-2); }
+.tq-t3-legend-item { display: inline-flex; align-items: center; gap: 7px; }
+.tq-t3-legend-item i { width: 10px; height: 10px; border-radius: 3px; flex: none; background: var(--lg); }
+.tq-t3-legend-item.is-live { --lg: var(--tq-ok); } .tq-t3-legend-item.is-sim { --lg: var(--tq-sim); } .tq-t3-legend-item.is-derived { --lg: var(--tq-t3-derived); }
+.tq-t3-legend-item.is-stale { --lg: var(--tq-warn); } .tq-t3-legend-item.is-invalid { --lg: var(--tq-crit); }
+.tq-t3-legend-item.is-none i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tq-border-strong); }
+.tq-t3-legend-item.is-struct i { background: color-mix(in srgb, var(--tq-muted) 35%, transparent); }
+.tq-t3-axes { position: absolute; right: 10px; bottom: 10px; z-index: 1; width: 64px; height: 64px; pointer-events: none; overflow: visible; }
+.tq-t3-axes circle { fill: var(--tq-t3-glass); stroke: var(--tq-border-soft); }
+.tq-t3-axes line { stroke-width: 2.4; stroke-linecap: round; }
+.tq-t3-axes text { font-size: 9.5px; font-weight: 700; font-family: inherit; }
+.tq-t3-axes .is-x line { stroke: var(--tq-t3-x); } .tq-t3-axes .is-x text { fill: var(--tq-t3-x); }
+.tq-t3-axes .is-y line { stroke: var(--tq-t3-y); } .tq-t3-axes .is-y text { fill: var(--tq-t3-y); }
+.tq-t3-axes .is-z line { stroke: var(--tq-t3-z); } .tq-t3-axes .is-z text { fill: var(--tq-t3-z); }
+.tq-t3-axes g[data-back] { opacity: .42; }
+.tq-t3-foot { max-width: calc(100% - 96px); }
+.tq-t3-starting { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; grid-auto-flow: column; align-items: center; gap: 10px; font-size: 13px; color: var(--tq-muted); pointer-events: none; }
+.tq-t3-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--tq-border); border-top-color: var(--tq-accent); animation: tq-t3-spin .9s linear infinite; }
+@keyframes tq-t3-spin { to { transform: rotate(360deg); } }
+.tq-t3[data-status="starting"] :is(.tq-t3-hot, .tq-t3-card, .tq-t3-lines) { opacity: 0; }
+.tq-t3.is-full, .tq-t3:fullscreen { padding: 14px; background: var(--tq-bg, var(--tq-s1)); overflow: auto; }
+.tq-t3:fullscreen .tq-t3-host { height: auto; flex: 1 1 auto; min-height: 360px; }
+@media (prefers-reduced-motion: reduce) { .tq-t3-spinner { animation: none; } }
+@media (max-width: 640px) { .tq-t3-legend { font-size: 11px; } .tq-t3-axes { width: 52px; height: 52px; } .tq-t3-foot { max-width: calc(100% - 76px); } }
 
 /* ------------------------------------------------------------------ Digital Twin v3: view switch, Component Info panel */
 .tq-tw-stage-title { display: flex; align-items: center; gap: 10px; min-width: 0; }

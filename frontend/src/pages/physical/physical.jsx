@@ -572,14 +572,15 @@ export function PhysicalOverview({ stream, go, role }) {
 
       <StatusStrip snap={snap} go={go} />
 
-      {/* Speed status — shows zone and sounds alarm when motor is running */}
-      {live && <SpeedStatus rpm={rpm} isRunning={isRunning} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} />}
-
       {/* Offline setup guide with port/firmware instructions and 1-click jump to simulation */}
       {!live && <OfflineSetupGuide />}
 
       <div className="tq-mon-ovgrid tq-overview-workspace">
         <MotionPanel stream={stream} role={role} go={go} />
+        <div className="tq-stack">
+        {/* Speed status — zone, alarm and the Hall-sensor note. It sits beside the motor controls it describes (and above the live readings),
+            which also brings STOP up the page: with this band above the grid the STOP button started below the fold on a 1366x768 screen. */}
+        {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} /></div>}
         <Card title="Live telemetry" id="p-meas" icon={Activity} sub={(live || override) ? 'Last 2 minutes; gaps are invalid readings' : 'No physical readings'}
           right={<><SourceTag kind={(!live && !override) ? 'UNKNOWN' : (snap?.telemetry_fresh || override) ? 'PHYSICAL' : 'STALE'} /></>}
           foot={<><LinkButton onClick={() => go('live')}>Open live charts</LinkButton><LinkButton onClick={() => go('twin')}>See the sensors on the Digital Twin</LinkButton></>}>
@@ -591,16 +592,15 @@ export function PhysicalOverview({ stream, go, role }) {
             {(live || override) && vals.ambient && <Tile sensorKey="ambient" label="Ambient temperature" unit="°C" d={1} v={vals.ambient} />}
           </div>
         </Card>
-      </div>
-
-      {live && <div className="tq-mt"><ExperimentalPhysicalAiWidget vals={vals} live={live} isRunning={isRunning} /></div>}
-
-      <div className="tq-mon-ovgrid tq-mon-ovgrid--even tq-overview-history">
+        {/* Recent events sit under the telemetry: the motor panel beside them is much taller, and this column would otherwise be blank below the tiles. */}
         <Card title="Recent events" id="p-events" icon={History} sub="This session" foot={<LinkButton onClick={() => go('control')}>View all</LinkButton>}>
           <DataTable caption="Recent device commands and events" testid="phys-events" rows={ev} rowKey={(r) => r.k} maxRows={6} empty="No commands or device events in this session."
             columns={[{ key: 't', label: 'Time', render: (r) => <span className="tq-num">{clock(r.t)}</span> }, { key: 'level', label: 'Status', render: (r) => <Pill tone={r.tone}>{r.level}</Pill> }, { key: 'text', label: 'Event' }]} />
         </Card>
+        </div>
       </div>
+
+      {live && <div className="tq-mt"><ExperimentalPhysicalAiWidget vals={vals} live={live} isRunning={isRunning} /></div>}
     </>
   );
 }

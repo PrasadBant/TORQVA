@@ -203,7 +203,11 @@ export const pct = (p, d = 0) => (p === null || p === undefined || !Number.isFin
 export const fmtRpm = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Math.round(Number(v)).toLocaleString('en-US'));
 /** Roles that may operate the simulator or request an action (the backend enforces the same rule). */
 export const canControl = (role) => role === 'operator' || role === 'admin';
-export const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v) ? '—' : Number(v).toFixed(d));
+export const fmt = (v, d = 1) => {
+  if (v === null || v === undefined || Number.isNaN(v)) return '—';
+  const s = Number(v).toFixed(d);
+  return /^-0(\.0+)?$/.test(s) ? s.slice(1) : s;      // a reading that rounds to zero prints as 0, never "-0.00"
+};
 
 /* ================================================================== Design system v3 primitives (shared; owned by the lead).
    Every primitive renders only what it is given: none of them invents a status, a value or an action. */

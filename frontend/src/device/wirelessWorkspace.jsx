@@ -526,7 +526,8 @@ export function WirelessControlCard({ admin, operator, snap, onRefreshed, part =
       }
     >
       <div className={showDiscovery && showWifi ? 'tq-grid tq-grid-wide' : undefined}>
-        {showDiscovery && <div>
+        {showDiscovery && <div className="tq-wl-split">
+          <div>
           <h4 className="tq-mon-subhead">Live Wireless Info</h4>
           <MetricList label="Network telemetry" items={[
             { key: 'ip', label: 'Device IP', value: net?.ip || snap?.transport?.remote || null, missingText: 'UNAVAILABLE' },
@@ -536,8 +537,10 @@ export function WirelessControlCard({ admin, operator, snap, onRefreshed, part =
             { key: 'heap', label: 'Free Heap', value: net?.heap != null ? `${Math.round(net.heap / 1024)} KB` : null, missingText: 'UNAVAILABLE' },
             { key: 'up', label: 'Uptime', value: net?.uptime_s != null ? `${net.uptime_s} s` : null, missingText: 'UNAVAILABLE' },
           ]} />
+          </div>
 
-          <h4 className="tq-mon-subhead tq-mt">Automatic ESP32 Discovery (mDNS)</h4>
+          <div>
+          <h4 className="tq-mon-subhead">Automatic ESP32 Discovery (mDNS)</h4>
           <div className="tq-row" style={{ gap: '0.5rem', marginBottom: '0.5rem' }}>
             <button type="button" className="tq-btn tq-small" onClick={scan} disabled={scanning} data-testid="btn-discover">
               <Radar size={13} aria-hidden="true" /> {scanning ? 'Scanning LAN…' : 'Scan Network (mDNS)'}
@@ -569,6 +572,7 @@ export function WirelessControlCard({ admin, operator, snap, onRefreshed, part =
               {probeRes.reachable ? `Reachable (${probeRes.ip}, ${probeRes.latency_ms} ms${probeRes.device_id ? `, id ${probeRes.device_id}` : ''})` : `Unreachable: ${probeRes.error || 'no response'}`}
             </p>
           )}
+          </div>
         </div>}
 
         {showWifi && <div>

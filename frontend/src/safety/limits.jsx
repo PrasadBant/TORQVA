@@ -188,6 +188,7 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
                         }
                       }}
                       disabled={!isOperator || saving[k] || !p.enabled}
+                      aria-label={`${p.name} value${p.unit ? ` (${p.unit})` : ''}`}
                       data-testid={`limit-input-${k}`}
                       style={{
                         width: '76px',

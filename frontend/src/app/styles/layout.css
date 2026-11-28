@@ -78,6 +78,9 @@
 [data-page=live] .tq-chartpanel-val { flex-wrap: wrap; justify-content: flex-end; }
 [data-page=live] .tq-chartpanel-foot { line-height: 1.55; }
 [data-page=live] .tq-sticky-side { position: static; }
+.tq-callout-source { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; }
+/* The channel details column is much shorter than the chart grid beside it: it follows the scroll instead of leaving a blank column. */
+[data-page=live][data-mode=PHYSICAL] .tq-mon-livegrid > .tq-stack { position: sticky; top: 112px; max-height: calc(100vh - 124px); overflow-y: auto; overscroll-behavior: contain; }   /* never taller than the visible area (1366x768 cut it off by 10 px) */
 [data-page=live] [aria-labelledby=c-devdetails] .tq-metric { flex-wrap: wrap; gap: 5px 10px; }
 [data-page=live] [aria-labelledby=c-devdetails] .tq-metric dd { margin-left: auto; }
 [data-page=live] [aria-labelledby=c-devsamples] { margin-top: 18px; }
@@ -108,7 +111,33 @@
 [data-page=interventions] .tq-as-proposal { align-items: flex-start; gap: 16px; }
 [data-page=interventions] .tq-as-life { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 [data-page=interventions] .tq-as-decide .tq-row { align-items: center; gap: 12px; }
-[data-page=tests] .tq-catalog { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+/* Simulation evaluation: the tall prediction table owns the right column; the three shorter cards stack in the left one (a shared row left a half-page hole). */
+@media (min-width: 1100px) {
+  [data-page=evaluation] .tq-grid-wide:has(> [aria-labelledby=c-ev-c2]) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto 1fr; align-items: start; }
+  [data-page=evaluation] .tq-grid-wide > [aria-labelledby=c-ev-c2] { grid-column: 2; grid-row: 1 / span 3; }
+}
+[data-page=firmware] [aria-labelledby=fw-hist] td:first-child { white-space: nowrap; }   /* the narrower history table keeps each timestamp on one line */
+.tq-speed-slot .tq-speed { margin-bottom: 6px; }
+.tq-speed-slot .tq-speed-bands { max-width: none; flex-basis: 100%; }
+/* Overview status tiles: the connection pill and the Hardware Manager link share one line, so the device tile is no taller than its neighbours need. */
+[data-page=overview] .tq-mon-status .tq-stat-body { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+[data-page=overview] .tq-mon-status .tq-stat-body > :is(.tq-stat-label, .tq-stat-value, .tq-stat-sub) { flex: 0 0 100%; }
+@media (min-width: 1100px) { [data-page=overview] .tq-mon-status .tq-stats { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr); } }   /* the device tile carries the most text */
+[data-page=overview] .tq-mon-status .tq-stat-body > .tq-mon-statpill, [data-page=overview] .tq-mon-status .tq-stat-body > .tq-stat-action { margin-top: 4px; }
+/* Speed status bar: on a laptop the zone limits wrap inside the bar so the Alarm toggle stays on the same line. */
+@media (max-width: 1500px) { .tq-speed-bands { max-width: 300px; } }
+/* Sensor tiles: four per row from 1000 px (8 sensors = two even rows), not 3+3+2. */
+@media (min-width: 1000px) and (max-width: 1179px) {
+  [data-page=device] .tq-mon-sensors { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  [data-page=device] .tq-mon-sensor { grid-template-columns: minmax(0, 1fr); padding: 10px; }   /* the tile's icon is decoration; dropping it keeps "Accelerometer" on one line */
+  [data-page=device] .tq-mon-sensor-icon { display: none; }
+}
+/* Continuous Intelligence (simulation): the candidate list keeps its own height instead of stretching to the taller reference card. */
+[data-page=learning] .tq-as-att:has(> [aria-labelledby=c-att-list]) { align-items: start; }
+/* Test catalogue: two flowing columns, so a short card (the multi-step profile) no longer leaves a hole beside a tall one in a shared row. */
+[data-page=tests] .tq-catalog { display: block; column-count: 2; column-gap: 16px; }
+[data-page=tests] .tq-catalog > * { break-inside: avoid; margin: 0 0 16px; }
+@media (max-width: 760px) { [data-page=tests] .tq-catalog { column-count: 1; } }
 [data-page=tests] .tq-cat-card { padding: 16px; gap: 8px; }
 [data-page=tests] .tq-an-spec { gap: 6px 12px; }
 [data-page=tests] .tq-cat-card > .tq-btn { margin-top: 10px; }
@@ -119,7 +148,7 @@
 [data-page=recovery] .tq-as-outcomes { gap: 16px; }
 [data-page=learning] .tq-as-att:has(> [aria-labelledby=c-att-list]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 [data-page=learning] .tq-as-att:has(> [aria-labelledby=c-att-list]) > * { grid-column: 1 / -1; }
-[data-page=learning] .tq-as-att > :is([aria-labelledby=c-att-list], [aria-labelledby=c-att-refs]) { grid-column: auto; margin-top: 0; align-self: stretch; }
+[data-page=learning] .tq-as-att > :is([aria-labelledby=c-att-list], [aria-labelledby=c-att-refs]) { grid-column: auto; margin-top: 0; align-self: start; }
 [data-page=learning] .tq-as-toolbar { align-items: center; gap: 12px; }
 [data-page=evaluation] .tq-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 [data-page=evaluation] .tq-table { width: 100%; table-layout: fixed; }
@@ -144,17 +173,88 @@
 .tq-lab-grid { gap: 14px; }
 
 /* Device summary uses a full inventory row and a compact session summary. */
-[data-page=device] [aria-labelledby=c-session] .tq-kv { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; }
-[data-page=device] [aria-labelledby=c-session] .tq-kv dt { grid-column: 1; }
+[data-page=device] [aria-labelledby=c-session] .tq-kv { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0; }   /* no column gap: it broke the row dividers between label and value */
+[data-page=device] [aria-labelledby=c-session] .tq-kv dt { grid-column: 1; padding-right: 24px; }
 [data-page=device] [aria-labelledby=c-session] .tq-kv dd { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
+/* Current session: two label/value pairs per line on a wide screen (four short facts no longer need four full-width lines). */
+@media (min-width: 1180px) {
+  [data-page=device] [aria-labelledby=c-session] .tq-kv { grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr) minmax(0, .7fr) minmax(0, 1.3fr); }
+  [data-page=device] [aria-labelledby=c-session] .tq-kv dt, [data-page=device] [aria-labelledby=c-session] .tq-kv dd { grid-column: auto; }
+  [data-page=device] [aria-labelledby=c-session] .tq-kv dd { text-align: left; padding-right: 24px; }
+  [data-page=device] [aria-labelledby=c-session] .tq-kv dt:last-of-type, [data-page=device] [aria-labelledby=c-session] .tq-kv dd:last-of-type { border-bottom: 1px solid var(--tq-border-soft); }
+}
 [data-page=device] .tq-mon-devgrid { gap: 18px; }
-[data-page=device] .tq-mon-devgrid .tq-kv { gap: 8px 14px; }
+[data-page=device] .tq-mon-devgrid .tq-kv { gap: 0; }   /* rows are spaced by the cell padding; a grid gap broke the dividers between label and value */
 [data-page=device] .tq-mon-sensors { gap: 12px; }
+/* Eight sensors fill two even rows of four instead of five-plus-three with a hole at the end. */
+@media (min-width: 1180px) { [data-page=device] .tq-mon-sensors { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* Layer status notes ("NOT AVAILABLE" + the reason) were bare text between the header and the cards; they are a compact status strip. They stay visible: the reason is real information. */
+.tq-hidden-test-only { margin: 0 0 14px; padding: 9px 14px; border: 1px solid var(--tq-border); border-left: 3px solid var(--tq-warn); border-radius: var(--tq-r); background: var(--tq-s1); }
+.tq-hidden-test-only strong { display: block; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--tq-warn); }
+.tq-hidden-test-only p { margin: 3px 0 0; font-size: 13px; color: var(--tq-text-2); }
+.tq-hidden-test-only .tq-alertpanel-body { display: block; padding: 0; }
+/* Workflow test patterns: three per row, and a short last row widens its cards to fill the line instead of leaving a hole. */
+@media (min-width: 861px) and (max-width: 1799px) {
+  .tq-wf-patterns { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .tq-wf-patterns > * { grid-column: span 2; }
+  /* the fieldset's <legend> is child 1, so the cards are children 2, 3, 4 | 5, 6 … */
+  .tq-wf-patterns > :nth-child(3n+2):nth-last-child(2), .tq-wf-patterns > :nth-child(3n+3):last-child { grid-column: span 3; }
+  .tq-wf-patterns > :nth-child(3n+2):last-child { grid-column: span 6; }
+}
+/* Anomaly Detection: the sensor table and the ranked hypotheses sit side by side instead of two full-width bands that are mostly empty. */
+.tq-dx-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 1280px) { .tq-dx-pair { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); } }
+.tq-dx-pair .tq-card { margin-top: 0; }
+@media (min-width: 1280px) {
+  /* The leading hypothesis spans the card; the four contradicted ones sit two by two instead of in a tall single column. */
+  [aria-labelledby=p-c1-hypotheses] .tq-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  [aria-labelledby=p-c1-hypotheses] .tq-list > li:first-child { grid-column: 1 / -1; }
+}
+/* Recovery outcomes: the five pass/fail rows run in two columns, so the right-hand stack is no longer far taller than the criteria card. */
+@media (min-width: 1100px) and (max-width: 1499px) { .tq-as-outcome .tq-checks.is-dense { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; } }
+/* Very wide screens (Physical Recovery): criteria and before/after sit side by side, and Outcomes spans the full width below with its facts on the left and its checklist on the right. */
+@media (min-width: 1500px) {
+  [data-page=recovery] .tq-as-rec > .tq-stack { display: contents; }
+  [data-page=recovery] .tq-as-rec > .tq-stack > [aria-labelledby=c-out] { grid-column: 1 / -1; }
+  [data-page=recovery] [aria-labelledby=c-out] .tq-as-outcome { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  [data-page=recovery] [aria-labelledby=c-out] .tq-as-outcome > .tq-checks { grid-column: 2; grid-row: 1 / span 4; }
+  [data-page=recovery] [aria-labelledby=c-out] .tq-as-outcome > :not(.tq-checks) { grid-column: 1; }
+}
+/* Diagnostic Investigation (Physical): the five test routines run two per line, so the catalogue is no longer far taller than the Execute card beside it. */
+@media (min-width: 1400px) {
+  [aria-labelledby=p-c4-catalog] .tq-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; align-items: start; }
+  [aria-labelledby=p-c4-catalog] .tq-list > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+/* Lab (Simulation): the recording form owns the left column; Sessions and the experiments stack in the right one. */
+@media (min-width: 1100px) {
+  .tq-lab-top { grid-template-rows: auto 1fr; align-items: start; }
+  .tq-lab-top > :first-child { grid-column: 1; grid-row: 1 / span 2; }
+  .tq-lab-top > [aria-labelledby=c-lab-list] { grid-column: 2; grid-row: 1; }
+  .tq-lab-top > [aria-labelledby=c-lab-exp] { grid-column: 2; grid-row: 2; }
+}
+/* Evidence card (Continuous Intelligence): five summary figures in one strip above the ten-row checks table, not a short left column beside a tall one. */
+.tq-as-cols--stack { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) {
+  .tq-as-cols--stack .tq-kv { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: auto auto; grid-auto-flow: column; column-gap: 20px; }
+  .tq-as-cols--stack .tq-kv dt, .tq-as-cols--stack .tq-kv dd { text-align: left; border-bottom: 0; padding: 2px 0; }
+  .tq-as-cols--stack .tq-kv dd { font-size: 15px; font-weight: 600; padding-bottom: 6px; }
+}
+.tq-as-checks2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; align-items: start; }
+@media (min-width: 1200px) { .tq-as-checks2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Wireless card: live readings beside the discovery and manual-IP tools, not one long single column. */
+.tq-wl-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 32px; align-items: start; }
+@media (min-width: 1000px) { .tq-wl-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 
 /* Firmware tools and current device state share a desktop workspace. */
 .tq-firmware-workspace { display: grid; grid-template-columns: minmax(250px, .7fr) minmax(0, 1.7fr); gap: 18px; align-items: start; }
 .tq-firmware-workspace > * { min-width: 0; }
 .tq-firmware-workspace > [data-testid=fw-history] { grid-column: 1 / -1; }
+/* Device status (two metrics per line, wider column) and Installation progress end level; the update history then spans the full width below both.
+   (One narrow tall status card beside a stack of two left a blank band under it.) */
+@media (min-width: 1100px) {
+  .tq-firmware-workspace { grid-template-columns: minmax(330px, .95fr) minmax(0, 1.5fr); }
+  .tq-firmware-workspace [aria-labelledby=fw-dev] .tq-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; }
+}
 .tq-firmware-workspace [aria-labelledby=fw-dev] .tq-metric { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-block: 8px; }
 .tq-firmware-workspace [aria-labelledby=fw-dev] .tq-metric dd { text-align: left; justify-content: flex-start; flex-wrap: wrap; }
 [data-page=firmware] [aria-labelledby=fw-editor] > header { display: grid; grid-template-columns: minmax(250px, .65fr) minmax(0, 1.35fr); align-items: start; }
@@ -182,9 +282,20 @@
   .tq-card { padding: 16px 18px; }
   [data-page=evaluation][data-mode=PHYSICAL] .tq-grid-wide { grid-template-columns: minmax(0, 1fr); }
   [data-page=live] .tq-mon-livegrid { grid-template-columns: minmax(0, 1fr) 275px; }
-  [data-page=device] .tq-mon-devgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-page=device] .tq-mon-devgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; }   /* the tall connection card's extra height goes below the right-hand cards, not between them */
   [data-page=device] [aria-labelledby=c-devconn] { grid-row: span 2; }
   [data-page=device] [aria-labelledby=c-devhealth] { grid-column: 2; }
+  [data-page=device] [aria-labelledby=c-devsens] { grid-column: 1 / -1; }
+}
+/* Wide screens: three columns. The tall connection card takes the first, Device information and Connection health sit side by side
+   beside it, and Sensor status fills the area under them (it used to be a full-width band below a ~400 px blank region). */
+@media (min-width: 1500px) {
+  [data-page=device] .tq-mon-devgrid { grid-template-columns: minmax(0, 1.05fr) repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; }
+  [data-page=device] [aria-labelledby=c-devconn] { grid-column: 1; grid-row: 1 / span 2; }
+  [data-page=device] [aria-labelledby=c-devinfo] { grid-column: 2; grid-row: 1; }
+  [data-page=device] [aria-labelledby=c-devhealth] { grid-column: 2; grid-row: 2; }
+  [data-page=device] [aria-labelledby=c-devsens] { grid-column: 3; grid-row: 1 / span 2; }
+  [data-page=device] [aria-labelledby=c-devsens] .tq-mon-sensors { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1280px) and (min-width: 861px) {
   .tq-top .tq-ctx { padding-inline: 6px; }
@@ -201,6 +312,7 @@
 @media (max-width: 1100px) {
   .tq-overview-workspace, .tq-scn-layout, .tq-lab-top, .tq-firmware-workspace { grid-template-columns: minmax(0, 1fr); }
   [data-page=live] .tq-mon-livegrid, [data-page=recovery] .tq-as-rec { grid-template-columns: minmax(0, 1fr); }
+  [data-page=live][data-mode=PHYSICAL] .tq-mon-livegrid > .tq-stack { position: static; max-height: none; overflow: visible; }
   [data-page=firmware] [aria-labelledby=fw-editor] > header { grid-template-columns: minmax(0, 1fr); }
   [data-page=firmware] [aria-labelledby=fw-editor] > header > .tq-row { justify-content: flex-start; }
 }

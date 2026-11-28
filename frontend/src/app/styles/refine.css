@@ -1,0 +1,161 @@
+﻿/* TORQVA visual refinement layer (loaded last). Same palette, same structure: softer surfaces, lighter borders, calmer colour,
+   one radius / shadow / timing scale. Safety colours keep their meaning and contrast; STOP keeps its solid red.
+   Nothing here changes layout, data or the 3D viewport (the .tq-t3 canvas is not styled). */
+
+/* ------------------------------------------------------------------ Tokens */
+:root, .tq-theme-light {
+  --tq-bg: #EEF1F6;                 /* slightly deeper canvas so white surfaces read as layers, not a flat white page */
+  --tq-s1: #FFFFFF;
+  --tq-s2: #F5F7FA;
+  --tq-s3: #EAEEF3;
+  --tq-border: #E3E7EE;
+  --tq-border-soft: #EDF0F4;
+  --tq-border-strong: #D3D9E2;
+  --tq-text: #141A24;
+  --tq-text-2: #3A4353;
+  --tq-muted: #586273;
+  --tq-faint: #6A7384;
+  --tq-grid: #EBEEF3;
+
+  --tq-r-s: 6px; --tq-r: 10px; --tq-r-l: 14px;
+  --tq-shadow-1: 0 1px 2px rgba(16, 24, 40, .04), 0 2px 6px -2px rgba(16, 24, 40, .05);
+  --tq-shadow-2: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 20px -8px rgba(16, 24, 40, .12);
+  --tq-shadow-3: 0 18px 40px -14px rgba(16, 24, 40, .24), 0 2px 6px rgba(16, 24, 40, .05);
+  --tq-line: color-mix(in srgb, var(--tq-border) 80%, transparent);
+  --tq-t-fast: 120ms; --tq-t: 160ms; --tq-t-slow: 200ms;
+}
+:root[data-theme="dark"], .tq-theme-dark {
+  /* Layered graphite instead of near-black: canvas < surface < inset, each a small step apart. */
+  --tq-bg: #111419;
+  --tq-s1: #181C23;
+  --tq-s2: #1E232B;
+  --tq-s3: #262C36;
+  --tq-border: #2A303A;
+  --tq-border-soft: #222730;
+  --tq-border-strong: #3A414D;
+  --tq-text: #EAEDF2;
+  --tq-text-2: #C6CCD6;
+  --tq-muted: #9DA5B2;
+  --tq-faint: #88909D;
+  --tq-grid: #252A33;
+  --tq-nav-bg: #13161C; --tq-nav-border: #20252D;
+  --tq-shadow-1: 0 1px 2px rgba(0, 0, 0, .28), 0 0 0 1px rgba(255, 255, 255, .015);
+  --tq-shadow-2: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 24px -10px rgba(0, 0, 0, .55);
+  --tq-shadow-3: 0 20px 48px -14px rgba(0, 0, 0, .7);
+  --tq-line: color-mix(in srgb, var(--tq-border) 85%, transparent);
+}
+
+/* ------------------------------------------------------------------ Base */
+.tq-shell { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+.tq-num, .tq-td-num, .tq-kpi-value, .tq-stat-value, .tq-metric dd, .tq-kv dd { font-variant-numeric: tabular-nums; }
+.tq-main ::selection { background: color-mix(in srgb, var(--tq-accent) 24%, transparent); }
+
+/* ------------------------------------------------------------------ Surfaces: one card language */
+.tq-card, .tq-kpi, .tq-stat, .tq-disclosure, .tq-ov-health, .tq-tw-status, .tq-tw-kpi, .tq-mon-sensor {
+  border-color: var(--tq-line);
+}
+.tq-card { border-radius: var(--tq-r-l); box-shadow: var(--tq-shadow-1); }
+.tq-card > header { margin-bottom: 16px; }
+.tq-card-icon { border-radius: 9px; border-color: transparent; background: var(--tq-s2); color: var(--tq-muted); }
+.tq-card-foot { border-top-color: var(--tq-border-soft); }
+
+/* Nested boxes: inside a card, inner panels become quiet insets (no second border + shadow on top of the card's). */
+.tq-card .tq-kpi, .tq-card .tq-stat { box-shadow: none; background: var(--tq-s2); border-color: transparent; }
+.tq-card .tq-empty { border-color: transparent; }
+.tq-card .tq-disclosure, .tq-disclosure-body .tq-disclosure { box-shadow: none; background: transparent; border-color: var(--tq-border-soft); }
+.tq-card .tq-fieldset { background: transparent; border-color: var(--tq-border-soft); }
+/* Read-only inner panels: a soft inset fill with a hairline, instead of a full-contrast border on top of the card's. */
+.tq-card :is(.tq-motor-state-box, .tq-control-card, .tq-an-context, .tq-subpanel, .tq-scn-review, .tq-scn-summary, .tq-wf-rec, .tq-mon-sensor, .tq-hyp:not(.is-top)) {
+  border-color: var(--tq-border-soft); background: color-mix(in srgb, var(--tq-s2) 70%, var(--tq-s1)); box-shadow: none;
+}
+/* Selectable tiles keep a visible edge (their selected state stays as it was), only lighter at rest. */
+.tq-card :is(.tq-wf-pattern, .tq-cat-card, .tq-select-card) {
+  transition: border-color var(--tq-t) var(--tq-ease), background-color var(--tq-t) var(--tq-ease), box-shadow var(--tq-t) var(--tq-ease); }
+.tq-card :is(.tq-wf-pattern:not(.is-on):not(:hover), .tq-cat-card:not(.is-rec), .tq-select-card:not([aria-pressed="true"]):not(:hover)) { border-color: var(--tq-border); }
+.tq-empty { border-radius: var(--tq-r); }
+.tq-empty > svg { border-color: var(--tq-border-soft); }
+
+/* ------------------------------------------------------------------ Typography hierarchy */
+.tq-page-head h2 { font-weight: 650; letter-spacing: -.022em; }
+.tq-page-head p { color: var(--tq-muted); }
+.tq-card h3 { font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; }
+.tq-card-sub { color: var(--tq-muted); }
+.tq-card h4 { font-weight: 600; color: var(--tq-text-2); }
+.tq-stat-label, .tq-kpi .tq-kpi-label { font-weight: 500; color: var(--tq-muted); }
+.tq-stat-value { font-weight: 650; letter-spacing: -.02em; }
+.tq-kpi .tq-kpi-value { font-weight: 600; }
+.tq-stat-unit, .tq-kpi .tq-kpi-unit { color: var(--tq-faint); }
+.tq-kv dt, .tq-metric dt { color: var(--tq-muted); }
+.tq-kv dd, .tq-metric dd { color: var(--tq-text); font-weight: 500; }
+.tq-eyebrow, .tq-toolbar-label, .tq-ov-health-label, .tq-mon-subhead { letter-spacing: .08em; }
+
+/* ------------------------------------------------------------------ Tables */
+.tq-table thead th { background: transparent; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--tq-faint); border-bottom-color: var(--tq-border); padding-top: 8px; padding-bottom: 8px; }
+.tq-table th, .tq-table td { border-bottom-color: var(--tq-border-soft); }
+.tq-table tbody tr { transition: background-color var(--tq-t-fast) var(--tq-ease); }
+.tq-table tbody tr:hover { background: color-mix(in srgb, var(--tq-accent) 4%, transparent); }
+.tq-table tbody th { color: var(--tq-text); }
+
+/* ------------------------------------------------------------------ Buttons, segmented controls, links */
+.tq-btn { border-radius: 9px; border-color: var(--tq-border-strong); box-shadow: 0 1px 1px rgba(16, 24, 40, .03);
+  transition: background-color var(--tq-t) var(--tq-ease), border-color var(--tq-t) var(--tq-ease), color var(--tq-t) var(--tq-ease), box-shadow var(--tq-t) var(--tq-ease), transform var(--tq-t-fast) var(--tq-ease); }
+.tq-btn:hover:not(:disabled) { border-color: color-mix(in srgb, var(--tq-text) 18%, var(--tq-border-strong)); }
+.tq-btn:active:not(:disabled) { transform: translateY(1px); }
+.tq-btn.tq-primary { box-shadow: 0 1px 2px color-mix(in srgb, var(--tq-accent-solid) 30%, transparent); }
+.tq-btn.tq-primary:hover:not(:disabled) { box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--tq-accent-solid) 45%, transparent); }
+.tq-theme-dark .tq-btn:not(.tq-primary):not(.tq-danger):not(.tq-ghost) { background: var(--tq-s2); border-color: var(--tq-border-strong); }
+.tq-theme-dark .tq-btn:not(.tq-primary):not(.tq-danger):not(.tq-ghost):hover:not(:disabled) { background: var(--tq-s3); }
+.tq-seg { border-color: transparent; background: var(--tq-s2); border-radius: 11px; }
+.tq-theme-dark .tq-seg { background: var(--tq-bg); }
+.tq-seg .tq-btn { border-radius: 8px; }
+.tq-seg .tq-btn[aria-pressed="true"] { box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px var(--tq-border); }
+.tq-theme-dark .tq-seg .tq-btn[aria-pressed="true"] { background: var(--tq-s3); box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+.tq-link { transition: color var(--tq-t) var(--tq-ease); }
+
+/* ------------------------------------------------------------------ Inputs */
+.tq-shell select, .tq-shell input[type=password], .tq-shell input[type=number], .tq-shell input[type=text], .tq-shell input:not([type]), .tq-shell textarea {
+  border-radius: 9px; border-color: var(--tq-border-strong); box-shadow: none;
+  transition: border-color var(--tq-t) var(--tq-ease), box-shadow var(--tq-t) var(--tq-ease), background-color var(--tq-t) var(--tq-ease);
+}
+.tq-shell.tq-theme-dark select, .tq-shell.tq-theme-dark input[type=number], .tq-shell.tq-theme-dark input[type=text], .tq-shell.tq-theme-dark input:not([type]),
+.tq-shell.tq-theme-dark input[type=password], .tq-shell.tq-theme-dark textarea { background-color: var(--tq-bg); }
+
+/* ------------------------------------------------------------------ Status pills: calmer fills, same tones */
+.tq-pill { background: color-mix(in srgb, var(--tone) 8%, var(--tq-s1)); border-color: color-mix(in srgb, var(--tone) 20%, transparent); font-weight: 600; }
+.tq-pill.tq-stop { background: var(--tq-stop); border-color: var(--tq-stop); }   /* safety: unchanged, solid */
+.tq-chip { border-color: var(--tq-border-soft); }
+.tq-prov { border-radius: 5px; }
+
+/* ------------------------------------------------------------------ Callouts and alert panels: tinted, hairline */
+.tq-callout { border-radius: var(--tq-r); }
+.tq-alertpanel { border-radius: var(--tq-r-l); }
+
+/* ------------------------------------------------------------------ Navigation */
+.tq-nav { transition: background-color var(--tq-t) var(--tq-ease), color var(--tq-t) var(--tq-ease); border-radius: 9px; }
+.tq-sidebar { border-right-color: var(--tq-nav-border); }
+.tq-top { border-bottom-color: var(--tq-line); }
+.tq-theme-dark .tq-top { background: color-mix(in srgb, var(--tq-s1) 92%, var(--tq-bg)); }
+.tq-iconbtn { border-radius: 9px; border-color: var(--tq-line); transition: background-color var(--tq-t) var(--tq-ease), color var(--tq-t) var(--tq-ease), border-color var(--tq-t) var(--tq-ease); }
+.tq-tabs, [role=tablist] { border-bottom-color: var(--tq-line); }
+[role=tab] { transition: color var(--tq-t) var(--tq-ease), border-color var(--tq-t) var(--tq-ease), background-color var(--tq-t) var(--tq-ease); }
+
+/* ------------------------------------------------------------------ Popovers, menus, tooltips */
+.tq-alerts-pop { border-color: var(--tq-line); animation: tq-pop var(--tq-t) var(--tq-ease); }
+.recharts-tooltip-wrapper .recharts-default-tooltip { border-radius: 10px !important; border-color: var(--tq-line) !important; box-shadow: var(--tq-shadow-2); }
+@keyframes tq-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.tq-disclosure > summary { transition: background-color var(--tq-t) var(--tq-ease); }
+.tq-disclosure[open] > .tq-disclosure-body { animation: tq-fade var(--tq-t-slow) var(--tq-ease); }
+@keyframes tq-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* ------------------------------------------------------------------ Charts: quieter scaffolding, data stays strong */
+.recharts-cartesian-grid line { stroke-opacity: .8; }
+.recharts-cartesian-axis-tick-value { font-variant-numeric: tabular-nums; }
+.tq-chartpanel { border-radius: var(--tq-r-l); }
+
+/* ------------------------------------------------------------------ Focus: one visible ring everywhere */
+.tq-shell :is(button, a, summary, [role=tab], [tabindex]):focus-visible { outline: 2px solid color-mix(in srgb, var(--tq-accent) 75%, transparent); outline-offset: 2px; }
+
+/* ------------------------------------------------------------------ Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .tq-shell *, .tq-shell *::before, .tq-shell *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}

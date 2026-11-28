@@ -193,6 +193,7 @@ export function PhysicalRecoveryPage({ stream, go, role, d, simView, physicalMod
               </p>
             </Card>
 
+            <div className="tq-stack">
             <Card
               title="Before and after the action"
               id="c-prepost"
@@ -227,13 +228,12 @@ export function PhysicalRecoveryPage({ stream, go, role, d, simView, physicalMod
                 Before: last recorded hardware operating point before action transition. After: live settled physical measurements after firmware acknowledgement.
               </p>
             </Card>
-          </div>
 
+          {/* Outcomes continue under the before/after table: the criteria card on the left is tall, and the right column would otherwise end half-empty. */}
           <Card
             title="Outcomes"
             id="c-out"
             icon={History}
-            className="tq-mt"
             sub="Every recovery verdict verified on this physical rig, newest first"
             right={<ProvBadge kind="MEASURED" />}
           >
@@ -278,6 +278,8 @@ export function PhysicalRecoveryPage({ stream, go, role, d, simView, physicalMod
               </div>
             )}
           </Card>
+            </div>
+          </div>
         </div>
       )}
       <ErrorBox error={error} />
