@@ -30,74 +30,40 @@ def client(tmp_path):
     return TestClient(app)
 
 
-def test_physical_recovery_endpoint_returns_measured_provenance_and_schema(client):
+# Rewritten (Page 1 completion). The earlier tests required a seeded "VALIDATED" reference (PHYS-C-0001 with 10 hard-coded checks, a 12 V bus and a
+# TMP102 sensor the rig does not have), recovery criteria computed from default values, and an attestation that succeeded with no device attached.
+# They now require the honest behaviour: nothing exists until it is measured, and nothing is validated without evidence.
+
+def test_physical_recovery_reports_no_intervention_and_no_verdict(client):
     res = client.get("/api/torqva/recovery/physical", headers={"Authorization": "Bearer viewer-token"})
     assert res.status_code == 200
     data = res.json()
-    assert data["provenance"] == "MEASURED"
-    assert "status" in data
-    assert "criteria" in data
-    assert "before_after" in data
-    assert "outcomes" in data
-
-    status = data["status"]
-    assert status["outcome"] in ("RECOVERY_VERIFIED", "VERIFYING_RECOVERY", "UNRESOLVED")
-    assert "incident" in status
-    assert len(data["criteria"]) >= 4
-
-    outcomes = data["outcomes"]
-    assert len(outcomes) >= 1
-    assert outcomes[0]["provenance"] == "MEASURED"
+    assert data["provenance"] == "MEASURED" and data["state"] == "NO_INTERVENTION_RECORDED" and data["cases"] == []
 
 
-def test_physical_recovery_verification_trigger(client):
+def test_physical_recovery_verification_trigger_never_declares_recovery(client):
     res = client.post("/api/torqva/recovery/verify-physical", headers={"Authorization": "Bearer operator-token"})
     assert res.status_code == 200
     data = res.json()
-    assert data["provenance"] == "MEASURED"
-    assert "status" in data
+    assert data["state"] == "NO_INTERVENTION_RECORDED" and all(c["verdict"] is None for c in data["cases"])
 
 
-def test_physical_continuous_intelligence_candidates_and_refs(client):
-    res = client.get("/api/torqva/attestation/physical/candidates", headers={"Authorization": "Bearer viewer-token"})
-    assert res.status_code == 200
-    candidates = res.json()
-    assert isinstance(candidates, list)
-    assert len(candidates) >= 1
-    assert candidates[0]["provenance"] == "MEASURED"
-
-    cid = candidates[0]["id"]
-    res_one = client.get(f"/api/torqva/attestation/physical/candidates/{cid}", headers={"Authorization": "Bearer viewer-token"})
-    assert res_one.status_code == 200
-    detail = res_one.json()
-    assert detail["provenance"] == "MEASURED"
-    assert "checks" in detail
-    assert len(detail["checks"]) == 10
-
-    res_refs = client.get("/api/torqva/attestation/physical/references", headers={"Authorization": "Bearer viewer-token"})
-    assert res_refs.status_code == 200
-    refs = res_refs.json()
-    assert "versions" in refs
-    assert len(refs["versions"]) >= 1
-    assert refs["versions"][0]["provenance"] == "MEASURED"
+def test_physical_references_start_empty_with_no_seeded_reference(client):
+    assert client.get("/api/torqva/attestation/physical/candidates", headers={"Authorization": "Bearer viewer-token"}).json() == []
+    refs = client.get("/api/torqva/attestation/physical/references", headers={"Authorization": "Bearer viewer-token"}).json()
+    assert refs["readiness"]["state"] == "NO_REFERENCE" and refs["active_version"] is None and refs["candidates"] == []
+    assert client.get("/api/torqva/attestation/physical/candidates/PHYS-C-0001", headers={"Authorization": "Bearer viewer-token"}).status_code == 404
 
 
-def test_physical_candidate_capture_and_attestation(client):
-    res_cap = client.post("/api/torqva/attestation/physical/capture", headers={"Authorization": "Bearer operator-token"})
-    assert res_cap.status_code == 200
-    cap = res_cap.json()
-    assert cap["provenance"] == "MEASURED"
-    cid = cap["id"]
-
-    res_att = client.post(
-        f"/api/torqva/attestation/physical/candidates/{cid}/attest",
-        json={"reason": "Operator verification on hardware rig RIG-1"},
-        headers={"Authorization": "Bearer operator-token"}
-    )
-    assert res_att.status_code == 200
-    att = res_att.json()
-    assert att["state"] == "ATTESTED"
-    assert att["reference_version"] is not None
+def test_capture_without_a_physical_device_is_recorded_as_rejected_and_cannot_be_validated(client):
+    cap = client.post("/api/torqva/attestation/physical/capture", headers={"Authorization": "Bearer operator-token"}).json()
+    assert cap["provenance"] == "MEASURED" and cap["state"] == "REJECTED"
+    assert {"E1 measured data only", "E2 physical device", "E3 duration"} <= set(cap["rejected_because"])
+    res = client.post(f"/api/torqva/attestation/physical/candidates/{cap['id']}/attest", json={"reason": "operator says healthy"},
+                      headers={"Authorization": "Bearer operator-token"})
+    assert res.status_code == 409
+    refs = client.get("/api/torqva/attestation/physical/references", headers={"Authorization": "Bearer viewer-token"}).json()
+    assert refs["readiness"]["state"] == "NO_REFERENCE"
 
 
 def test_outcomes_and_cases_endpoints_return_measured_provenance(client):

@@ -41,6 +41,7 @@ class SimulationService:
         self._n = 0
         self.bridge = DeviceBridge(expected_device_id=os.environ.get("TORQVA_EXPECTED_DEVICE_ID") or None)   # USB serial bridge: never connects by itself
         self.bridge.store = self.store
+        recorder.provenance_provider = self._recording_provenance
         self.bridge.load_persisted_commands()
         from torqva.access.device_keys import KeyStore
         from torqva.safety.device_config import OperatingConfigManager
@@ -59,10 +60,29 @@ class SimulationService:
         self.provisioner = WifiProvisioner(self.bridge, secrets_dir=default_secrets_dir(), gateway_port=int(os.environ.get("TORQVA_GATEWAY_PORT", "8443")), history=_history)
         self.network_switcher = NetworkSwitcher(self.provisioner)
         self.gateway = None            # Optional[DeviceGateway]: set only when a device transport is configured (none is, today)
+        # Shared intelligence foundation (read-only with respect to the device): incident registry, Diagnostic Workflow coordinator and Copilot.
+        from torqva.intelligence.copilot import Copilot
+        from torqva.intelligence.diagnostics import DiagnosticsService
+        from torqva.intelligence.incidents import IncidentRegistry
+        _inc_path = os.environ.get("TORQVA_INCIDENTS_FILE") or (None if "PYTEST_CURRENT_TEST" in os.environ else str(Path(__file__).resolve().parents[1] / "data" / "diagnostic_incidents.json"))
+        from torqva.intelligence.references import ReferenceRegistry
+        _ref_path = os.environ.get("TORQVA_REFERENCES_FILE") or (None if "PYTEST_CURRENT_TEST" in os.environ else str(Path(__file__).resolve().parents[1] / "data" / "physical_references.json"))
+        self.references = ReferenceRegistry(Path(_ref_path) if _ref_path else None)          # physical healthy references (intelligence/references.py)
+        self.diagnostics = DiagnosticsService(self, IncidentRegistry(Path(_inc_path) if _inc_path else None))
+        self.copilot = Copilot(self.diagnostics, Path(__file__).resolve().parents[2])
+        self.diagnostics.copilot_status = self.copilot.status
         # Serialises every state change and every read of the live orchestrator (HTTP handlers run in a thread pool). The lock is taken per simulated
         # second inside step(), never for a whole multi-second step, so a STOP is never queued behind a long run.
         self.lock = threading.RLock()
         self._models_lock = threading.Lock()   # separate from `lock`: a model build (~2 s) never delays a STOP or a state read
+
+    def _recording_provenance(self, mode: str) -> Dict[str, Any]:
+        """Provenance block for a new recording: the connected device (physical) or the simulator, as the shared device status reports it."""
+        if str(mode).upper() == "SIMULATION":
+            return {"origin": "simulator", "device_id": None, "firmware": None, "transport": None, "handshake": False}
+        snap = self.bridge.snapshot()
+        return {"origin": snap.get("origin") or "none", "device_id": snap.get("device_id"), "firmware": snap.get("firmware"),
+                "transport": (snap.get("transport") or {}).get("kind"), "handshake": bool(snap.get("handshake")), "identity": snap.get("identity")}
 
     def _ensure_models(self):
         with self._models_lock:                # concurrent first requests build the models once, not once each

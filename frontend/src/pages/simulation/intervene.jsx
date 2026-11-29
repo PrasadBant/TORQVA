@@ -5,11 +5,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, Send, X, ArrowLeft, RefreshCw, Crosshair, ClipboardCheck, Hand, Cpu, Flag, ListChecks, Route, FileCheck2 } from 'lucide-react';
 import { api } from '../../shared/api.js';
-import { Card, Empty, ErrorBox, Pill, ProvBadge, fmt, PageHead, CheckList, StatGrid, StatTile, Tabs, TabPanel, LinkButton, canControl, title, pct, fmtRpm } from '../../components/components.jsx';
+import { Card, Disclosure, Empty, ErrorBox, Pill, ProvBadge, fmt, PageHead, CheckList, StatGrid, StatTile, Tabs, TabPanel, LinkButton, canControl, title, pct, fmtRpm } from '../../components/components.jsx';
 import { InterventionsPage, ApprovalCard } from './assurance.jsx';
 import { currentIncident } from './pipeline.js';
 import { ReceiptsPanel } from './receipts.jsx';
 import { InvestigationTrace } from './trace.jsx';
+import { ActionRecommendationsPage } from '../interventions/ActionRecommendationsPage.jsx';
 
 const GATE_TONE = { ACT: 'ok', RUN_DIAGNOSTIC_TEST: 'info', REQUEST_MORE_DATA: 'wait', ESCALATE_HUMAN: 'wait', SAFE_STOP: 'stop', SENSOR_UNRELIABLE: 'crit' };
 const ACKED = ['ACCEPTED', 'COMPLETED'];
@@ -151,10 +152,13 @@ export function SimInterventionsPage({ d, role, actions, error, go, wb, setWb, s
     { key: 'fresh', label: 'Prediction freshness', state: chk.stale.length ? 'warn' : 'ok', status: chk.stale.length ? 'stale' : 'current',
       detail: chk.stale.length ? chk.stale.join('; ') : chk.prediction_now ? `now: housing +120 s ${fmt(chk.prediction_now.mean?.housing?.[2], 1)} °C, risk ${pct(chk.prediction_now.risk, 0)}` : undefined },
   ] : [];
-  return (
-    <>
-      <PageHead title="Action Recommendations" sub="What TORQVA recommends, why, and the approval status."
-        right={<><ProvBadge kind="SIMULATED" />{sel ? <Pill tone="info">{sel.action === 'STOP' ? 'STOP selected' : `Action ${sel.label} · ${fmtRpm(sel.target_rpm)} rpm`}</Pill> : <Pill tone="off">nothing selected</Pill>}</>} />
+  const simExtra = (
+    <Disclosure
+      summary="Simulation corrective action executor & decision receipts (simulated)"
+      meta={sel ? `${sel.action} · ${fmtRpm(sel.target_rpm)} rpm` : 'simulation pipeline gate & approvals'}
+      open={Boolean(sel || s.pending_approval || last || refused)}
+      testid="c3-sim-executor-disclosure"
+    >
       <DecisionTiles d={d} go={go} />
       <Tabs label="Action Recommendations views" idBase="tq-c3" value={tab} onChange={setTab} tabs={[
         { key: 'decision', label: 'Current decision', icon: ShieldCheck },
@@ -238,6 +242,8 @@ export function SimInterventionsPage({ d, role, actions, error, go, wb, setWb, s
         <TabPanel tab="receipts" idBase="tq-c3">
           <div data-testid="c3-receipts"><ReceiptsPanel d={d} focusId={receiptFocus} /></div>
         </TabPanel>)}
-    </>
+    </Disclosure>
   );
+
+  return <ActionRecommendationsPage mode="SIMULATION" d={d} go={go} stale={stale} role={role} extraSection={simExtra} />;
 }

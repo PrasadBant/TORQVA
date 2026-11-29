@@ -11,6 +11,7 @@ import { C1ScoreCard, C1TimelineCard } from './analysis.jsx';
 import { usePlan, title, pct } from './workbench.js';
 import { TraceLink } from './trace.jsx';
 import { SufficiencyBadge, SUFF } from './adaptive.jsx';
+import { AnomalyDetectionPage } from '../diagnostics/AnomalyDetectionPage.jsx';
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const z = (v) => (finite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(1)}σ` : '—');
@@ -70,13 +71,12 @@ function HypothesisRow({ h, top, compact, rank }) {
 
 const postTone = (post) => (post?.label === 'confident' ? 'ok' : post?.label === 'ambiguous' ? 'warn' : 'info');
 
-export function SimDiagnosticsPage({ d, go, stale, setWb }) {
+export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer' }) {
   const { plan, error } = usePlan(d);
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState('hypotheses');
   const s = d.status || {}; const w = s.last_window; const sc = s.scenario || {};
   const hasSim = s.t !== undefined && s.t !== null;
   const [tone, head, detail] = conditionOf(d, plan, stale);
-  const val = (v) => (hasSim && w && w.valid !== false ? v : null);
   const injected = sc.fault && finite(s.t) && finite(sc.inject_after_s) && s.t >= sc.inject_after_s;
   const rec = plan?.recommended_test;
   const spec = rec && TEST_SPECS[rec.test];
@@ -84,133 +84,68 @@ export function SimDiagnosticsPage({ d, go, stale, setWb }) {
   const c1 = plan?.c1;
   const suff = plan?.sufficiency;
   const ranked = post && plan?.hypotheses?.length ? plan.hypotheses : [];
-  const score = c1?.score_over_threshold;
-  const status = !c1 ? ['off', hasSim ? 'Waiting' : 'No data', hasSim ? 'no scored window yet' : 'no simulation running']
-    : score === null ? ['info', 'Not scored', SCORE_STATUS[c1.status] || title(c1.status)]
-      : c1.anomalous || score > 1 ? ['warn', 'Above threshold', `abnormal for this speed: ${c1.anomalous_run} window(s) in a row`] : ['ok', 'Within learned band', 'normal for this speed range'];
   const configure = () => { setWb?.((x) => ({ ...x, prefill: rec?.worth_running ? rec.test : 'profile' })); go('tests'); };
 
   const recommendation = (
-    <Card title="Recommendation" id="c-next-test" icon={Compass} sub="The most informative next test" right={<ProvBadge kind="DERIVED" />}>
-      {!post ? <Empty>No hypothesis ranking yet, so no test can be chosen. Hypotheses appear after an anomaly has persisted for {plan?.min_evidence_windows ?? 8} windows. Until then, keep monitoring.</Empty>
-        : !rec ? <Empty>No test is currently allowed for this run (see the Safety Supervisor reasons on Diagnostic Investigation).</Empty>
+    <Card title="Diagnostic test suggestion (simulated)" id="c-next-test" icon={Compass} sub="The most informative next active test in simulation" right={<ProvBadge kind="DERIVED" />}>
+      {!post ? <Empty>No hypothesis ranking yet, so no test can be chosen. Hypotheses appear after an anomaly has persisted for {plan?.min_evidence_windows ?? 8} windows.</Empty>
+        : !rec ? <Empty>No test is currently allowed for this run (see Safety Supervisor reasons on Diagnostic Investigation).</Empty>
           : !rec.worth_running ? (
-            <p data-testid="next-none">No test is expected to remove at least {fmt(rec.gate_min_info_gain_nats, 2)} nats of uncertainty: the best, {rec.test}, would remove {fmt(rec.expected_info_gain_nats, 2)} nats. {post.label === 'confident' ? 'The ranking is already confident.' : 'Observing longer is the gate\'s alternative.'}</p>
+            <p data-testid="next-none">No test is expected to remove at least {fmt(rec.gate_min_info_gain_nats, 2)} nats of uncertainty: {rec.test} would remove {fmt(rec.expected_info_gain_nats, 2)} nats.</p>
           ) : (
             <div data-testid="next-test">
-              <p><strong>{spec?.name || rec.test}</strong> is expected to remove <strong className="tq-num">{fmt(rec.expected_info_gain_nats, 2)}</strong> nats of uncertainty (the gate needs ≥ {fmt(rec.gate_min_info_gain_nats, 2)}).</p>
+              <p><strong>{spec?.name || rec.test}</strong> removes <strong className="tq-num">{fmt(rec.expected_info_gain_nats, 2)}</strong> nats of uncertainty.</p>
               <p className="tq-muted">{spec?.target}</p>
-              <p className="tq-small"><span className="tq-muted">Signals examined: </span>{spec?.signals.join(' · ')}</p>
-              <ul className="tq-list tq-small">{(TEST_OUTCOMES[rec.test] || []).map((x) => <li key={x}>{x}</li>)}</ul>
             </div>)}
       <div className="tq-row tq-mt tq-an-actions">
         <button type="button" className="tq-btn tq-primary" onClick={configure} disabled={!hasSim}>
           <FlaskConical size={14} aria-hidden="true" /> Configure in Diagnostic Investigation <ArrowRight size={14} aria-hidden="true" />
         </button>
-        <LinkButton onClick={() => go('workflow')}>Open the guided Diagnostic Workflow</LinkButton>
       </div>
     </Card>);
 
-  return (
-    <>
-      <PageHead title="Anomaly Detection" sub="Unusual behaviour, its likely causes and the evidence."
-        right={<><ProvBadge kind="SIMULATED" /><Pill tone={tone}>{head}</Pill></>} />
-      <div className="tq-an-page">
-        <AlertPanel tone={tone} title={head} testid="c1-condition">{detail || null}</AlertPanel>
-        {error && error !== 'unavailable' && hasSim && <p className="tq-callout warn">The workbench plan could not be loaded: {error}</p>}
-
-        <StatGrid label="Anomaly Detection summary">
-          <StatTile icon={Gauge} tone={status[0]} label="Current status" value={status[1]} sub={status[2]} testid="c1-tile-status" />
-          <StatTile icon={Activity} tone={!c1 || score === null ? 'off' : score > 1 ? 'warn' : 'ok'} label="Anomaly severity" value={c1 && score !== null ? fmt(score, 2) : '—'} unit={c1 && score !== null ? '× threshold' : undefined}
-            sub={c1 ? `threshold = 1 · incident after ${c1.confirm_windows} windows in a row` : 'distance from the learned healthy baseline'} />
-          <StatTile icon={Microscope} tone={post ? postTone(post) : 'off'} label="Top hypothesis (AI interpretation)" value={post ? title(post.top) : 'None yet'} unit={post ? pct(post.top_p, 0) : undefined}
-            sub={post ? `${post.label}${post.ood ? ', unlike any learned signature' : ''} · not a confirmed fault` : 'ranked only after an anomaly persists'} />
-          <StatTile icon={ListChecks} tone={suff ? (SUFF[suff.status]?.[0] || 'off') : 'off'} label="Evidence" value={suff ? title(SUFF[suff.status]?.[1] || suff.status).toLowerCase().replace(/^\w/, (x) => x.toUpperCase()) : '—'}
-            sub={post ? `${post.n_windows} evidence window(s)` : hasSim ? `${plan?.evidence_windows ?? 0} anomalous window(s) so far` : 'no simulation running'} />
-        </StatGrid>
-
-        <Tabs label="Anomaly Detection views" idBase="c1-tab" value={tab} onChange={setTab}
-          tabs={[{ key: 'overview', label: 'Overview' }, { key: 'hypotheses', label: 'Hypotheses', count: ranked.length || undefined }, { key: 'evidence', label: 'Evidence' }, { key: 'explain', label: 'Details' }]} />
-
-        {tab === 'overview' && (
-          <TabPanel tab="overview" idBase="c1-tab">
-            <div className="tq-an-grid">
-              <Card title="Current status" id="c-assess" icon={Gauge} right={<SourceTag kind="SIMULATED" />}>
-                {!c1 ? <Empty>{hasSim ? 'Waiting for the first scored window.' : 'No simulation running.'}</Empty> : <p data-testid="c1-explain">{explain(plan)}</p>}
-                {/* One compact list of the current readings (trends live on Live Monitor); a missing value reads UNAVAILABLE, never 0. */}
-                <dl className="tq-readings" data-testid="c1-kpis">
-                  {[['Speed', w?.rpm, 'rpm', 0], ['Current', w?.current, 'A', 2], ['Supply voltage', w?.voltage, 'V', 2], ['Housing', w?.housing, '°C', 1], ['Vibration RMS', w?.vib_rms, 'g', 3]].map(([l, v, u, dg]) => (
-                    <div key={l}><dt>{l}</dt><dd className="tq-num">{val(v) == null ? 'UNAVAILABLE' : `${fmt(v, dg)} ${u}`}</dd><ProvBadge kind="SIMULATED" /></div>))}
-                  {hasSim && <div><dt>Setpoint</dt><dd className="tq-num">{fmt(s.device?.setpoint_rpm, 0)} rpm</dd></div>}
-                </dl>
-                <p className="tq-muted tq-small">Data quality: {!w ? 'no window yet' : w.valid === false ? 'the latest window is invalid' : 'the latest window is valid'}. Severity is a distance from the healthy baseline, not a fault probability.</p>
-              </Card>
-              <Card title="Evidence summary" id="c-ev-sum" icon={ListChecks} right={suff ? <SufficiencyBadge s={suff} /> : null}>
-                <h4 className="tq-an-h">Measured deviations <SourceTag kind="DERIVED" /></h4>
-                {plan?.top_features?.length ? (
-                  <ul className="tq-an-feats">{plan.top_features.slice(0, 4).map((f) => <li key={f.feature}><span>{FEATURE_LABEL[f.feature] || f.feature}</span><strong className="tq-num">{z(f.mean_z)}</strong></li>)}</ul>
-                ) : <p className="tq-muted tq-small">{hasSim ? 'No anomalous evidence windows yet: nothing deviates enough to analyse.' : 'No simulation running.'}</p>}
-                {ranked[0] && (ranked[0].supporting?.length > 0 || ranked[0].contradicting?.length > 0) && (
-                  <CheckList dense label={`Evidence for and against ${title(ranked[0].hypothesis)}`} items={[
-                    ...ranked[0].supporting.slice(0, 2).map((x) => ({ key: `s${x.feature}`, label: FEATURE_LABEL[x.feature] || x.feature, state: 'ok', status: 'supports', detail: `observed ${z(x.observed_z)}, signature ${z(x.signature_z)}` })),
-                    ...ranked[0].contradicting.slice(0, 2).map((x) => ({ key: `c${x.feature}`, label: FEATURE_LABEL[x.feature] || x.feature, state: 'warn', status: 'contradicts', detail: `observed ${z(x.observed_z)}, signature ${z(x.signature_z)}` }))]} />)}
-                {suff && <p className="tq-small" data-testid="c1-sufficiency"><span className="tq-muted">Sufficiency: </span>{suff.reason}.</p>}
-              </Card>
-            </div>
-            <div className="tq-mt">{recommendation}</div>
-          </TabPanel>)}
-
-        {tab === 'hypotheses' && (
-          <TabPanel tab="hypotheses" idBase="c1-tab">
-            <Card title="Fault hypotheses" id="c-hyps-all" icon={Microscope} sub="Each with the evidence for and against it"
-              right={<span className="tq-an-right">{post && <Pill tone={postTone(post)}>{post.label}{post.ood ? ' · unlike any learned signature' : ''}</Pill>}<ProvBadge kind="DERIVED" /></span>}>
-              {!ranked.length ? <Empty>No ranking yet. The hypothesis model ranks faults only from anomalous windows; healthy windows are not evidence for any fault.</Empty> : (
-                <ol className="tq-hyps" aria-label="Ranked fault hypotheses">{ranked.map((h, i) => <HypothesisRow key={h.hypothesis} h={h} top={i === 0} rank={i + 1} />)}</ol>)}
-              <p className="tq-muted">Bearing faults cannot be diagnosed with this sensor set.{post ? ` Ranked from ${post.n_windows} evidence window(s); margin ${fmt(post.margin, 2)} between the top two.` : ''}</p>
+  const simExtra = (
+    <div className="tq-an-page">
+      {error && error !== 'unavailable' && hasSim && <p className="tq-callout warn">The workbench plan could not be loaded: {error}</p>}
+      <Tabs label="Simulation analyst views" idBase="c1-tab" value={tab} onChange={setTab}
+        tabs={[{ key: 'hypotheses', label: 'Hypotheses', count: ranked.length || undefined }, { key: 'evidence', label: 'Simulation evidence' }, { key: 'explain', label: 'Top features & timeline' }]} />
+      {tab === 'hypotheses' && (
+        <TabPanel tab="hypotheses" idBase="c1-tab">
+          <Card title="Fault hypotheses" id="c-hyps-all" icon={Microscope} sub="Posterior hypothesis ranking (simulated model)"
+            right={<span className="tq-an-right">{post && <Pill tone={postTone(post)}>{post.label}{post.ood ? ' · OOD' : ''}</Pill>}<ProvBadge kind="DERIVED" /></span>}>
+            {!ranked.length ? <Empty>No hypothesis ranking yet.</Empty> : (
+              <ol className="tq-hyps" aria-label="Ranked fault hypotheses">{ranked.map((h, i) => <HypothesisRow key={h.hypothesis} h={h} top={i === 0} rank={i + 1} />)}</ol>)}
+          </Card>
+          <div className="tq-mt">{recommendation}</div>
+        </TabPanel>)}
+      {tab === 'evidence' && (
+        <TabPanel tab="evidence" idBase="c1-tab">
+          <C1ScoreCard d={d} />
+          <div className="tq-an-grid tq-mt">
+            <Card title="Operating condition" id="c-cond" right={<ProvBadge kind="SIMULATED" />}>
+              <dl className="tq-kv">
+                <dt>Scenario ground truth</dt><dd>{!hasSim ? '—' : !sc.fault ? 'no fault scheduled' : injected ? <Pill tone="info">{`${title(sc.fault)} injected`}</Pill> : `${title(sc.fault)} scheduled at t = ${sc.inject_after_s} s`}</dd>
+                <dt>Condition</dt><dd>{head} — {detail}</dd>
+                <dt>Bin status</dt><dd>{c1 ? SCORE_STATUS[c1.status] || title(c1.status) : '—'}</dd>
+              </dl>
             </Card>
-          </TabPanel>)}
-
-        {tab === 'evidence' && (
-          <TabPanel tab="evidence" idBase="c1-tab">
-            <C1ScoreCard d={d} />
-            <div className="tq-an-grid tq-mt">
-              <Card title="Operating condition" id="c-cond" right={<ProvBadge kind="SIMULATED" />}>
-                <dl className="tq-kv">
-                  <dt>Anomaly window status</dt><dd>{c1 ? <Pill tone={c1.score_over_threshold === null ? 'info' : c1.anomalous ? 'warn' : 'ok'}>{title(c1.status)}</Pill> : '—'}</dd>
-                  <dt>Score ÷ learned threshold</dt><dd className="tq-num">{c1 ? fmt(c1.score_over_threshold, 2) : '—'}</dd>
-                  <dt>Anomalous windows in a row</dt><dd className="tq-num">{c1 ? `${c1.anomalous_run} (incident at ${c1.confirm_windows})` : '—'}</dd>
-                  <dt>Incident</dt><dd>{s.incident ? <Pill tone={stateTone(s.incident.state)}>{`${s.incident.id}: ${title(s.incident.state)}`}</Pill> : 'none open'}</dd>
-                  <dt>Scenario ground truth</dt><dd>{!hasSim ? '—' : !sc.fault ? 'no fault scheduled' : injected ? <><Pill tone="info">{`${title(sc.fault)} injected`}</Pill> <span className="tq-muted">known only because this is a simulation; not a diagnosis</span></> : `${title(sc.fault)} scheduled at t = ${sc.inject_after_s} s`}</dd>
-                </dl>
-                <CardLink onClick={() => go('live')}>See the readings as trends on Live Monitor</CardLink>
-              </Card>
-              <Card title="Evidence quality and what is still unknown" id="c-unknown" right={suff ? <SufficiencyBadge s={suff} /> : null}>
-                {!suff ? <Empty>{hasSim ? 'Waiting for the workbench plan.' : 'No simulation running.'}</Empty> : (
-                  <>
-                    <p>{suff.reason}.</p>
-                    <ul className="tq-list tq-small">
-                      {!suff.c1_baseline_for_current_speed && <li>No healthy baseline is learned for the current speed ({title(suff.c1_window_status) || 'no window'}): this speed cannot be judged against a baseline.</li>}
-                      {suff.tests.filter((t) => !t.eligible).map((t) => <li key={t.test}>{t.test} cannot run now: {t.prerequisites.filter((p) => !p.ok).map((p) => p.detail || p.check).join('; ')}.</li>)}
-                      <li>Bearing faults are not diagnosable with this sensor set; torque is not measured.</li>
-                    </ul>
-                  </>)}
-              </Card>
-            </div>
-          </TabPanel>)}
-
-        {tab === 'explain' && (
-          <TabPanel tab="explain" idBase="c1-tab">
-            <Card title="Features furthest from the healthy baseline" id="c-how" icon={Workflow} sub="Mean over the anomalous evidence windows" right={<ProvBadge kind="DERIVED" />}>
-              {!plan?.top_features?.length ? <Empty>{hasSim ? 'No anomalous evidence windows yet.' : 'No simulation running.'}</Empty> : (
-                <div className="tq-table-wrap"><table className="tq-table tq-small"><caption className="tq-sr">Features furthest from the healthy baseline</caption>
-                  <thead><tr><th scope="col">Feature</th><th scope="col" className="tq-th-num">Deviation</th></tr></thead>
-                  <tbody>{plan.top_features.map((f) => <tr key={f.feature}><th scope="row">{FEATURE_LABEL[f.feature] || f.feature}</th><td className="tq-num">{z(f.mean_z)}</td></tr>)}</tbody></table></div>)}
+            <Card title="Evidence sufficiency" id="c-unknown" right={suff ? <SufficiencyBadge s={suff} /> : null}>
+              {!suff ? <Empty>{hasSim ? 'Waiting for workbench plan.' : 'No simulation running.'}</Empty> : <p>{suff.reason}.</p>}
             </Card>
-            <div className="tq-mt"><C1TimelineCard d={d} /></div>
-          </TabPanel>)}
-
-        <TraceLink go={go} setWb={setWb} stages={['observation', 'hypothesis']} testid="c1-trace" />
-      </div>
-    </>
+          </div>
+        </TabPanel>)}
+      {tab === 'explain' && (
+        <TabPanel tab="explain" idBase="c1-tab">
+          <Card title="Features furthest from baseline" id="c-how" icon={Workflow} right={<ProvBadge kind="DERIVED" />}>
+            {!plan?.top_features?.length ? <Empty>{hasSim ? 'No anomalous evidence windows yet.' : 'No simulation running.'}</Empty> : (
+              <div className="tq-table-wrap"><table className="tq-table tq-small"><thead><tr><th scope="col">Feature</th><th scope="col" className="tq-th-num">Deviation</th></tr></thead>
+                <tbody>{plan.top_features.map((f) => <tr key={f.feature}><th scope="row">{FEATURE_LABEL[f.feature] || f.feature}</th><td className="tq-num">{z(f.mean_z)}</td></tr>)}</tbody></table></div>)}
+          </Card>
+          <div className="tq-mt"><C1TimelineCard d={d} /></div>
+        </TabPanel>)}
+      <TraceLink go={go} setWb={setWb} stages={['observation', 'hypothesis']} testid="c1-trace" />
+    </div>
   );
+
+  return <AnomalyDetectionPage mode="SIMULATION" d={d} go={go} stale={stale} role={role} extraSection={simExtra} />;
 }

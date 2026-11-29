@@ -10,7 +10,8 @@
     "dev:ui": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:low": "vitest run --poolOptions.threads.minThreads=1 --poolOptions.threads.maxThreads=2"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

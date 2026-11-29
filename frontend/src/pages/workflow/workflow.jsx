@@ -148,7 +148,7 @@ function preRunSteps(chosen, loading, running) {
   });
 }
 
-export function WorkflowPage({ mode = 'SIMULATION', d, role, stale, go }) {
+export function WorkflowPage({ mode = 'SIMULATION', d, role, stale, go, embedded = false }) {
   const physical = mode === 'PHYSICAL';
   const prov = physical ? 'MEASURED' : 'SIMULATED';
   const ctl = canControl(role);
@@ -215,8 +215,11 @@ export function WorkflowPage({ mode = 'SIMULATION', d, role, stale, go }) {
   const secOf = Object.fromEntries(FLOW.map((f) => [f.key, wf ? f.sec : 'wf-config']));
   return (
     <>
-      <PageHead title="Diagnostic Workflow" sub="One guided investigation: test, diagnose, predict, decide and verify."
-        right={<span className="tq-an-right"><Pill tone={physical ? 'ok' : 'info'}>{physical ? 'PHYSICAL MODE' : 'SIMULATION MODE'}</Pill><ProvBadge kind={prov} /></span>} />
+      {embedded ? (
+        <p className="tq-muted tq-small tq-wf-embedded-sub">One guided test run: test, diagnose, predict, decide and verify. <Pill tone={physical ? 'ok' : 'info'}>{physical ? 'PHYSICAL MODE' : 'SIMULATION MODE'}</Pill> <ProvBadge kind={prov} /></p>
+      ) : (
+        <PageHead title="Diagnostic Workflow" sub="One guided investigation: test, diagnose, predict, decide and verify."
+          right={<span className="tq-an-right"><Pill tone={physical ? 'ok' : 'info'}>{physical ? 'PHYSICAL MODE' : 'SIMULATION MODE'}</Pill><ProvBadge kind={prov} /></span>} />)}
       <div className="tq-wf tq-an-page">
         <section className="tq-card tq-an-flow" id="wf-flow" aria-labelledby="wf-flow-h" data-testid="wf-flow">
           <header>

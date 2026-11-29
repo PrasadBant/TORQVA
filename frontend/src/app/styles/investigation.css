@@ -1,0 +1,87 @@
+/* Page 5 — Diagnostic Investigation styles. Follows TORQVA soft industrial design tokens (--tq-*). */
+
+.tq-inv5 { display: grid; gap: 16px; min-width: 0; }
+.tq-inv5 > * { min-width: 0; }
+.tq-inv5-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.tq-inv5-seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--tq-s2); border: 1px solid var(--tq-border); gap: 2px; flex-wrap: wrap; }
+.tq-inv5-seg button { border: 0; background: transparent; color: var(--tq-muted); padding: 5px 10px; border-radius: 6px; font: 550 12px var(--tq-font); cursor: pointer; transition: background .15s var(--tq-ease), color .15s var(--tq-ease); }
+.tq-inv5-seg button[aria-pressed="true"] { background: var(--tq-s1); color: var(--tq-text); box-shadow: var(--tq-shadow-1); }
+.tq-inv5-seg button:focus-visible { outline: none; box-shadow: var(--tq-ring); }
+
+.tq-inv5-summary { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.tq-inv5-what { margin: 0 0 6px; font-size: 16.5px; font-weight: 650; color: var(--tq-text); letter-spacing: -.01em; }
+.tq-inv5-side { padding: 12px; border-radius: var(--tq-r); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); display: grid; gap: 8px; }
+.tq-inv5-meta-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* Master-Detail Workspace: Competing Hypotheses | Interactive Fault Knowledge Graph */
+.tq-inv5-main { display: grid; grid-template-columns: minmax(300px, 0.92fr) minmax(0, 1.38fr); gap: 16px; align-items: start; }
+.tq-inv5-hlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.tq-inv5-hitem { width: 100%; text-align: left; display: grid; gap: 6px; padding: 11px 12px; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft); background: var(--tq-s1); color: inherit; font: inherit; cursor: pointer; transition: border-color .15s var(--tq-ease), background .15s var(--tq-ease), box-shadow .15s var(--tq-ease); }
+.tq-inv5-hitem:hover { border-color: var(--tq-border-strong); background: var(--tq-s2); }
+.tq-inv5-hitem.is-selected { border-color: var(--tq-accent); background: color-mix(in srgb, var(--tq-accent) 7%, var(--tq-s1)); box-shadow: var(--tq-shadow-1); }
+.tq-inv5-hitem-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tq-inv5-hitem-rank { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; font-size: 13.5px; color: var(--tq-text); }
+.tq-inv5-badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; font: 700 11.5px var(--tq-font); background: var(--tq-s2); border: 1px solid var(--tq-border); color: var(--tq-text); }
+.tq-inv5-hitem.is-selected .tq-inv5-badge { background: var(--tq-accent); border-color: var(--tq-accent); color: #fff; }
+.tq-inv5-scorebar { height: 6px; border-radius: 999px; background: var(--tq-s2); overflow: hidden; }
+.tq-inv5-scorefill { height: 100%; border-radius: 999px; background: var(--tq-accent); transition: width .22s var(--tq-ease); }
+
+/* Fault Knowledge Graph */
+.tq-inv5-graph-shell { display: grid; gap: 10px; }
+.tq-inv5-graph-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.tq-inv5-graph-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tq-inv5-chip { border: 1px solid var(--tq-border); background: var(--tq-s2); color: var(--tq-muted); padding: 4px 9px; border-radius: 999px; font: 550 11.5px var(--tq-font); cursor: pointer; transition: background .15s var(--tq-ease), color .15s var(--tq-ease), border-color .15s var(--tq-ease); }
+.tq-inv5-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--tq-accent) 12%, var(--tq-s1)); border-color: var(--tq-accent); color: var(--tq-text); }
+.tq-inv5-graph-stage { position: relative; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft); background: var(--tq-s2); overflow: hidden; min-height: 330px; }
+.tq-inv5-graph-svg { width: 100%; height: 390px; display: block; cursor: grab; user-select: none; }
+.tq-inv5-graph-svg:active { cursor: grabbing; }
+.tq-inv5-node { cursor: pointer; transition: opacity .16s var(--tq-ease); }
+.tq-inv5-node.is-dimmed { opacity: 0.28; }
+.tq-inv5-node rect { fill: var(--tq-s1); stroke: var(--tq-border-strong); stroke-width: 1.3; transition: stroke .15s var(--tq-ease), stroke-width .15s var(--tq-ease); }
+.tq-inv5-node.type-candidate_hypothesis rect { stroke: var(--tq-accent); stroke-width: 1.6; }
+.tq-inv5-node.type-observed_anomaly rect { stroke: var(--tq-warn); }
+.tq-inv5-node.type-supporting_evidence rect { stroke: var(--tq-ok); }
+.tq-inv5-node.type-contradicting_evidence rect { stroke: var(--tq-crit); }
+.tq-inv5-node.type-missing_evidence rect { stroke: var(--tq-warn); stroke-dasharray: 4 3; }
+.tq-inv5-node.type-suggested_method rect, .tq-inv5-node.type-historical_case rect { stroke: var(--tq-info, var(--tq-accent)); }
+.tq-inv5-node.is-selected rect { stroke: var(--tq-accent); stroke-width: 2.5; filter: drop-shadow(0 2px 6px rgba(37, 99, 235, 0.28)); }
+.tq-inv5-node-title { fill: var(--tq-text); font: 600 11.5px var(--tq-font); pointer-events: none; }
+.tq-inv5-node-sub { fill: var(--tq-muted); font: 500 10px var(--tq-font); pointer-events: none; }
+
+.tq-inv5-edge { fill: none; stroke-width: 1.6; cursor: pointer; transition: opacity .16s var(--tq-ease), stroke-width .15s var(--tq-ease); }
+.tq-inv5-edge.is-dimmed { opacity: 0.18; }
+.tq-inv5-edge.is-selected { stroke-width: 3; }
+.tq-inv5-edge-supports { stroke: var(--tq-ok); }
+.tq-inv5-edge-contradicts { stroke: var(--tq-crit); stroke-dasharray: 5 3; }
+.tq-inv5-edge-requires_evidence { stroke: var(--tq-warn); stroke-dasharray: 3 3; }
+.tq-inv5-edge-derived_from { stroke: var(--tq-faint); stroke-dasharray: 2 3; }
+.tq-inv5-edge-observed_before { stroke: var(--tq-accent); }
+.tq-inv5-edge-depends_on, .tq-inv5-edge-may_explain, .tq-inv5-edge-previously_associated_with, .tq-inv5-edge-experiment_evaluates { stroke: var(--tq-muted); }
+.tq-inv5-edge-label { fill: var(--tq-muted); font: 500 9.5px var(--tq-font); pointer-events: none; }
+.tq-inv5-col-head { fill: var(--tq-faint); font: 650 10.5px var(--tq-font); text-transform: uppercase; letter-spacing: .04em; }
+
+.tq-inv5-inspect { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: var(--tq-r); background: var(--tq-s1); border: 1px solid var(--tq-border-soft); font-size: 12.5px; }
+.tq-inv5-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--tq-muted); }
+.tq-inv5-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: middle; }
+
+/* Evidence & Detail Grids */
+.tq-inv5-ev-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.tq-inv5-ev-box { padding: 10px 12px; border-radius: var(--tq-r); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); font-size: 12.5px; }
+.tq-inv5-ev-box h4 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--tq-muted); }
+.tq-inv5-ev-box ul { margin: 0; padding-left: 16px; display: grid; gap: 5px; }
+
+.tq-inv5-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.tq-inv5-method-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.tq-inv5-method-item { padding: 9px 11px; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft); background: var(--tq-s2); display: grid; gap: 4px; }
+.tq-inv5-method-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tq-inv5-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.tq-inv5-field { display: grid; gap: 4px; font-size: 12px; color: var(--tq-muted); }
+.tq-inv5-field strong { color: var(--tq-text); }
+
+@media (max-width: 1120px) {
+  .tq-inv5-summary, .tq-inv5-main, .tq-inv5-ev-grid, .tq-inv5-grid2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tq-inv5 *, .tq-inv5 *::before, .tq-inv5 *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; }
+}

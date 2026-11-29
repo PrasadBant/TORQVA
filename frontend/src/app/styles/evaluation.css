@@ -1,0 +1,43 @@
+/* Page 8 — Performance Evaluation styles. Uses the TORQVA soft industrial design tokens (--tq-*). */
+
+.tq-p8 { display: grid; gap: 16px; min-width: 0; }
+.tq-p8 > * { min-width: 0; }
+.tq-p8-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tq-p8-seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--tq-s2); border: 1px solid var(--tq-border); gap: 2px; flex-wrap: wrap; }
+.tq-p8-seg button { border: 0; background: transparent; color: var(--tq-muted); padding: 5px 10px; border-radius: 6px; font: 550 12px var(--tq-font); cursor: pointer; transition: background .15s var(--tq-ease), color .15s var(--tq-ease); }
+.tq-p8-seg button[aria-pressed="true"] { background: var(--tq-s1); color: var(--tq-text); box-shadow: var(--tq-shadow-1); }
+.tq-p8-seg button:focus-visible { outline: none; box-shadow: var(--tq-ring); }
+
+.tq-p8-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.tq-p8-stack { display: grid; gap: 16px; }
+.tq-p8-what { margin: 0 0 8px; font-size: 15.5px; font-weight: 640; letter-spacing: -.01em; color: var(--tq-text); }
+.tq-p8-lims { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12.5px; color: var(--tq-muted); }
+.tq-p8-lims code { font-size: 11.5px; }
+
+.tq-p8-metrics { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tq-p8-metrics li { display: grid; gap: 1px; padding: 8px 10px; border-radius: var(--tq-r); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); }
+.tq-p8-metrics span { color: var(--tq-muted); font-size: 12px; }
+.tq-p8-metrics strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.tq-p8-metrics small { color: var(--tq-muted); font-size: 11.5px; min-height: 1em; }
+
+.tq-p8-notrun { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tq-p8-notrun li { display: grid; gap: 2px; padding: 8px 11px; border-radius: var(--tq-r); background: var(--tq-s2); border-left: 3px solid var(--tq-border-strong); font-size: 12.5px; }
+.tq-p8-notrun small { color: var(--tq-muted); }
+
+.tq-p8-suites { border: 1px solid var(--tq-border-soft); border-radius: var(--tq-r); padding: 8px 12px; display: grid; gap: 6px; margin: 10px 0; }
+.tq-p8-suites legend { font-size: 12px; color: var(--tq-muted); padding: 0 6px; }
+.tq-p8-suites label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.tq-p8-seed { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.tq-p8-seed .tq-input { width: 150px; }
+.tq-p8-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.tq-p8-bar { height: 6px; border-radius: 99px; background: var(--tq-border-soft); overflow: hidden; }
+.tq-p8-bar i { display: block; height: 100%; background: var(--tq-accent); border-radius: 99px; transition: width .3s var(--tq-ease); }
+
+@media (max-width: 1120px) { .tq-p8-grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .tq-p8-metrics { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .tq-p8-bar i { transition: none; } }
+
+.tq-p8-checks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 7px; }
+.tq-p8-checks li { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; }
+.tq-p8-checks li span { display: grid; gap: 1px; min-width: 0; }
+.tq-p8-checks small { color: var(--tq-muted); overflow-wrap: anywhere; }

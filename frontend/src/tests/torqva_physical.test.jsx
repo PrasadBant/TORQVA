@@ -101,19 +101,30 @@ describe('physical-device-first application', () => {
     expect(within(screen.getByTestId('tile-Measured speed (Hall)')).getByText(/STALE/)).toBeInTheDocument();
   });
 
-  it.each([['Anomaly Detection', 'C1'], ['Failure Prediction', 'C2'], ['Diagnostic Investigation', 'C4'], ['Recovery Verification', 'C5'], ['Continuous Intelligence', 'C6']])('%s waits for valid physical telemetry and shows no simulated result', async (page, layer) => {
+  it.each([['Anomaly Detection', 'C1'], ['Failure Prediction', 'C2'], ['Diagnostic Investigation', 'C4'], ['Recovery Verification', 'C5']])('%s waits for valid physical telemetry and shows no simulated result', async (page, layer) => {
     await open(DISCONNECTED, page);
     const box = await screen.findByTestId(`layer-${layer}`);
     expect(box).toHaveTextContent('WAITING FOR VALID PHYSICAL TELEMETRY');
     expect(screen.queryByText(/SIM$/)).toBeNull(); expect(screen.queryByText(/%/)).toBeNull();
   });
 
-  it('with fresh physical telemetry opens the measured experimental diagnostics workspace', async () => {
+  // Updated (Page 7 completion): Continuous Intelligence is a real workspace over stored recordings, so it is reachable with no device connected
+  // (every workspace stays independently accessible). It must still show no simulated result and no invented model or percentage.
+  it('Continuous Intelligence opens offline in physical mode, shows no simulated result and no model', async () => {
+    await open(DISCONNECTED, 'Continuous Intelligence');
+    expect(await screen.findByTestId('learning-page')).toHaveAttribute('data-mode', 'PHYSICAL');
+    expect(screen.queryByText(/SIM$/)).toBeNull(); expect(screen.queryByText(/%/)).toBeNull();
+    expect(await screen.findByTestId('p7-tile-active')).toHaveTextContent('None');
+  });
+
+  // Updated (Page 2 completion): Physical Anomaly Detection now renders the real 4-layer AnomalyDetectionPage workspace
+  // while still reporting reference readiness honestly and never showing an unvalidated multivariate score or fault probability ranking.
+  it('with fresh physical telemetry Anomaly Detection reports its readiness honestly and shows no score or fault ranking', async () => {
     await open(CONNECTED, 'Anomaly Detection');
-    expect(await screen.findByText('Physical Anomaly Severity')).toBeInTheDocument();
-    expect(screen.getByText('Live Physical Sensor Features')).toBeInTheDocument();
-    expect(screen.getByText('Competing Fault Hypotheses')).toBeInTheDocument();
-    expect(screen.getByText(/baseline trained on simulation physics/i)).toBeInTheDocument();
+    expect(await screen.findByTestId('anomaly-page')).toBeInTheDocument();
+    expect(screen.queryByText('Physical Anomaly Severity')).toBeNull();
+    expect(screen.queryByText('Competing Fault Hypotheses')).toBeNull();
+    expect(screen.getByTestId('an2-tile-score')).toHaveTextContent(/Unavailable/i);
   });
 
   it('Live Monitor and Lab never use simulated data in physical mode', async () => {
@@ -122,7 +133,11 @@ describe('physical-device-first application', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Lab/ }));
     expect(await screen.findByTestId('lab-sim-note')).toHaveTextContent('SIMULATION ONLY');
     fireEvent.click(screen.getByRole('button', { name: /^Performance Evaluation/ }));
-    expect(await screen.findByTestId('eval-sim-note')).toHaveTextContent('SIMULATION EVIDENCE');
+    // Rewritten: this used a hidden anchor element carrying the words "SIMULATION EVIDENCE" in physical mode. The physical page now shows only measured
+    // statistics and says what is unavailable; it makes no simulation claim and starts nothing.
+    // Page 8 now leads with the research workspace; the measured-statistics view this test guards is its 'Measured statistics' tab.
+    fireEvent.click(await screen.findByRole('tab', { name: /Measured statistics/ }));
+    expect(await screen.findByTestId('phys-honest-evaluation')).toBeInTheDocument();
     expect(calls).not.toContain('/simulation/start');
   });
 

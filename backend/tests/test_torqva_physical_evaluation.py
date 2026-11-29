@@ -21,28 +21,16 @@ def client(tmp_path):
     return TestClient(app)
 
 
-def test_physical_evaluation_endpoint_returns_measured_provenance_and_schema(client):
+def test_physical_evaluation_reports_only_measured_statistics_and_says_what_is_unavailable(client):
+    # Rewritten (Page 1 completion): the earlier schema required a tracking error, an anomaly "score"/"threshold" and a packet delivery rate that the
+    # endpoint produced from default values (0 rpm, 12 V, 25 °C) and an invented detector; with no device every statistic must be absent, with a reason.
     res = client.get("/api/torqva/evaluation/physical", headers={"Authorization": "Bearer viewer-token"})
     assert res.status_code == 200
     data = res.json()
-    assert data["provenance"] == "MEASURED"
-    assert "device_id" in data
-    assert "speed" in data
-    assert "electrical" in data
-    assert "thermal" in data
-    assert "vibration" in data
-    assert "anomaly_detection" in data
-    assert "verification" in data
-    assert "signal_integrity" in data
-
-    # Schema checks
-    assert "tracking_error_pct" in data["speed"]
-    assert "mean_current_a" in data["electrical"]
-    assert "housing_c" in data["thermal"]
-    assert "vibration_rms_g" in data["vibration"]
-    assert "score" in data["anomaly_detection"]
-    assert "threshold" in data["anomaly_detection"]
-    assert "packet_delivery_rate_pct" in data["signal_integrity"]
+    assert data["provenance"] == "MEASURED" and data["honest"] is True and data["live"] is False and data["sample_count"] == 0
+    assert data["speed"]["measured"] is None and data["electrical"]["bus_voltage_v"] is None and data["thermal"]["housing_c"] is None
+    assert data["detector"]["status"] == "NOT_AVAILABLE" and data["benchmark"]["status"] == "NOT_AVAILABLE"
+    assert data["motion"]["vibration_rms"]["source"] == "UNAVAILABLE" if data["motion"]["vibration_rms"] else True
 
 
 def test_physical_evaluation_requires_viewer_auth(client):

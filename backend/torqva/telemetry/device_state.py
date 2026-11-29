@@ -45,11 +45,13 @@ class DeviceModel:
     _rx_wall: Optional[float] = None
     accel: Optional[Dict[str, Any]] = None                                               # latest acceleration frame: raw axes (g) + TOTAL magnitude (gravity included, not vibration)
     accel_history: Deque[Any] = field(default_factory=lambda: collections.deque(maxlen=1800))
-    samples: Deque[str] = field(default_factory=lambda: collections.deque(maxlen=5))     # the last few REJECTED lines, escaped and truncated (diagnostic only)
+    samples: Deque[str] = field(default_factory=lambda: collections.deque(maxlen=5))
+    status_rx_wall: Optional[float] = None                                              # wall time of the last validated status frame     # the last few REJECTED lines, escaped and truncated (diagnostic only)
 
     def reset_session(self) -> None:
         self.last_stop_reason = None
         self.status, self.identity, self.last_seq, self.last_rx, self.last_fast_rx, self.last_rx_wall = None, "unknown", None, None, None, None
+        self.status_rx_wall = None
         self.values = {}
         self.accel = None
         self.samples.clear()
@@ -132,6 +134,7 @@ class DeviceModel:
                 }
         elif f["t"] == "status":
             self.status = f
+            self.status_rx_wall = wall
             if self.expected_device_id is not None and f.get("dev") != self.expected_device_id:
                 self.identity = "mismatch"
             elif self.expected_device_id is not None:
@@ -184,11 +187,20 @@ class DeviceModel:
         return {"connection": self.conn.value, "handshake": handshake, "identity": self.identity, "device_id": st.get("dev"),
                 "origin": "physical_device" if physical else ("device_firmware_simulation" if handshake else "none"),
                 "label": "PHYSICAL DEVICE" if physical else ("DEVICE (FIRMWARE SIMULATION MODE)" if handshake else "SIMULATION"),
-                "firmware": st.get("fw"), "wire_protocol": st.get("proto"), "firmware_mode": mode, "safety_state": "OK" if st else None, "trip_reason": "NONE" if st else None, "fault_mask": 0,
+                "firmware": st.get("fw"), "wire_protocol": st.get("proto"), "firmware_mode": mode,
+                **self._safety(handshake),
                 "drive": st.get("drive"), "stop_reason": self.last_stop_reason if fr["fresh"] else None, "hb_age_ms": st.get("hb_age"), "control_enabled_in_firmware": True if st else None, "start_blocked_reason": None,
                 "telemetry_fresh": fr["fresh"], "telemetry_age_s": fr["age_s"], "last_rx_unix": self.last_rx_wall, "values": vals, "counters": dict(self.counters), "last_error": self.last_error, "error": self.error_info(),
                 "port": self.port, "state_label": self.state_label(handshake, physical), "sensor_status": self.sensor_status(now),
                 "direct_mode": True}
+
+    def _safety(self, handshake: bool) -> Dict[str, Any]:
+        """Safety fields from the authoritative device status (telemetry/device_status.py); never a hard-coded OK."""
+        import time as _t
+        from torqva.telemetry.device_status import device_status
+        ds = device_status(self.status, self.status_rx_wall, _t.time(), handshake)
+        return {"device_status": ds, "safety_state": ds["state"], "trip_reason": ds["reason"] if ds["fresh"] else None,
+                "fault_mask": ds["fault_mask"] if ds["fresh"] else None, "start_blocked_reason_reported": ds["blocked_reason"]}
 
     ESTOP_LABELS = {0: "NOT MONITORED", 1: "ASSERTED (pressed, open circuit or broken wire)", 2: "RELEASED (circuit healthy)", 3: "UNKNOWN (not yet read)"}
 

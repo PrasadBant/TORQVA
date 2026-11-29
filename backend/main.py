@@ -48,7 +48,9 @@ def shutdown_torqva_bridge(reason: str = "backend shutdown") -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _torqva_service.warm_up()                # simulation models only; touches no device
+    _torqva_service.diagnostics.start()      # live diagnostic monitoring: reads telemetry about once a second, never writes to the device
     yield
+    _torqva_service.diagnostics.stop()
     shutdown_torqva_bridge()
 
 

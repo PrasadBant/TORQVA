@@ -7,7 +7,8 @@ const BASE = process.env.TORQVA_API || 'http://127.0.0.1:8000/api/torqva';
 const TOKEN = process.env.TORQVA_DEV_TOKEN || 'torqva-local-dev-token';
 const ROUTES = ['/status', '/telemetry?last=300', '/incidents', '/decisions', '/predictions', '/prediction-checks', '/commands', '/outcomes', '/cases', '/log',
   '/evaluation/latest', '/evaluation/c2c4', '/device/status', '/simulation/workbench/plan', '/simulation/workbench/trace', '/lab/regimes', '/lab/checklist',
-  '/attestation/candidates', '/workflow/patterns?mode=SIMULATION', '/workflow/patterns?mode=PHYSICAL', '/workflow/runs?mode=SIMULATION'];
+  '/attestation/candidates', '/workflow/patterns?mode=SIMULATION', '/workflow/patterns?mode=PHYSICAL', '/workflow/runs?mode=SIMULATION',
+  '/diagnostics/overview?mode=SIMULATION', '/diagnostics/overview?mode=PHYSICAL', '/diagnostics/timeline?mode=SIMULATION', '/diagnostics/incidents?mode=SIMULATION'];
 const ID = /\bC[1-6]\b/;
 
 // Every string value (not key) still containing a layer id after plainify, with its JSON path.

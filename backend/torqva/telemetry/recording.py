@@ -64,8 +64,14 @@ def _sha256_file(path: Path) -> str:
 
 
 class SessionRecorder:
-    def __init__(self, base_dir: Path | str = "sessions") -> None:
-        self.base_dir = Path(base_dir)
+    def __init__(self, base_dir: Path | str | None = None) -> None:
+        # An explicit directory wins; otherwise TORQVA_SESSIONS_DIR (keeps a review or test backend's recordings out of the real folder); otherwise
+        # ./sessions, which is relative to the working directory.
+        self.base_dir = Path(base_dir if base_dir is not None else (os.environ.get("TORQVA_SESSIONS_DIR") or "sessions"))
+        self.active_provenance: Dict[str, Any] = {}
+        self.active_trigger: Optional[str] = None
+        # Called at session start with the mode; returns the provenance block stored in session.json (device id, firmware, origin, transport, handshake).
+        self.provenance_provider = None
         self.active_session_id: Optional[str] = None
         self.active_mode: Optional[str] = None
         self.active_dir: Optional[Path] = None
@@ -78,6 +84,15 @@ class SessionRecorder:
         self.sample_count: int = 0
         self.event_count: int = 0
         self._last_flush_wall: float = 0.0
+
+    def _provenance(self, mode: str) -> Dict[str, Any]:
+        """Who produced this recording. Without a provider (or when it fails) the block says so; it is never filled with a guess."""
+        try:
+            if self.provenance_provider is not None:
+                return dict(self.provenance_provider(mode))
+        except Exception:                                              # noqa: BLE001 - recording must never fail because provenance could not be read
+            pass
+        return {"origin": "unknown", "device_id": None, "firmware": None, "transport": None, "handshake": False}
 
     def is_active(self) -> bool:
         return self.active_session_id is not None
@@ -99,6 +114,8 @@ class SessionRecorder:
         self.active_dir = session_dir
         self.start_wall = time.time()
         self.config_snapshot = config or {}
+        self.active_provenance = self._provenance(self.active_mode)
+        self.active_trigger = trigger
         self.sample_count = 0
         self.event_count = 0
 
@@ -127,6 +144,7 @@ class SessionRecorder:
             "stopped_at_iso": None,
             "stopped_at_unix": None,
             "trigger": trigger,
+            "provenance": self.active_provenance,
             "config_snapshot": self.config_snapshot,
             "sample_count": 0,
             "event_count": 0,
@@ -288,6 +306,8 @@ class SessionRecorder:
             "started_at_unix": self.start_wall,
             "stopped_at_iso": now.isoformat(),
             "stopped_at_unix": stopped_wall,
+            "trigger": self.active_trigger,
+            "provenance": self.active_provenance,
             "config_snapshot": self.config_snapshot,
             "sample_count": self.sample_count,
             "event_count": self.event_count,
