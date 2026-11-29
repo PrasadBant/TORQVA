@@ -15,6 +15,7 @@ import { ModeSwitch, PhysicalBanner, PhysicalOverview, PhysicalLive, PhysicalAiP
 import { AlertsMenu, deviceAlerts, simAlerts } from '../safety/alerts.jsx';
 import { RecordingIndicator } from '../shared/recording.jsx';
 import { AlarmProvider } from '../safety/alarmContext.jsx';
+import { CopilotProvider, CopilotLauncher, CopilotPanel } from '../shared/copilot/Copilot.jsx';
 import './torqva.css';
 import './styles/system.css';
 import './styles/monitoring.css';
@@ -23,6 +24,14 @@ import './styles/assurance.css';
 import './styles/twin-sim.css';
 import './styles/layout.css';
 import './styles/refine.css';
+import './styles/diagnostics.css';
+import './styles/anomaly.css';
+import './styles/prediction.css';
+import './styles/recommendations.css';
+import './styles/investigation.css';
+import './styles/learning.css';
+import './styles/evaluation.css';
+import '../shared/viz/viz.css';
 
 // The analyst's path through the product, top to bottom: watch the motor, diagnose and decide, verify and learn, then the engineering tools.
 // Labels are the product names only; internal layer identifiers never appear in the interface.
@@ -75,10 +84,12 @@ const twinFallback = <Empty loading>Loading the Digital Twin…</Empty>;
 // The analyst workspaces (C1, C4, C2, C3 in simulation mode) are fetched when first opened, like the twin.
 const SimDiagnosticsPage = lazy(() => import('../pages/simulation/diagnose.jsx').then((m) => ({ default: m.SimDiagnosticsPage })));
 const SimTestsPage = lazy(() => import('../pages/simulation/tests.jsx').then((m) => ({ default: m.SimTestsPage })));
+const SimInvestigationPage = lazy(() => import('../pages/investigation/DiagnosticInvestigationPage.jsx').then((m) => ({ default: m.DiagnosticInvestigationPage })));
 const SimPredictionsPage = lazy(() => import('../pages/simulation/predict.jsx').then((m) => ({ default: m.SimPredictionsPage })));
 const SimInterventionsPage = lazy(() => import('../pages/simulation/intervene.jsx').then((m) => ({ default: m.SimInterventionsPage })));
 // The unified workflow: one component for both modes (the backend's mode-specific adapter decides what can run).
-const WorkflowPage = lazy(() => import('../pages/workflow/workflow.jsx').then((m) => ({ default: m.WorkflowPage })));
+// Page 1, the diagnostic coordinator. It embeds the existing test workflow (pages/workflow/workflow.jsx) in its "Active diagnostic tests" section.
+const WorkflowPage = lazy(() => import('../pages/workflow/coordinator.jsx').then((m) => ({ default: m.DiagnosticWorkflowPage })));
 // Physical diagnostic workspaces powered by real live hardware telemetry
 const PhysicalDiagnosticsPage = lazy(() => import('../pages/physical/diagnostics.jsx').then((m) => ({ default: m.PhysicalDiagnosticsPage })));
 const PhysicalPredictionsPage = lazy(() => import('../pages/physical/diagnostics.jsx').then((m) => ({ default: m.PhysicalPredictionsPage })));
@@ -374,12 +385,12 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   };
   const simPages = {
     overview: <SimOverview {...ctx} stepSeconds={stepSeconds} />, live: S(<LivePage {...ctx} stepSeconds={stepSeconds} />), twin: <Suspense fallback={twinFallback}><SimTwinPage d={d} running={running} stale={stale} go={go} /></Suspense>, diagnostics: <Suspense fallback={pageFallback}><SimDiagnosticsPage {...ctx} /></Suspense>,
-    predictions: <Suspense fallback={pageFallback}><SimPredictionsPage {...ctx} /></Suspense>, tests: <Suspense fallback={pageFallback}><SimTestsPage {...ctx} c2c4={c2c4.data} /></Suspense>,
+    predictions: <Suspense fallback={pageFallback}><SimPredictionsPage {...ctx} /></Suspense>, tests: <Suspense fallback={pageFallback}><SimInvestigationPage mode="SIMULATION" d={ctx.d} role={ctx.role} stale={ctx.stale} go={ctx.go} simWorkbenchNode={<SimTestsPage {...ctx} c2c4={c2c4.data} />} /></Suspense>,
     interventions: <Suspense fallback={pageFallback}><SimInterventionsPage {...ctx} /></Suspense>,
     workflow: <Suspense fallback={pageFallback}><WorkflowPage mode="SIMULATION" d={d} role={user.role} stale={stale} go={go} /></Suspense>,
-    recovery: S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} physicalMode={false} simView={S(<RecoveryPage {...ctx} />)} />),
+    recovery: S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} stale={stale} physicalMode={false} simView={S(<RecoveryPage {...ctx} />)} />),
     learning: S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={false} simView={S(<LearningPage {...ctx}>{S(<Attestation role={user.role} hasSim={d.status?.t !== undefined && d.status?.t !== null} />)}</LearningPage>)} />),
-    evaluation: S(<PhysicalEvaluation physicalMode={false} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />),
+    evaluation: S(<PhysicalEvaluation role={user.role} go={go} physicalMode={false} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />),
     device: hardwareManager(<DevicePage stream={device} role={user.role} go={go} simMode embedded />, S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />)),
     lab: (<><PageHead title="Lab" sub="Recording sessions and matched experiments." />{S(<Lab role={user.role} isPhys={physicalMode} />)}</>),
     scenario: S(<ScenarioPage {...ctx} stepSeconds={stepSeconds} />),
@@ -408,14 +419,15 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
     overview: <PhysicalOverview stream={device} go={go} role={user.role} />,
     live: <PhysicalLive stream={device} go={go} />,
     twin: <Suspense fallback={twinFallback}><PhysTwinPage stream={device} go={go} /></Suspense>,
-    diagnostics: physDiag('C1', <PhysicalDiagnosticsPage stream={device} go={go} role={user.role} />),
-    predictions: physDiag('C2', <PhysicalPredictionsPage stream={device} go={go} role={user.role} />),
-    tests: physDiag('C4', <PhysicalTestsPage stream={device} go={go} role={user.role} />),
+    diagnostics: <Suspense fallback={pageFallback}><PhysicalDiagnosticsPage stream={device} go={go} role={user.role} /></Suspense>,
+    predictions: <Suspense fallback={pageFallback}><PhysicalPredictionsPage stream={device} go={go} role={user.role} /></Suspense>,
+    tests: <Suspense fallback={pageFallback}><PhysicalTestsPage stream={device} go={go} role={user.role} /></Suspense>,
     interventions: <Suspense fallback={pageFallback}><PhysicalInterventionsPage stream={device} go={go} role={user.role} /></Suspense>,
-    workflow: <Suspense fallback={pageFallback}><WorkflowPage mode="PHYSICAL" role={user.role} stale={false} go={go} /></Suspense>,
-    recovery: phys('C5', S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} physicalMode={true} simView={S(<RecoveryPage {...ctx} />)} />)),
-    learning: phys('C6', S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={true} simView={S(<LearningPage {...ctx}>{S(<Attestation role={user.role} />)}</LearningPage>)} />)),
-    evaluation: S(<PhysicalEvaluation physicalMode={true} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />),
+    workflow: <Suspense fallback={pageFallback}><WorkflowPage mode="PHYSICAL" role={user.role} stale={false} go={go} stream={device} /></Suspense>,
+    recovery: S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} physicalMode={true} />),
+    // Not gated on a live device: qualification, datasets and the model registry work from stored recordings and must stay reachable offline.
+    learning: S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={true} simView={S(<LearningPage {...ctx}>{S(<Attestation role={user.role} />)}</LearningPage>)} />),
+    evaluation: S(<PhysicalEvaluation role={user.role} go={go} physicalMode={true} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />),
     device: hardwareManager(<DevicePage stream={device} role={user.role} go={go} embedded />,
       S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />)),
     lab: simOnly('Lab', 'lab-sim-note'),
@@ -450,6 +462,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const alerts = physicalMode ? deviceAlerts(device) : simAlerts(d, stale);
   return (
     <AlarmProvider>
+      <CopilotProvider mode={appMode} device={physicalMode ? device.snap?.device_id : 'simulator'} page={view}>
       <div className={`tq-shell ${theme === 'light' ? 'tq-theme-light' : 'tq-theme-dark'} ${navOpen ? 'tq-nav-open' : ''} ${collapsed && !compact ? 'tq-nav-collapsed' : ''}`.replace(/\s+/g, ' ').trim()}>
         <div className="tq-body">
           <nav className="tq-sidebar" id="tq-nav" aria-label="TORQVA sections" ref={navRef} inert={drawerHidden ? '' : undefined}>
@@ -502,6 +515,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
                 <RecordingIndicator physicalMode={physicalMode} role={user.role} />
                 <ModeSwitch mode={appMode} onChange={changeMode} />
                 <AlertsMenu alerts={alerts} go={go} />
+                <CopilotLauncher />
                 <button type="button" className="tq-iconbtn" onClick={toggleTheme} aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Cockpit Theme'}>
                   {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}</button>
                 <button type="button" className="tq-iconbtn" onClick={() => go('devices')} aria-label="Inventory, session and audit log" title="Inventory, session and audit log"><Settings size={16} aria-hidden="true" /></button>
@@ -515,7 +529,9 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
             </main>
           </div>
         </div>
+        <CopilotPanel />
       </div>
+      </CopilotProvider>
     </AlarmProvider>
   );
 }

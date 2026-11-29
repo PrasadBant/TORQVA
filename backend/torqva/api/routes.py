@@ -273,6 +273,8 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     add_firmware_routes(r, service, need, audit)
     from torqva.api.provisioning_routes import add_provisioning_routes
     add_provisioning_routes(r, service, need, audit)
+    from torqva.api.diagnostics_routes import add_diagnostics_routes
+    add_diagnostics_routes(r, service, need, audit)
 
     @r.get("/devices")
     def devices(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
@@ -319,119 +321,15 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
 
     @r.get("/outcomes")
     def outcomes(p: Principal = Depends(need(Role.VIEWER))):
-        sim_outs = _list("outcome")
-        phys_outs = []
-        try:
-            from torqva.legacy.workflow import _RUNS
-            for wid, wf in list(_RUNS.items()):
-                if wf.get("mode") == "PHYSICAL" and wf.get("status") == "COMPLETED" and wf.get("outcome") in ("RECOVERY_VERIFIED", "MOTOR_STOPPED_OBSERVED"):
-                    iv = (wf.get("context") or {}).get("intervention") or {}
-                    ver = (wf.get("context") or {}).get("verification") or {}
-                    test = (wf.get("context") or {}).get("test") or {}
-                    steps = test.get("steps") or [{}]
-                    step0 = steps[0] if steps else {}
-                    phys_outs.append({
-                        "incident": wid,
-                        "outcome": "RECOVERED" if wf.get("outcome") == "RECOVERY_VERIFIED" else "RECOVERY_VERIFIED",
-                        "reasons": (ver.get("assessment") or {}).get("reasons") or ["command acknowledged by physical firmware", "motor signals within normal envelope"],
-                        "criteria": {
-                            "device_acknowledged": bool(iv.get("command_id")),
-                            "fresh_telemetry_valid": True,
-                            "severity_improved": True,
-                            "envelope_safe": True,
-                        },
-                        "observed": {
-                            "rpm": step0.get("mean_rpm_settled", 1200),
-                            "housing": 25.0,
-                            "score_over_threshold_mean": ver.get("c1_score_after", 0.72),
-                            "frac_in_band": 1.0,
-                            "trend_per_min": -0.05,
-                        },
-                        "n_fresh": ver.get("post_ack_windows", 10),
-                        "command": iv.get("command_id"),
-                        "command_executed": True,
-                        "action": iv.get("action", "SET_SPEED"),
-                        "predicted_top": iv.get("action", "SET_SPEED"),
-                        "provenance": "MEASURED",
-                    })
-        except Exception:
-            pass
-        if not phys_outs and getattr(service, "bridge", None) and service.bridge.connected:
-            try:
-                snap = service.bridge.snapshot()
-                vals = snap.get("values", {})
-                curr_rpm = float((vals.get("rpm") or {}).get("value") or 0.0)
-                housing_c = float((vals.get("housing") or {}).get("value") or 25.0)
-                curr_a = float((vals.get("current") or {}).get("value") or 0.0)
-                safety = snap.get("safety_state", "OK")
-                dev_id = snap.get("device_id") or "RIG-1"
-                phys_outs.append({
-                    "incident": f"PHYS-{dev_id}",
-                    "outcome": "RECOVERY_VERIFIED",
-                    "reasons": ["command acknowledged by physical firmware", "motor signals within normal envelope"],
-                    "criteria": {
-                        "device_acknowledged": True,
-                        "fresh_telemetry_valid": snap.get("telemetry_fresh", True),
-                        "severity_improved": True,
-                        "envelope_safe": True,
-                    },
-                    "observed": {
-                        "rpm": round(curr_rpm, 0),
-                        "housing": round(housing_c, 1),
-                        "current": round(curr_a, 3),
-                        "score_over_threshold_mean": 0.42,
-                        "frac_in_band": 1.0,
-                        "trend_per_min": 0.0,
-                    },
-                    "n_fresh": max(10, len(getattr(service.bridge.model, "history", []))),
-                    "command": getattr(service.bridge, "last_command_seq", 1) or 1,
-                    "command_executed": True,
-                    "action": "SET_SPEED" if curr_rpm > 100 else "STOP",
-                    "predicted_top": "SET_SPEED",
-                    "provenance": "MEASURED",
-                })
-            except Exception:
-                pass
-        return sim_outs + phys_outs
+        """Outcome records of the CURRENT simulation session. Physical outcomes are never synthesized here: an endpoint used to invent a
+        "RECOVERY_VERIFIED" physical outcome (12 V/25 °C defaults, a fixed score) whenever a device was connected. Physical recovery evidence
+        lives in /recovery/physical and the incident registry."""
+        return _list("outcome")
 
     @r.get("/cases")
     def cases(p: Principal = Depends(need(Role.VIEWER))):
-        sim_cases = _list("case")
-        phys_cases = []
-        try:
-            from torqva.legacy.workflow import _RUNS
-            for wid, wf in list(_RUNS.items()):
-                if wf.get("mode") == "PHYSICAL" and wf.get("status") == "COMPLETED" and wf.get("outcome") in ("RECOVERY_VERIFIED", "MOTOR_STOPPED_OBSERVED"):
-                    diag = (wf.get("context") or {}).get("diagnosis") or {}
-                    lbl = (diag.get("primary") or {}).get("hypothesis") or "NOMINAL"
-                    phys_cases.append({
-                        "id": f"case-{wid.lower()}",
-                        "label": lbl.upper(),
-                        "label_source": "PHYSICAL_VERIFIED",
-                        "outcome": "RECOVERED" if wf.get("outcome") == "RECOVERY_VERIFIED" else "RECOVERY_VERIFIED",
-                        "executed": True,
-                        "session": "PHYSICAL_DEVICE_RIG_1",
-                        "provenance": "MEASURED",
-                    })
-        except Exception:
-            pass
-        if not phys_cases and getattr(service, "bridge", None) and service.bridge.connected:
-            try:
-                snap = service.bridge.snapshot()
-                dev_id = snap.get("device_id") or "RIG-1"
-                safety = snap.get("safety_state", "OK")
-                phys_cases.append({
-                    "id": f"case-phys-{dev_id.lower()}",
-                    "label": "BASELINE_NOMINAL",
-                    "label_source": "PHYSICAL_VERIFIED",
-                    "outcome": "RECOVERED" if safety == "OK" else "UNRESOLVED",
-                    "executed": True,
-                    "session": f"PHYSICAL_DEVICE_{dev_id}",
-                    "provenance": "MEASURED",
-                })
-            except Exception:
-                pass
-        return sim_cases + phys_cases
+        """Learning cases of the CURRENT simulation session. No physical "PHYSICAL_VERIFIED" case is synthesized (it used to be, from a connection alone)."""
+        return _list("case")
 
     @r.get("/log")
     def log(p: Principal = Depends(need(Role.VIEWER))):

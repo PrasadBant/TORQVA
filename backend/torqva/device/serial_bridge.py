@@ -983,11 +983,10 @@ class DeviceBridge:
             s = self.model.snapshot(self._clock())
             s["control_blockers"] = []
             s["interlocks"] = []
-            s["safety_state"] = "OK"
-            s["trip_reason"] = "NONE"
-            s["fault_mask"] = 0
+            # safety_state / trip_reason / fault_mask / device_status come from the device's own status frame (DeviceModel.snapshot -> device_status.py).
             s["start_blocked_reason"] = None
-            s["direct_mode"] = True
+            # Every production motor build runs in direct mode (main.cpp); the status frame does not say so, so it is inferred from the firmware mode.
+            s["direct_mode"] = True if s.get("firmware_mode") == "HW" else (None if not s.get("handshake") else False)
             c = self.commissioning
             default_lim = {"max_current_a": 3.2, "min_voltage_v": 0.0, "max_voltage_v": 26.0, "max_temp_c": 125.0, "max_rpm": 30000.0, "max_duty_pct": 100.0}
             s["config"] = {"limits": ({k: c.limits.get(k) for k in ("max_current_a", "min_voltage_v", "max_voltage_v", "max_temp_c", "max_rpm", "max_duty_pct")} if c is not None and getattr(c, "limits", None) else default_lim),

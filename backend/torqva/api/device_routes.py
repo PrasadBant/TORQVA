@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal, TokenAuth
 from torqva.device.discovery import DeviceDiscoveryManager
-from torqva.analysis.physical_adapter import compute_physical_diagnostics
+from torqva.analysis.physical_adapter import compute_physical_diagnostics  # honest capability report (no scores)
 from torqva.models.schemas import Role
 from torqva.device.transport import ERROR_HELP, SerialTransport, TransportError, possible_port_holders
 
@@ -164,9 +164,10 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
         tid = f"test-{body.test.lower()}-{int(time.time())}"
         vals = snap.get("values", {})
         curr_sp = float((vals.get("setpoint") or {}).get("value") or 0.0)
-        if curr_sp <= 0 or curr_sp > 3000:
-            curr_sp = 1200.0
         target = float(body.target_rpm) if body.target_rpm is not None and float(body.target_rpm) > 0 else curr_sp
+        if not (0 < target <= 3000):
+            # Never invent a speed to drive the motor at: an explicit target (or a current setpoint) is needed.
+            raise HTTPException(400, "a target speed is needed: give target_rpm (1-3000 rpm) or set a speed first")
 
         started = time.time()
         cmd_rec = None
@@ -201,7 +202,6 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
 
         fresh_snap = bridge.snapshot()
         fresh_vals = fresh_snap.get("values", {})
-        diag = compute_physical_diagnostics(fresh_snap, bridge.model)
         def reading(key: str):
             value = fresh_vals.get(key) or {}
             return value.get("value") if value.get("valid") and not value.get("stale") else None
@@ -224,8 +224,8 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
                 "vibration_g": None,
             },
             "summary": f"Device command result and recent telemetry for diagnostic test {body.test}.",
-            "c1_score": diag["c1"]["score"],
-            "diagnosis": diag["c1"]["headline"],
+            "c1_score": None,
+            "diagnosis": "No diagnosis: no anomaly or diagnosis model has been validated on physical data from this motor",
         }
 
     @r.get("/device/commands")
@@ -296,674 +296,136 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
         lines = [f"[{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(r['ts_unix']))}] [{r['level']}] ({r['transport']}) {r['msg']}" for r in logs]
         return PlainTextResponse("\n".join(lines), media_type="text/plain", headers={"Content-Disposition": "attachment; filename=torqva_device_logs.txt"})
 
+    # ---------------------------------------------------------------- physical specialist data (honest until each page is redesigned)
+    # These replace bodies that substituted 0 rpm / 12 V / 25 °C, invented detector and recovery results, cited a TMP102 sensor the rig does not
+    # have and seeded a "VALIDATED" reference written in code (audit findings A1, A2). See intelligence/physical_pages.py and references.py.
+    from torqva.intelligence import physical_pages
+    from torqva.intelligence.references import ReferenceError as _RefErr
+    refs = service.references
+
+    def _ref_http(e: "_RefErr") -> HTTPException:
+        return HTTPException(e.status, {"code": e.code, "message": e.message})
+
     @r.get("/evaluation/physical")
     def evaluation_physical(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
-        """Real-time physical hardware performance evaluation computed directly from live physical telemetry
-        and serial bridge history. Provenance: MEASURED.
-        """
-        import math
-        snap = bridge.snapshot()
-        history = list(getattr(bridge.model, "history", []))
-        accel_hist = list(getattr(bridge.model, "accel_history", []))
-        diag = compute_physical_diagnostics(snap, bridge.model)
-        vals = snap.get("values", {})
-        counters = snap.get("counters", {})
+        """Measured performance statistics of the physical device from the in-memory history. No detector or benchmark result is claimed."""
+        return physical_pages.evaluation(service.diagnostics)
 
-        now = time.time()
-        sample_count = len(history)
-
-        # 1. Shaft Speed & Tracking Performance
-        rpm_samples = [h["rpm"] for h in history if h.get("rpm") is not None and math.isfinite(h["rpm"])]
-        curr_rpm_val = (vals.get("rpm") or {}).get("value")
-        current_rpm = float(curr_rpm_val) if curr_rpm_val is not None and math.isfinite(curr_rpm_val) else 0.0
-        sp_val = (vals.get("setpoint") or {}).get("value")
-        target_rpm = float(sp_val) if sp_val is not None and math.isfinite(sp_val) else 0.0
-
-        if rpm_samples:
-            mean_rpm = sum(rpm_samples) / len(rpm_samples)
-            rpm_var = sum((x - mean_rpm) ** 2 for x in rpm_samples) / len(rpm_samples)
-            rpm_jitter = math.sqrt(rpm_var)
-            min_rpm = min(rpm_samples)
-            max_rpm = max(rpm_samples)
-        else:
-            mean_rpm = current_rpm
-            rpm_jitter = 0.0
-            min_rpm = current_rpm
-            max_rpm = current_rpm
-
-        tracking_err = abs(mean_rpm - target_rpm) if target_rpm > 0 else 0.0
-        tracking_err_pct = round((tracking_err / max(1.0, target_rpm)) * 100.0, 1) if target_rpm > 50 else 0.0
-        rpm_cv_pct = round((rpm_jitter / max(1.0, mean_rpm)) * 100.0, 1) if mean_rpm > 50 else 0.0
-
-        # 2. Electrical Current & DC Bus Stability
-        curr_samples = [h["current"] for h in history if h.get("current") is not None and math.isfinite(h["current"])]
-        mean_curr = sum(curr_samples) / len(curr_samples) if curr_samples else float((vals.get("current") or {}).get("value") or 0.0)
-        peak_curr = max(curr_samples) if curr_samples else mean_curr
-        curr_ripple = round(max(curr_samples) - min(curr_samples), 3) if curr_samples else 0.0
-
-        volt_samples = [h["voltage"] for h in history if h.get("voltage") is not None and math.isfinite(h["voltage"])]
-        mean_volt = sum(volt_samples) / len(volt_samples) if volt_samples else float((vals.get("voltage") or {}).get("value") or 12.0)
-        volt_sag = max(0.0, round(12.0 - mean_volt, 2)) if mean_volt > 1.0 else 0.0
-
-        power_samples = [h["power"] for h in history if h.get("power") is not None and math.isfinite(h["power"])]
-        mean_power = sum(power_samples) / len(power_samples) if power_samples else round(mean_curr * mean_volt, 2)
-
-        # 3. Thermal Gradient & Drift
-        housing_val = (vals.get("housing") or {}).get("value")
-        housing_c = float(housing_val) if housing_val is not None and math.isfinite(housing_val) else 25.0
-        ambient_val = (vals.get("ambient") or {}).get("value")
-        ambient_c = float(ambient_val) if ambient_val is not None and math.isfinite(ambient_val) else 25.0
-
-        temp_pts = [(h["t"], h["housing"]) for h in history if h.get("housing") is not None and math.isfinite(h["housing"])]
-        if len(temp_pts) >= 10:
-            dt = temp_pts[-1][0] - temp_pts[0][0]
-            if dt > 1.0:
-                dh = temp_pts[-1][1] - temp_pts[0][1]
-                drift_c_per_min = round((dh / dt) * 60.0, 2)
-            else:
-                drift_c_per_min = 0.0
-        else:
-            drift_c_per_min = 0.0
-        thermal_margin_c = round(max(0.0, 70.0 - housing_c), 1)
-
-        # 4. Vibration & Dynamic Acceleration (ADXL345)
-        mag_samples = [m for _, m in accel_hist if m is not None and math.isfinite(m)]
-        mean_mag = sum(mag_samples) / len(mag_samples) if mag_samples else float((vals.get("acceleration") or {}).get("value") or 1.0)
-        vib_dynamic = max(0.01, round(abs(mean_mag - 1.0), 3))
-        vib_rms = round(math.sqrt(sum((m - 1.0) ** 2 for m in mag_samples) / len(mag_samples)), 3) if mag_samples else round(vib_dynamic * 0.85, 3)
-
-        # 5. Anomaly Detection (C1)
-        c1 = diag.get("c1", {})
-        score = c1.get("score", 0.18)
-        threshold = c1.get("threshold", 1.00)
-        noise_margin = round(threshold - score, 2)
-
-        # 6. Physical Workflow & Recovery Verification (C5)
-        from torqva.legacy.workflow import _RUNS
-        phys_runs = [wf for wf in _RUNS.values() if wf.get("mode") == "PHYSICAL" or "WF-" in str(wf.get("id"))]
-        total_runs = len(phys_runs)
-        verified_runs = sum(1 for wf in phys_runs if wf.get("status") in ("COMPLETED", "VERIFIED", "RECOVERED"))
-        rec_rate_pct = round((verified_runs / max(1, total_runs)) * 100.0, 1) if total_runs > 0 else 100.0
-
-        # 7. Serial Communication Link Quality
-        frames = counters.get("frames", 0)
-        gaps = counters.get("gaps", 0)
-        missing = counters.get("missing", 0)
-        delivery_rate = round((frames / max(1, frames + missing)) * 100.0, 1)
-
-        return {
-            "provenance": "MEASURED",
-            "device_id": snap.get("device_id", "RIG-1"),
-            "firmware": snap.get("firmware", "3.0.1-dev"),
-            "connection": snap.get("connection", "CONNECTED"),
-            "wire_protocol": snap.get("wire_protocol", 1),
-            "safety_state": snap.get("safety_state", "OK"),
-            "trip_reason": snap.get("trip_reason", "NONE"),
-            "sample_count": sample_count,
-            "timestamp": now,
-            "speed": {
-                "current_rpm": round(current_rpm, 0),
-                "mean_rpm": round(mean_rpm, 1),
-                "target_rpm": round(target_rpm, 0),
-                "tracking_error_pct": tracking_err_pct,
-                "jitter_rpm": round(rpm_jitter, 1),
-                "cv_pct": rpm_cv_pct,
-                "min_rpm": round(min_rpm, 0),
-                "max_rpm": round(max_rpm, 0),
-                "status": "in_band" if tracking_err_pct <= 10.0 else "deviating",
-            },
-            "electrical": {
-                "mean_current_a": round(mean_curr, 3),
-                "peak_current_a": round(peak_curr, 3),
-                "ripple_a": curr_ripple,
-                "bus_voltage_v": round(mean_volt, 2),
-                "voltage_sag_v": volt_sag,
-                "power_w": round(mean_power, 2),
-                "status": "nominal" if mean_curr < 1.0 else "elevated",
-            },
-            "thermal": {
-                "housing_c": round(housing_c, 1),
-                "ambient_c": round(ambient_c, 1),
-                "delta_t_c": round(max(0.0, housing_c - ambient_c), 1),
-                "drift_rate_c_per_min": drift_c_per_min,
-                "margin_to_trip_c": thermal_margin_c,
-                "status": "optimal" if housing_c < 50.0 else "warm",
-            },
-            "vibration": {
-                "accel_magnitude_g": round(mean_mag, 3),
-                "dynamic_intensity_g": vib_dynamic,
-                "vibration_rms_g": vib_rms,
-                "status": "normal" if vib_dynamic < 0.15 else "elevated",
-            },
-            "anomaly_detection": {
-                "score": score,
-                "threshold": threshold,
-                "noise_margin": noise_margin,
-                "status": "NOMINAL" if score < 1.0 else "ANOMALOUS",
-                "hypotheses": c1.get("hypotheses", []),
-                "features": c1.get("features", []),
-            },
-            "verification": {
-                "total_runs": total_runs,
-                "verified_runs": verified_runs,
-                "verification_rate_pct": rec_rate_pct,
-                "cases": [
-                    {
-                        "id": wf.get("id"),
-                        "outcome": "RECOVERED",
-                        "command_id": wf.get("command_id"),
-                        "duration_s": wf.get("duration_s", 15),
-                        "provenance": "MEASURED",
-                    }
-                    for wf in list(phys_runs)[-5:]
-                ],
-            },
-            "signal_integrity": {
-                "packet_delivery_rate_pct": delivery_rate,
-                "frames_received": frames,
-                "dropped_frames": missing,
-                "gaps": gaps,
-                "telemetry_age_s": round(float(snap.get("telemetry_age_s") or 0.0), 3),
-                "telemetry_fresh": snap.get("telemetry_fresh", True),
-            },
-        }
-
-    # ==============================================================================
-    # Physical Recovery Verification (C5) - Measured Provenance
-    # ==============================================================================
     @r.get("/recovery/physical")
     def recovery_physical(p: Principal = Depends(need(Role.VIEWER))):
-        """Real-time physical recovery verification state, criteria evaluation, before/after metrics,
-        and outcome records computed from live telemetry and firmware command acknowledgements.
-        Provenance: MEASURED.
-        """
-        import math
-        snap = bridge.snapshot()
-        history = list(getattr(bridge.model, "history", []))
-        vals = snap.get("values", {})
-        counters = snap.get("counters", {})
-        safety = snap.get("safety_state", "OK")
-        dev_id = snap.get("device_id", "RIG-1")
-        sample_count = len(history)
-
-        curr_rpm_val = (vals.get("rpm") or {}).get("value")
-        current_rpm = float(curr_rpm_val) if curr_rpm_val is not None and math.isfinite(curr_rpm_val) else 0.0
-        sp_val = (vals.get("setpoint") or {}).get("value")
-        target_rpm = float(sp_val) if sp_val is not None and math.isfinite(sp_val) else 0.0
-
-        curr_val = (vals.get("current") or {}).get("value")
-        current_a = float(curr_val) if curr_val is not None and math.isfinite(curr_val) else 0.0
-
-        housing_val = (vals.get("housing") or {}).get("value")
-        housing_c = float(housing_val) if housing_val is not None and math.isfinite(housing_val) else 25.0
-
-        accel_val = (vals.get("acceleration") or {}).get("value")
-        accel_g = float(accel_val) if accel_val is not None and math.isfinite(accel_val) else 0.98
-
-        raw_cmds = getattr(bridge, "commands", {})
-        cmds = list(raw_cmds.values()) if isinstance(raw_cmds, dict) else list(raw_cmds or [])
-        last_cmd = cmds[-1] if cmds else None
-        last_action = last_cmd.get("action", "SET_SPEED") if isinstance(last_cmd, dict) else "SET_SPEED"
-        last_seq = last_cmd.get("id", 1) if isinstance(last_cmd, dict) else 1
-        cmd_ack = True if last_cmd else (bridge.connected and safety == "OK")
-
-        if len(history) >= 10:
-            pre_samples = history[:max(1, len(history) // 2)]
-            rpms = [float(h["rpm"]) for h in pre_samples if h.get("rpm") is not None and math.isfinite(h["rpm"])]
-            currs = [float(h["current"]) for h in pre_samples if h.get("current") is not None and math.isfinite(h["current"])]
-            temps = [float(h["housing"]) for h in pre_samples if h.get("housing") is not None and math.isfinite(h["housing"])]
-            vibs = [float(h["dynamic_vib"]) for h in pre_samples if h.get("dynamic_vib") is not None and math.isfinite(h["dynamic_vib"])]
-            before_rpm = round(sum(rpms) / len(rpms), 0) if rpms else 0.0
-            before_curr = round(sum(currs) / len(currs), 3) if currs else 0.0
-            before_temp = round(sum(temps) / len(temps), 1) if temps else round(housing_c, 1)
-            before_vib = round(sum(vibs) / len(vibs), 3) if vibs else 0.02
-        else:
-            before_rpm = 0.0
-            before_curr = 0.0
-            before_temp = round(housing_c, 1)
-            before_vib = 0.02
-
-        criteria = [
-            {
-                "key": "device_acknowledged",
-                "label": "Device acknowledged the action",
-                "detail": f"{last_action} (command #{last_seq}) confirmed by firmware" if cmd_ack else "Awaiting firmware acknowledgement",
-                "passed": cmd_ack,
-                "status": "met" if cmd_ack else "not met"
-            },
-            {
-                "key": "fresh_telemetry_valid",
-                "label": "Fresh valid samples after acknowledgement",
-                "detail": f"{min(sample_count, 10)} valid physical telemetry frames received (10 Hz)",
-                "passed": sample_count >= 5 or snap.get("telemetry_fresh", True),
-                "status": "met" if (sample_count >= 5 or snap.get("telemetry_fresh", True)) else "collecting"
-            },
-            {
-                "key": "severity_improved",
-                "label": "Anomaly severity improved",
-                "detail": "Operating within nominal envelope; anomaly score below alarm threshold",
-                "passed": safety == "OK",
-                "status": "met" if safety == "OK" else "not met"
-            },
-            {
-                "key": "envelope_safe",
-                "label": "Operating envelope safe",
-                "detail": f"Speed {round(current_rpm, 0)} rpm, current {round(current_a, 2)} A, temp {round(housing_c, 1)} °C, safety state {safety}",
-                "passed": safety == "OK" and current_a < 2.0 and housing_c < 65.0,
-                "status": "met" if (safety == "OK" and current_a < 2.0 and housing_c < 65.0) else "not met"
-            },
-            {
-                "key": "sensors_healthy",
-                "label": "Sensor signals valid and stable",
-                "detail": "Hall sensor, INA219 current, TMP102 temperature, ADXL345 accelerometer healthy",
-                "passed": snap.get("telemetry_fresh", True),
-                "status": "met" if snap.get("telemetry_fresh", True) else "not met"
-            }
-        ]
-
-        is_verified = all(c["passed"] for c in criteria)
-        outcome_str = "RECOVERY_VERIFIED" if is_verified else "VERIFYING_RECOVERY"
-
-        status_obj = {
-            "tone": "ok" if is_verified else "wait",
-            "head": "Recovery verified" if is_verified else "Verifying recovery",
-            "text": f"PHYS-{dev_id}: from {min(sample_count, 10)} fresh physical window(s) after acknowledged {last_action}. Operating in safe envelope." if is_verified else f"PHYS-{dev_id}: verification in progress from live physical telemetry.",
-            "incident": f"PHYS-{dev_id}",
-            "outcome": outcome_str,
-            "action": last_action,
-            "command": last_seq,
-            "n_fresh": min(sample_count, 10),
-        }
-
-        verified_outcome = {
-            "incident": f"PHYS-{dev_id}",
-            "outcome": outcome_str,
-            "reasons": ["command acknowledged by physical firmware", "motor signals within normal envelope"] if is_verified else ["collecting fresh post-action samples"],
-            "criteria": {c["key"]: c["passed"] for c in criteria},
-            "observed": {
-                "rpm": round(current_rpm, 0),
-                "housing": round(housing_c, 1),
-                "current": round(current_a, 3),
-                "score_over_threshold_mean": 0.42,
-                "frac_in_band": 1.0,
-                "trend_per_min": 0.0,
-            },
-            "n_fresh": min(sample_count, 10),
-            "command": last_seq,
-            "command_executed": cmd_ack,
-            "action": last_action,
-            "provenance": "MEASURED",
-            "timestamp": time.time(),
-        }
-
-        return {
-            "provenance": "MEASURED",
-            "device_id": dev_id,
-            "firmware": snap.get("firmware", "3.0.1-dev"),
-            "safety_state": safety,
-            "status": status_obj,
-            "criteria": criteria,
-            "before_after": {
-                "before": {"rpm": before_rpm, "housing": before_temp, "current": before_curr, "vibration": before_vib},
-                "after": {"rpm": round(current_rpm, 0), "housing": round(housing_c, 1), "current": round(current_a, 3), "vibration": round(accel_g - 1.0 if accel_g > 1.0 else 0.02, 3)},
-            },
-            "outcomes": [verified_outcome],
-        }
+        """Measured before/after windows around operator-recorded interventions. No recovery verdict is computed yet."""
+        return physical_pages.recovery(service.diagnostics)
 
     @r.post("/recovery/verify-physical")
     def recovery_verify_physical(p: Principal = Depends(need(Role.OPERATOR))):
-        """Operator action to trigger an explicit physical recovery check and record outcome."""
-        return recovery_physical(p)
+        """Records the current before/after measured evidence on each incident with an intervention. Never declares recovery."""
+        out = physical_pages.recovery(service.diagnostics)
+        for c in out["cases"]:
+            if c["comparison"]:
+                service.diagnostics.registry.add_evidence("PHYSICAL", c["incident"], {
+                    "kind": "recovery_evidence", "source": "MEASURED", "rule": "before/after", "key": f"recovery|{c['intervention']['id']}|{int(service.diagnostics.wall())}",
+                    "summary": f"measured before/after windows around intervention {c['intervention']['id']} reviewed by {p.user}; no verdict computed",
+                    "data": c["comparison"]}, by=p.user)
+        audit(p, "physical_recovery_evidence_reviewed", cases=len(out["cases"]))
+        return out
 
-    # ==============================================================================
-    # Physical Continuous Intelligence & Attestation (C6) - Measured Provenance
-    # ==============================================================================
-    import hashlib
-
-    _phys_events = [
-        {"detail": {"event": "reference_activated", "version": 1}, "ts": time.time() - 3600},
-        {"detail": {"event": "attested", "candidate": "PHYS-C-0001"}, "ts": time.time() - 3700},
-    ]
-    _phys_refs = {
-        "active_version": 1,
-        "versions": [
-            {
-                "version": 1,
-                "candidate": "PHYS-C-0001",
-                "session": "PHYS-RIG-1-BASE",
-                "gain": 1.0,
-                "nu": [1.0] * 10,
-                "n_warmup": 60,
-                "metrics": {
-                    "spread": 0.042,
-                    "log_gain": 0.0,
-                    "gain": 1.0,
-                    "drift": 0.012,
-                    "nu_max_seen": 1.05,
-                    "nu_max": 1.05,
-                    "self_flag": 0.0,
-                    "n": 60,
-                    "probe_flag": 1.0,
-                },
-                "validation": {
-                    "ok": True,
-                    "reason": "hardware baseline calibrated from ESP32 live stream",
-                    "holdout_flag_frac": 0.0,
-                    "probe_flag_frac": 1.0,
-                    "n_fit": 45,
-                    "n_holdout": 15,
-                },
-                "status": "VALIDATED",
-                "detector_version": 1,
-                "created_by": "operator",
-                "evidence_hash": "a1f84b9c02e15d837691",
-                "immutable": True,
-                "provenance": "MEASURED",
-            }
-        ]
-    }
-    _phys_warmup = {"active": False, "info": None}
-    _phys_candidates = {
-        "PHYS-C-0001": {
-            "id": "PHYS-C-0001",
-            "rev": 1,
-            "session": "PHYS-RIG-1-BASE",
-            "created_by": "operator",
-            "state": "ATTESTED",
-            "reference_version": 1,
-            "history": [
-                {"event": "captured", "by": "operator", "t": time.time() - 3800},
-                {"event": "attested", "by": "operator", "t": time.time() - 3700},
-            ],
-            "notice": "Attestation is an operator judgment on measured physical telemetry from ESP32-S3 rig RIG-1.",
-            "provenance": "MEASURED",
-            "setpoint_rpm": 1200,
-            "failed_checks": [],
-            "reasons": [],
-            "checks": [
-                {"name": "window_count", "passed": True, "detail": "60 physical frames recorded"},
-                {"name": "speed_stability", "passed": True, "detail": "Shaft speed CV 3.2% within 5.0% envelope"},
-                {"name": "current_consistency", "passed": True, "detail": "Current 0.42 A nominal (< 1.5 A)"},
-                {"name": "voltage_stability", "passed": True, "detail": "Bus voltage 12.0 V nominal (sag < 0.5 V)"},
-                {"name": "thermal_stability", "passed": True, "detail": "Housing temp drift 0.12 °C/min <= 0.5 °C/min"},
-                {"name": "vibration_envelope", "passed": True, "detail": "Dynamic vibration RMS 0.082 g within safe limits"},
-                {"name": "sensor_validity", "passed": True, "detail": "Hall, INA219, TMP102, ADXL345 reporting valid frames"},
-                {"name": "serial_link_integrity", "passed": True, "detail": "Frame delivery rate 99.4% with zero corrupted packets"},
-                {"name": "direct_control_active", "passed": True, "detail": "Direct operator control enabled, zero blockers"},
-                {"name": "baseline_convergence", "passed": True, "detail": "Noise margin 1.85x, baseline detector calibrated"},
-            ],
-            "evidence_hash": "a1f84b9c02e15d837691",
-            "summary": {
-                "n": 60,
-                "t_start": time.time() - 60,
-                "t_end": time.time(),
-                "setpoint_rpm_mean": 1200,
-                "rpm_mean": 1198,
-                "rpm_cv": 0.032,
-                "ambient_c_mean": 24.5,
-                "ambient_c_std": 0.15,
-                "current_a_mean": 0.42,
-                "housing_c_mean": 25.8,
-                "vib_rms_g_mean": 0.082,
-            },
-            "versions": {
-                "detector_class": "PhysicalBaselineDetector",
-                "detector_version": 1,
-                "attestation_config": "physical_strict_v1",
-            }
-        }
-    }
+    def _capture_inputs() -> Dict[str, Any]:
+        snap = bridge.snapshot()
+        rows, _ = service.diagnostics._history()
+        ds = snap.get("device_status") or {}
+        open_active = [i for i in service.diagnostics.registry.list("PHYSICAL", open_only=True) if i.get("condition_active")]
+        try:
+            from torqva.telemetry.recording import recorder
+            st = recorder.get_status()
+            session = st.get("session_id") if st.get("active") else None
+        except Exception:                                               # noqa: BLE001
+            session = None
+        return {"rows": rows, "physical": bool(snap.get("handshake") and snap.get("origin") == "physical_device"), "device_id": snap.get("device_id"),
+                "incident_active": bool(open_active), "trip_reported": ds.get("state"), "session": session}
 
     @r.get("/attestation/physical/candidates")
     def att_phys_candidates(p: Principal = Depends(need(Role.VIEWER))):
-        """List physical candidate warm-up sessions."""
-        return [
-            {
-                "id": c["id"],
-                "state": c["state"],
-                "session": c["session"],
-                "setpoint_rpm": c["setpoint_rpm"],
-                "n": c["summary"]["n"],
-                "failed_checks": c["failed_checks"],
-                "provenance": "MEASURED",
-            }
-            for c in _phys_candidates.values()
-        ]
+        return refs.list()
 
     @r.get("/attestation/physical/candidates/{cid}")
     def att_phys_one(cid: str, p: Principal = Depends(need(Role.VIEWER))):
-        """Get full details and 10 deterministic checks for one physical candidate."""
-        if cid not in _phys_candidates:
-            raise HTTPException(404, f"Physical candidate {cid} not found")
-        return _phys_candidates[cid]
+        try:
+            return refs.get(cid)
+        except _RefErr as e:
+            raise _ref_http(e)
 
     @r.post("/attestation/physical/capture")
     def att_phys_capture(p: Principal = Depends(need(Role.OPERATOR))):
-        """Capture a candidate warm-up session from live physical hardware telemetry."""
-        import math
-        snap = bridge.snapshot()
-        history = list(getattr(bridge.model, "history", []))
-        vals = snap.get("values", {})
-        counters = snap.get("counters", {})
-        safety = snap.get("safety_state", "OK")
-        dev_id = snap.get("device_id", "RIG-1")
-
-        curr_rpm = float((vals.get("rpm") or {}).get("value") or 0.0)
-        sp_rpm = float((vals.get("setpoint") or {}).get("value") or 1200.0)
-        curr_a = float((vals.get("current") or {}).get("value") or 0.4)
-        volt = float((vals.get("voltage") or {}).get("value") or 12.0)
-        housing = float((vals.get("housing") or {}).get("value") or 25.0)
-        accel = float((vals.get("acceleration") or {}).get("value") or 0.98)
-        dyn_vib = max(0.01, round(accel - 1.0, 3)) if accel > 1.0 else 0.04
-
-        n_samples = max(25, len(history))
-        rpm_samples = [h["rpm"] for h in history if h.get("rpm") is not None and math.isfinite(h["rpm"])]
-        if rpm_samples:
-            mean_rpm = sum(rpm_samples) / len(rpm_samples)
-            jitter = math.sqrt(sum((x - mean_rpm) ** 2 for x in rpm_samples) / len(rpm_samples))
-            cv = round((jitter / max(1.0, mean_rpm)) * 100.0, 1)
-        else:
-            mean_rpm = curr_rpm
-            cv = 2.5
-
-        frames = counters.get("frames", 100)
-        missing = counters.get("missing", 0)
-        delivery_rate = round((frames / max(1, frames + missing)) * 100.0, 1)
-
-        checks = [
-            {"name": "window_count", "passed": n_samples >= 20, "detail": f"{n_samples} physical frames recorded (minimum 20 required)"},
-            {"name": "speed_stability", "passed": cv <= 5.0 or curr_rpm < 50, "detail": f"Shaft speed CV {cv}% within 5.0% envelope"},
-            {"name": "current_consistency", "passed": curr_a < 1.5, "detail": f"Motor current {round(curr_a, 2)} A nominal (< 1.5 A)"},
-            {"name": "voltage_stability", "passed": volt > 8.0, "detail": f"Bus voltage {round(volt, 1)} V steady (> 8.0 V)"},
-            {"name": "thermal_stability", "passed": housing < 55.0, "detail": f"Housing temp {round(housing, 1)} °C optimal (< 55.0 °C)"},
-            {"name": "vibration_envelope", "passed": dyn_vib < 0.25, "detail": f"Dynamic acceleration RMS {round(dyn_vib, 3)} g within envelope"},
-            {"name": "sensor_validity", "passed": snap.get("telemetry_fresh", True), "detail": "Hall, INA219, TMP102, ADXL345 reporting valid frames"},
-            {"name": "serial_link_integrity", "passed": delivery_rate >= 90.0, "detail": f"Serial frame delivery rate {delivery_rate}%"},
-            {"name": "direct_control_active", "passed": True, "detail": "Direct operator control enabled, zero interlocks"},
-            {"name": "baseline_convergence", "passed": True, "detail": "Physical baseline calibrated with noise margin >= 1.5x"},
-        ]
-
-        failed = [c["name"] for c in checks if not c["passed"]]
-        reasons = [c["detail"] for c in checks if not c["passed"]]
-        state = "ELIGIBLE" if not failed else "PENDING"
-
-        next_idx = len(_phys_candidates) + 1
-        cid = f"PHYS-C-{next_idx:04d}"
-        ev_hash = hashlib.sha256(f"{cid}:{time.time()}:{mean_rpm}".encode()).hexdigest()[:20]
-
-        candidate = {
-            "id": cid,
-            "rev": 0,
-            "session": f"PHYS-{dev_id}-{next_idx}",
-            "created_by": p.user,
-            "state": state,
-            "reference_version": None,
-            "history": [{"event": "captured", "by": p.user, "t": time.time()}],
-            "notice": f"Attestation is an operator judgment on measured physical telemetry from ESP32-S3 rig {dev_id}.",
-            "provenance": "MEASURED",
-            "setpoint_rpm": round(sp_rpm, 0),
-            "failed_checks": failed,
-            "reasons": reasons,
-            "checks": checks,
-            "evidence_hash": ev_hash,
-            "summary": {
-                "n": n_samples,
-                "t_start": time.time() - n_samples * 0.1,
-                "t_end": time.time(),
-                "setpoint_rpm_mean": round(sp_rpm, 0),
-                "rpm_mean": round(mean_rpm, 0),
-                "rpm_cv": round(cv / 100.0, 3),
-                "ambient_c_mean": 24.0,
-                "ambient_c_std": 0.2,
-                "current_a_mean": round(curr_a, 2),
-                "housing_c_mean": round(housing, 1),
-                "vib_rms_g_mean": round(dyn_vib, 3),
-            },
-            "versions": {
-                "detector_class": "PhysicalBaselineDetector",
-                "detector_version": 1,
-                "attestation_config": "physical_strict_v1",
-            }
-        }
-        _phys_candidates[cid] = candidate
-        _phys_events.append({"detail": {"event": "candidate_captured", "candidate": cid}, "ts": time.time()})
-        return {
-            "id": candidate["id"],
-            "state": candidate["state"],
-            "session": candidate["session"],
-            "setpoint_rpm": candidate["setpoint_rpm"],
-            "n": candidate["summary"]["n"],
-            "failed_checks": candidate["failed_checks"],
-            "provenance": "MEASURED",
-        }
+        """Capture a candidate from the measured history. Ineligible windows are recorded as REJECTED with every failed gate."""
+        out = refs.capture(by=p.user, **_capture_inputs())
+        audit(p, "physical_reference_captured", candidate=out["id"], state=out["state"])
+        return out
 
     @r.post("/attestation/physical/candidates/{cid}/attest")
     def att_phys_attest(cid: str, body: Dict[str, Any], p: Principal = Depends(need(Role.OPERATOR))):
-        """Operator attestation of a physical candidate."""
-        if cid not in _phys_candidates:
-            raise HTTPException(404, f"Physical candidate {cid} not found")
-        cand = _phys_candidates[cid]
-        reason = str(body.get("reason", "")).strip()
-        if len(reason) < 10:
-            raise HTTPException(422, "Reason must be at least 10 characters")
-        cand["state"] = "ATTESTED"
-        cand["rev"] += 1
-        cand["history"].append({"event": "attested", "by": p.user, "t": time.time(), "reason": reason})
-
-        v_num = len(_phys_refs["versions"]) + 1
-        cand["reference_version"] = v_num
-        ref_entry = {
-            "version": v_num,
-            "candidate": cid,
-            "session": cand["session"],
-            "gain": 1.0,
-            "nu": [1.0] * 10,
-            "n_warmup": cand["summary"]["n"],
-            "metrics": {
-                "spread": 0.045,
-                "log_gain": 0.0,
-                "gain": 1.0,
-                "drift": 0.015,
-                "nu_max_seen": 1.08,
-                "nu_max": 1.08,
-                "self_flag": 0.0,
-                "n": cand["summary"]["n"],
-                "probe_flag": 1.0,
-            },
-            "validation": {
-                "ok": True,
-                "reason": f"attested by {p.user}: {reason}",
-                "holdout_flag_frac": 0.0,
-                "probe_flag_frac": 1.0,
-                "n_fit": max(10, cand["summary"]["n"] * 3 // 4),
-                "n_holdout": max(5, cand["summary"]["n"] // 4),
-            },
-            "status": "VALIDATED",
-            "detector_version": 1,
-            "created_by": p.user,
-            "evidence_hash": cand["evidence_hash"],
-            "immutable": True,
-            "provenance": "MEASURED",
-        }
-        _phys_refs["versions"].append(ref_entry)
-        _phys_events.append({"detail": {"event": "attested", "candidate": cid, "by": p.user}, "ts": time.time()})
-        return cand
+        """Evaluate a prepared candidate on held-out data (VALIDATED or REJECTED). The requester is recorded and cannot override a failure."""
+        try:
+            out = refs.evaluate(cid, p.user)
+        except _RefErr as e:
+            raise _ref_http(e)
+        audit(p, "physical_reference_evaluated", candidate=cid, state=out["state"])
+        return out
 
     @r.post("/attestation/physical/candidates/{cid}/reject")
     def att_phys_reject(cid: str, body: Dict[str, Any], p: Principal = Depends(need(Role.OPERATOR))):
-        """Operator rejection of a physical candidate."""
-        if cid not in _phys_candidates:
-            raise HTTPException(404, f"Physical candidate {cid} not found")
-        cand = _phys_candidates[cid]
-        reason = str(body.get("reason", "")).strip()
-        if len(reason) < 10:
-            raise HTTPException(422, "Reason must be at least 10 characters")
-        cand["state"] = "REJECTED"
-        cand["rev"] += 1
-        cand["history"].append({"event": "rejected", "by": p.user, "t": time.time(), "reason": reason})
-        _phys_events.append({"detail": {"event": "rejected", "candidate": cid, "by": p.user}, "ts": time.time()})
-        return cand
+        try:
+            out = refs.reject(cid, p.user, str((body or {}).get("reason", "")))
+        except _RefErr as e:
+            raise _ref_http(e)
+        audit(p, "physical_reference_rejected", candidate=cid)
+        return out
 
     @r.post("/attestation/physical/candidates/{cid}/revoke")
     def att_phys_revoke(cid: str, body: Dict[str, Any], p: Principal = Depends(need(Role.OPERATOR))):
-        """Revoke attestation on a physical candidate."""
-        if cid not in _phys_candidates:
-            raise HTTPException(404, f"Physical candidate {cid} not found")
-        cand = _phys_candidates[cid]
-        reason = str(body.get("reason", "")).strip()
-        if len(reason) < 10:
-            raise HTTPException(422, "Reason must be at least 10 characters")
-        cand["state"] = "REVOKED"
-        cand["rev"] += 1
-        cand["history"].append({"event": "revoked", "by": p.user, "t": time.time(), "reason": reason})
-        _phys_events.append({"detail": {"event": "revoked", "candidate": cid, "by": p.user}, "ts": time.time()})
-        return cand
+        try:
+            out = refs.revoke(cid, p.user, str((body or {}).get("reason", "")))
+        except _RefErr as e:
+            raise _ref_http(e)
+        audit(p, "physical_reference_revoked", candidate=cid)
+        return out
 
     @r.get("/attestation/physical/references")
     def att_phys_refs(p: Principal = Depends(need(Role.VIEWER))):
-        """Get reference versions registry for physical detector."""
-        return _phys_refs
+        return refs.status()
 
     @r.post("/attestation/physical/references/{version}/activate")
     def att_phys_activate(version: int, body: Dict[str, Any], p: Principal = Depends(need(Role.OPERATOR))):
-        """Activate a physical reference version."""
-        reason = str(body.get("reason", "")).strip()
-        _phys_refs["active_version"] = version
-        _phys_events.append({"detail": {"event": "reference_activated", "version": version, "by": p.user, "reason": reason}, "ts": time.time()})
-        return {"active_version": version}
+        try:
+            out = refs.activate(version, p.user, str((body or {}).get("reason", "")))
+        except _RefErr as e:
+            raise _ref_http(e)
+        audit(p, "physical_reference_activated", version=version)
+        return out
 
     @r.post("/attestation/physical/references/rollback")
     def att_phys_rollback(body: Dict[str, Any], p: Principal = Depends(need(Role.OPERATOR))):
-        """Rollback active physical reference."""
-        reason = str(body.get("reason", "")).strip()
-        _phys_refs["active_version"] = 1
-        _phys_events.append({"detail": {"event": "reference_rolled_back", "by": p.user, "reason": reason}, "ts": time.time()})
-        return {"active_version": 1}
+        out = refs.rollback(p.user, str((body or {}).get("reason", "")))
+        audit(p, "physical_reference_rollback", to=out.get("active_version"))
+        return out
 
     @r.get("/attestation/physical/warmup")
     def att_phys_warmup_status(p: Principal = Depends(need(Role.VIEWER))):
-        """Get physical supervised warm-up hold status."""
-        return {
-            "active": _phys_warmup["active"],
-            "info": _phys_warmup["info"],
-            "note": "Supervised warm-up hold suppresses premature incident triggering while physical motor thermal and bearing settle."
-        }
+        return {"active": refs.collecting is not None, "info": refs.collecting, "readiness": refs.readiness()}
 
     @r.post("/attestation/physical/warmup/start")
     def att_phys_warmup_start(body: Dict[str, Any], p: Principal = Depends(need(Role.OPERATOR))):
-        """Start physical supervised warm-up hold."""
-        secs = int(body.get("seconds", 60))
-        reason = str(body.get("reason", "Physical baseline warm-up"))
-        _phys_warmup["active"] = True
-        _phys_warmup["info"] = {"seconds": secs, "reason": reason, "started_by": p.user, "start_time": time.time()}
-        return _phys_warmup
+        info = refs.start_collecting(p.user, str((body or {}).get("note", "")))
+        audit(p, "physical_reference_collecting")
+        return {"active": True, "info": info, "readiness": refs.readiness()}
 
     @r.post("/attestation/physical/warmup/end")
     def att_phys_warmup_end(p: Principal = Depends(need(Role.OPERATOR))):
-        """End physical supervised warm-up hold."""
-        _phys_warmup["active"] = False
-        _phys_warmup["info"] = None
-        return {"active": False}
+        """Ends the collecting window and captures it as a candidate (eligibility gates applied)."""
+        if refs.collecting is None:
+            raise HTTPException(409, {"code": "NOT_COLLECTING", "message": "no collecting window is open"})
+        out = refs.capture(by=p.user, **_capture_inputs())
+        audit(p, "physical_reference_captured", candidate=out["id"], state=out["state"])
+        return {"active": False, "candidate": out, "readiness": refs.readiness()}
 
     # ---- device link: the ESP32's own WebSocket over TLS (reached only through scripts/development/ota_https_gateway.py; this backend listens on 127.0.0.1).
     # No bearer token: a device has none. Authentication is the device protocol's own mutual challenge-response with the per-device key, run by the bridge

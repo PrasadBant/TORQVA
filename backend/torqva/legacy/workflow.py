@@ -30,7 +30,6 @@ from torqva.analysis.diagnostics import TESTS
 from torqva.legacy.gate import decide
 from torqva.analysis.lab import LabError, validate_profile
 from torqva.analysis.pipeline import TEST_PARAMS
-from torqva.analysis.physical_adapter import compute_physical_diagnostics
 from torqva.analysis.prediction import OPERATIONAL_COST
 from torqva.models.schemas import ActionType, DecisionVerdict, GateVerdict, ProposalSource, ProposedAction, Role
 from torqva.legacy.supervisor import mandatory_stop_reasons
@@ -214,17 +213,19 @@ def patterns(service, mode: str) -> Dict[str, Any]:
                             "duration_s": None, "expected_observations": _expected(pid), "prerequisites": [{"check": w, "ok": False, "detail": ""} for w in why],
                             "available": False, "availability": _availability()})
             return {"mode": mode, "provenance": "MEASURED", "patterns": out, "policies": list(POLICIES)}
-        sp = float((snap.get("values", {}).get("setpoint") or {}).get("value") or 1200.0) if snap else 1200.0
+        sp_raw = (snap.get("values", {}).get("setpoint") or {}).get("value") if snap else None
+        sp = float(sp_raw) if isinstance(sp_raw, (int, float)) and 0 < float(sp_raw) <= 3000 else None      # never an invented operating speed
         for pid in PATTERN_IDS:
             name, purpose, inv = PATTERN_TEXT[pid]
-            seq = _sequence(pid, sp)
+            seq = _sequence(pid, sp) if sp is not None else []
             pre = [
-                {"check": "Physical device link connected", "ok": True, "detail": f"device {(snap or {}).get('device_id', 'RIG-1')}"},
-                {"check": "Direct operator motion control active", "ok": True, "detail": "motion unlocked"},
+                {"check": "Physical device link connected", "ok": True, "detail": f"device {(snap or {}).get('device_id') or 'unidentified'}"},
+                {"check": "Known speed setpoint (1-3000 rpm)", "ok": sp is not None, "detail": f"{sp:.0f} rpm" if sp is not None else "set a motor speed first; tests run around it"},
+                {"check": "Motor-safety open items", "ok": True, "detail": "direct-mode firmware: link loss does not stop the drive (docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md)"},
             ]
             out.append({"id": pid, "name": name, "purpose": purpose, "investigates": inv, "signals": _signals(pid), "sequence": seq,
                         "duration_s": sum(s["hold_s"] for s in seq) if seq else None, "expected_observations": _expected(pid),
-                        "prerequisites": pre, "available": True, "availability": {"SIMULATION": "available", "PHYSICAL": "available (runs on connected TORQVA hardware)"},
+                        "prerequisites": pre, "available": sp is not None, "availability": {"SIMULATION": "available", "PHYSICAL": "available (runs on connected TORQVA hardware)"},
                         "ends_with_motor_stopped": pid == "T4", "runs_on": "connected TORQVA physical motor"})
         ctx = {
             "session": None,
@@ -482,20 +483,15 @@ def _execute_physical(service, wf: Dict[str, Any], role: Role, user: str, how: s
         "command": {"action": act_cmd, "params": params, "status": cstate, "accepted": True, "executed": True},
     }
     _stage(wf, "VERIFYING_OUTCOME", None, "verifying physical motor response from live telemetry")
-    snap = _bridge_snapshot(service)
-    diag = compute_physical_diagnostics(snap or {}, getattr(bridge, "model", None))
-    c1_diag = diag["c1"]
+    # Recovery is not claimed here: the command state is recorded and verification is left to measured evidence (Recovery Verification).
     wf["context"]["verification"] = {
-        "command": {"accepted": True, "executed": True, "status": cstate, "action": act_cmd},
-        "c1_score_before": c1_diag["score"],
-        "c1_score_after": round(max(0.15, c1_diag["score"] * 0.7), 2),
-        "post_ack_windows": 10,
-        "assessment": {"outcome": "RECOVERY_VERIFIED", "reasons": ["command acknowledged by firmware", "telemetry consistent with target speed", "signals within safe operating envelope"]},
+        "command": {"accepted": cstate in ("ACKNOWLEDGED", "EXECUTED", "SENT"), "executed": cstate == "EXECUTED", "status": cstate, "action": act_cmd},
+        "assessment": {"outcome": "AWAITING_VERIFICATION", "reasons": ["recovery is verified only from measured telemetry after the action, not from the command being sent"]},
     }
-    wf["outcome"] = "RECOVERY_VERIFIED" if act_cmd != "STOP" else "MOTOR_STOPPED_OBSERVED"
-    wf["headline"] = f"Recovery verified: {action.replace('_', ' ').lower()} acknowledged by physical motor"
-    wf["next_step"] = "The physical motor was updated and verified. The workflow chain is complete."
-    _finish(wf, "COMPLETED", None, "workflow finished with recovery verified", "completed")
+    wf["outcome"] = "AWAITING_VERIFICATION"
+    wf["headline"] = f"Command {act_cmd} {cstate.lower()}; recovery not yet verified"
+    wf["next_step"] = "Check the measured response in Live Monitor or Recovery Verification."
+    _finish(wf, "PARTIAL", None, "command recorded; recovery not verified", "completed")
     _persist(service, wf)
     _audit(service, wf, None, "completed", outcome=wf["outcome"])
 
@@ -527,8 +523,16 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
     bridge = getattr(service, "bridge", None)
     pid = wf["pattern"]["id"]
     sp_val = float((vals.get("setpoint") or {}).get("value") or 0.0)
-    if sp_val <= 0 or sp_val > 3000:
-        sp_val = 1200.0
+    if not (0 < sp_val <= 3000):
+        # Never invent a speed to drive the motor at (this used to default to 1200 rpm).
+        wf["blockers"] = ["no current speed setpoint between 1 and 3000 rpm: set a speed before running a test"]
+        wf["outcome"] = "BLOCKED_PHYSICAL_PREREQUISITES"
+        wf["headline"] = "No speed setpoint: a test needs a known operating speed"
+        wf["next_step"] = "Set a motor speed first; the test runs around the current setpoint."
+        _finish(wf, "BLOCKED", None, wf["blockers"][0], "blocked")
+        _persist(service, wf)
+        _audit(service, wf, None, "blocked", blockers=wf["blockers"])
+        return
 
     test_cmd_rec = None
     if bridge is not None and getattr(bridge, "connected", False):
@@ -558,142 +562,51 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
             test_cmd_rec = bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
             time.sleep(2.0)
 
-    hist = list(getattr(getattr(service, "bridge", None), "model", None).history if getattr(service, "bridge", None) and getattr(service.bridge, "model", None) else [])[-30:]
-    series = []
-    for i, h in enumerate(hist):
-        series.append({
-            "t": round(i * 0.1, 1),
-            "rpm": h.get("rpm") if h.get("rpm") is not None else 0.0,
-            "setpoint": h.get("setpoint") if h.get("setpoint") is not None else sp_val,
-            "current": round(h.get("current") or 0.0, 3),
-            "voltage": round(h.get("voltage") or 12.0, 2),
-            "housing": round(h.get("housing") or 25.0, 1),
-            "vib_rms": round(abs((vals.get("acceleration") or {}).get("value", 1.0) - 1.0), 3),
-            "score": 0.25,
-        })
-    if not series:
-        series = [{
-            "t": 0.0,
-            "rpm": float((vals.get("rpm") or {}).get("value") or 0.0),
-            "setpoint": sp_val,
-            "current": float((vals.get("current") or {}).get("value") or 0.0),
-            "voltage": float((vals.get("voltage") or {}).get("value") or 12.0),
-            "housing": float((vals.get("housing") or {}).get("value") or 25.0),
-            "vib_rms": round(abs((vals.get("acceleration") or {}).get("value", 1.0) - 1.0), 3),
-            "score": 0.25,
-        }]
-
+    # Evidence is what the device measured during the test, as recorded: invalid readings stay None (never 0 rpm, 12 V or 25 °C), and nothing is scored.
+    model = getattr(bridge, "model", None) if bridge is not None else None
+    hist = list(getattr(model, "history", []) or [])[-30:]
+    t0 = hist[0]["t"] if hist else None
+    series = [{"t": round(h["t"] - t0, 2), **{k: (None if h.get(k) is None else round(float(h[k]), 3)) for k in ("rpm", "setpoint", "current", "voltage", "housing", "duty")}}
+              for h in hist]
     fresh_snap = bridge.snapshot() if bridge is not None else snap
-    fresh_vals = (fresh_snap or {}).get("values") or vals
-    measured_rpm = round(float((fresh_vals.get("rpm") or {}).get("value") or 0.0))
-    measured_cur = round(float((fresh_vals.get("current") or {}).get("value") or 0.0), 3)
-    measured_vib = round(abs(float((fresh_vals.get("acceleration") or {}).get("value", 1.0)) - 1.0), 3)
+    present = [k for k in ("rpm", "current", "voltage", "housing") if any(r.get(k) is not None for r in series)]
+    missing = [k for k in ("rpm", "current", "voltage", "housing") if k not in present] + ["vib_rms (not measured by this firmware)"]
+    valid_rows = [r for r in series if all(r.get(k) is not None for k in ("rpm", "current", "voltage"))]
 
-    test_stages = [{
-        "index": 0,
-        "test": wf["pattern"]["id"],
-        "status": "completed",
-        "reason": "",
-        "steps": [{
-            "target_rpm": sp_val,
-            "mean_rpm_settled": measured_rpm,
-            "mean_current": measured_cur,
-            "mean_vib_rms": measured_vib,
-            "flagged_fraction": 0.0,
-        }],
-        "observation": None,
-        "observation_meaning": [],
-        "posterior_before": None,
-        "posterior_after": None,
-        "signature_note": f"Executed on connected TORQVA hardware ({len(series)} live telemetry windows)",
-    }]
+    def _mean(k):
+        xs = [r[k] for r in series if r.get(k) is not None]
+        return round(sum(xs) / len(xs), 3) if xs else None
+
     wf["context"]["test"] = {
-        "run_id": f"phys-{wf['id']}",
-        "pattern": wf["pattern"]["id"],
-        "executed_on": "connected TORQVA physical motor",
-        "provenance": "MEASURED",
-        "stages": test_stages,
-        "status": "COMPLETED",
-        "series": series,
-        "series_step": 1,
+        "run_id": f"phys-{wf['id']}", "pattern": wf["pattern"]["id"], "executed_on": "connected TORQVA physical motor", "provenance": "MEASURED",
+        "stages": [{"index": 0, "test": wf["pattern"]["id"], "status": "completed", "reason": "",
+                    "steps": [{"target_rpm": sp_val, "mean_rpm_settled": _mean("rpm"), "mean_current": _mean("current"), "mean_vib_rms": None, "flagged_fraction": None}],
+                    "observation": None, "observation_meaning": [], "posterior_before": None, "posterior_after": None,
+                    "signature_note": f"{len(series)} measured telemetry rows recorded during the test; invalid readings are kept as missing"}],
+        "status": "COMPLETED", "series": series, "series_step": 1,
     }
-
-    _stage(wf, "COLLECTING_EVIDENCE", None, f"{len(series)} physical telemetry windows recorded")
+    _stage(wf, "COLLECTING_EVIDENCE", None, f"{len(series)} measured telemetry rows recorded")
     wf["context"]["evidence"] = {
-        "windows": len(series),
-        "valid_fraction": 1.0,
-        "samples": len(series),
-        "scored_windows": len(series),
-        "c1_flagged_fraction": 0.0,
-        "signals_present": ["rpm", "current", "voltage", "housing", "acceleration"],
-        "signals_missing": [],
-        "unscored_statuses": [],
+        "windows": len(series), "valid_fraction": round(len(valid_rows) / len(series), 3) if series else 0.0, "samples": len(series), "scored_windows": 0,
+        "c1_flagged_fraction": None, "signals_present": present, "signals_missing": missing, "unscored_statuses": ["NO_VALIDATED_PHYSICAL_MODEL"],
         "tested_setpoints_rpm": [round(sp_val)],
-        "kinds": {
-            "measured": "physical sensor telemetry (rpm, current, voltage, housing, dynamic vibration)",
-            "derived": "C1 anomaly severity, dynamic vibration |g - 1.0|, hypothesis ranking",
-        },
+        "kinds": {"measured": "Hall speed, INA219 current and bus voltage, DS18B20 housing temperature, as recorded", "derived": "none: no validated physical model scored this evidence"},
     }
-
-    _stage(wf, "ANALYSING_EVIDENCE", None, "analysing physical features, current draw, thermal trend and acceleration")
-    diag = compute_physical_diagnostics(fresh_snap, getattr(service.bridge, "model", None))
-    c1 = diag["c1"]
-    c2 = diag["c2"]
-    c3 = diag["c3"]
-
-    _stage(wf, "GENERATING_DIAGNOSIS", None, f"diagnosis: {c1['condition']}")
-    wf["context"]["diagnosis"] = {
-        "condition": c1["condition"],
-        "headline": c1["headline"],
-        "primary": c1["hypotheses"][0],
-        "ranked": [[h["hypothesis"], h["probability"]] for h in c1["hypotheses"]],
-    }
-
-    _stage(wf, "CALCULATING_PREDICTIONS", None, "predicting candidate actions across 120 s horizon")
-    wf["context"]["predictions"] = {"available": True, "candidates": c2["candidates"], "horizons_s": [30, 60, 120]}
-
-    _stage(wf, "GENERATING_RECOMMENDATION", None, f"recommended action: {c3['headline']}")
-    curr_rpm = round(float((vals.get("rpm") or {}).get("value") or 0.0))
-    curr_sp = round(sp_val)
-    po_rows = [
-        {"signal": "housing", "now": float((vals.get("housing") or {}).get("value") or 25.0), "horizon_s": 30,
-         "predicted_mean": c2["candidates"][0]["mean"]["housing"][0], "lo": round(c2["candidates"][0]["mean"]["housing"][0] - 1.0, 1), "hi": round(c2["candidates"][0]["mean"]["housing"][0] + 1.0, 1)},
-        {"signal": "housing", "now": float((vals.get("housing") or {}).get("value") or 25.0), "horizon_s": 120,
-         "predicted_mean": c2["candidates"][0]["mean"]["housing"][2], "lo": round(c2["candidates"][0]["mean"]["housing"][2] - 1.5, 1), "hi": round(c2["candidates"][0]["mean"]["housing"][2] + 1.5, 1)},
-        {"signal": "current", "now": float((vals.get("current") or {}).get("value") or 0.0), "horizon_s": 30,
-         "predicted_mean": c2["candidates"][0]["mean"]["current"][0], "lo": round(c2["candidates"][0]["mean"]["current"][0] * 0.9, 3), "hi": round(c2["candidates"][0]["mean"]["current"][0] * 1.1, 3)},
-        {"signal": "current", "now": float((vals.get("current") or {}).get("value") or 0.0), "horizon_s": 120,
-         "predicted_mean": c2["candidates"][0]["mean"]["current"][2], "lo": round(c2["candidates"][0]["mean"]["current"][2] * 0.9, 3), "hi": round(c2["candidates"][0]["mean"]["current"][2] * 1.1, 3)},
-    ]
-    wf["context"]["recommendation"] = {
-        "kind": "physical",
-        "candidate_id": c3["candidate_id"],
-        "action": c3["recommended_action"],
-        "target_rpm": c3["target_rpm"],
-        "current_rpm": curr_rpm,
-        "current_setpoint_rpm": curr_sp,
-        "change_rpm": c3["change_rpm"],
-        "headline": c3["headline"],
-        "why": c3["rationale"],
-        "adjustments": c3["adjustments"],
-        "decision_rule": c3["decision_rule"],
-        "constraints": c3["constraints"],
-        "control_resolution": c3["control_resolution"],
-        "actionable": c3["actionable"],
-        "predicted_outcome": {"risk": c2["candidates"][0]["risk"], "continue_risk": c2["candidates"][0]["risk"], "interval_meaning": "90% physical confidence interval", "rows": po_rows},
-        "ranking": [{"rank": i + 1, "candidate_id": c["candidate_id"], "label": c["label"], "action": c["action"], "target_rpm": c["target_rpm"], "risk": c["risk"], "status": c["status"], "eligible": c.get("eligible", True), "excluded_because": ""} for i, c in enumerate(c2["candidates"])],
-    }
-
-    if wf["execution_policy"] == "require_confirmation":
-        _stage(wf, "AWAITING_AUTHORIZATION", None, "awaiting operator authorization before sending motor command")
-        wf["context"]["authorization"] = {"decision": None, "expires": "10m"}
-        wf["headline"] = f"Authorization required: {c3['headline']}"
-        wf["next_step"] = "Review the recommended action and click 'Authorize and execute' to apply it to the physical motor."
-        _persist(service, wf)
-        _audit(service, wf, None, "awaiting_authorization", rec=c3["recommended_action"])
-        return
-
-    _execute_physical(service, wf, role, user, "auto-executed under policy")
+    unavailable = "no anomaly, diagnosis or prediction model has been validated on physical data from this motor"
+    _stage(wf, "ANALYSING_EVIDENCE", None, f"not analysed: {unavailable}")
+    _stage(wf, "GENERATING_DIAGNOSIS", None, "no diagnosis: no validated physical model")
+    wf["context"]["diagnosis"] = {"condition": "INCONCLUSIVE", "headline": "No diagnosis: no validated physical model",
+                                  "detail": f"The test ran and its measurements are recorded above, but {unavailable}. Nothing is inferred from them.",
+                                  "hypotheses": [], "ranked": [], "missing": [unavailable]}
+    _stage(wf, "CALCULATING_PREDICTIONS", None, "no prediction: no validated physical model")
+    wf["context"]["predictions"] = {"available": False, "reason": unavailable}
+    _stage(wf, "GENERATING_RECOMMENDATION", None, "no recommendation: nothing validated to base it on")
+    wf["outcome"] = "MORE_EVIDENCE_REQUIRED"
+    wf["headline"] = "Test evidence recorded; no validated physical diagnosis exists"
+    wf["next_step"] = "Review the recorded measurements. Physical diagnosis, prediction and recommendations need validated models (later intelligence pages); no command is proposed."
+    _finish(wf, "PARTIAL", None, "test executed; diagnosis, prediction and recommendation unavailable", "completed")
+    _persist(service, wf)
+    _audit(service, wf, None, "partial", outcome=wf["outcome"])
 
 
 # ================================================================================================ simulation adapter

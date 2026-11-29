@@ -69,6 +69,12 @@ ROLE = {
     ("GET", "/provisioning/status"): "viewer", ("POST", "/provisioning/jobs"): "admin", ("GET", "/provisioning/jobs/{job_id}"): "viewer",
     ("GET", "/provisioning/history"): "viewer", ("POST", "/provisioning/scan"): "admin", ("POST", "/provisioning/network-switch"): "admin",
     ("POST", "/provisioning/recovery/clear"): "admin", ("POST", "/provisioning/gateway-cert"): "admin",
+    ("GET", "/diagnostics/overview"): "viewer", ("GET", "/diagnostics/measurements"): "viewer", ("POST", "/diagnostics/analyze"): "viewer",
+    ("GET", "/diagnostics/assessments"): "viewer", ("GET", "/diagnostics/incidents"): "viewer", ("GET", "/diagnostics/incidents/{iid}"): "viewer",
+    ("POST", "/diagnostics/incidents/{iid}/notes"): "operator", ("POST", "/diagnostics/incidents/{iid}/reopen"): "operator",
+    ("POST", "/diagnostics/incidents/{iid}/close"): "operator", ("GET", "/diagnostics/timeline"): "viewer",
+    ("GET", "/diagnostics/recordings/audit"): "viewer", ("GET", "/diagnostics/sessions"): "viewer", ("POST", "/diagnostics/sessions/{sid}/analyze"): "viewer",
+    ("GET", "/copilot/status"): "viewer", ("POST", "/copilot/chat"): "viewer", ("POST", "/copilot/feedback"): "viewer",
     ("GET", "/limits"): "viewer", ("PUT", "/limits"): "operator", ("POST", "/limits/reset"): "operator",
     ("POST", "/recording/start"): "operator", ("POST", "/recording/stop"): "operator", ("GET", "/recording/status"): "viewer",
     ("GET", "/recording/summary"): "viewer", ("GET", "/recording/sessions"): "viewer", ("GET", "/recording/sessions/{sid}"): "viewer",
@@ -83,6 +89,31 @@ ROLE = {
     ("POST", "/attestation/physical/candidates/{cid}/revoke"): "operator", ("POST", "/attestation/physical/references/{version}/activate"): "operator",
     ("POST", "/attestation/physical/references/rollback"): "operator", ("POST", "/attestation/physical/warmup/start"): "operator",
     ("POST", "/attestation/physical/warmup/end"): "operator", ("POST", "/attestation/physical/capture"): "operator",
+    ("GET", "/anomaly/state"): "viewer", ("POST", "/anomaly/analyze"): "viewer", ("GET", "/anomaly/correlation"): "viewer",
+    ("POST", "/anomaly/acknowledge/{aid}"): "operator", ("POST", "/anomaly/sessions/{sid}/analyze"): "viewer",
+    ("GET", "/prediction/state"): "viewer", ("POST", "/prediction/generate"): "viewer",
+    ("POST", "/prediction/what-if"): "viewer", ("POST", "/prediction/sessions/{sid}/backtest"): "viewer",
+    ("GET", "/recommendations/state"): "viewer", ("POST", "/recommendations/refresh"): "viewer",
+    ("POST", "/recommendations/what-if"): "viewer", ("GET", "/recommendations/interventions/history"): "viewer",
+    ("POST", "/recommendations/interventions"): "operator", ("GET", "/recommendations/handover/{int_id}"): "viewer",
+    ("GET", "/recommendations/{rec_id}"): "viewer", ("POST", "/recommendations/{rec_id}/decide"): "operator",
+    ("GET", "/investigation/state"): "viewer", ("POST", "/investigation/run"): "viewer",
+    ("POST", "/investigation/hypotheses/{hid}/select"): "viewer", ("POST", "/investigation/hypotheses/{hid}/confirm"): "operator",
+    ("GET", "/investigation/similar"): "viewer", ("POST", "/investigation/observations"): "operator",
+    ("POST", "/investigation/experiments"): "operator", ("GET", "/investigation/history"): "viewer",
+    ("GET", "/investigation/report"): "viewer", ("GET", "/investigation/handover"): "viewer",
+    ("GET", "/recovery/state"): "viewer", ("POST", "/recovery/verify"): "operator",
+    ("POST", "/recovery/records/{rid}/reevaluate"): "operator", ("GET", "/recovery/history"): "viewer",
+    ("GET", "/recovery/records/{rid}"): "viewer", ("GET", "/recovery/report"): "viewer",
+    ("GET", "/recovery/handover"): "viewer",
+    # Page 7 Continuous Intelligence and Page 8 Performance Evaluation (never write to the device)
+    ("GET", "/continuous/state"): "viewer", ("GET", "/continuous/report"): "viewer", ("POST", "/continuous/datasets"): "operator", ("POST", "/continuous/training"): "operator",
+    ("GET", "/continuous/jobs/{jid}"): "viewer", ("POST", "/continuous/jobs/{jid}/cancel"): "operator", ("GET", "/continuous/models/{mid}"): "viewer",
+    ("POST", "/continuous/models/{mid}/compare"): "operator", ("POST", "/continuous/models/{mid}/shadow"): "operator",
+    ("POST", "/continuous/models/{mid}/activate"): "operator", ("POST", "/continuous/models/{mid}/reject"): "operator",
+    ("POST", "/continuous/rollback"): "operator", ("POST", "/continuous/knowledge"): "operator", ("POST", "/continuous/knowledge/{kid}/revoke"): "operator",
+    ("GET", "/evaluation/state"): "viewer", ("POST", "/evaluation/runs"): "operator", ("GET", "/evaluation/runs/{rid}"): "viewer",
+    ("POST", "/evaluation/runs/{rid}/cancel"): "operator", ("GET", "/evaluation/runs/{rid}/report"): "viewer",
 }
 # Device-facing OTA downloads: the ESP32 cannot hold a bearer token, so these take a single-use deployment token in the
 # query string instead and refuse anything else with 403. They are listed here deliberately, never in ROLE.
@@ -119,7 +150,7 @@ def http_routes(app):
 
 
 def call(c, method, path, token=None):
-    url = P + path.replace("{sid}", "L-0000").replace("{cid}", "C-0000").replace("{version}", "1").replace("{item_id}", "estop").replace("{rid}", "R-000000000000").replace("{dep_id}", "D-0000").replace("{job_id}", "J-0000")
+    url = P + path.replace("{sid}", "L-0000").replace("{cid}", "C-0000").replace("{aid}", "A-0000").replace("{version}", "1").replace("{item_id}", "estop").replace("{rid}", "R-000000000000").replace("{dep_id}", "D-0000").replace("{job_id}", "J-0000").replace("{rec_id}", "REC-0000").replace("{int_id}", "INT-0000")
     return c.request(method, url, headers=H(token) if token else {}, json=None if method == "GET" else {})
 
 

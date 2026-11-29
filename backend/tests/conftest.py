@@ -19,6 +19,15 @@ os.environ["TORQVA_COMMISSIONING_FILE"] = os.path.join(_ISOLATED, "commissioning
 os.environ["TORQVA_DEVICE_KEYS_FILE"] = os.path.join(_ISOLATED, "device_keys.json")
 os.environ["TORQVA_PROVISIONING_HISTORY"] = os.path.join(_ISOLATED, "wifi_provisioning_history.json")      # tests never touch the operator's real job history
 os.environ["TORQVA_LINK_LOG"] = os.path.join(_ISOLATED, "link_log")      # and never write their simulated device links into the bench link log (.tmp/link_log)
+os.environ["TORQVA_INCIDENTS_FILE"] = os.path.join(_ISOLATED, "diagnostic_incidents.json")    # never the operator's real incident registry
+os.environ["TORQVA_SESSIONS_DIR"] = os.path.join(_ISOLATED, "sessions")        # recordings made by tests never reach the real sessions folders
+os.environ["TORQVA_REFERENCES_FILE"] = os.path.join(_ISOLATED, "physical_references.json")    # never the operator's real reference registry
+os.environ["TORQVA_COPILOT"] = "0"          # the suite never calls a local language model (tests that need one inject a fake client)
+
+# The session recorder is a module-level singleton writing to ./sessions (backend/sessions when run from backend/). Tests must never add
+# recordings there: they were appearing as "physical" sessions in historical diagnosis with fixture data and relative timestamps.
+from torqva.telemetry.recording import recorder as _recorder
+_recorder.base_dir = Path(_ISOLATED) / "sessions"
 
 from torqva.analysis.detection import BaselineDetector, ThermalTracker
 from torqva.analysis.diagnostics import DiagnosticsModel

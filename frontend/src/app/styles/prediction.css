@@ -1,0 +1,51 @@
+/* Page 3 — Failure Prediction styles. Matches existing TORQVA tokens (--tq-*) for seamless light & dark theme integration. */
+
+.tq-pr3 { display: grid; gap: 16px; min-width: 0; }
+.tq-pr3 > * { min-width: 0; }
+.tq-pr3-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.tq-pr3-seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--tq-s2); border: 1px solid var(--tq-border); gap: 2px; flex-wrap: wrap; }
+.tq-pr3-seg button { border: 0; background: transparent; color: var(--tq-muted); padding: 5px 10px; border-radius: 6px; font: 550 12px var(--tq-font); cursor: pointer; transition: background .15s var(--tq-ease), color .15s var(--tq-ease); }
+.tq-pr3-seg button[aria-pressed="true"] { background: var(--tq-s1); color: var(--tq-text); box-shadow: var(--tq-shadow-1); }
+.tq-pr3-seg button.is-unsupported { opacity: .65; }
+.tq-pr3-seg button:focus-visible { outline: none; box-shadow: var(--tq-ring); }
+
+.tq-pr3-summary { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.tq-pr3-what { margin: 0 0 6px; font-size: 17px; font-weight: 650; color: var(--tq-text); letter-spacing: -.01em; }
+.tq-pr3-why { margin: 0 0 10px; line-height: 1.55; color: var(--tq-text-2, var(--tq-text)); }
+.tq-pr3-side { padding: 12px; border-radius: var(--tq-r); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); display: grid; gap: 8px; }
+.tq-pr3-rul { padding: 8px 10px; border-radius: 7px; font-size: 12px; background: var(--tq-s1); border: 1px solid var(--tq-border-soft); color: var(--tq-muted); }
+
+/* Primary workspace grid: Forecast chart + Warnings panel */
+.tq-pr3-main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.tq-pr3-targets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tq-pr3-targets button { padding: 5px 10px; border-radius: 8px; border: 1px solid var(--tq-border); background: var(--tq-s1); color: var(--tq-text-2, var(--tq-muted)); font: 550 12px var(--tq-font); cursor: pointer; }
+.tq-pr3-targets button[aria-pressed="true"] { border-color: var(--tq-accent); background: var(--tq-accent-soft); color: var(--tq-accent); }
+.tq-pr3-targets button:disabled { opacity: .5; cursor: not-allowed; }
+
+.tq-pr3-warns { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tq-pr3-warn { width: 100%; text-align: left; display: grid; gap: 5px; padding: 11px 12px; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft); background: var(--tq-s1); color: inherit; font: inherit; cursor: pointer; transition: border-color .15s var(--tq-ease), background .15s var(--tq-ease); }
+.tq-pr3-warn:hover { border-color: var(--tq-border-strong); background: var(--tq-s2); }
+.tq-pr3-warn.is-selected { border-color: var(--tq-warn); background: color-mix(in srgb, var(--tq-warn) 6%, var(--tq-s1)); }
+.tq-pr3-warn-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tq-pr3-warn-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+/* What-if controls and comparison */
+.tq-pr3-whatif-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; padding: 12px; border-radius: var(--tq-r); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); margin-bottom: 14px; align-items: end; }
+.tq-pr3-field { display: grid; gap: 4px; font-size: 12px; color: var(--tq-muted); }
+.tq-pr3-field strong { color: var(--tq-text); }
+.tq-pr3-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.tq-pr3-meta-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tq-pr3-cell-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 9px 12px; border-radius: var(--tq-r); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); font-size: 12.5px; }
+
+.tq-pr3-hist-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.tq-pr3-hist-bar select { min-width: 240px; max-width: 100%; }
+.tq-pr3 .tq-table td.tq-num { white-space: nowrap; }
+.tq-pr3-grid2 .tq-table th, .tq-pr3-grid2 .tq-table td { padding: 6px 6px; font-size: 11.5px; }
+
+@media (max-width: 1080px) {
+  .tq-pr3-summary, .tq-pr3-main, .tq-pr3-grid2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tq-pr3 *, .tq-pr3 *::before, .tq-pr3 *::after { transition-duration: .001ms !important; animation-duration: .001ms !important; }
+}

@@ -221,4 +221,119 @@ export const api = {
   getLimits: () => req('/limits'),
   updateLimit: (key, value, enabled) => req('/limits', { method: 'PUT', body: { key, value, enabled } }),
   resetLimits: () => req('/limits/reset', { method: 'POST' }),
+  // Diagnostic Workflow coordinator (passive: none of these operates the motor) and the shared incident registry.
+  dgOverview: (mode) => req(`/diagnostics/overview?mode=${encodeURIComponent(mode)}`),
+  dgMeasurements: (mode) => req(`/diagnostics/measurements?mode=${encodeURIComponent(mode)}`),
+  dgAnalyze: (mode) => req(`/diagnostics/analyze?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  dgAssessments: (mode, limit = 20) => req(`/diagnostics/assessments?mode=${encodeURIComponent(mode)}&limit=${limit}`),
+  dgIncidents: (mode, { q = '', state = '', openOnly = false } = {}) => req(`/diagnostics/incidents?mode=${encodeURIComponent(mode)}&q=${encodeURIComponent(q)}&state=${encodeURIComponent(state)}${openOnly ? '&open_only=true' : ''}`),
+  dgIncident: (mode, id) => req(`/diagnostics/incidents/${encodeURIComponent(id)}?mode=${encodeURIComponent(mode)}`),
+  dgNote: (mode, id, kind, text) => req(`/diagnostics/incidents/${encodeURIComponent(id)}/notes?mode=${encodeURIComponent(mode)}`, { method: 'POST', body: { kind, text } }),
+  dgReopen: (mode, id, reason = '') => req(`/diagnostics/incidents/${encodeURIComponent(id)}/reopen?mode=${encodeURIComponent(mode)}`, { method: 'POST', body: { reason } }),
+  dgClose: (mode, id, reason) => req(`/diagnostics/incidents/${encodeURIComponent(id)}/close?mode=${encodeURIComponent(mode)}`, { method: 'POST', body: { reason } }),
+  dgTimeline: (mode, incident) => req(`/diagnostics/timeline?mode=${encodeURIComponent(mode)}${incident ? `&incident=${encodeURIComponent(incident)}` : ''}`),
+  dgSessions: (mode) => req(`/diagnostics/sessions?mode=${encodeURIComponent(mode)}`),
+  dgAnalyzeSession: (mode, sid) => req(`/diagnostics/sessions/${encodeURIComponent(sid)}/analyze?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  // Page 2: Adaptive Anomaly Detection (passive read/acknowledge; never commands hardware).
+  anomalyState: (mode) => req(`/anomaly/state?mode=${encodeURIComponent(mode)}`),
+  anomalyAnalyze: (mode) => req(`/anomaly/analyze?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  anomalyCorrelation: (mode) => req(`/anomaly/correlation?mode=${encodeURIComponent(mode)}`),
+  anomalyAcknowledge: (mode, id, reason = '') => req(`/anomaly/acknowledge/${encodeURIComponent(id)}?mode=${encodeURIComponent(mode)}`, { method: 'POST', body: { reason } }),
+  anomalyAnalyzeSession: (mode, sid) => req(`/anomaly/sessions/${encodeURIComponent(sid)}/analyze?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  // Page 3: Failure Prediction (passive forecasting & hypothetical what-if; never commands hardware).
+  predState: (mode, horizonS = 60) => req(`/prediction/state?mode=${encodeURIComponent(mode)}&horizon_s=${Number(horizonS)}`),
+  predGenerate: (mode, horizonS = 60, target = '') => req(`/prediction/generate?mode=${encodeURIComponent(mode)}&horizon_s=${Number(horizonS)}${target ? `&target=${encodeURIComponent(target)}` : ''}`, { method: 'POST' }),
+  predWhatIf: (mode, body) => req(`/prediction/what-if?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  predBacktest: (mode, sid, horizonS = 30) => req(`/prediction/sessions/${encodeURIComponent(sid)}/backtest?mode=${encodeURIComponent(mode)}&horizon_s=${Number(horizonS)}`, { method: 'POST' }),
+  // Page 4: Action Recommendations (passive decision intelligence & intervention records; never commands hardware).
+  recState: (mode, incident = '') => req(`/recommendations/state?mode=${encodeURIComponent(mode)}${incident ? `&incident=${encodeURIComponent(incident)}` : ''}`),
+  recRefresh: (mode, incident = '') => req(`/recommendations/refresh?mode=${encodeURIComponent(mode)}${incident ? `&incident=${encodeURIComponent(incident)}` : ''}`, { method: 'POST' }),
+  recGet: (mode, recId) => req(`/recommendations/${encodeURIComponent(recId)}?mode=${encodeURIComponent(mode)}`),
+  recDecide: (mode, recId, body) => req(`/recommendations/${encodeURIComponent(recId)}/decide?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  recWhatIf: (mode, body) => req(`/recommendations/what-if?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  recIntervention: (mode, body) => req(`/recommendations/interventions?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  recHistory: (mode, { category = '', status = '', q = '' } = {}) => req(`/recommendations/interventions/history?mode=${encodeURIComponent(mode)}&category=${encodeURIComponent(category)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`),
+  recHandover: (mode, intId) => req(`/recommendations/handover/${encodeURIComponent(intId)}?mode=${encodeURIComponent(mode)}`),
+  // Page 5: Diagnostic Investigation (root-cause hypotheses, graph, history, observations, simulation tests).
+  invState: (mode, incident = '') => req(`/investigation/state?mode=${encodeURIComponent(mode)}${incident ? `&incident=${encodeURIComponent(incident)}` : ''}`),
+  invRun: (mode, body = {}) => req(`/investigation/run?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  invSelectHypothesis: (mode, hid) => req(`/investigation/hypotheses/${encodeURIComponent(hid)}/select?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  invConfirmHypothesis: (mode, hid, body) => req(`/investigation/hypotheses/${encodeURIComponent(hid)}/confirm?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  invSimilar: (mode, incident = '') => req(`/investigation/similar?mode=${encodeURIComponent(mode)}${incident ? `&incident=${encodeURIComponent(incident)}` : ''}`),
+  invObserve: (mode, body) => req(`/investigation/observations?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  invExperiment: (mode, body) => req(`/investigation/experiments?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  invHistory: (mode, { q = '', status = '' } = {}) => req(`/investigation/history?mode=${encodeURIComponent(mode)}&q=${encodeURIComponent(q)}&status=${encodeURIComponent(status)}`),
+  invReport: (mode) => req(`/investigation/report?mode=${encodeURIComponent(mode)}`),
+  invHandover: (mode) => req(`/investigation/handover?mode=${encodeURIComponent(mode)}`),
+  // Page 6 — Recovery Verification (authoritative before/after effectiveness, criteria & Page 7 learning evidence)
+  recoveryState: (mode) => req(`/recovery/state?mode=${encodeURIComponent(mode)}`),
+  recoveryVerify: (mode, body = {}) => req(`/recovery/verify?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  recoveryReevaluate: (mode, rid, body = {}) => req(`/recovery/records/${encodeURIComponent(rid)}/reevaluate?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  recoveryHistory: (mode, { q = '', verdict = '', incident_id = '' } = {}) => req(`/recovery/history?mode=${encodeURIComponent(mode)}&q=${encodeURIComponent(q)}&verdict=${encodeURIComponent(verdict)}&incident_id=${encodeURIComponent(incident_id)}`),
+  recoveryRecord: (mode, rid) => req(`/recovery/records/${encodeURIComponent(rid)}?mode=${encodeURIComponent(mode)}`),
+  recoveryReport: (mode, { recovery_id = '', format = 'json' } = {}) => req(`/recovery/report?mode=${encodeURIComponent(mode)}${recovery_id ? `&recovery_id=${encodeURIComponent(recovery_id)}` : ''}&format=${encodeURIComponent(format)}`),
+  recoveryHandover: (mode, recovery_id = '') => req(`/recovery/handover?mode=${encodeURIComponent(mode)}${recovery_id ? `&recovery_id=${encodeURIComponent(recovery_id)}` : ''}`),
+  continuousState: (mode) => req(`/continuous/state?mode=${encodeURIComponent(mode)}`),
+  continuousDataset: (mode, body = {}) => req(`/continuous/datasets?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  continuousTrain: (mode, body = {}) => req(`/continuous/training?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  continuousJob: (mode, id) => req(`/continuous/jobs/${encodeURIComponent(id)}?mode=${encodeURIComponent(mode)}`),
+  continuousCancel: (mode, id) => req(`/continuous/jobs/${encodeURIComponent(id)}/cancel?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  continuousCompare: (mode, id) => req(`/continuous/models/${encodeURIComponent(id)}/compare?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  continuousShadow: (mode, id) => req(`/continuous/models/${encodeURIComponent(id)}/shadow?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  continuousActivate: (mode, id, body = {}) => req(`/continuous/models/${encodeURIComponent(id)}/activate?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  continuousReject: (mode, id, body = {}) => req(`/continuous/models/${encodeURIComponent(id)}/reject?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  continuousRollback: (mode, body = {}) => req(`/continuous/rollback?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  continuousKnowledgeRevoke: (mode, id, body = {}) => req(`/continuous/knowledge/${encodeURIComponent(id)}/revoke?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  continuousKnowledge: (mode, body) => req(`/continuous/knowledge?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  evaluationState: (mode) => req(`/evaluation/state?mode=${encodeURIComponent(mode)}`),
+  evaluationRun: (mode, body = {}) => req(`/evaluation/runs?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  evaluationRunGet: (mode, id) => req(`/evaluation/runs/${encodeURIComponent(id)}?mode=${encodeURIComponent(mode)}`),
+  evaluationCancel: (mode, id) => req(`/evaluation/runs/${encodeURIComponent(id)}/cancel?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
+  continuousReport: (mode, format = 'json') => req(`/continuous/report?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(format)}`),
+  evaluationReport: (mode, id, format = 'json') => req(`/evaluation/runs/${encodeURIComponent(id)}/report?mode=${encodeURIComponent(mode)}&format=${encodeURIComponent(format)}`),
+  /** The shared session report (HTML), fetched with the bearer token and opened as a local blob so the token never appears in a URL. */
+  openSessionReport: async (sid) => {
+    const res = await fetch(`${BASE}/api/torqva/recording/sessions/${encodeURIComponent(sid)}/report`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new ApiError(res.status, `The session report is not available (HTTP ${res.status})`);
+    const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/html' }));
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  },
+  // Copilot (one assistant for every page). chat() streams NDJSON events; abort the signal to stop generating.
+  copilotStatus: () => req('/copilot/status'),
+  copilotFeedback: (body) => req('/copilot/feedback', { method: 'POST', body }),
+  copilotChat: async (body, onEvent, signal) => {
+    const res = await fetch(`${BASE}/api/torqva/copilot/chat`, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` }, body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      const d = j.detail;
+      throw new ApiError(res.status, plainText(typeof d === 'string' ? d : d?.message || `HTTP ${res.status}`));
+    }
+    // Everything that reaches the screen goes through the wording layer: streamed pieces, the final text, the context chip labels and
+    // the cited document headings (the project's documents use internal layer ids).
+    const emit = (line) => {
+      if (!line.trim()) return;
+      const ev = JSON.parse(line);
+      if (typeof ev.text === 'string') ev.text = plainText(ev.text);
+      if (typeof ev.model_text === 'string') ev.model_text = plainText(ev.model_text);
+      if (typeof ev.reason === 'string') ev.reason = plainText(ev.reason);
+      if (Array.isArray(ev.sources)) ev.sources = ev.sources.map((s) => ({ ...s, heading: plainText(s.heading || '') }));
+      if (Array.isArray(ev.context)) ev.context = ev.context.map((c) => ({ ...c, label: plainText(c.label || '') }));
+      onEvent(ev);
+    };
+    if (!res.body?.getReader) { (await res.text()).split('\n').forEach(emit); return; }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { emit(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    }
+    emit(buf);
+  },
 };

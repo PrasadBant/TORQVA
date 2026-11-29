@@ -387,3 +387,56 @@ def test_ranking_follows_the_pipeline_rule_and_never_prefers_a_lower_speed_for_i
     r = wf._rank(bad, 1800.0, g)
     why = {x["label"]: x["excluded_because"] for x in r}
     assert "unsupported" in why["A"] and "stop threshold" in why["B"] and "envelope" in why["C"] and why["Stop"] is None
+
+
+# ------------------------------------------------------------------------------------------------ physical: honest after the test (Page 1 completion)
+class _FakeConnectedBridge:
+    """SYNTHETIC FIXTURE: a connected physical bridge that records commands instead of sending them."""
+
+    def __init__(self, setpoint):
+        import collections
+        self.connected = True
+        self.sent = []
+        self.model = type("M", (), {})()
+        self.model.history = collections.deque([{"t": 1000.0 + i / 10, "rpm": 0.0, "setpoint": setpoint, "current": None, "voltage": 0.3, "housing": 24.5, "duty": 40.0}
+                                                for i in range(30)])
+        self._snap = {"handshake": True, "origin": "physical_device", "telemetry_fresh": True, "last_rx_unix": 1003.0, "control_blockers": [],
+                      "values": {"setpoint": {"value": setpoint, "valid": True, "stale": False}, "rpm": {"value": 0.0, "valid": True, "stale": False}}}
+
+    def snapshot(self):
+        return self._snap
+
+    def diagnostic_guard(self):
+        return None
+
+    def request_command(self, action, params, user, role, diagnostic_guard=None):
+        self.sent.append((action, dict(params)))
+        return type("R", (), {"state": type("S", (), {"value": "SENT"})(), "public": lambda self: {}})()
+
+
+def _run_phys(svc, monkeypatch, setpoint, pattern="T3"):
+    fake = _FakeConnectedBridge(setpoint)
+    monkeypatch.setattr(svc, "bridge", fake)
+    monkeypatch.setattr(wf, "_is_bridge_connected", lambda service: True)
+    monkeypatch.setattr(wf.time, "sleep", lambda s: None)
+    rec = {"id": "WF-PHYS-FIXTURE", "mode": "PHYSICAL", "status": "READY", "stages": [], "events": [], "context": {}, "execution_policy": "auto_when_permitted",
+           "pattern": {"id": pattern, "name": pattern}, "requested_by": "olga", "role": "operator"}
+    monkeypatch.setattr(wf, "_persist", lambda *a, **k: None)
+    monkeypatch.setattr(wf, "_audit", lambda *a, **k: None)
+    wf._run_physical(svc, rec)
+    return rec, fake
+
+
+def test_a_physical_test_run_records_evidence_but_never_recommends_or_sends_an_action(svc, monkeypatch):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0)
+    assert rec["status"] == "PARTIAL" and rec["outcome"] == "MORE_EVIDENCE_REQUIRED"
+    assert "recommendation" not in rec["context"] and rec["context"]["predictions"]["available"] is False
+    assert rec["context"]["diagnosis"]["ranked"] == []
+    assert fake.sent == [("SET_SPEED", {"rpm": 1000.0})]                       # only the test's own command; no corrective action
+    series = rec["context"]["test"]["series"]
+    assert all(r["current"] is None for r in series) and all(r["voltage"] == 0.3 for r in series)   # never 0 A or 12 V substituted
+
+
+def test_a_physical_test_without_a_setpoint_is_blocked_and_never_invents_a_speed(svc, monkeypatch):
+    rec, fake = _run_phys(svc, monkeypatch, 0.0)
+    assert rec["status"] == "BLOCKED" and fake.sent == []

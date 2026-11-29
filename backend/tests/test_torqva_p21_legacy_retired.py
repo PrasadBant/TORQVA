@@ -222,7 +222,8 @@ def test_a_healthy_handshake_still_leaves_every_physical_interlock_open():
     tr.feed(status(1, state="EMERGENCY_STOP", reason="OVER_CURRENT_INSTANT", fm=1))
     assert wait(lambda: b.model.status["state"] == "EMERGENCY_STOP")
     snap = b.snapshot()
-    assert snap["safety_state"] == "OK" and snap["control_blockers"] == []
+    # The device's own trip is reported as sent (it used to be hidden behind a hard-coded OK); no software blocker is added.
+    assert snap["safety_state"] == "EMERGENCY_STOP" and snap["trip_reason"] == "OVER_CURRENT_INSTANT" and snap["control_blockers"] == []
     b.disconnect()
 
 

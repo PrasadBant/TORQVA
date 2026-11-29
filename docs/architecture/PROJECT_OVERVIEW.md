@@ -1,18 +1,65 @@
 # TORQVA — Complete Project Overview
 
-> **Last updated:** 25 Nov 2026 · Branch `torqva/phase-0-audit` · GitHub `PrasadBant/TORQVA`
+> **Last updated:** 28 Nov 2026 · Branch `main` (head `b35b911`) · GitHub `PrasadBant/TORQVA`
 >
 > This single file captures everything about the project: what it is, how it works, the full tech stack, hardware, firmware, backend, frontend, AI pipeline, test suite, API surface, and development status. Use it as the canonical briefing document.
 
 ---
 
-## Wireless engineering status (25 Nov 2026)
+## Status at a glance (28 Nov 2026)
 
-The repository has an ESP32-S3 production build profile, `esp32s3_wireless`, that enables the existing authenticated outbound Wi-Fi WebSocket and HTTPS OTA receiver. The backend's `TORQVA_DEVICE_LINK=1` setting accepts that link; the same device bridge and command protocol handle USB and Wi-Fi. The firmware build succeeds, but no physical deployment of this production profile has been verified in this work.
+| Area | State | Evidence |
+|---|---|---|
+| **Wi-Fi device link** | **Bench-verified on RIG-1** with firmware **3.2.6**, with motor power disconnected and no motor commands sent | [WIFI_LINK_RELIABILITY_RESULTS_20261127.md](../reports/WIFI_LINK_RELIABILITY_RESULTS_20261127.md) |
+| **Wi-Fi provisioning & network switching** | Implemented: USB provisioning, staged switch with verified rollback, scan, history, recovery. Exercised on RIG-1 on 27 Nov. The formal acceptance procedure has no recorded pass. | [WIFI_PROVISIONING_ACCEPTANCE.md](../hardware/WIFI_PROVISIONING_ACCEPTANCE.md) |
+| **Digital Twin V3** | Committed (`b35b911`). It covers geometry, inspection, status layer, snapshots and faster startup. | §7 below |
+| **Powered motor testing** | **Blocked.** Motor-safety open items are unresolved. | [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md) |
+| **Hardware E-stop** | Designed, not installed | §2 below |
 
-Firmware Manager currently validates and deploys signed **compiled application `.bin` files**. Source upload, isolated PlatformIO compilation from the website, source editing, automatic discovery, network switching, a wireless log console, and manual rollback are not yet implemented. The production USB link stays authoritative while attached; unplugging its data cable allows the board's outbound Wi-Fi link to connect. The existing LED-only bench profile supports USB-to-Wi-Fi handover.
+### Wi-Fi link (firmware 3.2.6, measured 27 Nov)
 
-The OTA slot is 3,342,336 bytes under the pinned `default_8MB.csv` partition table despite the N16R8's 16 MB flash. The production wireless binary compiled at 989,497 flash bytes and 54,984 static RAM bytes. The existing signed OTA path and rollback tests are software-verified; hardware verification is pending. See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md) and [TEST_REPORT.md](../testing/TEST_REPORT.md).
+The production profiles `esp32s3_wireless` and `esp32s3_uart_wireless` enable the authenticated outbound Wi-Fi WebSocket and the HTTPS OTA receiver. The backend's `TORQVA_DEVICE_LINK=1` setting accepts that link. The same device bridge and command protocol serve both USB and Wi-Fi.
+
+While USB holds the session, Wi-Fi connects as a **key-proven standby link** that has no effect on the session. It is promoted when USB ends: the USB→Wi-Fi handover took 1.09 s.
+
+Results on RIG-1:
+
+- A 15-minute Wi-Fi-only run had 0 drops and 0 reboots, with telemetry fresh 99.89 % of the time.
+- All 8 of 8 EN-reset cold boots authenticated over Wi-Fi on the first link, in 9.4–11.6 s.
+- With the saved network absent, the board made 27 failed joins with 0 reboots, then rejoined automatically.
+- The backend and the gateway restarts both recovered automatically.
+
+The fixes in 3.2.6:
+
+- **Scan before connect.** The board connects only to a network it has seen, locked to channel and BSSID. This avoids a panic in Espressif's IDF 4.4.7 driver; the root cause is still inside the closed-source binary.
+- **Stall-tolerant sends.** The write budget is now 4 s, and the dead-link limit is unchanged at 8 s.
+- **Faster sends.** Messages are batched, with `TCP_NODELAY` set and modem sleep off.
+- **A `link_diag` diagnostics frame.** The board reports link diagnostics, which `scripts/development/link_report.py` turns into a report.
+
+**Not run on hardware:** cold boots that cut the power rail, and a physical hotspot power-off on 3.2.6.
+
+### Firmware Manager and OTA
+
+Firmware Manager validates and deploys signed **compiled application `.bin` files**. Source upload, compilation from the website, source editing and a wireless log console are not implemented.
+
+The OTA slot is 3,342,336 bytes under the pinned `default_8MB.csv` partition table, even though the N16R8 has 16 MB of flash.
+
+The repository's `firmware/src/ota_pubkey.h` and the shell's `TORQVA_OTA_PUBLIC_KEY` point at keys that RIG-1 does not trust. The 3.2.x releases were built from an isolated copy with the dev-local key.
+
+See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md) and [WIFI_LINK_RELIABILITY.md](../reports/WIFI_LINK_RELIABILITY.md).
+
+> [!CAUTION]
+> **Powered motor testing is blocked.** Every non-bench firmware build runs in *direct mode*, which replaces the safety limits in `torqva_limits.h`:
+>
+> - `heartbeat_timeout_ms = 0`: losing the link does **not** stop the drive.
+> - `rpm_loss_ms = 0`: losing the Hall RPM signal is not a trip.
+> - The current trips are set to 100 A.
+> - The temperature stop is 150 °C.
+> - Duty can reach 100 %, with a 1000 %/s ramp.
+>
+> Four backend interlock-contract tests fail, both before and after the Wi-Fi work.
+>
+> Resolve both items in [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md) before any powered test.
 
 ## 1. What TORQVA Is
 
@@ -40,7 +87,7 @@ The application shell groups the pages into Monitor, Diagnose, Intelligence, Eng
 - **Engineering**: Scenario Studio and Lab, primarily simulation research tools.
 - **Hardware & Device**: Hardware Manager and Firmware Manager.
 
-The Physical Overview combines essential readings, active condition and recent activity with direct manual controls. Live Monitor provides time-series charts, event marks, current readings, provenance, and stale or invalid data warnings. The read-only Digital Twin provides a 3D view with a 2D fallback, component inspection, findings, and sensor details. Diagnostic pages support evidence review, hypotheses, predictions, recommendations, investigation, and recovery verification. Simulation pages provide scenario experiments, workflows, and evaluation tools.
+The Physical Overview combines essential readings, active condition and recent activity with direct manual controls. Live Monitor provides time-series charts, event marks, current readings, provenance, and stale or invalid data warnings. The read-only Digital Twin provides a 3D view with a 2D fallback, component inspection, findings, sensor details, section and exploded views, and image export. Diagnostic pages support evidence review, hypotheses, predictions, recommendations, investigation, and recovery verification. Simulation pages provide scenario experiments, workflows, and evaluation tools.
 
 ### Device readings and control semantics
 
@@ -52,9 +99,15 @@ The manual control workflow includes a requested duty or speed, ramp settings, c
 
 The supported firmware is in `firmware/` and implements the current TORQVA device protocol. The backend uses FastAPI, authenticated APIs, a device bridge, USB serial or Wi-Fi transport, WebSocket telemetry, and safety and access layers. The frontend uses React and Vite, with separate Physical and Simulation page modules and lazy-loaded analysis and Digital Twin pages.
 
-Physical hardware readiness is **unverified**. Software builds and simulated tests do not establish safe physical operation. Board revision, wiring, driver reset behavior, and firmware protections require hardware confirmation. The physical emergency-stop circuit is not installed or verified. Keep this status clear in project-facing material and do not imply that physical motor operation has been proven.
+Physical motor readiness is **unverified**. Software builds and simulated tests do not establish safe physical operation.
 
-The current Firmware Manager validates and deploys signed compiled application `.bin` files. Website-based source editing and compilation are not implemented. Wireless and OTA support exist in the codebase, but physical deployment and hardware verification remain pending. See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md), [TORQVA_HARDWARE_READINESS.md](../hardware/TORQVA_HARDWARE_READINESS.md), and [TORQVA_UI_CONTENT_AUDIT.md](../reports/TORQVA_UI_CONTENT_AUDIT.md).
+- **Proven on RIG-1, with motor power disconnected:** the board, its USB and Wi-Fi links, and its telemetry.
+- **Still need hardware confirmation:** wiring, driver reset behavior and the firmware's motor protections.
+- **Not installed or verified:** the physical emergency-stop circuit.
+
+Keep this status clear in project-facing material and do not imply that physical motor operation has been proven.
+
+The current Firmware Manager validates and deploys signed compiled application `.bin` files. Website-based source editing and compilation are not implemented. The Wi-Fi link has been verified on hardware, as the status section above describes. OTA through Firmware Manager has been performed and confirmed only on the LED-only bench profile, for the 1.0.0 → 1.1.0 → 1.1.1 updates: see [TORQVA_OTA_LED_BENCH_TEST.md](../testing/TORQVA_OTA_LED_BENCH_TEST.md). The 3.2.x production releases were installed with the guarded USB flasher. See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md), [TORQVA_HARDWARE_READINESS.md](../hardware/TORQVA_HARDWARE_READINESS.md), and [TORQVA_UI_CONTENT_AUDIT.md](../reports/TORQVA_UI_CONTENT_AUDIT.md).
 
 ---
 ## 2. Hardware
@@ -373,6 +426,20 @@ UI                             (display only, never source of safety decision)
 
 ### Default Safety Limits (`torqva_limits.h`)
 
+> [!WARNING]
+> These are the compiled-in defaults. In every non-bench build, `setup()` in `firmware/src/main.cpp` enables **direct mode**, which replaces them at runtime:
+>
+> | Limit | Direct-mode value |
+> |---|---|
+> | Heartbeat timeout | 0 |
+> | RPM-loss timeout | 0 |
+> | Current trips (sustained and instant) | 100 A |
+> | Temperature stop | 150 °C |
+> | Duty cap | 100 % |
+> | Ramp | 1000 %/s |
+>
+> See [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md).
+
 | Parameter | Default | Notes |
 |---|---|---|
 | `ramp_pct_per_s` | **30 %/s** | Max duty slew rate |
@@ -393,7 +460,7 @@ UI                             (display only, never source of safety decision)
 | `max_rpm` | **20,000 rpm** (direct mode) | Operating ceiling for physical DC motor testing |
 
 > [!NOTE]
-> Direct operator control is active by default. Physical RPM setpoint and duty cycle commands are executed immediately without human attestation gates or commissioning blockers.
+> Direct operator control is active by default. Physical RPM setpoint and duty cycle commands are executed immediately without human attestation gates or commissioning blockers. That is also why powered testing is blocked: see the caution in the status section.
 
 ### PlatformIO Environments
 
@@ -403,6 +470,8 @@ UI                             (display only, never source of safety decision)
 | `fitl` | Firmware-in-the-loop CLI — real `torqva_core::Device` + SimPlant running on host; used by backend tests |
 | `esp32s3` | Native USB-CDC connector (`ARDUINO_USB_CDC_ON_BOOT=1`); Serial = chip's USB-CDC |
 | `esp32s3_uart` | CH343 "UART" connector (UART0); Serial = GPIO 43/44 |
+| `esp32s3_wireless` | Production firmware + authenticated Wi-Fi device link (`TORQVA_WIFI_LINK=1`), native USB |
+| `esp32s3_uart_wireless` | Same, serial on UART0 (CH343) |
 | `esp32s3_ota_led_v100` | OTA bench profile v1.0.0 — LED on GPIO 5, blink 500 ms, no motor hardware |
 | `esp32s3_ota_led_v110` | OTA bench profile v1.1.0 — LED blink 100 ms |
 | `esp32s3_ota_led_v111` | OTA bench profile v1.1.1 — adds Wi-Fi link (WebSocket/TLS to backend) |
@@ -436,9 +505,25 @@ Quality bitmask `q` per `fast` frame: bit 0 current, 1 voltage, 2 housing, 3 amb
 
 - **Python 3.13**, FastAPI + Uvicorn, Pydantic v2, NumPy, PySerial
 - **In-memory SQLite** (no migrations, no deployed database)
-- **pytest** (800 tests in 37 files), `cryptography` (transport tests only)
+- **pytest** (870 tests in 50 files), `cryptography`, esptool 4.x and `esp-idf-nvs-partition-gen` (USB provisioning)
 
-### Module Map (`backend/torqva/`, 42 modules)
+### Package layout (`backend/torqva/`: 67 modules, in 12 sub-packages plus the top-level `service.py`)
+
+| Sub-package | Modules |
+|---|---|
+| `api/` | `routes`, `device_routes`, `firmware_routes`, `provisioning_routes` |
+| `device/` | `serial_bridge`, `transport`, `wire_protocol`, `device_link`, `autoconnect`, `discovery`, `readiness`, `provisioning`, `network_switch`, `nvs`, `operation_lock`, `pki`; `firmware/` (`firmware`, `compiler`, `assistant`, `usb_flasher`) |
+| `access/` | `auth`, `device_keys` |
+| `safety/` | `device_config`, `limits_manager`, `operating_policy` |
+| `control/` | `commands`, `manual` |
+| `telemetry/` | `recording`, `decimation`, `device_state`, `events` |
+| `analysis/` | `detection`, `hypotheses`, `prediction`, `diagnostics`, `recovery`, `learning`, `attestation`, `investigation`, `workbench`, `pipeline`, `evaluation`, `incident`, `lab`, `physical_adapter`, `report` |
+| `simulation/` | `sim`, `simdevice`, `scenarios` |
+| `research/` | `c1_robust`, `c2_robust`, `c4_robust`, `c2_conditional`, the `*_study` harnesses, `generalization_study` |
+| `legacy/` | `supervisor`, `gate`, `workflow`, `dispatch`, `device_protocol`, `device_transport` |
+| `models/`, `shared/` | `schemas`; `store` |
+
+The table below lists the modules by responsibility. File names are as above, and some names in it predate the sub-package split.
 
 | Module | Responsibility |
 |---|---|
@@ -489,6 +574,12 @@ Quality bitmask `q` per `fast` frame: bit 0 current, 1 voltage, 2 housing, 3 amb
 | `decimation.py` | Min/max downsampling preserving extreme peaks, valleys, and true telemetry gaps |
 | `limits_manager.py` | Centralized operational/safety limits manager & audit change log (`torqva_limits.h` defaults) |
 | `report.py` | Standalone HTML session report generator reconstructed from session disk directories |
+| `provisioning.py` | USB Wi-Fi provisioning job with staged networks. It reads the board's NVS and writes only the Wi-Fi entries, keeping the device key, OTA last-known-good and limits. |
+| `network_switch.py` | Remote staged network switch over the authenticated link, with verified rollback |
+| `nvs.py` | Shared NVS planner, parser and encoder. The newest copy of an entry wins, and each namespace is opened once. |
+| `operation_lock.py` | One lock shared by provisioning, USB flashing and OTA deploy. It quarantines the board after an unverified flash write. |
+| `readiness.py` | Wireless readiness states, each with its real reason |
+| `pki.py` | Bench CA and gateway certificate (host check and reissue) |
 
 ### Direct Hardware Operation & Operating Limits
 
@@ -563,12 +654,15 @@ Engineering
   ├── Scenario Studio
   └── Lab
 
-Device & Safety
-  ├── Device tab
-  ├── Connection & Readiness tab
-  ├── Safety & Commissioning tab  (physical mode only)
+Hardware & Device
+  ├── Hardware Manager  (#/device)
+  │     ├── Device tab
+  │     └── Connection & Readiness tab
   └── Firmware Manager  (#/firmware)
+        └── Device Management → Configure Wi-Fi (scan, staged switch, history, recovery)
 ```
+
+The old page ids `control`, `devices` and `connection` redirect to the matching Hardware Manager tab.
 
 ---
 
@@ -586,7 +680,7 @@ Device & Safety
   - Continuous Run Mode — dynamic speed changes without stopping
 - **Hall sensor** — tachometer only: measures and displays speed, never throttles or stops motor
 - **Live telemetry tiles**: RPM, current, housing temp, voltage, power, acceleration
-- **Device & Safety**: hardware connection, operational limits, direct control status, and firmware management
+- **Hardware & Device**: Hardware Manager (device, connection and readiness, operational limits) and Firmware Manager (firmware and Wi-Fi configuration)
 
 ### Simulation Mode (Demo)
 
@@ -607,15 +701,59 @@ One-click workflow:
 
 Idempotency key prevents double-submit. Latest workflow restored after browser refresh.
 
-### Digital Twin
+### Digital Twin (V3, committed 28 Nov in `b35b911`)
 
-- Interactive 3D model (Three.js, WebGL 2) with 2D SVG fallback
-- Components: RS-775 motor can/end-bell/bracket, shaft, hub/disc with magnet, Hall post, DS18B20 probe, ADXL345, INA219, BTS7960 with heatsink, ESP32-S3, OLED, 24V PSU, wiring, motor internals (magnets, armature, windings, commutator, brushes)
-- Tools: orbit/pan/zoom, isometric/front/side/top presets, orthographic, fit, focus, isolate, exploded view, section cut, technical edges, measurement callouts
-- Inspection panel: component name, sensor readings with provenance/freshness/status, links to Live Monitor
-- Shaft animates only from valid non-zero speed (1/40 rate, presentation only)
-- Part highlighted as alert only when source names it (invalid reading, firmware trip, or simulated fault)
-- Render-on-demand scheduler; lazy-loaded (only on twin page); adaptive pixel ratio during motion; recovered lost graphics context
+The Digital Twin is read-only: **no rendering control issues a motor command.**
+
+- **Model:** an interactive 3D model (Three.js 0.186, WebGL 2), with a 2D SVG fallback.
+- **Components:**
+  - the RS-775 motor (can, end-bell, bent-L bracket and socket-head face screws);
+  - the shaft, and the hub and disc with the magnet;
+  - the Hall post and the DS18B20 probe;
+  - the ADXL345;
+  - the INA219 (SOIC-8 with gull-wing leads);
+  - the BTS7960 with its heatsink;
+  - the ESP32-S3 (castellated pads, USB-C openings);
+  - the OLED;
+  - the 24 V PSU and the wiring;
+  - the motor internals (magnets, armature, windings, commutator and brushes).
+- **Board construction:** the boards are an FR4 core with mask skins.
+- **Geometry:** assembly dimensions and hardware identity are unchanged from the authoritative model. No new engineering measurements were added.
+- **Views:**
+  - orbit, pan and zoom (zoom goes toward the cursor);
+  - isometric, front, side and top presets;
+  - orthographic projection;
+  - fit, focus, isolate and restore;
+  - fullscreen;
+  - orientation axes;
+  - technical edges;
+  - callouts.
+- **Inspection panel:**
+  - an exploded view with an explode-distance slider;
+  - **X/Y/Z section planes** with position and flip controls. The cut faces are capped, shadows are clipped to the kept half, and the camera frames the kept half.
+- **Status layer:**
+  - Parts are tinted only from the real status of each reading: live, simulated, derived, stale or invalid.
+  - Parts with no status are dimmed. No heatmap, health score or simulated value is invented.
+- **Export:** clean and annotated PNG snapshots with a transparent background, rendered with 8-sample jittered accumulation. The long edge is capped at 4096 px.
+- **Component inspection:** shows the component name, its sensor readings with provenance, freshness and status, and links to Live Monitor.
+- **Shaft animation:** the shaft turns only when there is a valid non-zero speed (at 1/40 rate, for presentation only).
+- **Alerts:** a part is highlighted as an alert only when a source names it: an invalid reading, a firmware trip or a simulated fault.
+- **Rendering:**
+  - frames are drawn on demand;
+  - the twin is lazy-loaded, so it loads only on the twin page;
+  - the pixel ratio adapts during motion;
+  - a lost graphics context is recovered;
+  - shaders compile in parallel ahead of the first frame (`KHR_parallel_shader_compile`, with a sync fallback);
+  - the PMREM environment is cached per renderer;
+  - ambient occlusion is drawn only on still frames.
+- **Measured startup on Intel UHD:**
+
+  | Measure | Original | V2 | V3 |
+  |---|---|---|---|
+  | First complete frame | 973 ms | 3108 ms | 1348 ms |
+  | Warm revisit | 145 ms | 468 ms | 306 ms |
+
+  The benchmarks and screenshots are kept outside the repository.
 
 ### Firmware Manager
 
@@ -623,6 +761,14 @@ Idempotency key prevents double-submit. Latest workflow restored after browser r
 - View release history and deployment status
 - Deploy over OTA: ESP32 downloads over HTTPS, verifies ECDSA + SHA-256, restarts, confirms after self-tests
 - OTA image URL carries a one-time token (`?t=`), answers 403 to all else
+- **Configure Wi-Fi**, under Device Management:
+  - a scan dropdown of real nearby networks;
+  - the current network;
+  - USB provisioning, or a staged switch over Wi-Fi, with verified rollback;
+  - job history, which is reconciled after a restart;
+  - recovery.
+- Provisioning responses are shown verbatim.
+- Refused while the motor is not idle or another flash operation holds the shared lock.
 
 ### Operational & Telemetry Features (Physical & Simulation)
 
@@ -658,7 +804,7 @@ Idempotency key prevents double-submit. Latest workflow restored after browser r
 
 6. **Limits Panel (Feature 1)**:
    - Centralized limits configuration sourced from `torqva_limits.h` defaults: duty cycle (70%), speed (3000 rpm), sustained current (4.0 A), temperature (60 °C), min DC voltage (20.0 V), max DC voltage (25.5 V), stall timeout (1000 ms), heartbeat (2000 ms).
-   - Frontend `LimitsPanel` mounted under **Device & Safety** with individual ON/OFF toggle switches, numeric inputs with range constraints, and a "Reset to Defaults" button.
+   - Frontend `LimitsPanel` mounted in **Hardware Manager → Device** with individual ON/OFF toggle switches, numeric inputs with range constraints, and a "Reset to Defaults" button.
    - Immutable audit change log records timestamp, user, parameter, old/new value, and old/new enabled state.
 
 7. **HTML Report & ZIP Export (Feature 5)**:
@@ -725,6 +871,14 @@ Idempotency key prevents double-submit. Latest workflow restored after browser r
 - `POST /firmware/releases` (upload, admin) / `POST /firmware/deployments` (deploy, admin)
 - `GET /firmware/ota/{rid}/manifest` / `/image` (device-facing, one-time token auth)
 
+### Wi-Fi Provisioning & Network Switching
+- `GET /provisioning/status` / `/provisioning/history` (viewer)
+- `POST /provisioning/scan` (admin): a Wi-Fi scan run by the board
+- `POST /provisioning/jobs` (admin) / `GET /provisioning/jobs/{job_id}` (viewer): a USB provisioning job. The audit record names the SSID, never the password, the key or the CA.
+- `POST /provisioning/network-switch` (admin): a staged switch over the authenticated link, with verified rollback
+- `POST /provisioning/recovery/clear` (admin, requires `confirm`): an operator override of the recovery block after checking the board by hand. A verified USB provisioning run clears the block by itself.
+- `POST /provisioning/gateway-cert` (admin): reissues the HTTPS gateway certificate for this laptop's address, under the same bench CA. Restart the gateway afterwards.
+
 ### Telemetry Session Recording (Feature 4 & 5)
 - `GET /recording/status` — active recording status, session ID, duration, reading count
 - `POST /recording/start?mode=` — start recording session (operator/admin)
@@ -748,11 +902,14 @@ Idempotency key prevents double-submit. Latest workflow restored after browser r
 
 ## 9. Test Suite
 
-| Suite | Count | Run command |
+| Suite | Result | Run command |
 |---|---|---|
-| **Backend pytest** | **804 tests** (45 files) | `cd backend; python -m pytest -q` |
-| **Frontend Vitest** | **278 tests** (25 files, 0 flaky) | `cd frontend; npx vitest run` |
-| **Firmware host tests** | **~130 tests** | `cd firmware; python -m platformio test -e native` |
+| **Backend pytest** | 870 tests in 50 files. **865 passed, 4 failed, 1 skipped.** The 4 failures are the known interlock-contract tests (§13). Run 28 Nov, with the FITL CLI built. | `cd backend; python -m pytest -q` |
+| **Frontend Vitest** | **332 / 332 passed** in 31 files, and the production build is OK. Run 28 Nov. | `cd frontend; npx vitest run` |
+| **Firmware host tests** | **160 / 160** passed. Last run 27 Nov. | `cd firmware; python -m platformio test -e native` |
+
+> [!IMPORTANT]
+> `pio test -e native` deletes the `fitl` build. Run `python -m platformio run -e fitl` again before the backend suite, or the FITL-dependent tests (p14, p18 and others) silently skip.
 
 > [!IMPORTANT]
 > Run Vitest from the **`frontend/`** directory, not the repo root. Running `npx --prefix frontend vitest run` from the root skips `vite.config.js` and loses the `environment: 'jsdom'` setting, causing all React tests to fail with `window is not defined`. This is a known path trap.
@@ -761,13 +918,13 @@ Idempotency key prevents double-submit. Latest workflow restored after browser r
 
 The previously intermittent test in `torqva_app.test.jsx` (*every page in both modes renders its own heading*) was **permanently resolved** by scoping navigation button queries within `within(screen.getByRole('navigation', { name: /TORQVA sections/i }))`. This completely eliminated DOM collisions with action buttons inside rendered views without relying on retries or timeouts.
 
-### Backend Test Files (45 files)
+### Backend Test Files (50 files)
 
-`test_torqva_api.py` · `test_torqva_recording.py` · `test_torqva_attestation.py` · `test_torqva_c1.py` · `test_torqva_c1_robust.py` · `test_torqva_c2.py` · `test_torqva_c2c4.py` · `test_torqva_c3_c4.py` · `test_torqva_c5.py` · `test_torqva_c6.py` · `test_torqva_conformance.py` · `test_torqva_device_link.py` · `test_torqva_e2e.py` · `test_torqva_eval.py` · `test_torqva_feature_audit.py` · `test_torqva_firmware.py` · `test_torqva_incident.py` · `test_torqva_investigation.py` · `test_torqva_lab.py` · `test_direct_operator_control.py` · `test_torqva_physical_evaluation.py` · `test_torqva_physical_intelligence.py` · `test_torqva_safety.py` · `test_torqva_safety_restoration.py` · `test_torqva_workbench.py` · `test_torqva_workflow.py` · `test_torqva_p11.py` · `test_torqva_p12.py` · `test_torqva_p13.py` · `test_torqva_p14_contract.py` · `test_torqva_p15a.py` · `test_torqva_p15b_transport.py` · `test_torqva_p15_quarantine.py` · `test_torqva_p16_serial.py` · `test_torqva_p17_serial_errors.py` · `test_torqva_p18_firmware_bringup.py` · `test_torqva_p19_pins.py` · `test_torqva_p20_telemetry.py` · `test_torqva_p21_legacy_retired.py` · `test_torqva_p23_serial_robustness.py` · `test_torqva_p24_commissioning.py` · `test_torqva_p27_auth_session.py` · `test_torqva_p27_physical_adapter.py` · `test_torqva_p29_physical_first.py`
+`test_direct_operator_control.py` · `test_torqva_api.py` · `test_torqva_attestation.py` · `test_torqva_c1.py` · `test_torqva_c1_robust.py` · `test_torqva_c2.py` · `test_torqva_c2c4.py` · `test_torqva_c3_c4.py` · `test_torqva_c5.py` · `test_torqva_c6.py` · `test_torqva_conformance.py` · `test_torqva_device_link.py` · `test_torqva_device_link_admit.py` · `test_torqva_e2e.py` · `test_torqva_eval.py` · `test_torqva_feature_audit.py` · `test_torqva_firmware.py` · `test_torqva_gateway_relay.py` · `test_torqva_incident.py` · `test_torqva_investigation.py` · `test_torqva_lab.py` · `test_torqva_p11.py` · `test_torqva_p12.py` · `test_torqva_p13.py` · `test_torqva_p14_contract.py` · `test_torqva_p15a.py` · `test_torqva_p15b_transport.py` · `test_torqva_p16_serial.py` · `test_torqva_p17_serial_errors.py` · `test_torqva_p18_firmware_bringup.py` · `test_torqva_p19_pins.py` · `test_torqva_p20_telemetry.py` · `test_torqva_p21_legacy_retired.py` · `test_torqva_p23_serial_robustness.py` · `test_torqva_p27_auth_session.py` · `test_torqva_p27_physical_adapter.py` · `test_torqva_p29_physical_first.py` · `test_torqva_persistence_and_ds18.py` · `test_torqva_physical_c1.py` · `test_torqva_physical_evaluation.py` · `test_torqva_physical_intelligence.py` · `test_torqva_provision_script.py` · `test_torqva_readiness.py` · `test_torqva_recording.py` · `test_torqva_sensor_validity.py` · `test_torqva_wifi_provisioning.py` · `test_torqva_wifi_switch.py` · `test_torqva_workbench.py` · `test_torqva_workflow.py` · `test_wireless_ota_workspace.py`
 
-### Frontend Vitest Files (25 files)
+### Frontend Vitest Files (31 files)
 
-`torqva.test.jsx` · `torqva_features.test.jsx` · `torqva_api.test.js` · `torqva_app.test.jsx` · `torqva_attestation.test.jsx` · `torqva_c2c4.test.jsx` · `torqva_charts.test.jsx` · `torqva_device.test.jsx` · `torqva_firmware.test.jsx` · `torqva_investigation.test.jsx` · `torqva_journey.test.jsx` · `torqva_lab.test.jsx` · `torqva_live.test.jsx` · `torqva_physical.test.jsx` · `torqva_plain.test.js` · `torqva_routing.test.jsx` · `torqva_shell.test.jsx` · `torqva_sim_overview.test.jsx` · `torqva_structure.test.js` · `torqva_twin.test.jsx` · `torqva_twin3d.test.jsx` · `torqva_twin3d_engine.test.js` · `torqva_wifi_link.test.jsx` · `torqva_workbench.test.jsx` · `torqva_workflow.test.jsx`
+`test_live_repro.test.jsx` · `torqva.test.jsx` · `torqva_api.test.js` · `torqva_app.test.jsx` · `torqva_attestation.test.jsx` · `torqva_c2c4.test.jsx` · `torqva_chart_axis.test.js` · `torqva_charts.test.jsx` · `torqva_charts_decimation.test.jsx` · `torqva_device.test.jsx` · `torqva_features.test.jsx` · `torqva_firmware.test.jsx` · `torqva_investigation.test.jsx` · `torqva_journey.test.jsx` · `torqva_lab.test.jsx` · `torqva_live.test.jsx` · `torqva_phase4_ux.test.jsx` · `torqva_physical.test.jsx` · `torqva_plain.test.js` · `torqva_routing.test.jsx` · `torqva_shell.test.jsx` · `torqva_sim_overview.test.jsx` · `torqva_structure.test.js` · `torqva_twin.test.jsx` · `torqva_twin3d.test.jsx` · `torqva_twin3d_engine.test.js` · `torqva_wifi_link.test.jsx` · `torqva_wifi_provisioning.test.jsx` · `torqva_wireless_workspace.test.jsx` · `torqva_workbench.test.jsx` · `torqva_workflow.test.jsx`
 
 ### Key Test Invariants
 
@@ -848,6 +1005,24 @@ python -m platformio run -e esp32s3_uart -t upload --upload-port COM10
 
 ## 11. Git History (Recent Commits)
 
+| Commit | Date | Description |
+|---|---|---|
+| `b35b911` | 28 Nov | Digital Twin V3 and UI/UX refinement: geometry, inspection (explode, X/Y/Z section, isolate/restore), status layer from real data only, transparent snapshots, faster startup |
+| `53f52f3` | 27 Nov | Wi-Fi link reliability (firmware 3.2.6): no driver connect for an absent network, authenticated USB standby, stall-tolerant sends; bench-verified on RIG-1 |
+| `7ab44cf` | 27 Nov | NVS encode: never inject the generator's hardcoded Wi-Fi entries; open each namespace once |
+| `4e935bf` | 27 Nov | Wi-Fi link: retry a slow send instead of closing a healthy link; backend replaces a silent link when the same address redials |
+| `ab08904` | 27 Nov | Wireless readiness states with real reasons; board reports why its link ended and why it booted |
+| `975c2c0` | 27 Nov | NVS parser: newest copy wins after an interrupted blob rewrite |
+| `c8a04bd` | 27 Nov | Provisioning: load the esptool stub before reading/writing flash |
+| `5a662e7` | 27 Nov | Wi-Fi: explain why Connect is disabled; suggest the exact SSID on a case mismatch |
+| `80070ee` | 27 Nov | Wi-Fi: one Connect button; device and port moved to Advanced |
+| `0156aa2` | 27 Nov | Firmware: OLED refresh moved out of `loop()` (stopped ~50 % telemetry frame loss) |
+| `ea46179` | 27 Nov | Remove duplicated Hardware/Firmware Manager cards; split build chunks |
+| `3c5b991` | 26 Nov | Staged Wi-Fi provisioning, network switching, scanning and recovery |
+| `5de5d44` | 25 Nov | Reorganize TORQVA around direct motor control |
+
+Earlier commits (before 25 Nov):
+
 | Commit | Description |
 |---|---|
 | `5cf5a53` | feat(ui): 7 features UI integration (csv recording, copy summary, click-to-inspect, telemetry windows, 3000 rpm alarm, limits panel, report export) |
@@ -869,8 +1044,8 @@ python -m platformio run -e esp32s3_uart -t upload --upload-port COM10
 | `8c62741` | fix(control): prevent motor stall on Hall sensor reading and auto-clear transient trips |
 | `3a6451a` | fix(safety): debounce sensor invalid trips against EMI and auto-reset cleared trips on motion command |
 
-**Branch:** `torqva/phase-0-audit`  
-**Remote:** `origin/torqva/phase-0-audit` and `origin/main`
+**Branch:** `main`, tracking `origin/main`, where all work since 25 Nov lives.
+**Remote branches:** `origin/main` and `origin/torqva/phase-0-audit`. GitHub still lists `torqva/phase-0-audit` as the default branch, so the repository's front page doesn't show `main` until the default is switched.
 
 ---
 
@@ -893,7 +1068,10 @@ python -m platformio run -e esp32s3_uart -t upload --upload-port COM10
 | Physical Performance Evaluation | ✅ Live streaming telemetry and UI |
 | Firmware OTA Manager | ✅ Done (upload, verify, deploy, rollback) |
 | **7 Operational Features (Fullstack)** | ✅ Done (CSV recording, copy summary, click-to-inspect, telemetry windows, 3000 rpm alarm, limits panel, report export) |
-| **Hardware integration (physical motor operation)** | ⏳ Not started — requires commissioning record completion by a human |
+| Wi-Fi device link | ✅ Bench-verified on RIG-1 with firmware 3.2.6, motor power disconnected. Power-rail cold boots and a hotspot power-off on 3.2.6 not run. |
+| Wi-Fi provisioning & network switching | ✅ Implemented and exercised on RIG-1. No recorded pass of the formal acceptance procedure. |
+| Digital Twin V3 | ✅ Committed `b35b911` (332 frontend tests, build OK) |
+| **Hardware integration (physical motor operation)** | ⛔ Blocked by [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md): a direct-mode heartbeat policy is needed, and the 4 interlock-contract test failures must be fixed. The E-stop must be installed and verified before a supervised first spin. |
 
 ---
 
@@ -902,7 +1080,11 @@ python -m platformio run -e esp32s3_uart -t upload --upload-port COM10
 | Item | Status |
 |---|---|
 | Hardware E-stop circuit | Designed, not installed or wired |
-| Direct Motor Operation | ✅ Enabled — zero blockers, instant PWM duty & RPM setpoint dispatch without human attestation gates |
+| Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. **Direct mode disables the link-loss stop (`heartbeat_timeout_ms = 0`) and the RPM-loss trip, and raises the current, temperature and duty limits.** See [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md). |
+| Interlock-contract tests | 4 pre-existing failures: 3 in `test_torqva_p14_contract.py` and 1 in `test_torqva_p18_firmware_bringup.py`. The firmware accepts commands that the strict contract expects it to refuse. Don't weaken the tests. |
+| OTA signing keys | `firmware/src/ota_pubkey.h` and `TORQVA_OTA_PUBLIC_KEY` don't match the key RIG-1 trusts. The 3.2.x releases were built from an isolated copy. |
+| Wi-Fi hardware coverage | Not run: power-rail cold boots, and a physical hotspot power-off on 3.2.6. One scan in six failed for an uncaptured reason. The IDF 4.4.7 driver fault is avoided, not fixed. |
+| Digital Twin performance | Axis-section orbit runs at 53–57 fps against 72–75 fps in V2 (Intel UHD). Startup is still about 375 ms slower than the original twin. |
 | Physical C1 anomaly detection | Blocked: needs vibration RMS + harmonics from firmware (not currently measured) |
 | Wiring verification | `pinmap.h` lists GPIO map; a human must verify physical connections match |
 | HTTPS / CORS tightening | Dev uses `*` CORS; production deployment needs proper origin config |
@@ -915,54 +1097,51 @@ python -m platformio run -e esp32s3_uart -t upload --upload-port COM10
 
 ## 14. Repository Layout
 
+For the file-level layout, see [REPOSITORY_STRUCTURE.md](REPOSITORY_STRUCTURE.md).
+
 ```
 TORQVA/
-├── README.md                        Quick-start and layout overview
+├── README.md                        Quick start and layout overview
 ├── backend/
 │   ├── main.py                      FastAPI entry point
-│   ├── requirements.txt
-│   ├── README.md                    Backend module map by responsibility
-│   ├── torqva/                      46-module Python package (flat, no sub-packages)
-│   ├── tests/                       45 pytest files (804 tests)
-│   ├── tools/
-│   │   ├── provision_device_key.py  Per-device offline key provisioning
-│   │   ├── provision_ota.py         OTA certificate provisioning
-│   │   └── sign_firmware.py         Firmware ECDSA signing tool
-│   └── data/
-│       └── firmware/                OTA images and release registry
+│   ├── requirements.txt             includes esptool 4.x and esp-idf-nvs-partition-gen (provisioning)
+│   ├── torqva/                      67 modules in 12 sub-packages (see §5)
+│   │   ├── api/ device/ access/ safety/ control/ telemetry/
+│   │   └── analysis/ simulation/ research/ legacy/ models/ shared/
+│   ├── tests/                       50 pytest files
+│   └── data/firmware/               OTA images and release registry
 ├── frontend/
-│   ├── package.json
-│   ├── scripts/development/dev.mjs              Starts backend + frontend together (process tree managed)
-│   └── src/                  (see structure above)
-│       ├── physical/                8 files — physical device pages
-│       ├── simulation/              20 files — simulation AI pages
-│       ├── workflow/                1 file — Diagnostic Workflow (both modes)
-│       ├── shared/                  15 files + twin3d/ — shared UI primitives, limits, alarm, recording, windows, twin
-│       ├── TorqvaApp.jsx            App shell
-│       └── api.js                   REST client (73 endpoints)
+│   ├── package.json                 dev, dev:lan, dev:sim, dev:ui, build, test
+│   ├── e2e/                         browser end-to-end scripts
+│   └── src/
+│       ├── app/                     TorqvaApp.jsx shell, torqva.css, styles/
+│       ├── pages/physical/          physical pages (overview, diagnostics, evaluation, learning, recovery, twin)
+│       ├── pages/simulation/        simulation research pages
+│       ├── pages/workflow/          Diagnostic Workflow (both modes)
+│       ├── device/                  Hardware Manager, Firmware Manager, Wi-Fi provisioning, wireless workspace
+│       ├── telemetry/ safety/ control/ access/ components/
+│       ├── shared/                  api.js, charts, recording, windows, twin (2D)
+│       │   └── twin3d/              engine, assembly, look, viewport, overlay, quality, support (Three.js)
+│       └── tests/                   31 Vitest files
 ├── firmware/
-│   ├── platformio.ini               4 environments (native, fitl, esp32s3, esp32s3_uart)
-│   ├── src/main.cpp                 Hardware HAL entry point
-│   ├── lib/torqva_core/             Portable firmware core (C++)
-│   └── tests/                       Firmware host tests
+│   ├── platformio.ini               native, fitl, esp32s3, esp32s3_uart, *_wireless, OTA LED bench profiles
+│   ├── src/                         main.cpp, communication/ (Wi-Fi link, OTA), drivers/, ota_pubkey.h
+│   ├── lib/torqva_core/             portable core: communication, control, drivers, safety, telemetry, testing
+│   └── test/                        host tests: core, device, line_out, link_classify, ota, wifi
+├── scripts/
+│   ├── development/                 dev.mjs, ota_https_gateway.py, link_report.py, start_lan.ps1, LAN firewall
+│   ├── setup/                       provision_device_key.py, provision_ota.py, provision_wireless.py
+│   ├── build/sign_firmware.py       firmware ECDSA signing
+│   └── test/check-layer-ids.mjs
+├── config/  docker/  tests/hardware/  sessions/
 └── docs/
-    ├── README.md                    Docs index
-    ├── PROJECT_OVERVIEW.md          ← This file
-    ├── TORQVA_ARCHITECTURE.md       Architecture detail
-    ├── TORQVA_PROGRESS.md           Phase-by-phase session notes
-    ├── TORQVA_GAP_AUDIT.md          Outstanding gaps audit
-    ├── TORQVA_HARDWARE_READINESS.md Hardware readiness checklist
-    ├── TORQVA_HARDWARE_BRINGUP_CHECKLIST.md  Step-by-step bringup
-    ├── TORQVA_WIRING.md             Wiring reference
-    ├── TORQVA_ESTOP.md              E-stop circuit design
-    ├── TORQVA_OTA_FIRMWARE_MANAGER.md  OTA design and operation
-    ├── TORQVA_SECURITY_AUDIT.md     Security audit
-    ├── TORQVA_UI_CONTENT_AUDIT.md   Page-by-page UI content audit
-    ├── TORQVA_EVAL_SIM.md           Simulation evaluation methodology and results
-    ├── software.md                  Software detail reference
-    ├── hardware.md                  Hardware pin reference (see note in §2)
-    └── eval/                        Committed evaluation artifacts (read by backend at runtime)
-        ├── c1_phase8_*.json/gz      C1 robustness evaluation
-        ├── c2c4_phase10_*.json/gz   C2/C4 quality evaluation
-        └── c2cov_phase11_*.json     C2 coverage evaluation
+    ├── README.md                    docs index
+    ├── architecture/                PROJECT_OVERVIEW (this file), TORQVA_ARCHITECTURE, WIRELESS_ARCHITECTURE,
+    │                                CONTROL_ARCHITECTURE, API_REFERENCE, REPOSITORY_STRUCTURE, software
+    ├── hardware/                    wiring, bring-up, readiness, OTA, firmware upload/recovery, Wi-Fi setup + acceptance
+    ├── reports/                     MOTOR_SAFETY_OPEN_ITEMS, WIFI_LINK_RELIABILITY*, FIVE_INTERLOCK_TEST_FAILURES,
+    │                                security audits, UI content audit, performance, defects, release notes, progress
+    ├── testing/                     TEST_REPORT, TORQVA_EVAL_SIM, TORQVA_OTA_LED_BENCH_TEST
+    ├── history/                     earlier phase reports
+    └── eval/                        committed evaluation artifacts (read by the backend at runtime)
 ```

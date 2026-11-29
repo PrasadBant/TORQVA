@@ -306,14 +306,20 @@ def flat(stack):
 
 
 def test_c2_has_no_path_to_the_device():
-    src = Path(c2r.__file__).read_text() + Path(prediction.__file__).read_text()
-    for banned in ("ApprovedAction", "CommandDispatcher", "SafetySupervisor", "dispatch(", "send_line"):
+    from torqva.intelligence import prediction as intel_prediction
+    src = Path(c2r.__file__).read_text() + Path(prediction.__file__).read_text() + Path(intel_prediction.__file__).read_text()
+    for banned in ("ApprovedAction", "CommandDispatcher", "SafetySupervisor", "dispatch(", "send_line", "send_command"):
         assert banned not in src, banned
     from torqva.api.routes import create_router
     from torqva.access.auth import TokenAuth
     from torqva.service import SimulationService
     routes = [(r.path, sorted(getattr(r, "methods", None) or ())) for r in create_router(SimulationService(), TokenAuth([])).routes]
-    assert not [p for p, m in routes if "predict" in p and "POST" in m]
+    passive_page3_post = {
+        "/api/torqva/prediction/generate",
+        "/api/torqva/prediction/what-if",
+        "/api/torqva/prediction/sessions/{sid}/backtest",
+    }
+    assert not [p for p, m in routes if "predict" in p and "POST" in m and p not in passive_page3_post]
 
 
 def test_unsupported_prediction_blocks_the_action_and_is_recorded(stack, noise_aware, monkeypatch):
