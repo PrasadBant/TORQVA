@@ -57,6 +57,7 @@ RETIRED_IDENTIFIERS: Dict[str, str] = {
     "physical_control_approved": "approval flag for manual physical control removed; an authenticated operator is the authority",
     "TORQVA_DIRECT_MODE": "retired variable: direct manual control is the only architecture",
     "TORQVA_REMOVE_BLOCKERS": "retired variable: there are no motion blockers to remove",
+    "E-stop function was tested": "retired lab checklist item: this rig has no E-stop input, so no procedure asks whether it was tested",
 }
 
 # Paths whose job is to record history or to assert the absence of retired things. Each needs a reason (reported with --explain).

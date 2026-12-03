@@ -351,7 +351,7 @@ def test_review_candidates_never_produce_errors(tmp_path):
 
 # ------------------------------------------------------------------------------------------------------------ the retired-architecture guarantees the rules protect
 def test_the_rule_list_names_the_identifiers_the_cleanup_removed():
-    for ident in ("control_blockers", "ESTOP_LATCHED", "EMERGENCY_STOP_LATCHED", "TORQVA_ESTOP_INPUT_WIRED", "commands/reset-estop", "_hardware_control_enabled", "isOverrideActive", "torqva.legacy"):
+    for ident in ("control_blockers", "ESTOP_LATCHED", "EMERGENCY_STOP_LATCHED", "TORQVA_ESTOP_INPUT_WIRED", "commands/reset-estop", "_hardware_control_enabled", "isOverrideActive", "torqva.legacy", "E-stop function was tested"):
         assert ident in cri.RETIRED_IDENTIFIERS and cri.RETIRED_IDENTIFIERS[ident].strip()
 
 

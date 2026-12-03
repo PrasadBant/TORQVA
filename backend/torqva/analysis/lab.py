@@ -27,7 +27,6 @@ from torqva.simulation.sim import REGIMES, MotorSim, Window
 CHECKLIST = [
     ("guard", "Guard is fitted around all rotating parts"),
     ("masses", "Fault masses / shims are screwed down (never taped or glued)"),
-    ("estop", "E-stop function was tested today and logged"),
     ("clear", "Area is clear of people and loose items"),
     ("limits", "Speed cap and duty limits reviewed for this session"),
 ]
@@ -94,7 +93,9 @@ def confirm_checklist(session: Dict[str, Any], items: Dict[str, bool], user: str
     if set(items) - known:
         raise LabError(f"unknown checklist item(s): {sorted(set(items) - known)}")
     session["checklist"]["items"].update({k: bool(v) for k, v in items.items()})
-    done = all(session["checklist"]["items"].values())
+    # Completeness is judged on the items asked today. A session saved earlier may still carry a retired item (the E-stop one: this rig has no E-stop input);
+    # it stays in the stored record as history and never blocks a session from becoming ready.
+    done = all(session["checklist"]["items"].get(k, False) for k in known)
     session["checklist"]["complete"] = done
     session["checklist"]["confirmed_by"] = user if done else None
     session["checklist"]["confirmed_at"] = time.time() if done else None
