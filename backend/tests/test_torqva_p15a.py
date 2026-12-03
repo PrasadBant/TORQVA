@@ -5,9 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from torqva.legacy.dispatch import CommandDispatcher
+from torqva.incident_pipeline.dispatch import CommandDispatcher
 from torqva.models.schemas import ActionType, CommandStatus, Connection, DecisionVerdict, DeviceSafetyState, Mode, ProposalSource, ProposedAction, Role
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorContext, SupervisorLimits
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorContext, SupervisorLimits
 
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = (ROOT / "firmware" / "src" / "main.cpp").read_text()

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from torqva.analysis import workbench as wb
-from torqva.legacy import workflow as wf
+from torqva.incident_pipeline import workflow as wf
 from torqva.api.routes import create_router
 from torqva.access.auth import TokenAuth
 from torqva.models.schemas import Role
@@ -372,7 +372,7 @@ def _v(label, action, target, risk, status="supported", env=True, default=False)
 
 
 def test_ranking_follows_the_pipeline_rule_and_never_prefers_a_lower_speed_for_its_own_sake():
-    from torqva.legacy.gate import GateConfig
+    from torqva.incident_pipeline.gate import GateConfig
     g = GateConfig()
     views = [_v("A", "REDUCE_SPEED", 1260, 0.0, default=True), _v("B", "REDUCE_SPEED", 1530, 0.0), _v("C", "REDUCE_SPEED", 900, 0.0),
              _v("Continue", "CONTINUE_MONITORING", None, 0.0), _v("Stop", "STOP", 0.0, 0.0)]

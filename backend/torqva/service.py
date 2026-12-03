@@ -21,7 +21,7 @@ from torqva.simulation.scenarios import SCENARIO_PRESETS, build_sim_params
 from torqva.simulation.sim import MotorSim, SimParams, SimPeripherals
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorLimits
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 
 DEFAULT_LIMITS = SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0)
 

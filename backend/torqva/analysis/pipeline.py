@@ -15,8 +15,8 @@ import numpy as np
 from torqva.research.c1_robust import AdaptiveBaselineDetector, CoherenceConfig, ReferenceConfig, ReferenceRegistry, assess_session
 from torqva.analysis.detection import BaselineDetector, ThermalTracker
 from torqva.analysis.diagnostics import DiagnosticsModel, obs_t1, obs_t3, obs_t4
-from torqva.legacy.dispatch import CommandDispatcher, CommandRecord
-from torqva.legacy.gate import GateConfig, GateInputs, TestOption, decide
+from torqva.incident_pipeline.dispatch import CommandDispatcher, CommandRecord
+from torqva.incident_pipeline.gate import GateConfig, GateInputs, TestOption, decide
 from torqva.analysis.hypotheses import HypothesisModel, Posterior
 from torqva.analysis.incident import E, Incident, S
 from torqva.analysis.learning import CaseRecord, LabelSource
@@ -26,7 +26,7 @@ from torqva.models.schemas import (ActionType, CommandStatus, Connection, Decisi
                       ProposalSource, ProposedAction, Provenance, RecoveryOutcome, Role)
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorContext, mandatory_stop_reasons
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorContext, mandatory_stop_reasons
 
 TEST_PARAMS = {"T1": {"test": 1, "fraction": 0.7, "hold_ms": 40000}, "T3": {"test": 3, "duration_ms": 300000},
                "T4": {"test": 4}}

@@ -141,7 +141,7 @@ def test_learning_module_cannot_reach_safety_code():
 
 
 def test_supervisor_limits_unchanged_by_learning(stack, pool):
-    from torqva.legacy.supervisor import SupervisorLimits
+    from torqva.incident_pipeline.supervisor import SupervisorLimits
     before = SupervisorLimits()
     det, tt, hm, *_ = stack
     reg = LearningRegistry(copy.deepcopy(hm), Provenance.SIMULATED)

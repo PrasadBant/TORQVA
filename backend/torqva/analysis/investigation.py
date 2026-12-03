@@ -290,7 +290,7 @@ def _derived(orch, rid: str) -> Dict[str, Any]:
 
 def pending_receipt(orch) -> Optional[Dict[str, Any]]:
     """The action the pipeline is holding for approval, with a re-evaluation now: is what it was proposed on still current?"""
-    from torqva.legacy.gate import decide
+    from torqva.incident_pipeline.gate import decide
     if orch.pending is None or orch.inc is None or orch.inc.state != S.AWAITING_APPROVAL:
         return None
     gate_log = next((l for l in reversed(orch.log) if l.get("incident") == orch.inc.id and l.get("kind") == "gate"), None)

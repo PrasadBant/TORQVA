@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from torqva.analysis.diagnostics import TESTS, obs_t1, run_test_on_sim
-from torqva.legacy.gate import decide
+from torqva.incident_pipeline.gate import decide
 from torqva.analysis.hypotheses import HYPS, Posterior
 from torqva.analysis.incident import S
 from torqva.analysis.lab import LabError, validate_profile

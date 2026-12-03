@@ -20,7 +20,7 @@ TORQVA/
     torqva/safety/              Readiness reporting and operating configuration
     torqva/access/              Tokens, roles and device keys
     torqva/models/, shared/     Common models and persistence
-    torqva/legacy/              Proposal/workflow and older transport contracts
+    torqva/incident_pipeline/              Proposal/workflow and older transport contracts
     torqva/analysis/             Diagnostics and recommendation engines
     torqva/research/, simulation/ Evaluation studies and simulator
     data/, tests/               Runtime state and pytest suites

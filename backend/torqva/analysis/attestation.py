@@ -34,7 +34,7 @@ from torqva.research.c1_robust import (NONVIB_IDX, AdaptiveBaselineDetector, Ref
 from torqva.models.schemas import Role
 from torqva.simulation.sim import Window
 from torqva.shared.store import StaleRevision, Store
-from torqva.legacy.supervisor import mandatory_stop_reasons
+from torqva.incident_pipeline.supervisor import mandatory_stop_reasons
 
 _ORDER = {Role.VIEWER: 0, Role.OPERATOR: 1, Role.ADMIN: 2}
 

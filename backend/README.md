@@ -16,7 +16,7 @@ python -m pytest -q                                          # never opens a ser
 - `torqva/telemetry/` tracks sensor values, freshness, history and event delivery.
 - `torqva/safety/` owns operating configuration and reports device readiness.
 - `torqva/access/` contains user authentication, role policy and device keys.
-- `torqva/legacy/` keeps supervisor, proposal and workflow contracts.
+- `torqva/incident_pipeline/` keeps supervisor, proposal and workflow contracts.
 - `torqva/analysis/`, `research/` and `simulation/` contain the diagnostic and experimental systems.
 - `torqva/models/` and `shared/` hold shared records and persistence. `torqva/service.py` composes these packages.
 

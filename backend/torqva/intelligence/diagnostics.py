@@ -548,7 +548,7 @@ class DiagnosticsService:
     # ------------------------------------------------------------------ overview (the page)
     def _workflow_runs(self, mode: str) -> List[Dict[str, Any]]:
         try:
-            from torqva.legacy.workflow import _RUNS
+            from torqva.incident_pipeline.workflow import _RUNS
         except Exception:                                                # noqa: BLE001
             return []
         runs = [w for w in list(_RUNS.values()) if w.get("mode") == mode]

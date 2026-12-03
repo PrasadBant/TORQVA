@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from torqva.legacy.dispatch import CommandRecord
+from torqva.incident_pipeline.dispatch import CommandRecord
 from torqva.analysis.recovery import assess
 from torqva.models.schemas import ActionType, CommandStatus, Hypothesis, RecoveryOutcome
 from torqva.simulation.sim import MotorSim

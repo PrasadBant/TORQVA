@@ -19,7 +19,7 @@ import torqva.research.c2c4_study as study
 from torqva.research.c2_robust import (MIN_CELL_N, NONNEGATIVE, NoiseAwarePredictor, PREDICTION_TARGETS, PersistenceConformalPredictor, build_noise_aware, make_case)
 from torqva.research.c4_robust import ConflictGuard, StyleAwareDiagnosticsModel, TEST_SPECS, classify_test_result, style_regime
 from torqva.analysis.diagnostics import run_test_on_sim
-from torqva.legacy.gate import GateInputs, decide
+from torqva.incident_pipeline.gate import GateInputs, decide
 from torqva.analysis.hypotheses import HYPS, Posterior
 from torqva.analysis.incident import S
 from torqva.analysis.pipeline import Orchestrator, PipelineConfig
@@ -29,7 +29,7 @@ from torqva.models.schemas import ActionType, GateVerdict, Hypothesis, Mode, Pro
 from torqva.simulation.sim import REGIMES, MotorSim
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorLimits
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 
 LIM = SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0)
 Hy = Hypothesis
@@ -356,7 +356,7 @@ def test_prediction_check_record_integrity(stack, noise_aware):
 
 
 def test_a_prediction_comparison_exists_only_for_the_action_that_was_actually_executed(stack, noise_aware):
-    from torqva.legacy.dispatch import CommandRecord
+    from torqva.incident_pipeline.dispatch import CommandRecord
     from torqva.models.schemas import CommandStatus
     o = build(stack, noise_aware, warm=70)
     o._new_incident()

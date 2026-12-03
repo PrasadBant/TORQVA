@@ -14,13 +14,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from torqva.api.routes import create_router, install_error_handlers
 from torqva.access.auth import TokenAuth
-from torqva.legacy.dispatch import CommandDispatcher
-from torqva.legacy.gate import GateInputs, decide
+from torqva.incident_pipeline.dispatch import CommandDispatcher
+from torqva.incident_pipeline.gate import GateInputs, decide
 from torqva.analysis.hypotheses import Posterior
 from torqva.models.schemas import (ActionType, CommandStatus, Connection, DecisionVerdict, DeviceSafetyState, GateVerdict, Hypothesis as Hy, Mode, ProposalSource,
                             ProposedAction, Role)
 from torqva.service import SimulationService
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorContext, SupervisorLimits, mandatory_stop_reasons
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorContext, SupervisorLimits, mandatory_stop_reasons
 
 
 def entry(token, user, role):

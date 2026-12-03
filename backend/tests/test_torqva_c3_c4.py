@@ -7,7 +7,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from torqva.analysis.diagnostics import run_test_on_sim
-from torqva.legacy.gate import GateInputs, TestOption, decide
+from torqva.incident_pipeline.gate import GateInputs, TestOption, decide
 from torqva.analysis.hypotheses import HYPS, Posterior
 from torqva.models.schemas import GateVerdict, Hypothesis
 from torqva.simulation.sim import MotorSim

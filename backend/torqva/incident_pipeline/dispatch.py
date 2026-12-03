@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
 from torqva.models.schemas import ActionType, CommandStatus
-from torqva.legacy.supervisor import ApprovedAction
+from torqva.incident_pipeline.supervisor import ApprovedAction
 
 # Which firmware command type each approved action becomes.
 _FW_TYPE = {

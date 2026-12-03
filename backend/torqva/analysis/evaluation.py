@@ -22,7 +22,7 @@ import numpy as np
 from torqva.research.c1_robust import AdaptiveBaselineDetector
 from torqva.analysis.detection import BaselineDetector, ThermalTracker
 from torqva.analysis.diagnostics import DiagnosticsModel, run_test_on_sim
-from torqva.legacy.dispatch import CommandRecord
+from torqva.incident_pipeline.dispatch import CommandRecord
 from torqva.analysis.hypotheses import HYPS, HypothesisModel, Posterior, calibrate_temperature
 from torqva.analysis.prediction import InterventionPredictor, SIGNALS, StateSummary, persistence_prediction
 from torqva.analysis.recovery import assess

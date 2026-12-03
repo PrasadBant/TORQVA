@@ -27,11 +27,11 @@ import numpy as np
 
 from torqva.analysis import workbench as wb
 from torqva.analysis.diagnostics import TESTS
-from torqva.legacy.gate import decide
+from torqva.incident_pipeline.gate import decide
 from torqva.analysis.lab import LabError, validate_profile
 from torqva.analysis.prediction import OPERATIONAL_COST
 from torqva.models.schemas import ActionType, GateVerdict, ProposalSource, ProposedAction, Role
-from torqva.legacy.supervisor import mandatory_stop_reasons
+from torqva.incident_pipeline.supervisor import mandatory_stop_reasons
 
 STAGES = ("VALIDATING", "RUNNING_DIAGNOSTIC_TEST", "COLLECTING_EVIDENCE", "ANALYSING_EVIDENCE", "GENERATING_DIAGNOSIS",
           "CALCULATING_PREDICTIONS", "GENERATING_RECOMMENDATION", "AWAITING_AUTHORIZATION", "EXECUTING_ACTION", "VERIFYING_OUTCOME")
