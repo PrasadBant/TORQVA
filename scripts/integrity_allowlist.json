@@ -23,6 +23,7 @@
      "reason": "the Emergency stop section states that this build flag was removed"},
     {"file": "docs/architecture/PROJECT_OVERVIEW.md", "identifier": "TORQVA_FORCE_UNLOCK", "reason": "the note tells readers the retired variable no longer does anything"},
     {"file": "README.md", "identifier": "TORQVA_FORCE_UNLOCK", "reason": "documents that `npm run dev` strips the retired variable from the environment"},
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "identifier": "hardware_control_enabled", "reason": "historical phase log (banner at the top): records the supervisor-context flag as it was written in that phase"},
     {"file": "README.md", "identifier": "TORQVA_DIRECT_MODE", "reason": "the same sentence tells readers that this retired variable does not enable a bypass"},
     {"file": "README.md", "identifier": "TORQVA_REMOVE_BLOCKERS", "reason": "the same sentence tells readers that this retired variable does not enable a bypass"},
     {"file": "scripts/development/dev.mjs", "identifier": "TORQVA_FORCE_UNLOCK",

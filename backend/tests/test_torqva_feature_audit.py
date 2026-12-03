@@ -87,7 +87,7 @@ ROLE = {
     ("GET", "/recording/templates"): "viewer", ("GET", "/recording/workspace"): "viewer", ("GET", "/recording/sessions/{sid}/quality"): "viewer",
     ("POST", "/recording/sessions/{sid}/annotate"): "operator", ("POST", "/recording/sessions/{sid}/recover"): "operator",
     ("POST", "/recording/compare"): "viewer", ("POST", "/recording/import"): "operator",
-    ("GET", "/device/diagnostics"): "viewer", ("POST", "/device/test/run"): "operator",
+    ("GET", "/device/diagnostics"): "viewer",
     ("GET", "/evaluation/physical"): "viewer", ("POST", "/history/reset"): "operator",
     ("GET", "/recovery/physical"): "viewer", ("POST", "/recovery/verify-physical"): "operator",
     ("GET", "/attestation/physical/candidates"): "viewer", ("GET", "/attestation/physical/candidates/{cid}"): "viewer",

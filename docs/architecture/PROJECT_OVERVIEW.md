@@ -308,9 +308,10 @@ sensors → ESP32-S3 firmware (firmware)
         → REST + WebSocket (/api/torqva/*)
         → React website (Vite, http://localhost:5173)
 
-website → authenticated API → role check → Safety Supervisor
-        → command dispatcher → USB → firmware validation
+website → authenticated API → role check → command validation (control/manual.py)
+        → DeviceBridge → USB or Wi-Fi → firmware validation
         → ACK → observed state
+(the Safety Supervisor and command dispatcher belong to the simulation incident loop only)
 ```
 
 ### Two Completely Separate Data Paths
@@ -402,7 +403,7 @@ All trips latch `EMERGENCY_STOP`. Reset requires **both** an authorized command 
 ```
 Device firmware SafetyMonitor  (latching, deterministic, no ML)
         ↓
-Backend Safety Supervisor      (deterministic rules, mints allowed actions)
+Backend command validation     (control/manual.py: role, parameter and PWM-cap checks; the Safety Supervisor guards the simulation only)
         ↓
 UI                             (display only, never source of safety decision)
 ```
@@ -516,7 +517,7 @@ The table below lists the modules by responsibility. File names are as above, an
 | Module | Responsibility |
 |---|---|
 | `api.py` | Main router; simulation pipeline endpoints; physical synthesis when bridge is connected |
-| `serial_bridge.py` | USB serial bridge; device snapshot; command lifecycle; Safety Supervisor integration; authenticated sessions |
+| `serial_bridge.py` | USB serial bridge; device snapshot; command lifecycle (`request_command` → `control/manual.py`); authenticated sessions |
 | `device_routes.py` | Physical device REST endpoints: status, history, commands, configuration, OTA; physical C5/C6 endpoints |
 | `auth.py` | Bearer token auth (SHA-256 hashes); roles: viewer / operator / admin |
 | `schemas.py` | Pydantic models: Telemetry, Command, Ack, Hypothesis, Prediction, SafetyDecision, RecoveryAssessment, etc. |

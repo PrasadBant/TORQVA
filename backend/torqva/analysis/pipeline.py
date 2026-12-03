@@ -124,7 +124,7 @@ class Orchestrator:
     def _ctx(self) -> SupervisorContext:
         w = self.buf[-1] if self.buf else None
         return SupervisorContext(
-            mode=self.mode, hardware_control_enabled=self.dev.control_enabled, connection=Connection.CONNECTED,
+            mode=self.mode, connection=Connection.CONNECTED,
             device_state=DeviceSafetyState.EMERGENCY_STOP if self.dev.estop else DeviceSafetyState.OK,
             telemetry_age_s=0.0, sensors_valid=bool(w and w.valid), motor_running=self.dev.sim.setpoint > 0,
             current_setpoint_rpm=self.dev.sim.setpoint, test_active=self.test_running is not None,

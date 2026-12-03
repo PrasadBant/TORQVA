@@ -214,9 +214,9 @@ def test_a_retired_identifier_is_an_error_in_code_and_in_a_current_document(tmp_
 
 
 def test_retired_variables_and_attribute_names_are_caught_too(tmp_path):
-    files = {**BASE, "README.md": "Set TORQVA_DIRECT_MODE and TORQVA_REMOVE_BLOCKERS.\n", "backend/torqva/b.py": "import torqva.a\nx = self.commissioning\ny = physical_control_approved\n"}
+    files = {**BASE, "README.md": "Set TORQVA_DIRECT_MODE and TORQVA_REMOVE_BLOCKERS.\n", "backend/torqva/b.py": "import torqva.a\nx = self.commissioning\ny = physical_control_approved\nz = Mode.HARDWARE\nu = '/device/test/run'\n"}
     fs, _ = findings(tmp_path, files, "retired_identifiers")
-    assert {f.message.split("'")[1] for f in fs} == {"TORQVA_DIRECT_MODE", "TORQVA_REMOVE_BLOCKERS", "self.commissioning", "physical_control_approved"}
+    assert {f.message.split("'")[1] for f in fs} == {"TORQVA_DIRECT_MODE", "TORQVA_REMOVE_BLOCKERS", "self.commissioning", "physical_control_approved", "Mode.HARDWARE", "device/test/run"}
 
 
 def test_history_reports_and_tests_may_name_a_retired_identifier(tmp_path):

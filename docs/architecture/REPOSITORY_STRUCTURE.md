@@ -20,7 +20,7 @@ TORQVA/
     torqva/safety/              Readiness reporting and operating configuration
     torqva/access/              Tokens, roles and device keys
     torqva/models/, shared/     Common models and persistence
-    torqva/incident_pipeline/   Simulation incident pipeline: decision gate, Safety Supervisor, dispatcher, unified workflow
+    torqva/incident_pipeline/   Simulation incident loop (gate, Safety Supervisor, dispatcher) and the Diagnostic Workflow (both modes)
     torqva/analysis/             Diagnostics and recommendation engines
     torqva/research/, simulation/ Evaluation studies and simulator
     data/, tests/               Runtime state and pytest suites

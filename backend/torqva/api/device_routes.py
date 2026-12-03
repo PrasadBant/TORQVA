@@ -55,11 +55,6 @@ class CommandIn(BaseModel):
     mode: Optional[str] = Field(default=None, max_length=16)             # SET_OPMODE: REGULAR | EXTENDED
 
 
-class TestRunIn(BaseModel):
-    test: str = Field(default="T1", max_length=16)
-    target_rpm: Optional[float] = Field(default=None, allow_inf_nan=False, ge=0, le=100000)
-
-
 def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAuth) -> None:
     bridge = service.bridge
 
@@ -184,80 +179,6 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
         snap = bridge.snapshot()
         diag = compute_physical_diagnostics(snap, bridge.model)
         return {"snapshot": snap, **diag}
-
-    @r.post("/device/test/run")
-    def device_test_run(body: TestRunIn, p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        snap = bridge.snapshot()
-        conn_val = getattr(bridge, "connected", False)
-        is_conn = conn_val() if callable(conn_val) else bool(conn_val)
-        if not is_conn:
-            raise HTTPException(400, "Device is disconnected")
-        tid = f"test-{body.test.lower()}-{int(time.time())}"
-        vals = snap.get("values", {})
-        curr_sp = float((vals.get("setpoint") or {}).get("value") or 0.0)
-        target = float(body.target_rpm) if body.target_rpm is not None and float(body.target_rpm) > 0 else curr_sp
-        if not (0 < target <= 3000):
-            # Never invent a speed to drive the motor at: an explicit target (or a current setpoint) is needed.
-            raise HTTPException(400, "a target speed is needed: give target_rpm (1-3000 rpm) or set a speed first")
-
-        started = time.time()
-        cmd_rec = None
-        guard = bridge.diagnostic_guard()
-        if body.test == "T1":
-            bridge.request_command("SET_SPEED", {"rpm": target}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(1.5)
-            step_target = round(target * 0.7)
-            cmd_rec = bridge.request_command("SET_SPEED", {"rpm": step_target}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(1.5)
-        elif body.test == "T4":
-            bridge.request_command("SET_SPEED", {"rpm": target}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(1.5)
-            cmd_rec = bridge.request_command("STOP", {}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(1.5)
-        elif body.test == "SWEEP":
-            bridge.request_command("SET_SPEED", {"rpm": target}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(1.0)
-            bridge.request_command("SET_SPEED", {"rpm": round(target * 0.7)}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(1.0)
-            cmd_rec = bridge.request_command("SET_SPEED", {"rpm": round(target * 0.85)}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(1.0)
-        elif body.test in ("T3", "BASELINE", "ADAPTIVE"):
-            cmd_rec = bridge.request_command("SET_SPEED", {"rpm": target}, p.user, p.role, diagnostic_guard=guard)
-            time.sleep(2.0)
-
-        hist = [h for h in list(bridge.model.history)[-30:] if h["t"] >= started]
-        series = [
-            {"t": h["t"] - hist[0]["t"], **{key: h.get(key) for key in ("rpm", "setpoint", "current", "voltage", "housing")}}
-            for h in hist
-        ]
-
-        fresh_snap = bridge.snapshot()
-        fresh_vals = fresh_snap.get("values", {})
-        def reading(key: str):
-            value = fresh_vals.get(key) or {}
-            return value.get("value") if value.get("valid") and not value.get("stale") else None
-
-        def mean(key: str):
-            observed = [row[key] for row in series if row[key] is not None]
-            return sum(observed) / len(observed) if observed else None
-
-        return {
-            "test_id": tid,
-            "test": body.test,
-            "status": cmd_rec.state.value if cmd_rec else "NOT_SENT",
-            "command": cmd_rec.public() if cmd_rec else None,
-            "series": series,
-            "observations": {
-                "settled_rpm": reading("rpm"),
-                "mean_current": mean("current"),
-                "mean_voltage": mean("voltage"),
-                "housing_temp": reading("housing"),
-                "vibration_g": None,
-            },
-            "summary": f"Device command result and recent telemetry for diagnostic test {body.test}.",
-            "c1_score": None,
-            "diagnosis": "No diagnosis: no anomaly or diagnosis model has been validated on physical data from this motor",
-        }
 
     @r.get("/device/commands")
     def device_commands(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:

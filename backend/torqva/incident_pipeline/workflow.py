@@ -12,9 +12,12 @@ It adds no model, no gate, no command path and no safety rule of its own. Every 
                  no action held for approval, the same always-available STOP path as POST /commands/stop
   C5             the pipeline's own recovery assessment of THAT command, read back from the orchestrator and the store
 
-Physical mode has the same stages and record. Its adapter only validates: the supported firmware accepts STOP, START and SET_SPEED and has
-no diagnostic-test command, and C1 cannot consume its telemetry (no vibration RMS or harmonics), so a physical workflow is BLOCKED at
-VALIDATING with those reasons. It never sends a command and never reads the simulator.
+Physical mode (the Diagnostic Workflow page on the physical side) does NOT use the Safety Supervisor, the gate or the simulator. With the device
+connected and a speed setpoint known, `_run_physical` sends the pattern as ordinary SET_SPEED / STOP commands through `DeviceBridge.request_command`
+(the same authenticated direct-control path as the Motor Control page, with a `diagnostic_guard` that refuses the sequence if the operator takes
+over manually), records what the device measured, and stops at MORE_EVIDENCE_REQUIRED because no diagnosis or prediction model is validated on
+physical data (C1 cannot consume its telemetry: no vibration RMS or harmonics). A disconnected device, or no setpoint, ends BLOCKED at VALIDATING.
+`_execute_physical` runs the authorised STOP or SET_SPEED recommendation the same way. The firmware validates every command again.
 """
 from __future__ import annotations
 
@@ -533,7 +536,6 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
         _audit(service, wf, None, "blocked", blockers=wf["blockers"])
         return
 
-    test_cmd_rec = None
     if bridge is not None and getattr(bridge, "connected", False):
         guard = bridge.diagnostic_guard()
         if pid == "T1":
@@ -541,13 +543,13 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
             bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
             time.sleep(1.5)
             step_val = round(sp_val * 0.7)
-            test_cmd_rec = bridge.request_command("SET_SPEED", {"rpm": step_val}, user, role, diagnostic_guard=guard)
+            bridge.request_command("SET_SPEED", {"rpm": step_val}, user, role, diagnostic_guard=guard)
             time.sleep(1.5)
         elif pid == "T4":
             # Coast-down (T4): Spin up, then cut driver to observe deceleration
             bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
             time.sleep(1.5)
-            test_cmd_rec = bridge.request_command("STOP", {}, user, role, diagnostic_guard=guard)
+            bridge.request_command("STOP", {}, user, role, diagnostic_guard=guard)
             time.sleep(1.5)
         elif pid == "SWEEP":
             # Speed-response sweep
@@ -555,10 +557,10 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
             time.sleep(1.0)
             bridge.request_command("SET_SPEED", {"rpm": round(sp_val * 0.7)}, user, role, diagnostic_guard=guard)
             time.sleep(1.0)
-            test_cmd_rec = bridge.request_command("SET_SPEED", {"rpm": round(sp_val * 0.85)}, user, role, diagnostic_guard=guard)
+            bridge.request_command("SET_SPEED", {"rpm": round(sp_val * 0.85)}, user, role, diagnostic_guard=guard)
             time.sleep(1.0)
         else:  # T3, BASELINE, ADAPTIVE
-            test_cmd_rec = bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
+            bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
             time.sleep(2.0)
 
     # Evidence is what the device measured during the test, as recorded: invalid readings stay None (never 0 rpm, 12 V or 25 °C), and nothing is scored.
@@ -567,7 +569,6 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
     t0 = hist[0]["t"] if hist else None
     series = [{"t": round(h["t"] - t0, 2), **{k: (None if h.get(k) is None else round(float(h[k]), 3)) for k in ("rpm", "setpoint", "current", "voltage", "housing", "duty")}}
               for h in hist]
-    fresh_snap = bridge.snapshot() if bridge is not None else snap
     present = [k for k in ("rpm", "current", "voltage", "housing") if any(r.get(k) is not None for r in series)]
     missing = [k for k in ("rpm", "current", "voltage", "housing") if k not in present] + ["vib_rms (not measured by this firmware)"]
     valid_rows = [r for r in series if all(r.get(k) is not None for k in ("rpm", "current", "voltage"))]

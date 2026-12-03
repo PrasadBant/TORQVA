@@ -163,7 +163,7 @@ def test_concurrent_restarts_and_steps_do_not_crash():
 # ----------------------------------------------------------------------------------------------------- dispatcher: replay, duplicates, malformed acks
 def _approved(action=ActionType.SET_SPEED, params=None):
     sup = SafetySupervisor(SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0, auto_approve_in_simulation=True))
-    ctx = SupervisorContext(mode=Mode.SIMULATION, hardware_control_enabled=True, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
+    ctx = SupervisorContext(mode=Mode.SIMULATION, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
                             sensors_valid=True, motor_running=True, current_setpoint_rpm=1800.0)
     d = sup.check(ProposedAction(action=action, source=ProposalSource.HUMAN, role=Role.OPERATOR, params=params or {"rpm": 1500.0}, human_approved=True), ctx)
     assert d.verdict == DecisionVerdict.ALLOW
@@ -206,7 +206,7 @@ def test_dispatch_still_refuses_anything_the_supervisor_did_not_mint():
 @pytest.mark.parametrize("field", ["housing_c", "current_a", "voltage_v", "vib_rms_g"])
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
 def test_non_finite_measurement_is_a_mandatory_stop_reason(field, bad):
-    ctx = SupervisorContext(mode=Mode.SIMULATION, hardware_control_enabled=True, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
+    ctx = SupervisorContext(mode=Mode.SIMULATION, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
                             sensors_valid=True, motor_running=True, **{field: bad})
     assert "measurement_not_finite" in mandatory_stop_reasons(ctx, SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0))
     sup = SafetySupervisor(SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0))
@@ -217,7 +217,7 @@ def test_non_finite_measurement_is_a_mandatory_stop_reason(field, bad):
 
 def test_nan_speed_parameters_are_rejected():
     sup = SafetySupervisor(SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0))
-    ctx = SupervisorContext(mode=Mode.SIMULATION, hardware_control_enabled=True, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
+    ctx = SupervisorContext(mode=Mode.SIMULATION, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
                             sensors_valid=True, motor_running=True, current_setpoint_rpm=1800.0)
     for act in (ActionType.SET_SPEED, ActionType.REDUCE_SPEED):
         d = sup.check(ProposedAction(action=act, source=ProposalSource.HUMAN, role=Role.OPERATOR, params={"rpm": float("nan")}, human_approved=True), ctx)

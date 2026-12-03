@@ -30,14 +30,12 @@ class SupervisorLimits:
     max_rpm: float = 0.0                 # 0 = not commissioned -> speed commands refused
     min_speed_fraction: float = 0.3      # REDUCE_SPEED may not go below this fraction of current setpoint
     max_duty_pct: float = 70.0
-    hardware_validated_tests: tuple = ("T1", "T3", "T4")
     auto_approve_in_simulation: bool = True
 
 
 @dataclass
 class SupervisorContext:
     mode: Mode
-    hardware_control_enabled: bool
     connection: Connection
     device_state: DeviceSafetyState
     telemetry_age_s: float
@@ -122,10 +120,6 @@ class SafetySupervisor:
             return Decision(DecisionVerdict.REJECT, ["llm_source_forbidden"], bool(mandatory))
 
         # 3. Mandatory stop beats everything else: refuse non-stop actions and say why.
-        #    The one exception: RESET_ESTOP may clear the *latched device e-stop itself*, but never while a
-        #    physical condition (temperature, current, voltage, vibration) is still at its stop limit.
-        if p.action == ActionType.RESET_ESTOP:
-            mandatory = [m for m in mandatory if m != "device_emergency_stop"]
         if mandatory:
             return Decision(DecisionVerdict.REJECT, ["mandatory_stop_active"] + mandatory, True)
 
@@ -139,24 +133,18 @@ class SafetySupervisor:
         # 5. Authorisation for anything that moves the motor.
         if p.role == Role.VIEWER and p.source == ProposalSource.HUMAN:
             reasons.append("viewer_not_authorised")
-        if p.action == ActionType.RESET_ESTOP and p.role != Role.ADMIN:
-            reasons.append("reset_requires_admin")
 
         # 6. Link and sensor preconditions.
         if ctx.connection != Connection.CONNECTED:
             reasons.append("device_not_connected")
         if ctx.telemetry_age_s > lim.max_telemetry_age_s:
             reasons.append("telemetry_stale")
-        if not ctx.sensors_valid and p.action != ActionType.RESET_ESTOP:
+        if not ctx.sensors_valid:
             reasons.append("sensors_not_valid")
         if ctx.device_state == DeviceSafetyState.UNKNOWN:
             reasons.append("device_state_unknown")
 
-        # 7. Hardware control must be explicitly enabled.
-        if ctx.mode == Mode.HARDWARE and not ctx.hardware_control_enabled:
-            reasons.append("hardware_control_not_enabled")
-
-        # 8. Per-action envelope.
+        # 7. Per-action envelope.
         if p.action in (ActionType.START, ActionType.SET_SPEED, ActionType.REDUCE_SPEED) and ctx.test_active:
             reasons.append("test_active")
         if p.action == ActionType.START:
@@ -180,8 +168,6 @@ class SafetySupervisor:
             name = {1: "T1", 3: "T3", 4: "T4"}.get(int(test))
             if name is None:
                 reasons.append("unknown_test")
-            elif ctx.mode == Mode.HARDWARE and name not in lim.hardware_validated_tests:
-                reasons.append("test_not_hardware_validated")
             if lim.vib_rms_stop_g <= 0:
                 reasons.append("vibration_limit_not_commissioned")
             if not ctx.motor_running:
@@ -200,10 +186,9 @@ class SafetySupervisor:
         if reasons:
             return Decision(DecisionVerdict.REJECT, reasons, False)
 
-        # 9. Human approval: always in hardware; in simulation unless configured to auto-approve.
+        # 8. Human approval, unless the simulation is configured to auto-approve.
         #    A human-sourced proposal still needs the explicit confirmation flag from the UI confirm step.
-        needs_human = p.action != ActionType.ABORT_TEST and (
-            ctx.mode == Mode.HARDWARE or not lim.auto_approve_in_simulation)
+        needs_human = p.action != ActionType.ABORT_TEST and not lim.auto_approve_in_simulation
         if needs_human and not p.human_approved:
             return Decision(DecisionVerdict.DEFER, ["awaiting_human_approval"], False)
 

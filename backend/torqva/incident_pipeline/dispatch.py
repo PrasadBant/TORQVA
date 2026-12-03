@@ -17,7 +17,6 @@ _FW_TYPE = {
     ActionType.RUN_TEST: "RUN_TEST",
     ActionType.ABORT_TEST: "ABORT_TEST",
     ActionType.HEARTBEAT: "HEARTBEAT",
-    ActionType.RESET_ESTOP: "RESET_ESTOP",
 }
 
 

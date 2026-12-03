@@ -17,7 +17,6 @@ class Provenance(str, Enum):
 
 class Mode(str, Enum):
     SIMULATION = "SIMULATION"
-    HARDWARE = "HARDWARE"
 
 
 class Role(str, Enum):
@@ -48,7 +47,6 @@ class ActionType(str, Enum):
     SET_SPEED = "SET_SPEED"
     ABORT_TEST = "ABORT_TEST"
     HEARTBEAT = "HEARTBEAT"
-    RESET_ESTOP = "RESET_ESTOP"
 
 
 class ProposalSource(str, Enum):

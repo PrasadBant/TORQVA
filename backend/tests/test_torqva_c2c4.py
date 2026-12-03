@@ -5,6 +5,7 @@ insufficiently-validated handling, data-leakage prevention, diagnostic discrimin
 test aborts (mandatory stop, communication loss, timeout), authorization, prediction-versus-observation record integrity and C1-C6 regression.
 """
 import copy
+import dataclasses
 import hashlib
 import sys
 from pathlib import Path
@@ -418,8 +419,8 @@ def test_lost_acks_make_a_test_time_out_and_record_an_abort_not_a_result(stack, 
     assert not any(c["counts_as_executed"] for c in o.records("command") if c["action"] == "RUN_TEST")
 
 
-def test_tests_need_the_supervisor_and_human_approval_in_hardware_mode(stack, control):
-    o = build(stack, control, mode=Mode.HARDWARE, control_enabled=True, warm=5)
+def test_tests_need_the_supervisor_and_human_approval_when_auto_approval_is_off(stack, control):
+    o = build(stack, control, lim=dataclasses.replace(LIM, auto_approve_in_simulation=False), warm=5)
     ctx = o._ctx()
     t1 = {"test": 1, "fraction": 0.7, "hold_ms": 40000}
     d = o.sup.check(ProposedAction(action=ActionType.RUN_TEST, params=dict(t1), source=ProposalSource.GATE, role=Role.OPERATOR), ctx)

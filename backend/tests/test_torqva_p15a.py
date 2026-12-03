@@ -15,7 +15,7 @@ MAIN = (ROOT / "firmware" / "src" / "main.cpp").read_text()
 
 def approved():
     sup = SafetySupervisor(SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0))
-    ctx = SupervisorContext(mode=Mode.SIMULATION, hardware_control_enabled=True, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
+    ctx = SupervisorContext(mode=Mode.SIMULATION, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
                             sensors_valid=True, motor_running=True, current_setpoint_rpm=1800.0)
     d = sup.check(ProposedAction(action=ActionType.SET_SPEED, source=ProposalSource.HUMAN, role=Role.OPERATOR, params={"rpm": 1500.0}, human_approved=True), ctx)
     assert d.verdict == DecisionVerdict.ALLOW
@@ -69,15 +69,11 @@ def test_simulation_dispatch_needs_no_device_identity():
 
 
 # ------------------------------------------------------------------------------------------------ simulation never becomes physical control
-def test_no_backend_code_path_constructs_the_hardware_mode():
-    for f in (ROOT / "backend" / "torqva").rglob("*.py"):
-        text = f.read_text()
-        if f.name in ("schemas.py",) or "test" in f.name:
-            continue
-        if f.name == "serial_bridge.py":                                  # Direct control is enabled; simulation mode stays separated.
-            assert "Mode.HARDWARE" not in f.read_text()
-            continue
-        assert "Mode.HARDWARE" not in text.replace("ctx.mode == Mode.HARDWARE", "").replace("mode == Mode.HARDWARE", ""), f.name
+def test_the_simulation_pipeline_has_no_hardware_mode():
+    # The supervisor's hardware mode (control gate, validated-test list, always-human approval) was unreachable from every backend path and was removed:
+    # physical commands go through control/manual.py and the firmware, never through the supervisor.
+    assert [m.value for m in Mode] == ["SIMULATION"]
+    assert "HARDWARE" not in (ROOT / "backend" / "torqva" / "incident_pipeline" / "supervisor.py").read_text()
     assert "Mode.SIMULATION" in (ROOT / "backend" / "torqva" / "service.py").read_text()
 
 
