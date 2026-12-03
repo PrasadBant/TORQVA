@@ -58,6 +58,8 @@ See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md) and [WIFI_LINK_RELIABIL
 > - The temperature stop is 150 °C.
 > - Duty can reach 100 %, with a 1000 %/s ramp.
 >
+> **Discrepancy, not resolved (NOT VERIFIED):** the list above is the 27 Nov description. At this commit `firmware/src/main.cpp` (`#if !TORQVA_OTA_LED_BENCH`, so every profile except the OTA LED bench ones) sets `heartbeat_timeout_ms = 2000`, `rpm_loss_ms = HALL_FAULT_MS`, `current_stop_a = 4`, `current_inst_a = 6`, `temp_stop_c = 60` and a 70 % duty cap. Which values the image on RIG-1 runs was not measured. See the [compatibility register](COMPATIBILITY_REGISTER.md); the owner has to confirm and correct this section.
+>
 > Resolve this item in [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md) before any powered test.
 
 ## 1. What TORQVA Is
@@ -1062,7 +1064,7 @@ Earlier commits (before 25 Nov):
 
 | Item | Status |
 |---|---|
-| Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. **Direct mode disables the link-loss stop (`heartbeat_timeout_ms = 0`) and the RPM-loss trip, and raises the current, temperature and duty limits.** See [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md). |
+| Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. **Direct mode disables the link-loss stop (`heartbeat_timeout_ms = 0`) and the RPM-loss trip, and raises the current, temperature and duty limits.** (27 Nov description; `firmware/src/main.cpp` at this commit sets different values: see the discrepancy note at the top of this document. NOT VERIFIED for the image on RIG-1.) See [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md). |
 | OTA signing keys | `firmware/src/ota_pubkey.h` and `TORQVA_OTA_PUBLIC_KEY` don't match the key RIG-1 trusts. The 3.2.x releases were built from an isolated copy. |
 | Wi-Fi hardware coverage | Not run: power-rail cold boots, and a physical hotspot power-off on 3.2.6. One scan in six failed for an uncaptured reason. The IDF 4.4.7 driver fault is avoided, not fixed. |
 | Digital Twin performance | Axis-section orbit runs at 53–57 fps against 72–75 fps in V2 (Intel UHD). Startup is still about 375 ms slower than the original twin. |

@@ -34,7 +34,7 @@ Do not delete something because of its name, its age, a lack of text-search hits
 | Copilot regular expressions that mention "interlock" or "e-stop" | They refuse requests to bypass protections. |
 | Readers for old recording schemas and old column names | Recordings are evidence; old files must stay readable. |
 | `docs/history/`, `docs/reports/`, `docs/eval/`, `docs/reports/physical_validation/baseline_snapshot_*` | Historical research evidence, Copilot retrieval ground truth and recovery baselines. |
-| The firmware's equipment protections and the reliable STOP | They protect the equipment and the person at the bench. |
+| Genuine equipment protections (current, voltage, temperature, overspeed, RPM-loss, heartbeat, authenticated commands, reliable STOP) | They protect the motor and the person at the bench. |
 
 Before removing anything, find its callers with more than a text search: imports, dynamic and string references, routes called by the frontend, wire
 names, fixtures and documentation. Print the definition. If the evidence is not conclusive, classify it **UNCERTAIN** and ask the owner.

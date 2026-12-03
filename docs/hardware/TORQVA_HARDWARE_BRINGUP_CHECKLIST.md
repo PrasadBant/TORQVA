@@ -55,4 +55,4 @@ Status: **nothing below has been verified.** Software checks (pin-map tests, pro
 ## 6. After an authorised upload (still no motor commands)
 - [ ] Device page: `PHYSICAL DEVICE CONNECTED` only after a valid handshake; firmware 3.0.1-dev, protocol 1.
 - [ ] Sensor table shows real readings; unplug a sensor and see it become invalid/unavailable, never zero.
-- [ ] Motor Control page: with the supply disconnected, note the device's reply to a test START. No rotation is expected.
+- [ ] Motor Control page: with the motor supply disconnected, record how the device answers START and STOP (accepted or rejected, and the reported reason). No rotation is expected.
