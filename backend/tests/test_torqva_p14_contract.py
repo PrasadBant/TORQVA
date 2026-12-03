@@ -199,12 +199,12 @@ def test_strict_firmware_refuses_motor_commands_until_the_transport_is_declared_
 
 
 def test_strict_firmware_start_requires_an_active_watchdog_and_then_runs_with_every_interlock_verified():
-    d = strict_ready("--approved", "--estop-wired", "--secured", "--session", "--no-wdt")
+    d = strict_ready("--secured", "--session", "--no-wdt")
     try:
         assert acks(d.cmd("START", 30))[0]["reason"] == "WATCHDOG_NOT_ACTIVE"
     finally:
         d.close()
-    d = strict_ready("--approved", "--estop-wired", "--secured", "--session")
+    d = strict_ready("--secured", "--session")
     try:
         a = acks(d.cmd("START", 30))
         assert a[0]["status"] == "ACCEPTED"
@@ -217,7 +217,7 @@ def test_strict_firmware_start_requires_an_active_watchdog_and_then_runs_with_ev
 
 
 def test_strict_firmware_never_blocks_stop_and_never_restarts_after_a_fault():
-    d = strict_ready("--approved", "--estop-wired", "--secured", "--session")
+    d = strict_ready("--secured", "--session")
     try:
         d.cmd("START", 30)
         for _ in range(2):
@@ -238,12 +238,12 @@ def test_strict_firmware_never_blocks_stop_and_never_restarts_after_a_fault():
 
 
 def test_strict_firmware_refuses_motion_without_a_live_authenticated_session_even_when_everything_else_is_declared():
-    d = strict_ready("--approved", "--estop-wired", "--secured")                        # transport declared, but no session was established
+    d = strict_ready("--secured")                        # transport declared, but no session was established
     try:
         assert acks(d.cmd("START", 30))[0]["reason"] == "NO_SECURE_SESSION"
     finally:
         d.close()
-    d = strict_ready("--approved", "--estop-wired", "--session")                        # a session without a declared secured transport is not enough either
+    d = strict_ready("--session")                        # a session without a declared secured transport is not enough either
     try:
         assert acks(d.cmd("START", 30))[0]["reason"] == "TRANSPORT_NOT_SECURED"
     finally:
@@ -260,7 +260,7 @@ def test_every_firmware_acknowledgement_carries_the_device_identity():
 
 
 def test_session_bound_commands_on_the_real_core_old_and_missing_session_ids_are_rejected_and_acks_echo_the_session():
-    d = Fw(True, "--strict", "--approved", "--estop-wired", "--secured", "--sid", "sess-A")
+    d = Fw(True, "--strict", "--secured", "--sid", "sess-A")
     try:
         d.cmd("HEARTBEAT", sid="sess-A")
         for _ in range(2):

@@ -3,7 +3,7 @@
 //
 // stdin  : one JSON line per input.
 //   protocol command lines (see protocol.h)      -> fed to Device::on_line
-//   {"tick":<ms>,"button":0|1,"estop":0|1,"hall_dead":0|1}  -> advance simulated time (10 ms steps)
+//   {"tick":<ms>,"button":0|1,"hall_dead":0|1}  -> advance simulated time (10 ms steps)
 // stdout : every line the device emitted, then a line containing only "#".
 #include <stdio.h>
 #include <string.h>
@@ -25,12 +25,10 @@ static uint32_t fitl_rand() { return ((uint32_t)rand() << 16) ^ (uint32_t)rand()
 
 int main(int argc, char** argv) {
     const char* authkey = nullptr;
-    bool control = true, strict = false, approved = false, estop_wired = false, secured = false, session = false, wdt = true, accel = false; const char* sid = nullptr;
+    bool control = true, strict = false, secured = false, session = false, wdt = true, accel = false; const char* sid = nullptr;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--no-control") == 0) control = false;
         else if (strcmp(argv[i], "--strict") == 0) strict = true;
-        else if (strcmp(argv[i], "--approved") == 0) approved = true;
-        else if (strcmp(argv[i], "--estop-wired") == 0) estop_wired = true;
         else if (strcmp(argv[i], "--secured") == 0) secured = true;
         else if (strcmp(argv[i], "--session") == 0) session = true;
         else if (strcmp(argv[i], "--accel") == 0) accel = true;       // emit accel frames (the plant has no accelerometer: they report ok=0)
@@ -46,7 +44,6 @@ int main(int argc, char** argv) {
     c.fw_version = "fitl"; c.wiring_id = "SIM"; c.mode = "SIM";
     strcpy(c.key, "sim-key");
     c.control_enabled = control; c.kp = 0.01f; c.ki = 0.03f;
-    (void)approved; (void)estop_wired;   // accepted for command-line compatibility; the commissioning / E-stop declarations no longer exist
     // --strict exercises the real start gate (session, essential feedback, supply).
     c.relaxed_interlocks = !strict; c.transport_secured = secured; c.device_id = "FITL-1"; c.accel_supported = accel;
     if (authkey && strlen(authkey) == 64) {
