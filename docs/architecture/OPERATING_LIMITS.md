@@ -63,7 +63,7 @@ that value: the only assignment in a motor build is 2000 ms, and no runtime laye
 
 | Item | Why it is open |
 |---|---|
-| Which image RIG-1 runs, and whether its limits equal sections 1-3 | Not read back. `TORQVA_SRC_HASH` hashes `platformio.ini`, `src` and `lib/torqva_core`, so the image on a rig differs from this source whenever any of them changed since it was built (the comment corrections in this commit changed it too) |
+| Which image RIG-1 runs, and whether its limits equal sections 1-3 | Not read back. `TORQVA_SRC_HASH` hashes `platformio.ini`, `src` and `lib/torqva_core`, so the image on a rig differs from this source whenever any of them changed since it was built (the comment and label corrections made while this page was written changed it too: a firmware comment edit is enough) |
 | What the board's NVS holds | Layer 3 is restored from it at boot; its contents were not read |
 | `HEARTBEAT_LOST` observed on the real board | The hardware-readiness plan lists it as a step still to run; no recording of it is in the repository |
 | Whether the board still starts a RFID drive without a host | Source and native tests only |

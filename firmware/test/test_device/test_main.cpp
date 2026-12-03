@@ -743,7 +743,7 @@ void test_direct_mode_overspeed_stays_latched_until_condition_clear_and_explicit
     r.out.clear(); r.send("RESET_ESTOP");
     TEST_ASSERT_TRUE(r.has("FAULT_ACTIVE"));                                     // cannot acknowledge while the measured overspeed is still present
     r.run(300);                                                                  // readings are normal again
-    TEST_ASSERT_EQUAL(SafetyState::EMERGENCY_STOP, r.dev.safety().state());       // recovery alone never auto-clears the latch
+    TEST_ASSERT_EQUAL(SafetyState::EMERGENCY_STOP, r.dev.safety().state());       // readings alone do not clear the latch inside the 1 s hold-off (it clears itself only after every cause has been gone for 1 s)
     TEST_ASSERT_EQUAL_STRING("PROTECTIVE_TRIP_LATCHED", start_reason(r).c_str());
     r.send("RESET_ESTOP"); r.run(20);
     TEST_ASSERT_EQUAL(SafetyState::OK, r.dev.safety().state());
@@ -1750,7 +1750,7 @@ void test_direct_mode_voltage_faults_need_in_range_feedback_and_an_explicit_clea
         r.out.clear(); r.send("RESET_ESTOP");
         TEST_ASSERT_TRUE(r.has("FAULT_ACTIVE"));                                     // out-of-window bus voltage is still physically unresolved
         r.plant.faults.supply_sag_v = 0.0f; r.run(100);
-        TEST_ASSERT_EQUAL(SafetyState::EMERGENCY_STOP, r.dev.safety().state());       // valid feedback alone never auto-clears
+        TEST_ASSERT_EQUAL(SafetyState::EMERGENCY_STOP, r.dev.safety().state());       // valid feedback alone does not clear the latch inside the 1 s hold-off
         r.send("RESET_ESTOP"); r.run(20);
         TEST_ASSERT_EQUAL(SafetyState::OK, r.dev.safety().state());
         TEST_ASSERT_EQUAL(DriveMode::IDLE, r.dev.drive().mode());                    // explicit clear never auto-restarts

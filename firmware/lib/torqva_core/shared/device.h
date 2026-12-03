@@ -29,7 +29,9 @@ struct DeviceConfig {
     char key[32];                // shared secret expected in command field "k"
     bool control_enabled;        // false: motor commands rejected
     float kp, ki;
-    // Start gate (see interlock.h). relaxed_interlocks is for host simulation only (SimPlant / fitl / tests): no authenticated session is required there.
+    // Start gate (see interlock.h). relaxed_interlocks relaxes the session requirement for host simulation (SimPlant / fitl / tests). The motor builds in main.cpp set it too,
+    // together with direct_mode, which re-imposes the authenticated-session gate on every non-STOP command; handle_ota consults only relaxed_interlocks (open finding, see
+    // docs/architecture/OPERATING_LIMITS.md).
     const char* device_id;       // optional identity echoed in every acknowledgement ("dev"); the backend can require it. NOT a secret and NOT authentication by itself
     bool accel_supported;        // an ADXL345 is read by this build: "accel" frames are emitted (ok=0 when the reading is invalid). False in host simulation: no frames, nothing invented
     bool vib_supported;          // the ADXL345 FIFO acquisition runs in this build: "vib" frames are emitted (ok=0 when no valid window). False when zero-initialised
@@ -158,7 +160,7 @@ public:
     void submit_rfid_tap(const RfidEvent& ev, float target_rpm = RFID_DEFAULT_TARGET_RPM);
     void report_rfid_health(uint8_t rfid_health, uint32_t now_ms);
     bool extended_mode() const { return extended_mode_; }
-    // Latch a fault detected before the control loop starts (reset reason). Cleared only by the normal intentional reset (authorised RESET_ESTOP + local button).
+    // Latch a fault detected before the control loop starts (reset reason). Cleared like any latched trip: by the 1 s auto-clear once every cause is gone (not OUTPUT_INIT_FAULT), or by an authorised RESET_ESTOP (plus the local button outside direct mode).
     void latch_boot_fault(TripReason r) { safety_.latch_external(r); }
     // Whether a motor-energising command would currently be permitted, and if not why (static string). Same logic the command path uses.
     const char* start_blocked_reason(uint32_t now_ms) const;

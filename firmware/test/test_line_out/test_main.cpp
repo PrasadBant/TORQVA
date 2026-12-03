@@ -1,4 +1,4 @@
-// Firmware 1.1.2 regression: USB serial output must never wait on the USB host (docs/TORQVA_OTA_LED_BENCH_TEST.md section 11).
+// Firmware 1.1.2 regression: USB serial output must never wait on the USB host (docs/testing/TORQVA_OTA_LED_BENCH_TEST.md section 11).
 // Host tests of lib/torqva_core/communication/line_out.h against a fake port that models the ESP32-S3 USB-Serial/JTAG TX buffer, plus a static guard that no
 // firmware source writes to Serial except src/communication/usb_out.cpp.
 #include <unity.h>

@@ -522,7 +522,7 @@ static void oled_draw(const Device::DisplayInfo& d) {
     char l[40];
     g_oled.clearBuffer();
     g_oled.setFont(u8g2_font_5x8_tf);
-    snprintf(l, sizeof(l), "TORQVA %s %s", d.state == SafetyState::EMERGENCY_STOP ? "E-STOP" : (d.state == SafetyState::WARN ? "WARN" : "OK"), d.drive);
+    snprintf(l, sizeof(l), "TORQVA %s %s", d.state == SafetyState::EMERGENCY_STOP ? "TRIP" : (d.state == SafetyState::WARN ? "WARN" : "OK"), d.drive);
     g_oled.drawStr(0, 8, l);
     if (d.rpm_valid) snprintf(l, sizeof(l), "RPM:%.0f PWM:%.0f%%", d.rpm, d.duty_pct);
     else snprintf(l, sizeof(l), "RPM:n/a PWM:%.0f%%", d.duty_pct);
@@ -922,7 +922,8 @@ void setup() {
     // Genuine independent protections for RS-775 + INA219 + DS18B20 without artificial workflow blockers:
     //  - Two-tier operating range: 0-2400 RPM regular, 2400-3000 RPM extended (Hall still measures up to 30k RPM for overspeed detection)
     //  - 0-70% smooth ramped duty (EFFECTIVE_PWM_LIMIT_PCT, enforced from boot; 80-100% remains a post-qualification candidate)
-    //  - 9.0 - 25.5 V supply envelope: 0.5 V below the INA219's 26 V absolute maximum (its own gain/offset error is about 0.5 %). This is a SOFTWARE trip only; it does
+    //  - 25.5 V upper supply trip: 0.5 V below the INA219's 26 V absolute maximum (its own gain/offset error is about 0.5 %). The compiled lower bound is 0.0 V: the operator-approved
+    //    minimum (always above 0 V) arrives with the runtime configuration or its stored copy. This is a SOFTWARE trip only; it does
     //    not protect the INA219 from transients faster than the control loop, which needs the independent hardware protection described in docs/reports/INA219_SUPPLY_PROTECTION.md
     lim.regular_max_rpm = REGULAR_RPM_MAX;
     lim.extended_max_rpm = EXTENDED_RPM_MAX;

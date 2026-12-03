@@ -640,7 +640,7 @@ HalOut Device::step(const HalIn& in) {
     last_dt_s_ = dt;
     if (auth_.enabled() && auth_.expired(in.now_ms)) { auth_.end(); set_secure_session(false); }      // expiry stops motion in direct mode too; a new authenticated handshake is needed
 
-    // Local-button reset of a latched trip (needs a prior authorized RESET_ESTOP command).
+    // Reset of a latched trip requested by an authorized RESET_ESTOP command: in direct mode the command alone clears it once every cause is gone; elsewhere the local button must also be pressed.
     if (reset_pending_) {
         if ((int32_t)(in.now_ms - reset_deadline_ms_) > 0) {
             reset_pending_ = false;
@@ -685,8 +685,9 @@ HalOut Device::step(const HalIn& in) {
     si.drive_active = drive_.mode() != DriveMode::IDLE;
     SafetyOutput so = safety_.update(si);
     if (so.state == SafetyState::EMERGENCY_STOP) { rfid_drive_ = false; drive_.stop(); }
-    // Direct control never auto-clears a protective trip. The condition must first be demonstrably clear, then an authenticated RESET_ESTOP explicitly clears it;
-    // reset leaves the drive IDLE, so there is no automatic restart.
+    // A protective trip stops the drive at once and is held until every latched cause is demonstrably gone (protective_fault_clear). It then clears by itself after 1 s (the
+    // auto-clear block above; an OUTPUT_INIT_FAULT never does), or earlier through an authenticated RESET_ESTOP once the causes are gone. Neither restarts the drive: it stays
+    // IDLE until a new START.
 
     // Diagnostic test executor: setpoint override, runs on-device.
     const bool link_ok = (hb_seen_ && (int32_t)(in.now_ms - last_hb_ms_) < (int32_t)lim_.heartbeat_timeout_ms);
