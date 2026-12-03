@@ -20,7 +20,7 @@ TORQVA/
     torqva/safety/              Readiness reporting and operating configuration
     torqva/access/              Tokens, roles and device keys
     torqva/models/, shared/     Common models and persistence
-    torqva/incident_pipeline/              Proposal/workflow and older transport contracts
+    torqva/incident_pipeline/   Simulation incident pipeline: decision gate, Safety Supervisor, dispatcher, unified workflow
     torqva/analysis/             Diagnostics and recommendation engines
     torqva/research/, simulation/ Evaluation studies and simulator
     data/, tests/               Runtime state and pytest suites
@@ -29,10 +29,12 @@ TORQVA/
     lib/torqva_core/            Shared control, protocol, safety and driver logic
     test/, tools/               Native suites and firmware-in-the-loop CLI
   config/                       Seed data and configuration ownership
-  scripts/                      Provisioning, builds, development and test tools
+  scripts/                      Provisioning, builds, development and test tools; check_repo_integrity.py and its allowlist
+  .github/workflows/            CI: repository integrity, frontend tests and build, firmware host tests
   docker/                       Container toolchain for firmware compilation
   tests/                        System and hardware acceptance runbooks
   docs/                         Architecture, hardware, testing, reports and history
+  AGENTS.md, CLAUDE.md          Instructions for coding agents (hard rules, commands, code-graph rules)
 ```
 
 The firmware core remains a PlatformIO library shared by physical profiles, native tests and firmware-in-the-loop. Keeping the reusable firmware logic in that library gives each build the same control and safety implementation. The ESP32 board entry point controls peripheral initialization and actual pin I/O.

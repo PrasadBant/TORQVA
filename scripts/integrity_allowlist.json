@@ -1,0 +1,45 @@
+{
+  "_about": "Exceptions to scripts/check_repo_integrity.py. Every entry needs a non-empty `reason`. An entry that matches nothing is reported as stale and fails the run, so this list cannot rot. Add an entry only after confirming the finding is intentional; the preferred fix is always to change the code or the document.",
+
+  "python_entrypoints": [
+    {"module": "torqva.edge_ai.golden", "reason": "documented `python -m torqva.edge_ai.golden` CLI: regenerates firmware/test/test_edge_ai/golden.h (firmware/lib/torqva_core/edge_ai/README.md)"},
+    {"module": "torqva.edge_ai.verify", "reason": "documented `python -m torqva.edge_ai.verify [--build]` CLI: numerical parity and profile memory check against the edge_host build"}
+  ],
+
+  "js_cycles": [
+    {"files": "frontend/src/pages/diagnostics/AnomalyDetectionPage.jsx,frontend/src/pages/simulation/diagnose.jsx",
+     "reason": "the one import cycle present at the cleanup baseline (2026-12-03). Each file references the other only inside component bodies, so the bindings are resolved at render time. Breaking it means moving SimDiagnosticsPage, a refactor outside the cleanup scope; a second cycle would still fail the check."}
+  ],
+
+  "retired_identifier_exceptions": [
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "identifier": "torqva/legacy",
+     "reason": "phase log declared historical at the top of the file; it names files as they were when each phase was written"},
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "identifier": "ESTOP_INPUT_NOT_VERIFIED", "reason": "historical phase log (see above)"},
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "identifier": "LIMITS_NOT_APPROVED", "reason": "historical phase log (see above)"},
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "identifier": "TORQVA_ESTOP_INPUT_WIRED", "reason": "historical phase log (see above)"},
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "identifier": "TORQVA_LIMITS_APPROVED", "reason": "historical phase log (see above)"},
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "identifier": "DeviceGateway", "reason": "historical phase log (see above)"},
+    {"file": "docs/architecture/PROJECT_OVERVIEW.md", "identifier": "TORQVA_ESTOP_INPUT_WIRED",
+     "reason": "the Emergency stop section states that this build flag was removed"},
+    {"file": "docs/architecture/PROJECT_OVERVIEW.md", "identifier": "TORQVA_FORCE_UNLOCK", "reason": "the note tells readers the retired variable no longer does anything"},
+    {"file": "README.md", "identifier": "TORQVA_FORCE_UNLOCK", "reason": "documents that `npm run dev` strips the retired variable from the environment"},
+    {"file": "scripts/development/dev.mjs", "identifier": "TORQVA_FORCE_UNLOCK",
+     "reason": "destructured out of the child environment on purpose, so a stale shell variable cannot reach the backend; it is never set"},
+    {"file": "firmware/test/test_line_out/test_main.cpp", "identifier": "ESTOP_INPUT_NOT_VERIFIED",
+     "reason": "realistic ~300-byte status frame fixture for the line-output buffer test; the `blk` value mirrors a frame emitted by deployed firmware and the test is about frame length only"}
+  ],
+
+  "doc_link_exceptions": [
+    {"file": "docs/hardware/TORQVA_HARDWARE_READINESS.md", "target": "*",
+     "reason": "historical phase log declared as such in its banner; it cites files that existed in the phase being described"}
+  ],
+
+  "python_orphans": [],
+  "python_cycles": [],
+  "frontend_orphans": [],
+  "dead_branch_exceptions": [],
+  "boundary_exceptions": [],
+  "dependency_tooling": [],
+  "secret_exceptions": [],
+  "route_duplicates": []
+}

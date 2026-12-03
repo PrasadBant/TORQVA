@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # graphify
 
 A code knowledge graph of this repo lives in `graphify-out/` (`GRAPH_REPORT.md` and `graph.json`). It covers **code files only** (AST extraction, no LLM). Docs and images are not in it.

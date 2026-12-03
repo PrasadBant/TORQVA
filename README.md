@@ -28,7 +28,7 @@ python -m pip install platformio
 cd frontend
 npm ci
 npm run dev          # starts the backend (127.0.0.1:8000, development token) and the website (http://localhost:5173)
-npm run dev:sim      # the same, software only: no port is scanned or opened and no interlock is relaxed
+npm run dev:sim      # the same, software only: no port is scanned or opened
 ```
 
 > `npm run dev` enables the backend's outbound Wi-Fi device link as well as USB auto-connect. The board also needs the separately configured device-facing TLS gateway and provisioned network settings; see `docs/hardware/WIFI_SETUP_GUIDE.md`. A board must report its real TORQVA handshake and establish an authenticated session before motor commands can be sent. `TORQVA_FORCE_UNLOCK`, `TORQVA_DIRECT_MODE`, and `TORQVA_REMOVE_BLOCKERS` do not enable a bypass.
