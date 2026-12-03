@@ -143,10 +143,6 @@ def _csv_facts(readings: Path) -> Tuple[Dict[str, Any], List[str]]:
             "hall_vib_ratio": ratio_med, "hall_vib_samples": len(ratios), "inflated_high_rpm_rows": inflated_high_rpm_rows}, header
 
 
-def _times(readings: Path) -> Dict[str, Any]:
-    """Time-base facts about readings.csv: rows on each clock, first and last Unix time."""
-    return _csv_facts(readings)[0]
-
 
 def _channel_info(header: Sequence[str], meta: Dict[str, Any]) -> Dict[str, Any]:
     """Channel presence and CSV schema version inferred from the header and provenance metadata."""

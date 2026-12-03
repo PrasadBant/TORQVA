@@ -15,7 +15,7 @@ from . import schema as S
 from .dataset import ROOT
 from .features import extract
 from .model import compiled_model_hash, model_inputs
-from .registry import Artifact, load
+from .registry import Artifact
 from .scoring import EdgeScorer
 
 EXE = ROOT / "firmware" / ".pio" / "build" / "edge_host" / "program.exe"

@@ -15,9 +15,11 @@ from starlette.websockets import WebSocketDisconnect
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from torqva.api.recording_routes import create_recording_router
 from torqva.api.routes import create_router, install_error_handlers
 from torqva.access.auth import TokenAuth
 from torqva.service import SimulationService
+from torqva.telemetry.recording import recorder
 
 P = "/api/torqva"
 H = lambda t: {"Authorization": f"Bearer {t}"}
@@ -26,7 +28,7 @@ ENTRIES = [{"sha256": hashlib.sha256(t.encode()).hexdigest(), "user": u, "role":
 
 # The intended minimum role of every HTTP route (README / backend/README.md). A new route must be added here deliberately.
 ROLE = {
-    ("GET", "/me"): "viewer", ("GET", "/evaluation/latest"): "viewer", ("GET", "/evaluation/c2c4"): "viewer", ("GET", "/devices"): "viewer",
+    ("GET", "/me"): "viewer", ("GET", "/evaluation/latest"): "viewer", ("GET", "/evaluation/c2c4"): "viewer",
     ("GET", "/status"): "viewer", ("GET", "/telemetry"): "viewer", ("GET", "/incidents"): "viewer", ("GET", "/decisions"): "viewer",
     ("GET", "/predictions"): "viewer", ("GET", "/commands"): "viewer", ("GET", "/prediction-checks"): "viewer", ("GET", "/outcomes"): "viewer",
     ("GET", "/cases"): "viewer", ("GET", "/log"): "viewer",
@@ -38,7 +40,7 @@ ROLE = {
     ("GET", "/workflow/runs/{wid}"): "viewer", ("POST", "/workflow/runs/{wid}/authorize"): "operator", ("POST", "/workflow/runs/{wid}/cancel"): "operator",
     ("GET", "/simulation/workbench/trace"): "viewer", ("GET", "/simulation/workbench/receipts"): "viewer", ("GET", "/simulation/workbench/receipts/{rid}"): "viewer",
     ("POST", "/simulation/start"): "operator", ("POST", "/simulation/step"): "operator", ("POST", "/approvals/approve"): "operator",
-    ("POST", "/approvals/reject"): "operator", ("POST", "/commands/stop"): "viewer", ("POST", "/commands/reset-estop"): "operator",
+    ("POST", "/approvals/reject"): "operator", ("POST", "/commands/stop"): "viewer",
     ("GET", "/lab/regimes"): "viewer", ("GET", "/lab/checklist"): "viewer", ("GET", "/lab/sessions"): "viewer", ("GET", "/lab/sessions/{sid}"): "viewer",
     ("POST", "/lab/sessions"): "operator", ("POST", "/lab/sessions/{sid}/checklist"): "operator", ("POST", "/lab/sessions/{sid}/run"): "operator",
     ("POST", "/lab/sessions/{sid}/reveal"): "operator", ("POST", "/lab/sessions/{sid}/reproduce"): "operator", ("GET", "/lab/experiments"): "viewer",
@@ -82,6 +84,9 @@ ROLE = {
     ("GET", "/recording/summary"): "viewer", ("GET", "/recording/sessions"): "viewer", ("GET", "/recording/sessions/{sid}"): "viewer",
     ("GET", "/recording/sessions/{sid}/summary"): "viewer", ("GET", "/recording/sessions/{sid}/export"): "viewer",
     ("GET", "/recording/sessions/{sid}/report"): "viewer", ("GET", "/recording/sessions/{sid}/rows"): "viewer",
+    ("GET", "/recording/templates"): "viewer", ("GET", "/recording/workspace"): "viewer", ("GET", "/recording/sessions/{sid}/quality"): "viewer",
+    ("POST", "/recording/sessions/{sid}/annotate"): "operator", ("POST", "/recording/sessions/{sid}/recover"): "operator",
+    ("POST", "/recording/compare"): "viewer", ("POST", "/recording/import"): "operator",
     ("GET", "/device/diagnostics"): "viewer", ("POST", "/device/test/run"): "operator",
     ("GET", "/evaluation/physical"): "viewer", ("POST", "/history/reset"): "operator",
     ("GET", "/recovery/physical"): "viewer", ("POST", "/recovery/verify-physical"): "operator",
@@ -126,7 +131,9 @@ LIMITS = {"max_current_a": 2.5, "min_voltage_v": 18.0, "max_voltage_v": 24.0, "m
 
 def make(service):
     app = FastAPI()
-    app.include_router(create_router(service, TokenAuth(ENTRIES)))
+    auth = TokenAuth(ENTRIES)
+    app.include_router(create_recording_router(service, recorder, auth))                        # the same routers, in the same order, as main.py mounts
+    app.include_router(create_router(service, auth))
     install_error_handlers(app)                                                                 # as main.py does
     return app, TestClient(app)
 

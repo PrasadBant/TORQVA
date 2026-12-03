@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from torqva.api.recording_routes import create_recording_router
 from torqva.api.routes import create_router
 from torqva.access.auth import TokenAuth
 from torqva.telemetry.recording import SessionRecorder, READINGS_HEADER, EVENTS_HEADER
@@ -146,6 +147,7 @@ def test_recording_api_endpoints(tmp_path, monkeypatch):
 
     app = FastAPI()
     svc = SimulationService()
+    app.include_router(create_recording_router(svc, recorder, auth))        # as main.py mounts them: the recording routes live in their own router
     app.include_router(create_router(svc, auth))
     client = TestClient(app)
     headers = {"Authorization": "Bearer tok-rec"}

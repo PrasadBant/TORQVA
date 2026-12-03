@@ -10,7 +10,7 @@ import contextlib
 import os
 import threading
 from pathlib import Path
-from typing import Any, Dict, Iterator, Optional, Tuple
+from typing import Any, Dict, Iterator, Optional
 
 from torqva.intelligence.diagnostics import DiagnosticsService
 from torqva.intelligence.incidents import IncidentRegistry

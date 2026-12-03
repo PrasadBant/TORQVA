@@ -75,10 +75,7 @@ def test_no_backend_code_path_constructs_the_hardware_mode():
         if f.name in ("schemas.py",) or "test" in f.name:
             continue
         if f.name == "serial_bridge.py":                                  # Direct control is enabled; simulation mode stays separated.
-            t = f.read_text()
-            assert "Mode.HARDWARE" not in t
-            fn = t[t.index("def _hardware_control_enabled"):t.index("def _hardware_control_enabled") + 200]
-            assert "return True" in fn
+            assert "Mode.HARDWARE" not in f.read_text()
             continue
         assert "Mode.HARDWARE" not in text.replace("ctx.mode == Mode.HARDWARE", "").replace("mode == Mode.HARDWARE", ""), f.name
     assert "Mode.SIMULATION" in (ROOT / "backend" / "torqva" / "service.py").read_text()

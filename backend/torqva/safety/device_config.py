@@ -196,8 +196,3 @@ class OperatingConfigManager:
                         val = min(val, fallback_ceil)
                     cur[cfg_key] = val
             return self.update_limits(cur)
-
-    def status_of(self, item_id: str) -> Dict[str, str]:
-        if self.physical_control_enabled():
-            return {"status": "VERIFIED", "by": "system-config", "evidence": "validated operating limits"}
-        return {"status": "NOT VERIFIED", "by": "", "evidence": self.load_error or "no validated operating configuration"}

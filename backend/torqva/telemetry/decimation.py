@@ -6,7 +6,7 @@ while preserving exact peak extremes (transient spikes) and missing data gaps (n
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, List, Optional
 
 
 def decimate_min_max(

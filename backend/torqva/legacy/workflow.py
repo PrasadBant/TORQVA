@@ -29,9 +29,8 @@ from torqva.analysis import workbench as wb
 from torqva.analysis.diagnostics import TESTS
 from torqva.legacy.gate import decide
 from torqva.analysis.lab import LabError, validate_profile
-from torqva.analysis.pipeline import TEST_PARAMS
 from torqva.analysis.prediction import OPERATIONAL_COST
-from torqva.models.schemas import ActionType, DecisionVerdict, GateVerdict, ProposalSource, ProposedAction, Role
+from torqva.models.schemas import ActionType, GateVerdict, ProposalSource, ProposedAction, Role
 from torqva.legacy.supervisor import mandatory_stop_reasons
 
 STAGES = ("VALIDATING", "RUNNING_DIAGNOSTIC_TEST", "COLLECTING_EVIDENCE", "ANALYSING_EVIDENCE", "GENERATING_DIAGNOSIS",

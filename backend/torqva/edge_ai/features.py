@@ -77,9 +77,3 @@ def extract(words: np.ndarray):
     quality[bad & ~silent] = S.Q_BAD_FEATURES
     return feats, quality
 
-
-def standardize(feats: np.ndarray, mean: np.ndarray, std: np.ndarray, rpm: np.ndarray, rpm_mean: float, rpm_std: float) -> np.ndarray:
-    """Model input: 20 standardised features (+-6 sigma clip) followed by the standardised speed context."""
-    z = np.clip((feats - mean) / std, -S.INPUT_CLIP, S.INPUT_CLIP)
-    r = np.clip((np.asarray(rpm, dtype=np.float64) - rpm_mean) / rpm_std, -S.INPUT_CLIP, S.INPUT_CLIP)
-    return np.concatenate([z, r[:, None]], axis=1)

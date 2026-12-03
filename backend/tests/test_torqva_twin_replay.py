@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from torqva.access.auth import TokenAuth  # noqa: E402
-from torqva.api import routes as routes_mod  # noqa: E402
+from torqva.api.recording_routes import create_recording_router  # noqa: E402
 from torqva.api.routes import create_router, install_error_handlers  # noqa: E402
 from torqva.intelligence import copilot as C  # noqa: E402
 from torqva.service import SimulationService  # noqa: E402
@@ -70,12 +70,13 @@ def test_session_ids_cannot_leave_the_recordings_folder(rec, bad):
     assert rec[0].get_session_rows(bad) is None
 
 
-def test_rows_route_is_read_only_for_a_viewer_and_404s_an_unknown_session(rec, monkeypatch):
+def test_rows_route_is_read_only_for_a_viewer_and_404s_an_unknown_session(rec):
     r, sid = rec
-    monkeypatch.setattr(routes_mod, "recorder", r)
     service = SimulationService()
     app = FastAPI()
-    app.include_router(create_router(service, TokenAuth([{"sha256": hashlib.sha256(VIEW.encode()).hexdigest(), "user": "vw", "role": "viewer"}])))
+    auth = TokenAuth([{"sha256": hashlib.sha256(VIEW.encode()).hexdigest(), "user": "vw", "role": "viewer"}])
+    app.include_router(create_recording_router(service, r, auth))                  # the recorder is injected, as main.py mounts the recording router
+    app.include_router(create_router(service, auth))
     install_error_handlers(app)
     c = TestClient(app)
     H = {"Authorization": f"Bearer {VIEW}"}

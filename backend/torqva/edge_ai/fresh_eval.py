@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 import numpy as np
 
@@ -20,7 +20,6 @@ from . import model as M
 from . import pipeline as PL
 from . import registry as R
 from . import schema as S
-from . import synth
 from .pipeline import RegimeMahalanobis, calibrate, evaluate_method, normalise, persistence_states, window_metrics
 
 METHODS = ("fixed_threshold", "regime_level_crest", "statistical_acoustic", "vibration_statistical", "context_electrical_thermal", "neural_fp32", "neural_int8",
@@ -95,9 +94,6 @@ def self_check(sc: Scorer) -> Dict[str, Any]:
         diffs[k] = abs(r["overall"]["auroc"] - stored[k]["overall"]["auroc"])
     return {"max_abs_auroc_difference": float(max(diffs.values())), "per_method": {k: float(v) for k, v in diffs.items()}}
 
-
-def _subset(tb, mask):
-    return mask
 
 
 def evaluate(version: str = "ea-0.1.0") -> Dict[str, Any]:

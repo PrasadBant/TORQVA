@@ -45,7 +45,7 @@ def make_client(service, entries=ENTRIES):
 
 # ----------------------------------------------------------------------------------------------------- authorization matrix
 OPERATOR_ROUTES = [("POST", "/simulation/start", {"fault": None}), ("POST", "/simulation/step", {"seconds": 1}), ("POST", "/approvals/approve", None), ("POST", "/approvals/reject", None),
-                   ("POST", "/lab/sessions", {}), ("POST", "/lab/experiments", {"fault": "imbalance"}), ("POST", "/attestation/candidates", None), ("POST", "/commands/reset-estop", None)]
+                   ("POST", "/lab/sessions", {}), ("POST", "/lab/experiments", {"fault": "imbalance"}), ("POST", "/attestation/candidates", None)]
 ADMIN_ROUTES = [("GET", "/audit", None)]
 
 

@@ -6,7 +6,6 @@ actions via `audit_fn`. Never mutates existing session files on disk.
 """
 from __future__ import annotations
 
-import json
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status

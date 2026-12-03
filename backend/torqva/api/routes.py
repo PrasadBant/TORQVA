@@ -10,14 +10,11 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
 from torqva.analysis.attestation import AttestationError
 from torqva.access.auth import Principal, TokenAuth
 from torqva.safety.limits_manager import limits_mgr
-from torqva.telemetry.recording import recorder
-from torqva.analysis.report import generate_html_report
 from torqva.models.schemas import ActionType, ProposalSource, ProposedAction, Role
 from torqva.service import SimulationService
 
@@ -281,16 +278,6 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     from torqva.api.diagnostics_routes import add_diagnostics_routes
     add_diagnostics_routes(r, service, need, audit)
 
-    @r.get("/devices")
-    def devices(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
-        """Device transport status."""
-        gw = service.gateway
-        if gw is None:
-            return {"physical_transport": "AVAILABLE" if service.bridge.connected else "UNAVAILABLE", "reason": "", "physical_control_approved": True,
-                    "devices": [], "simulation_device": {"kind": "simulation", "physical": False}}
-        return {"physical_transport": "CONFIGURED", "physical_control_approved": True,
-                "devices": [gw.device_state(d) for d in sorted(gw.registry._d)], "simulation_device": {"kind": "simulation", "physical": False}}
-
     @r.get("/status")
     def get_status(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         return service.state()
@@ -515,14 +502,6 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
             o.cmd = rec
             return {"command_id": rec.id, "status": rec.status.value, "note": "dispatched, not yet acknowledged by the device"}
 
-    @r.post("/commands/reset-estop")
-    def reset_estop(p: Principal = Depends(need(Role.OPERATOR))):
-        audit(p, "reset_estop_requested")
-        if service.orch is not None and getattr(service.orch, "dev", None) is not None:
-            service.orch.dev.estop = False
-            service.orch.dev.estop_reason = ""
-        return {"ok": True, "note": "E-stop removed; motion unlocked"}
-
     # ---------------- lab (simulation) ----------------
     from torqva.analysis import lab as _lab
     from torqva.simulation.sim import REGIMES as _REGIMES
@@ -706,70 +685,7 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     def att_rollback(body: ReasonIn, p: Principal = Depends(need(Role.OPERATOR))):
         return _att(lambda: att.rollback(service.orch, p.user, p.role, body.reason))
 
-    # ---------------- session recording (Feature 4 & 7) ----------------
-    @r.get("/recording/status")
-    def get_recording_status(p: Principal = Depends(need(Role.VIEWER))):
-        return recorder.get_status()
-
-    @r.post("/recording/start")
-    def start_recording(mode: Optional[str] = "MANUAL", p: Principal = Depends(need(Role.OPERATOR))):
-        sid = recorder.start_session(mode, trigger="operator_manual")
-        audit(p, "recording_started", session_id=sid)
-        return {"ok": True, "session_id": sid}
-
-    @r.post("/recording/stop")
-    def stop_recording(p: Principal = Depends(need(Role.OPERATOR))):
-        res = recorder.stop_session()
-        audit(p, "recording_stopped", session_id=(res or {}).get("session_id"))
-        return {"ok": True, "session": res}
-
-    @r.get("/recording/sessions")
-    def list_recording_sessions(p: Principal = Depends(need(Role.VIEWER))):
-        return recorder.list_sessions()
-
-    @r.get("/recording/sessions/{sid}")
-    def get_recording_session(sid: str, p: Principal = Depends(need(Role.VIEWER))):
-        meta = recorder.get_session_meta(sid)
-        if not meta:
-            raise HTTPException(404, f"Session {sid} not found")
-        return meta
-
-    @r.get("/recording/sessions/{sid}/rows")
-    def get_recording_session_rows(sid: str, max_points: int = 600, p: Principal = Depends(need(Role.VIEWER))):
-        """Read-only recorded rows and events of one session (Digital Twin replay). Sends nothing to the device."""
-        data = recorder.get_session_rows(sid, max_points)
-        if data is None:
-            raise HTTPException(404, f"Session {sid} not found")
-        return data
-
-    @r.get("/recording/sessions/{sid}/summary")
-    def get_recording_session_summary(sid: str, p: Principal = Depends(need(Role.VIEWER))):
-        return recorder.get_session_summary(sid)
-
-    @r.get("/recording/summary")
-    def get_active_summary(p: Principal = Depends(need(Role.VIEWER))):
-        return recorder.get_session_summary()
-
-    @r.get("/recording/sessions/{sid}/export")
-    def export_recording_session(sid: str, p: Principal = Depends(need(Role.VIEWER))):
-        data = recorder.export_session_zip(sid)
-        if not data:
-            raise HTTPException(404, f"Session {sid} export failed")
-        return Response(
-            content=data,
-            media_type="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="torqva_session_{sid}.zip"'}
-        )
-
-    @r.get("/recording/sessions/{sid}/report", response_class=HTMLResponse)
-    def get_recording_session_report(sid: str, p: Principal = Depends(need(Role.VIEWER))):
-        try:
-            html = generate_html_report(sid, base_dir=recorder.base_dir)
-            return HTMLResponse(content=html)
-        except FileNotFoundError:
-            raise HTTPException(404, f"Session {sid} not found")
-        except Exception as e:
-            raise HTTPException(500, f"Error generating report: {e}")
+    # Session recording routes live in recording_routes.py (create_recording_router): one implementation per route.
 
     # ---------------- limits panel (Feature 1) ----------------
     @r.get("/limits")

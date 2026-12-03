@@ -61,7 +61,6 @@ class SimulationService:
         _history = JobHistory(Path(os.environ.get("TORQVA_PROVISIONING_HISTORY") or Path(__file__).resolve().parents[1] / "data" / "wifi_provisioning_history.json"))
         self.provisioner = WifiProvisioner(self.bridge, secrets_dir=default_secrets_dir(), gateway_port=int(os.environ.get("TORQVA_GATEWAY_PORT", "8443")), history=_history)
         self.network_switcher = NetworkSwitcher(self.provisioner)
-        self.gateway = None            # Optional[DeviceGateway]: set only when a device transport is configured (none is, today)
         # Shared intelligence foundation (read-only with respect to the device): incident registry, Diagnostic Workflow coordinator and Copilot.
         from torqva.intelligence.copilot import Copilot
         from torqva.intelligence.diagnostics import DiagnosticsService

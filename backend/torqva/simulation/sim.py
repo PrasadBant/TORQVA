@@ -12,20 +12,13 @@ import hashlib
 import math
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
 import numpy as np
 
 from torqva.models.schemas import Hypothesis, Provenance
-from torqva.telemetry.device_state import (
-    NOMINAL_RPM_MAX,
-    OVERSPEED_PROTECT_RPM,
-    OVERSPEED_WARN_RPM,
-    REGULAR_RPM_MAX,
-    classify_operating_severity,
-    operating_envelope_dict,
-)
+from torqva.telemetry.device_state import NOMINAL_RPM_MAX, OVERSPEED_PROTECT_RPM, classify_operating_severity, operating_envelope_dict
 
 FEATURES = ("vib_rms", "v1x", "v2x", "v3x", "vhf", "i_per_krpm", "duty", "thermal_resid", "voltage", "power")
 

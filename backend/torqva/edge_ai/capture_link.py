@@ -63,10 +63,6 @@ class CaptureAssembler:
             self.store.disable_and_save()
             self.state, self.why = "refused", why
 
-    def abandon(self, why: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            return self._finish("abandoned", why)
-
     # -- device frames ----------------------------------------------------------------------------------------------------------------------
     def on_frame(self, f: Dict[str, Any]) -> None:
         with self._lock:

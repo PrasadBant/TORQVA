@@ -36,7 +36,7 @@ from torqva.models.schemas import Role
 from torqva.control.commands import CmdState, CommandRecord, _OPEN
 from torqva.control.manual import submit_manual_command
 from torqva.device.transport import ERROR_HELP, Transport, TransportError
-from torqva.device.wire_protocol import FrameError, UINT32, WIRE_PROTOCOL, escape_sample, parse_frame
+from torqva.device.wire_protocol import FrameError, UINT32, escape_sample, parse_frame
 from torqva.safety.operating_policy import (
     EFFECTIVE_PWM_LIMIT_PCT,
     EXTENDED_PWM_CANDIDATE_MAX_PCT,
@@ -567,8 +567,6 @@ class DeviceBridge:
                 self.store.persist_command("PHYSICAL", str(rec.id), rec.public(), "MEASURED")
 
     # ---- control path
-    def _hardware_control_enabled(self) -> bool:
-        return True
 
     def device_profile(self) -> str:
         """The firmware profile the connected device reports in ota_info ("" = production)."""

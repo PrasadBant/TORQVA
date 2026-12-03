@@ -616,10 +616,6 @@ class Orchestrator:
     def _on_emergency_stop(self) -> None:
         pass
 
-    def human_close(self) -> None:
-        if self.inc and self.inc.state == S.HUMAN_INSPECTION_REQUIRED:
-            self._fire(E.CLOSE); self._close()
-
     def _record_prediction_check(self, cmd, executed: bool) -> None:
         """Predicted vs observed, stored SEPARATELY from the prediction and from the recovery outcome. A comparison exists only for an action
         that was executed (acknowledged by the device): blocked, rejected or aborted commands never produce one. Observed values are

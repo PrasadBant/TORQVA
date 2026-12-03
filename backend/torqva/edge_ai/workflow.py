@@ -18,7 +18,6 @@ import hashlib
 import json
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -34,7 +33,7 @@ from . import synth
 from .capture import CaptureStore
 from .features import extract
 from .lifecycle import ModelLedger, compare_champion_challenger, qualify_session, readiness
-from .registry import Artifact, evaluation as load_evaluation
+from .registry import Artifact
 
 FW = D.ROOT / "firmware"
 

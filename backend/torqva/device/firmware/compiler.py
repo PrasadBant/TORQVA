@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import json
 import os
 import re
 import secrets
@@ -28,17 +27,9 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
-from torqva.device.firmware.firmware import (
-    CHIP_ESP32S3,
-    FirmwareError,
-    FirmwareManager,
-    canonical,
-    firmware_identity,
-    parse_esp_image,
-    parse_version,
-)
+from torqva.device.firmware.firmware import FirmwareError, FirmwareManager, canonical, firmware_identity, parse_version
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FW_SCAFFOLD_DIR = REPO_ROOT / "firmware"

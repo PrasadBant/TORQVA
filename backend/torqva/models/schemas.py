@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
 from pydantic import BaseModel, Field
 
@@ -111,9 +111,3 @@ class Hypothesis(str, Enum):
     SUPPLY_VOLTAGE = "supply_voltage"
     SENSOR_FAULT = "sensor_fault"
 
-
-class AuditEvent(BaseModel):
-    ts: float
-    kind: str
-    actor: str
-    detail: Dict[str, Any] = Field(default_factory=dict)

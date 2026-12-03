@@ -2,6 +2,8 @@
 the parity tests fail when they drift."""
 from __future__ import annotations
 
+from typing import Optional
+
 FEATURE_VERSION = "edge_feat_v1"
 SAMPLE_RATE_HZ = 16000
 WINDOW = 1024                       # samples per analysis window (64 ms); the firmware mic task already acquires exactly this

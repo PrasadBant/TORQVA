@@ -47,9 +47,6 @@ class KeyStore:
             h = self._keys.get(device_id or "")
             return bytes.fromhex(h) if h else None
 
-    def has(self, device_id: Optional[str]) -> bool:
-        return self.get(device_id) is not None
-
     def provision(self, device_id: str, rotate: bool = False) -> bytes:
         """Creates and stores a new random 32-byte key. Refuses factory ids and an existing key unless rotate=True. Returns the key ONCE, for writing into the device."""
         if not _ID.match(device_id or "") or device_id in FACTORY_IDS:

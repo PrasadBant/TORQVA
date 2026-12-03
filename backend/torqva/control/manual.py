@@ -10,7 +10,6 @@ from torqva.access.auth import manual_command_denial
 from torqva.control.commands import CmdState, CommandRecord, validate_motion_parameters
 from torqva.models.schemas import Role
 from torqva.safety.operating_policy import clamp_pwm_request
-from torqva.telemetry.device_state import Conn
 from torqva.telemetry.recording import recorder
 
 log = logging.getLogger("torqva.control")
