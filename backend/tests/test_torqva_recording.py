@@ -26,9 +26,9 @@ def test_session_lifecycle_and_csv_formatting(temp_recorder, tmp_path):
     assert temp_recorder.is_active()
     assert sid.endswith("_physical")
 
-    # Record normal reading
+    # Record normal reading (a physical session takes Unix-stamped device rows only; rows on the simulator clock are rejected)
     temp_recorder.record_reading({
-        "t": 1.0,
+        "t": 1_800_000_001.0,
         "rpm": 1500.5,
         "rpm_valid": True,
         "current": 1.25,
@@ -42,7 +42,7 @@ def test_session_lifecycle_and_csv_formatting(temp_recorder, tmp_path):
 
     # Record reading with invalid / missing values (must be blank, never 0)
     temp_recorder.record_reading({
-        "t": 2.0,
+        "t": 1_800_000_002.0,
         "rpm": None,
         "rpm_valid": False,
         "current": 1.5,
@@ -75,12 +75,12 @@ def test_session_lifecycle_and_csv_formatting(temp_recorder, tmp_path):
     assert lines[0] == ",".join(READINGS_HEADER)
     # Row 1: valid rpm
     row1 = lines[1].split(",")
-    assert row1[0] == "1.000"
+    assert row1[0] == "1800000001.000"
     assert row1[1] == "1500.5"
     assert row1[2] == "1"
     # Row 2: invalid rpm must be empty string, not "0"
     row2 = lines[2].split(",")
-    assert row2[0] == "2.000"
+    assert row2[0] == "1800000002.000"
     assert row2[1] == ""
     assert row2[2] == "0"
 
@@ -106,6 +106,10 @@ def test_auto_start_on_drive_command(temp_recorder):
     assert temp_recorder.is_active()
     sid = temp_recorder.active_session_id
     assert sid.endswith("_physical")
+    temp_recorder.notify_drive_command("PHYSICAL", "SET_PWM", {"duty_pct": 35})
+    temp_recorder.notify_drive_command("PHYSICAL", "STOP", {})
+    temp_recorder.record_reading({"t": 1.0, "rpm": 1200, "setpoint": 1500, "current": 0.1, "voltage": 12.0, "duty": 25})
+    assert "setpoint[rpm]" in READINGS_HEADER
 
     temp_recorder.stop_session()
     assert not temp_recorder.is_active()
@@ -213,3 +217,75 @@ def test_recording_api_endpoints(tmp_path, monkeypatch):
     r = client.post("/api/torqva/limits/reset", headers=headers)
     assert r.status_code == 200
     assert r.json()["limits"]["rpm"]["value"] == 3000.0
+
+
+def test_import_zip_with_edge_sidecar_and_acoustic_detail_recording(tmp_path):
+    import io
+    import zipfile
+    from torqva.telemetry.recording import SessionRecorder
+    from torqva.telemetry.recording_workspace import RecordingWorkspace
+
+    rec = SessionRecorder(base_dir=tmp_path / "sessions")
+    ws = RecordingWorkspace(rec)
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("edge.csv", "t,edge_anomaly_score\n1800000000.0,0.42\n")
+        z.writestr(
+            "readings.csv",
+            "time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,housing_temp[C],housing_temp_valid\n"
+            "1800000000.0,1500,1,1.1,1,24.0,1,33.0,1\n",
+        )
+        z.writestr("events.csv", "time_s,timestamp_iso,event_type,level,details\n0.0,2026-12-01T00:00:00Z,TEST,INFO,ok\n")
+
+    res = ws.import_upload(buf.getvalue(), "bundle.zip", mode="PHYSICAL", operator="tester")
+    assert res["ok"] is True
+    entry = res["session"]
+    assert entry["classification"] == "PHYSICAL_UNVERIFIED"
+    assert entry["has_edge"] is True
+    assert entry["edge_rows"] == 1
+    assert len(entry["checksums"]["edge_sha256"]) == 64
+
+    # Verify SessionRecorder records CSV v2 audio detail columns from DeviceModel.audio dict
+    rec.provenance_provider = lambda _m: {"origin": "physical_device", "device_id": "RIG-1", "handshake": True}
+    sid = rec.start_session("PHYSICAL")
+    rec.record_reading({
+        "t": 1800000001.0,
+        "rpm": {"value": 1500.0, "valid": True},
+        "sound_valid": True,
+        "sound_dbfs": {"value": -41.2, "valid": True},
+        "audio": {"peak": 0.085, "crest_factor": 4.2, "band_low_pct": 40.0, "band_mid_pct": 45.0, "band_high_pct": 15.0, "clipping": False, "quality": 1},
+    })
+    rec.stop_session()
+    rows_out = rec.get_session_rows(sid)
+    cols = rows_out["columns"]
+    row0 = rows_out["rows"][0]
+    assert row0[cols.index("sound_peak")] == pytest.approx(0.085)
+    assert row0[cols.index("sound_band_low[%]")] == pytest.approx(40.0)
+    assert row0[cols.index("sound_quality")] == 1.0
+
+
+def test_drive_started_recording_finalizes_after_sustained_idle_but_manual_does_not(temp_recorder):
+    import time
+    temp_recorder.IDLE_AUTOSTOP_S = 10.0
+    t0 = 1_796_000_000.0
+    temp_recorder.notify_drive_command("PHYSICAL", "START", {"duty_pct": 25})
+    assert temp_recorder.is_active()
+    temp_recorder.record_reading({"t": t0, "rpm": {"value": 900.0}, "duty": {"value": 25.0}})
+    temp_recorder.record_reading({"t": t0 + 1, "rpm": {"value": 0.0}, "duty": {"value": 0.0}})
+    temp_recorder.record_reading({"t": t0 + 5, "rpm": None, "duty": None})                  # unknown drive state is never idle
+    temp_recorder.record_reading({"t": t0 + 9, "rpm": {"value": 0.0}, "duty": {"value": 0.0}})
+    assert temp_recorder.is_active()
+    temp_recorder.record_reading({"t": t0 + 12, "rpm": {"value": 0.0}, "duty": {"value": 0.0}})
+    for _ in range(100):
+        if not temp_recorder.is_active():
+            break
+        time.sleep(0.05)
+    assert not temp_recorder.is_active()
+    meta = json.loads((temp_recorder.base_dir / sorted(p.name for p in temp_recorder.base_dir.iterdir())[-1] / "session.json").read_text(encoding="utf-8"))
+    assert meta["stopped_at_unix"] is not None and meta["checksums"]["readings_sha256"]
+    temp_recorder.start_session("PHYSICAL", trigger="manual")
+    for i in range(5):
+        temp_recorder.record_reading({"t": t0 + 100 + i * 10, "rpm": {"value": 0.0}, "duty": {"value": 0.0}})
+    assert temp_recorder.is_active()
+    temp_recorder.stop_session()

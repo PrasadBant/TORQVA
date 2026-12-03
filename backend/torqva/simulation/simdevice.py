@@ -7,9 +7,9 @@ All telemetry is SIMULATED.
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
-from torqva.simulation.sim import MotorSim, Window
+from torqva.simulation.sim import MotorSim, SimPeripherals, Window
 
 
 class SimDevice:
@@ -37,6 +37,7 @@ class SimDevice:
         self.ignore_stop = False          # test hook ONLY: simulates a stuck driver, to exercise "motor still turning"
         self.stuck_sensor = False
         self._mode = "IDLE"               # IDLE | OPEN | CLOSED  (mirrors firmware DriveMode)
+        self.peripherals = SimPeripherals()
 
     # ------------- protocol -------------
     def _ack(self, cid: int, status: str, reason: str) -> None:
@@ -75,7 +76,7 @@ class SimDevice:
         if int(m["seq"]) <= self.last_seq:
             return self._ack(cid, "REJECTED", "OUT_OF_SEQUENCE")
         if self.estop and typ not in ("HEARTBEAT", "RESET_ESTOP"):
-            return self._ack(cid, "REJECTED", "ESTOP_LATCHED")
+            return self._ack(cid, "REJECTED", "PROTECTIVE_TRIP_LATCHED")
         if self.reject_next and typ != "HEARTBEAT":
             why, self.reject_next = self.reject_next, None
             return self._ack(cid, "REJECTED", why)
@@ -112,14 +113,30 @@ class SimDevice:
         if typ == "RESET_ESTOP":
             if not self.estop:
                 return self._ack(cid, "REJECTED", "NOT_LATCHED")
+            if not self._fault_clear():                    # mirrors firmware Device::protective_fault_clear: the cause must be gone first
+                return self._ack(cid, "REJECTED", "FAULT_ACTIVE")
             self._ack(cid, "ACCEPTED", "OK")
             self._pending_reset = cid                      # completes on local button
             return
         self._ack(cid, "REJECTED", "UNKNOWN_TYPE")
 
+    def _fault_clear(self) -> bool:
+        """Is the condition behind the latched trip demonstrably gone? (firmware Device::protective_fault_clear). Clearing never restarts the motor."""
+        w = self.windows[-1] if self.windows else None
+        r = self.estop_reason
+        if r == "HEARTBEAT_LOST":
+            return self._last_hb is not None and self.sim.t - self._last_hb < self.hb_timeout
+        if r == "TEMP_STOP":
+            return w is not None and w.housing <= 60
+        if r == "OVER_CURRENT_INSTANT":
+            return w is not None and w.current <= 5.0
+        if r == "VOLTAGE":
+            return w is not None and (not w.driven or 9.0 <= w.voltage <= 25.5)
+        return True                                        # injected / reset-type trips: the explicit reset alone clears them
+
     def press_button(self) -> None:
         cid = getattr(self, "_pending_reset", None)
-        if self.estop and cid is not None:
+        if self.estop and cid is not None and self._fault_clear():
             self.estop = False
             self._pending_reset = None
             self._ack_update(cid, "COMPLETED", "RESET")
@@ -182,7 +199,7 @@ class SimDevice:
             reason = "TEMP_STOP"
         elif w.current > 5.0:
             reason = "OVER_CURRENT_INSTANT"
-        elif w.driven and not (20.0 <= w.voltage <= 25.5):
+        elif w.driven and not (9.0 <= w.voltage <= 25.5):
             reason = "VOLTAGE"
         elif self.control_enabled and self._last_hb is not None and self.sim.t - self._last_hb >= self.hb_timeout:
             reason = "HEARTBEAT_LOST"
@@ -195,6 +212,22 @@ class SimDevice:
         self.estop, self.estop_reason = True, reason
         self.sim.stop()
         self._abort_test("SAFETY_TRIP")
+
+    # ------------- isolated virtual peripherals (SIMULATED only) -------------
+    def tap_rfid(self, tag_id: str = SimPeripherals.DEFAULT_TAG_ID, authorized: Optional[bool] = None) -> Dict[str, Any]:
+        """Simulate an isolated RC522 RFID tap on the virtual device (never touches physical serial/hardware)."""
+        ev = self.peripherals.tap_rfid(self.sim, tag_id=tag_id, authorized=authorized, estop=self.estop)
+        if ev.get("action") == "START":
+            self._mode = "CLOSED"
+        elif ev.get("action") == "STOP":
+            self._mode = "IDLE"
+            self._abort_test("RFID_STOP")
+        return ev
+
+    def hardware_snapshot(self) -> Dict[str, Any]:
+        """Return strictly SIMULATED peripheral snapshot (RC522, 5 LEDs, OLED, buzzer)."""
+        last_w = self.windows[-1] if self.windows else None
+        return self.peripherals.snapshot(self.sim, last_w, estop=self.estop, estop_reason=self.estop_reason)
 
     def advance(self, seconds: int = 1) -> List[Window]:
         new = []

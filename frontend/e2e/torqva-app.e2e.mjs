@@ -56,11 +56,22 @@ check('simulation status strip shows no hardware fields', !/firmware|handshake|c
 check('environment is labelled software simulator', (await page.textContent('header.tq-top')).includes('software simulator'));
 await shot('overview-1440');
 
-const pages = [['Live Monitor', 'Current readings'], ['Diagnostic Workflow', 'Diagnostic Workflow'], ['Anomaly Detection', 'Anomaly severity'], ['Failure Prediction', 'Candidate|Failure Prediction'],
-  ['Action Recommendations', 'Decision gate|decision gate'], ['Diagnostic Investigation', 'Available tests|Available Tests'], ['Recovery Verification', 'Outcomes'], ['Continuous Intelligence', 'Learning dataset'],
-  ['Performance Evaluation', 'versus baselines|Evaluation run'], ['Scenario Studio', 'Scenario'], ['Lab', 'Lab|session|Session'], ['Hardware Manager', 'Device inventory'], ['Firmware Manager', 'Firmware']];
+const pages = [['Live Monitor', 'Current readings'], ['Diagnostic Workflow', 'Diagnostic Workflow'], ['Anomaly Detection', 'Multivariate anomaly timeline|Detection status'], ['Failure Prediction', 'Candidate|Failure Prediction'],
+  ['Action Recommendations', 'Decision gate|decision gate'], ['Diagnostic Investigation', 'Competing hypotheses|Evidence matrix'], ['Recovery Verification', 'Outcomes'], ['Continuous Intelligence', 'Evidence qualification funnel|Learning readiness'],
+  ['Performance Evaluation', 'Conventional vs TORQVA|Research summary'], ['Scenario Studio', 'Scenario'], ['Lab', 'Lab|session|Session'], ['Hardware Manager', 'Device inventory'], ['Firmware Manager', 'Firmware']];
 for (const [nav, expect] of pages) {
-  await page.click(`nav button.tq-nav:has-text("${nav}")`); await page.waitForTimeout(700);
+  await page.click(`nav button.tq-nav:has-text("${nav}")`);
+  await page.waitForFunction(
+    ({ pat }) => {
+      const m = document.querySelector('main');
+      if (!m) return false;
+      const t = m.textContent || '';
+      return t.length > 200 && !/\bLoading…\b/.test(m.innerText || '') && new RegExp(pat).test(t);
+    },
+    { pat: expect },
+    { timeout: 10000 },
+  ).catch(() => {});
+  await page.waitForTimeout(200);
   const txt = await page.textContent('main');
   check(`page renders: ${nav}`, new RegExp(expect).test(txt) && txt.length > 200);
   // Rendered text (innerText keeps element boundaries: textContent glues "Action C" and "1,263 rpm" into "C1,263"); either case (files key detectors as c1)

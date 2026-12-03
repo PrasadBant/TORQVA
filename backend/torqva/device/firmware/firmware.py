@@ -610,14 +610,14 @@ class FirmwareManager:
     def _finish(self, dep: Dict[str, Any], state: str, reason: str) -> None:
         if dep["state"] in TERMINAL:
             return
+        self.store.append_history({"kind": "deployment_result", "deployment": dep["id"], "release": dep["release"], "version": dep["version"], "device": dep["device_id"],
+                                   "result": state, "reason": reason, "at": self.wall()})
         if state == "CONFIRMED" and dep.get("total"):
             dep["bytes"] = dep["total"]
         dep["state"], dep["reason"], dep["updated"] = state, reason, self.clock()
         if state in TERMINAL and dep["id"] in self._held:
             self._held.pop(dep["id"]).release()               # the board is free for other operations again
         self._event(dep, state, reason)
-        self.store.append_history({"kind": "deployment_result", "deployment": dep["id"], "release": dep["release"], "version": dep["version"], "device": dep["device_id"],
-                                   "result": state, "reason": reason, "at": self.wall()})
 
     @staticmethod
     def _image_received(dep: Dict[str, Any]) -> bool:

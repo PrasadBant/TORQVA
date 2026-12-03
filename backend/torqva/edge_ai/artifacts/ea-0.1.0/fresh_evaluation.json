@@ -1,0 +1,2269 @@
+{
+ "version": "ea-0.1.0",
+ "protocol_id": "fresh-2026-12-01",
+ "protocol_sha256": "ca6aa74d8f0763c8828e99ce9cccc62948b272d8ee71f002e00553fea405be11",
+ "split": "test_fresh",
+ "origin": "synthetic",
+ "sessions": 525,
+ "windows": 28650,
+ "usable_windows": 27966,
+ "frozen_spec_sha256": "b43a8923e12f469978b80f2e75ebea6aa5e3d6d7145dad7471d24b3003204b5e",
+ "words_sha256": "fbabc0534cd9a6c886b1adfb3ea4f505cef5b2c0fa32478c3c98ffc612a903d1",
+ "self_check_vs_stored_test_main": {
+  "max_abs_auroc_difference": 2.0000000100495186e-08,
+  "per_method": {
+   "fixed_threshold": 0.0,
+   "regime_level_crest": 0.0,
+   "statistical_acoustic": 0.0,
+   "vibration_statistical": 0.0,
+   "context_electrical_thermal": 0.0,
+   "neural_fp32": 2.0000000100495186e-08,
+   "neural_int8": 0.0,
+   "fusion_acoustic_vibration": 0.0,
+   "fusion_multisensor": 0.0
+  }
+ },
+ "methods": {
+  "fixed_threshold": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.6443870476190476,
+    "average_precision": 0.6847017738547675,
+    "precision": 0.7863128491620112,
+    "recall": 0.16085714285714287,
+    "f1": 0.26707779886148003,
+    "specificity": 0.9516842105263158,
+    "false_positive_rate": 0.04831578947368421,
+    "false_negative_rate": 0.8391428571428572,
+    "confusion": {
+     "tp": 1689,
+     "fp": 459,
+     "fn": 8811,
+     "tn": 9041
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.5679219047619047,
+     "recall": 0.09666666666666666,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 0.5399974436090226,
+     "recall": 0.07238095238095238,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.8688202506265664,
+     "recall": 0.44571428571428573,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 0.5482167418546366,
+     "recall": 0.13523809523809524,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 0.6969788972431079,
+     "recall": 0.054285714285714284,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.6022265263157894,
+     "recall": 0.064,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.6367746220095694,
+     "recall": 0.19527272727272726,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.703294905263158,
+     "recall": 0.182,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.3824561403508772
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.6418118222222222,
+     "average_precision": 0.7160791855153089,
+     "precision": 0.8444040036396724,
+     "recall": 0.12373333333333333,
+     "f1": 0.21583905105244797,
+     "specificity": 0.9715,
+     "false_positive_rate": 0.0285,
+     "false_negative_rate": 0.8762666666666666,
+     "confusion": {
+      "tp": 928,
+      "fp": 171,
+      "fn": 6572,
+      "tn": 5829
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.6149417777777777,
+     "average_precision": 0.6321898270940305,
+     "precision": 0.7130177514792899,
+     "recall": 0.16066666666666668,
+     "f1": 0.2622415669205658,
+     "specificity": 0.9353333333333333,
+     "false_positive_rate": 0.06466666666666666,
+     "false_negative_rate": 0.8393333333333334,
+     "confusion": {
+      "tp": 241,
+      "fp": 97,
+      "fn": 1259,
+      "tn": 1403
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.711235,
+     "average_precision": 0.6542899032229337,
+     "precision": 0.7313642756680732,
+     "recall": 0.3466666666666667,
+     "f1": 0.4703753957485301,
+     "specificity": 0.9045,
+     "false_positive_rate": 0.0955,
+     "false_negative_rate": 0.6533333333333333,
+     "confusion": {
+      "tp": 520,
+      "fp": 191,
+      "fn": 980,
+      "tn": 1809
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 2
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 3
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 5
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 4
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 10,
+     "delays_windows": [
+      4,
+      4,
+      4,
+      15,
+      15,
+      41,
+      10,
+      9,
+      7,
+      37
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 9.5
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 6,
+     "severity_at_alarm": [
+      0.7666666666666667,
+      0.9333333333333333,
+      0.8166666666666667,
+      0.6666666666666666,
+      0.4666666666666667,
+      1.0
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.7916666666666667
+    }
+   }
+  },
+  "regime_level_crest": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.6890823458646617,
+    "average_precision": 0.7049431722518509,
+    "precision": 0.8140589569160998,
+    "recall": 0.20514285714285715,
+    "f1": 0.327704244637152,
+    "specificity": 0.9482105263157895,
+    "false_positive_rate": 0.051789473684210524,
+    "false_negative_rate": 0.7948571428571428,
+    "confusion": {
+     "tp": 2154,
+     "fp": 492,
+     "fn": 8346,
+     "tn": 9008
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.7332610526315789,
+     "recall": 0.16380952380952382,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 0.7379180451127818,
+     "recall": 0.21142857142857144,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.7824947869674186,
+     "recall": 0.3719047619047619,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 0.5732061152882205,
+     "recall": 0.1442857142857143,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 0.6185317293233082,
+     "recall": 0.13428571428571429,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.5634455578947368,
+     "recall": 0.0668,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.7106134162679426,
+     "recall": 0.22327272727272726,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.7673507789473684,
+     "recall": 0.3036,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.3929824561403509
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.7143610222222223,
+     "average_precision": 0.7916636138501973,
+     "precision": 0.9693486590038314,
+     "recall": 0.16866666666666666,
+     "f1": 0.2873367404883589,
+     "specificity": 0.9933333333333333,
+     "false_positive_rate": 0.006666666666666667,
+     "false_negative_rate": 0.8313333333333334,
+     "confusion": {
+      "tp": 1265,
+      "fp": 40,
+      "fn": 6235,
+      "tn": 5960
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.7475720000000001,
+     "average_precision": 0.7532843740078584,
+     "precision": 0.8696969696969697,
+     "recall": 0.19133333333333333,
+     "f1": 0.3136612021857924,
+     "specificity": 0.9713333333333334,
+     "false_positive_rate": 0.028666666666666667,
+     "false_negative_rate": 0.8086666666666666,
+     "confusion": {
+      "tp": 287,
+      "fp": 43,
+      "fn": 1213,
+      "tn": 1457
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.6510849999999999,
+     "average_precision": 0.541964963220379,
+     "precision": 0.5954500494559841,
+     "recall": 0.4013333333333333,
+     "f1": 0.4794902429311031,
+     "specificity": 0.7955,
+     "false_positive_rate": 0.2045,
+     "false_negative_rate": 0.5986666666666667,
+     "confusion": {
+      "tp": 602,
+      "fp": 409,
+      "fn": 898,
+      "tn": 1591
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 0
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 1
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 8
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 3
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 6,
+     "delays_windows": [
+      4,
+      24,
+      21,
+      4,
+      10,
+      7
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 8.5
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 8,
+     "severity_at_alarm": [
+      0.8333333333333334,
+      0.7666666666666667,
+      0.4666666666666667,
+      0.9,
+      0.5833333333333334,
+      0.9333333333333333,
+      0.9,
+      0.4666666666666667
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.8
+    }
+   }
+  },
+  "statistical_acoustic": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.9279121203007519,
+    "average_precision": 0.9519694029130947,
+    "precision": 0.9617967122018986,
+    "recall": 0.7912380952380952,
+    "f1": 0.8682202947016406,
+    "specificity": 0.9652631578947368,
+    "false_positive_rate": 0.034736842105263156,
+    "false_negative_rate": 0.20876190476190476,
+    "confusion": {
+     "tp": 8308,
+     "fp": 330,
+     "fn": 2192,
+     "tn": 9170
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.9739243609022558,
+     "recall": 0.9133333333333333,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 0.9813308270676693,
+     "recall": 0.9152380952380952,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.9820330325814537,
+     "recall": 0.9542857142857143,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 0.7152099749373434,
+     "recall": 0.23666666666666666,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 0.9870624060150377,
+     "recall": 0.9366666666666666,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.8567902315789474,
+     "recall": 0.6432,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.9367514066985646,
+     "recall": 0.8076363636363636,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.9795875789473685,
+     "recall": 0.9032,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.712280701754386
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.9293870888888889,
+     "average_precision": 0.9569923340879027,
+     "precision": 0.9799393122049899,
+     "recall": 0.7750666666666667,
+     "f1": 0.8655449672424061,
+     "specificity": 0.9801666666666666,
+     "false_positive_rate": 0.019833333333333335,
+     "false_negative_rate": 0.22493333333333335,
+     "confusion": {
+      "tp": 5813,
+      "fp": 119,
+      "fn": 1687,
+      "tn": 5881
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.9530106666666667,
+     "average_precision": 0.9645833430458235,
+     "precision": 0.9532924961715161,
+     "recall": 0.83,
+     "f1": 0.8873841767640769,
+     "specificity": 0.9593333333333334,
+     "false_positive_rate": 0.04066666666666666,
+     "false_negative_rate": 0.17,
+     "confusion": {
+      "tp": 1245,
+      "fp": 61,
+      "fn": 255,
+      "tn": 1439
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.9278086666666667,
+     "average_precision": 0.9397599662605054,
+     "precision": 0.8928571428571429,
+     "recall": 0.8333333333333334,
+     "f1": 0.8620689655172413,
+     "specificity": 0.925,
+     "false_positive_rate": 0.075,
+     "false_negative_rate": 0.16666666666666666,
+     "confusion": {
+      "tp": 1250,
+      "fp": 150,
+      "fn": 250,
+      "tn": 1850
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 1
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 2
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 2
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 6
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 42,
+     "delays_windows": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      7,
+      50,
+      11,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      6,
+      4,
+      4,
+      4
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 4.0
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 25,
+     "severity_at_alarm": [
+      0.3,
+      0.38333333333333336,
+      0.35,
+      0.38333333333333336,
+      0.8666666666666667,
+      0.31666666666666665,
+      0.36666666666666664,
+      0.35,
+      0.2,
+      0.45,
+      0.4,
+      0.31666666666666665,
+      0.23333333333333334,
+      0.26666666666666666,
+      0.21666666666666667,
+      0.3333333333333333,
+      0.25,
+      0.6,
+      0.7666666666666667,
+      0.6,
+      0.3333333333333333,
+      0.45,
+      0.25,
+      0.2833333333333333,
+      0.4666666666666667
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.35
+    }
+   }
+  },
+  "vibration_statistical": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.854271037593985,
+    "average_precision": 0.9038314924540991,
+    "precision": 0.9874645575287271,
+    "recall": 0.6301904761904762,
+    "f1": 0.7693738736119993,
+    "specificity": 0.9911578947368421,
+    "false_positive_rate": 0.008842105263157894,
+    "false_negative_rate": 0.3698095238095238,
+    "confusion": {
+     "tp": 6617,
+     "fp": 84,
+     "fn": 3883,
+     "tn": 9416
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.9999995989974937,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.7610335839598997,
+     "recall": 0.14476190476190476,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 0.5103220050125313,
+     "recall": 0.006190476190476191,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.8346716210526316,
+     "recall": 0.6052,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.8524822583732057,
+     "recall": 0.6283636363636363,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.8778057684210526,
+     "recall": 0.6592,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.007017543859649123
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.8560755777777778,
+     "average_precision": 0.9122978300484997,
+     "precision": 0.9911820281335293,
+     "recall": 0.6294666666666666,
+     "f1": 0.7699584114816929,
+     "specificity": 0.993,
+     "false_positive_rate": 0.007,
+     "false_negative_rate": 0.3705333333333333,
+     "confusion": {
+      "tp": 4721,
+      "fp": 42,
+      "fn": 2779,
+      "tn": 5958
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.8515986666666667,
+     "average_precision": 0.8951072476170322,
+     "precision": 0.9801670146137788,
+     "recall": 0.626,
+     "f1": 0.7640358014646054,
+     "specificity": 0.9873333333333333,
+     "false_positive_rate": 0.012666666666666666,
+     "false_negative_rate": 0.374,
+     "confusion": {
+      "tp": 939,
+      "fp": 19,
+      "fn": 561,
+      "tn": 1481
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.8519753333333334,
+     "average_precision": 0.8786621496124246,
+     "precision": 0.976530612244898,
+     "recall": 0.638,
+     "f1": 0.771774193548387,
+     "specificity": 0.9885,
+     "false_positive_rate": 0.0115,
+     "false_negative_rate": 0.362,
+     "confusion": {
+      "tp": 957,
+      "fp": 23,
+      "fn": 543,
+      "tn": 1977
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 0
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 0
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 0
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 30,
+     "delays_windows": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 4.0
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 19,
+     "severity_at_alarm": [
+      0.1,
+      0.13333333333333333,
+      0.18333333333333332,
+      0.1,
+      0.18333333333333332,
+      0.21666666666666667,
+      0.15,
+      0.08333333333333333,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.1,
+      0.08333333333333333,
+      0.8,
+      0.13333333333333333,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.13333333333333333
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.11666666666666667
+    }
+   }
+  },
+  "context_electrical_thermal": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.7543888020050125,
+    "average_precision": 0.8287653069633341,
+    "precision": 0.9833879781420765,
+    "recall": 0.42847619047619045,
+    "f1": 0.5968822553897181,
+    "specificity": 0.992,
+    "false_positive_rate": 0.008,
+    "false_negative_rate": 0.5715238095238095,
+    "confusion": {
+     "tp": 4499,
+     "fp": 76,
+     "fn": 6001,
+     "tn": 9424
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.5097021553884712,
+     "recall": 0.009047619047619047,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 0.4866871679197995,
+     "recall": 0.007619047619047619,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.7825578446115289,
+     "recall": 0.19523809523809524,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 0.9929968421052632,
+     "recall": 0.9304761904761905,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.7338600000000001,
+     "recall": 0.3604,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.7562853397129187,
+     "recall": 0.4370909090909091,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.7707452210526315,
+     "recall": 0.4776,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.0035087719298245615
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.7594614444444445,
+     "average_precision": 0.8447715363956172,
+     "precision": 0.9857936998147004,
+     "recall": 0.4256,
+     "f1": 0.5945241199478488,
+     "specificity": 0.9923333333333333,
+     "false_positive_rate": 0.007666666666666666,
+     "false_negative_rate": 0.5744,
+     "confusion": {
+      "tp": 3192,
+      "fp": 46,
+      "fn": 4308,
+      "tn": 5954
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.747859111111111,
+     "average_precision": 0.8119990887433757,
+     "precision": 0.9801829268292683,
+     "recall": 0.42866666666666664,
+     "f1": 0.5964749536178108,
+     "specificity": 0.9913333333333333,
+     "false_positive_rate": 0.008666666666666666,
+     "false_negative_rate": 0.5713333333333334,
+     "confusion": {
+      "tp": 643,
+      "fp": 13,
+      "fn": 857,
+      "tn": 1487
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.745088,
+     "average_precision": 0.7801864084688304,
+     "precision": 0.9750367107195301,
+     "recall": 0.44266666666666665,
+     "f1": 0.6088950022925264,
+     "specificity": 0.9915,
+     "false_positive_rate": 0.0085,
+     "false_negative_rate": 0.5573333333333333,
+     "confusion": {
+      "tp": 664,
+      "fp": 17,
+      "fn": 836,
+      "tn": 1983
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 0
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 0
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 0
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 20,
+     "delays_windows": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 4.0
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 15,
+     "severity_at_alarm": [
+      0.7,
+      0.9833333333333333,
+      0.9333333333333333,
+      0.45,
+      0.36666666666666664,
+      0.4166666666666667,
+      0.5166666666666667,
+      0.43333333333333335,
+      0.55,
+      0.15,
+      0.11666666666666667,
+      0.16666666666666666,
+      0.11666666666666667,
+      0.13333333333333333,
+      0.16666666666666666
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.4166666666666667
+    }
+   }
+  },
+  "neural_fp32": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.9360191077694235,
+    "average_precision": 0.9570846407322924,
+    "precision": 0.988618087343808,
+    "recall": 0.7610476190476191,
+    "f1": 0.8600333638271539,
+    "specificity": 0.9903157894736843,
+    "false_positive_rate": 0.00968421052631579,
+    "false_negative_rate": 0.23895238095238094,
+    "confusion": {
+     "tp": 7991,
+     "fp": 92,
+     "fn": 2509,
+     "tn": 9408
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.9862700250626566,
+     "recall": 0.9261904761904762,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 0.9779783458646617,
+     "recall": 0.8580952380952381,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.9795566917293231,
+     "recall": 0.8771428571428571,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 0.7648142857142857,
+     "recall": 0.28095238095238095,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 0.9714761904761904,
+     "recall": 0.8628571428571429,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.8802932210526315,
+     "recall": 0.5696,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.9379111961722487,
+     "recall": 0.7787272727272727,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.9875824,
+     "recall": 0.9136,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.624561403508772
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.9333894222222223,
+     "average_precision": 0.9587834654282755,
+     "precision": 0.9914239771306057,
+     "recall": 0.7398666666666667,
+     "f1": 0.8473696266320532,
+     "specificity": 0.992,
+     "false_positive_rate": 0.008,
+     "false_negative_rate": 0.2601333333333333,
+     "confusion": {
+      "tp": 5549,
+      "fp": 48,
+      "fn": 1951,
+      "tn": 5952
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.9682577777777778,
+     "average_precision": 0.9752097479628754,
+     "precision": 0.9805144193296961,
+     "recall": 0.8386666666666667,
+     "f1": 0.9040603665109593,
+     "specificity": 0.9833333333333333,
+     "false_positive_rate": 0.016666666666666666,
+     "false_negative_rate": 0.16133333333333333,
+     "confusion": {
+      "tp": 1258,
+      "fp": 25,
+      "fn": 242,
+      "tn": 1475
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.9222113333333333,
+     "average_precision": 0.9379717869362646,
+     "precision": 0.9842061512884456,
+     "recall": 0.7893333333333333,
+     "f1": 0.8760636330003699,
+     "specificity": 0.9905,
+     "false_positive_rate": 0.0095,
+     "false_negative_rate": 0.21066666666666667,
+     "confusion": {
+      "tp": 1184,
+      "fp": 19,
+      "fn": 316,
+      "tn": 1981
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 0
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 0
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 0
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 3
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 41,
+     "delays_windows": [
+      43,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      21,
+      4,
+      4,
+      7,
+      4,
+      4,
+      6,
+      13,
+      4,
+      4,
+      4,
+      7,
+      4,
+      43,
+      4,
+      4,
+      4
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 4.0
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 27,
+     "severity_at_alarm": [
+      0.3,
+      0.45,
+      0.35,
+      0.45,
+      0.9833333333333333,
+      0.8666666666666667,
+      0.31666666666666665,
+      0.4,
+      0.31666666666666665,
+      0.4166666666666667,
+      0.45,
+      0.31666666666666665,
+      0.43333333333333335,
+      0.2,
+      0.31666666666666665,
+      0.25,
+      0.4,
+      0.36666666666666664,
+      0.5333333333333333,
+      0.7333333333333333,
+      0.9666666666666667,
+      0.65,
+      0.4,
+      0.5166666666666667,
+      0.25,
+      0.2833333333333333,
+      0.5166666666666667
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.4
+    }
+   }
+  },
+  "neural_int8": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.9299553634085214,
+    "average_precision": 0.9526577433889512,
+    "precision": 0.9882852729145211,
+    "recall": 0.7311428571428571,
+    "f1": 0.8404860959054082,
+    "specificity": 0.990421052631579,
+    "false_positive_rate": 0.009578947368421053,
+    "false_negative_rate": 0.26885714285714285,
+    "confusion": {
+     "tp": 7677,
+     "fp": 91,
+     "fn": 2823,
+     "tn": 9409
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.9652979448621555,
+     "recall": 0.8814285714285715,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 0.975149022556391,
+     "recall": 0.8033333333333333,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.9792818546365915,
+     "recall": 0.8471428571428572,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 0.7558078696741855,
+     "recall": 0.26285714285714284,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 0.9742401253132833,
+     "recall": 0.8609523809523809,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.8615781894736843,
+     "recall": 0.5436,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.9366232057416267,
+     "recall": 0.7505454545454545,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.9836632842105264,
+     "recall": 0.876,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.631578947368421
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.9272549000000001,
+     "average_precision": 0.9551065107349545,
+     "precision": 0.9917710865906115,
+     "recall": 0.7070666666666666,
+     "f1": 0.8255623881061727,
+     "specificity": 0.9926666666666667,
+     "false_positive_rate": 0.007333333333333333,
+     "false_negative_rate": 0.2929333333333333,
+     "confusion": {
+      "tp": 5303,
+      "fp": 44,
+      "fn": 2197,
+      "tn": 5956
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.9574004444444444,
+     "average_precision": 0.9687291239738122,
+     "precision": 0.9839743589743589,
+     "recall": 0.8186666666666667,
+     "f1": 0.8937409024745268,
+     "specificity": 0.9866666666666667,
+     "false_positive_rate": 0.013333333333333334,
+     "false_negative_rate": 0.18133333333333335,
+     "confusion": {
+      "tp": 1228,
+      "fp": 20,
+      "fn": 272,
+      "tn": 1480
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.9251220000000001,
+     "average_precision": 0.9350202290306947,
+     "precision": 0.9769820971867008,
+     "recall": 0.764,
+     "f1": 0.8574635241301909,
+     "specificity": 0.9865,
+     "false_positive_rate": 0.0135,
+     "false_negative_rate": 0.236,
+     "confusion": {
+      "tp": 1146,
+      "fp": 27,
+      "fn": 354,
+      "tn": 1973
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 0
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 0
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 0
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 3
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 40,
+     "delays_windows": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      6,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      6,
+      50,
+      4,
+      4,
+      4,
+      7,
+      4,
+      43,
+      4,
+      4,
+      4
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 4.0
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 25,
+     "severity_at_alarm": [
+      0.3,
+      0.45,
+      0.35,
+      0.45,
+      0.31666666666666665,
+      0.4,
+      0.31666666666666665,
+      0.4166666666666667,
+      0.38333333333333336,
+      0.4,
+      0.43333333333333335,
+      0.31666666666666665,
+      0.31666666666666665,
+      0.25,
+      0.4,
+      0.36666666666666664,
+      0.5333333333333333,
+      0.7333333333333333,
+      0.9666666666666667,
+      0.65,
+      0.4,
+      0.5166666666666667,
+      0.25,
+      0.2833333333333333,
+      0.5333333333333333
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.4
+    }
+   }
+  },
+  "fusion_acoustic_vibration": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.9901636040100251,
+    "average_precision": 0.9931205346924299,
+    "precision": 0.9904560980510347,
+    "recall": 0.938952380952381,
+    "f1": 0.9640168182262638,
+    "specificity": 0.99,
+    "false_positive_rate": 0.01,
+    "false_negative_rate": 0.061047619047619045,
+    "confusion": {
+     "tp": 9859,
+     "fp": 95,
+     "fn": 641,
+     "tn": 9405
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.9999978446115289,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.9788091228070174,
+     "recall": 0.85,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 0.9720110526315789,
+     "recall": 0.8447619047619047,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.9699917894736844,
+     "recall": 0.8572,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.9952144401913875,
+     "recall": 0.9538181818181818,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.9992235789473685,
+     "recall": 0.988,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.6035087719298246
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.987579411111111,
+     "average_precision": 0.9921761473993547,
+     "precision": 0.9939620471535365,
+     "recall": 0.9218666666666666,
+     "f1": 0.95655783065855,
+     "specificity": 0.993,
+     "false_positive_rate": 0.007,
+     "false_negative_rate": 0.07813333333333333,
+     "confusion": {
+      "tp": 6914,
+      "fp": 42,
+      "fn": 586,
+      "tn": 5958
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.9983293333333334,
+     "average_precision": 0.998537932132755,
+     "precision": 0.9853039412157648,
+     "recall": 0.9833333333333333,
+     "f1": 0.9843176509843176,
+     "specificity": 0.9853333333333333,
+     "false_positive_rate": 0.014666666666666666,
+     "false_negative_rate": 0.016666666666666666,
+     "confusion": {
+      "tp": 1475,
+      "fp": 22,
+      "fn": 25,
+      "tn": 1478
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.9986653333333333,
+     "average_precision": 0.9982259709469332,
+     "precision": 0.9793471019320453,
+     "recall": 0.98,
+     "f1": 0.979673442185938,
+     "specificity": 0.9845,
+     "false_positive_rate": 0.0155,
+     "false_negative_rate": 0.02,
+     "confusion": {
+      "tp": 1470,
+      "fp": 31,
+      "fn": 30,
+      "tn": 1969
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 0
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 0
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 0
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 2
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 49,
+     "delays_windows": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      7,
+      4,
+      43,
+      4,
+      4,
+      4
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 4.0
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 30,
+     "severity_at_alarm": [
+      0.1,
+      0.13333333333333333,
+      0.18333333333333332,
+      0.1,
+      0.2,
+      0.21666666666666667,
+      0.15,
+      0.08333333333333333,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.1,
+      0.08333333333333333,
+      0.43333333333333335,
+      0.3333333333333333,
+      0.31666666666666665,
+      0.26666666666666666,
+      0.5,
+      0.36666666666666664,
+      0.13333333333333333,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.13333333333333333,
+      0.65,
+      0.4,
+      0.5666666666666667,
+      0.25,
+      0.38333333333333336,
+      0.5333333333333333
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.16666666666666666
+    }
+   }
+  },
+  "fusion_multisensor": {
+   "overall": {
+    "n_windows": 20000,
+    "n_fault": 10500,
+    "n_healthy": 9500,
+    "auroc": 0.9953412731829575,
+    "average_precision": 0.9967402495774429,
+    "precision": 0.9913348262097167,
+    "recall": 0.9697142857142858,
+    "f1": 0.9804053728756439,
+    "specificity": 0.9906315789473684,
+    "false_positive_rate": 0.00936842105263158,
+    "false_negative_rate": 0.030285714285714287,
+    "confusion": {
+     "tp": 10182,
+     "fp": 89,
+     "fn": 318,
+     "tn": 9411
+    }
+   },
+   "by_fault": {
+    "imbalance": {
+     "auroc": 0.9999981954887218,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "misalignment": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "bearing": {
+     "auroc": 0.9767081704260652,
+     "recall": 0.8485714285714285,
+     "n_fault": 2100
+    },
+    "looseness": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    },
+    "electrical": {
+     "auroc": 1.0,
+     "recall": 1.0,
+     "n_fault": 2100
+    }
+   },
+   "by_severity": {
+    "0.35": {
+     "auroc": 0.9827608,
+     "recall": 0.9156,
+     "n_fault": 2500
+    },
+    "0.60": {
+     "auroc": 0.9990662966507177,
+     "recall": 0.982909090909091,
+     "n_fault": 5500
+    },
+    "0.85": {
+     "auroc": 0.9997266947368422,
+     "recall": 0.9948,
+     "n_fault": 2500
+    }
+   },
+   "nuisance_windows": {
+    "ambient_noise": {
+     "nuisance_windows": 285,
+     "scored": 285,
+     "abstained": 0,
+     "window_alarm_rate_among_scored": 0.5649122807017544
+    },
+    "clipping": {
+     "nuisance_windows": 391,
+     "scored": 0,
+     "abstained": 391,
+     "window_alarm_rate_among_scored": null
+    },
+    "mic_dropout": {
+     "nuisance_windows": 293,
+     "scored": 0,
+     "abstained": 293,
+     "window_alarm_rate_among_scored": null
+    }
+   },
+   "scenarios": {
+    "steady": {
+     "n_windows": 13500,
+     "n_fault": 7500,
+     "n_healthy": 6000,
+     "auroc": 0.9940483777777778,
+     "average_precision": 0.9962370630196264,
+     "precision": 0.9940697834781409,
+     "recall": 0.9610666666666666,
+     "f1": 0.9772896752762523,
+     "specificity": 0.9928333333333333,
+     "false_positive_rate": 0.007166666666666667,
+     "false_negative_rate": 0.038933333333333334,
+     "confusion": {
+      "tp": 7208,
+      "fp": 43,
+      "fn": 292,
+      "tn": 5957
+     }
+    },
+    "speed_ramps": {
+     "n_windows": 3000,
+     "n_fault": 1500,
+     "n_healthy": 1500,
+     "auroc": 0.999472,
+     "average_precision": 0.999478817636549,
+     "precision": 0.988031914893617,
+     "recall": 0.9906666666666667,
+     "f1": 0.9893475366178429,
+     "specificity": 0.988,
+     "false_positive_rate": 0.012,
+     "false_negative_rate": 0.009333333333333334,
+     "confusion": {
+      "tp": 1486,
+      "fp": 18,
+      "fn": 14,
+      "tn": 1482
+     }
+    },
+    "shifted": {
+     "n_windows": 3500,
+     "n_fault": 1500,
+     "n_healthy": 2000,
+     "auroc": 0.9995276666666666,
+     "average_precision": 0.9993755074091462,
+     "precision": 0.9815303430079155,
+     "recall": 0.992,
+     "f1": 0.9867374005305038,
+     "specificity": 0.986,
+     "false_positive_rate": 0.014,
+     "false_negative_rate": 0.008,
+     "confusion": {
+      "tp": 1488,
+      "fp": 28,
+      "fn": 12,
+      "tn": 1972
+     }
+    }
+   },
+   "sessions": {
+    "healthy_false_alarm_sessions": {
+     "healthy_steady": {
+      "sessions": 120,
+      "alarms": 0
+     },
+     "healthy_speed_ramps": {
+      "sessions": 30,
+      "alarms": 0
+     },
+     "shifted_healthy": {
+      "sessions": 40,
+      "alarms": 0
+     }
+    },
+    "nuisance_alarm_sessions": {
+     "ambient_noise": {
+      "sessions": 15,
+      "alarms": 2
+     },
+     "clipping": {
+      "sessions": 15,
+      "alarms": 0
+     },
+     "mic_dropout": {
+      "sessions": 15,
+      "alarms": 0
+     }
+    },
+    "onset": {
+     "sessions": 50,
+     "detected": 50,
+     "delays_windows": [
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4
+     ],
+     "false_before_onset": 0,
+     "median_delay_windows": 4.0
+    },
+    "gradual": {
+     "sessions": 30,
+     "detected": 30,
+     "severity_at_alarm": [
+      0.1,
+      0.13333333333333333,
+      0.18333333333333332,
+      0.1,
+      0.2,
+      0.21666666666666667,
+      0.15,
+      0.08333333333333333,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.13333333333333333,
+      0.08333333333333333,
+      0.43333333333333335,
+      0.3333333333333333,
+      0.31666666666666665,
+      0.26666666666666666,
+      0.5,
+      0.36666666666666664,
+      0.13333333333333333,
+      0.11666666666666667,
+      0.11666666666666667,
+      0.13333333333333333,
+      0.11666666666666667,
+      0.15,
+      0.16666666666666666,
+      0.11666666666666667,
+      0.16666666666666666,
+      0.11666666666666667,
+      0.15,
+      0.16666666666666666
+     ],
+     "false_before_onset": 0,
+     "median_severity_at_alarm": 0.14166666666666666
+    }
+   }
+  }
+ },
+ "thresholds_source": "original healthy validation split (neural_int8: the registered thresholds)",
+ "wall_seconds": 8.1,
+ "comparison_with_earlier_splits": {
+  "fixed_threshold": {
+   "test_main_auroc": 0.65097578,
+   "test_shift_auroc": 0.5556169333333333,
+   "test_fresh_auroc": 0.6443870476190476,
+   "drop_vs_test_main": 0.006588732380952367
+  },
+  "regime_level_crest": {
+   "test_main_auroc": 0.70636496,
+   "test_shift_auroc": 0.5827942666666667,
+   "test_fresh_auroc": 0.6890823458646617,
+   "drop_vs_test_main": 0.01728261413533838
+  },
+  "statistical_acoustic": {
+   "test_main_auroc": 0.92250372,
+   "test_shift_auroc": 0.9344901333333334,
+   "test_fresh_auroc": 0.9279121203007519,
+   "drop_vs_test_main": -0.005408400300751848
+  },
+  "vibration_statistical": {
+   "test_main_auroc": 0.8476285600000001,
+   "test_shift_auroc": 0.8603444,
+   "test_fresh_auroc": 0.854271037593985,
+   "drop_vs_test_main": -0.006642477593984952
+  },
+  "context_electrical_thermal": {
+   "test_main_auroc": 0.74874552,
+   "test_shift_auroc": 0.7564223999999999,
+   "test_fresh_auroc": 0.7543888020050125,
+   "drop_vs_test_main": -0.005643282005012407
+  },
+  "neural_fp32": {
+   "test_main_auroc": 0.91796122,
+   "test_shift_auroc": 0.9456424000000001,
+   "test_fresh_auroc": 0.9360191077694235,
+   "drop_vs_test_main": -0.01805788776942352
+  },
+  "neural_int8": {
+   "test_main_auroc": 0.911994,
+   "test_shift_auroc": 0.9429951999999999,
+   "test_fresh_auroc": 0.9299553634085214,
+   "drop_vs_test_main": -0.01796136340852139
+  },
+  "fusion_acoustic_vibration": {
+   "test_main_auroc": 0.9788134,
+   "test_shift_auroc": 0.9964246,
+   "test_fresh_auroc": 0.9901636040100251,
+   "drop_vs_test_main": -0.011350204010025178
+  },
+  "fusion_multisensor": {
+   "test_main_auroc": 0.99001418,
+   "test_shift_auroc": 0.9978949333333333,
+   "test_fresh_auroc": 0.9953412731829575,
+   "drop_vs_test_main": -0.005327093182957543
+  }
+ }
+}

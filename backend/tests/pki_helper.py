@@ -1,5 +1,5 @@
 """TEST-ONLY PKI: every credential is generated in memory/tmp for one test run, uses the marker CA name "TORQVA-TEST-CA", and is never written outside pytest's tmp_path.
-Production TLS policy refuses a CA carrying this marker (see device_transport.build_server_context). Nothing here is a production credential."""
+Nothing here is a production credential."""
 import datetime as dt
 import ipaddress
 from pathlib import Path

@@ -33,6 +33,11 @@ class StartSimulation(BaseModel):
     setpoint_rpm: float = Field(default=1800.0, gt=0, le=3000, allow_inf_nan=False)
     inject_after_s: int = Field(default=40, ge=0, le=3600)
     require_human_approval: bool = False
+    ambient_c: Optional[float] = Field(default=None, ge=-10.0, le=80.0, allow_inf_nan=False)
+    load_torque_nm: float = Field(default=0.0, ge=0.0, le=1.0, allow_inf_nan=False)
+    cooling_factor: Optional[float] = Field(default=None, ge=0.05, le=5.0, allow_inf_nan=False)
+    noise_scale: float = Field(default=1.0, ge=0.0, le=10.0, allow_inf_nan=False)
+    params_override: Optional[Dict[str, Any]] = None
 
 
 class ProfileStep(BaseModel):
@@ -344,8 +349,13 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
                 Hypothesis(body.fault)
             except ValueError:
                 raise HTTPException(422, f"unknown fault '{body.fault}'")
-        sc = service.start(body.fault, body.severity, body.clears_below_rpm, body.seed, body.setpoint_rpm,
-                           body.inject_after_s, body.require_human_approval)
+        sc = service.start(
+            body.fault, body.severity, body.clears_below_rpm, body.seed, body.setpoint_rpm,
+            body.inject_after_s, body.require_human_approval,
+            ambient_c=body.ambient_c, load_torque_nm=body.load_torque_nm,
+            cooling_factor=body.cooling_factor, noise_scale=body.noise_scale,
+            params_override=body.params_override,
+        )
         audit(p, "simulation_start", scenario=sc)
         return {"mode": "SIMULATION", "scenario": sc}
 
@@ -723,6 +733,14 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
         if not meta:
             raise HTTPException(404, f"Session {sid} not found")
         return meta
+
+    @r.get("/recording/sessions/{sid}/rows")
+    def get_recording_session_rows(sid: str, max_points: int = 600, p: Principal = Depends(need(Role.VIEWER))):
+        """Read-only recorded rows and events of one session (Digital Twin replay). Sends nothing to the device."""
+        data = recorder.get_session_rows(sid, max_points)
+        if data is None:
+            raise HTTPException(404, f"Session {sid} not found")
+        return data
 
     @r.get("/recording/sessions/{sid}/summary")
     def get_recording_session_summary(sid: str, p: Principal = Depends(need(Role.VIEWER))):

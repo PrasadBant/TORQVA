@@ -3,6 +3,7 @@
 // simulation mode). Nothing is stored, invented or marked "read": when the condition clears, the entry disappears.
 import React, { useEffect, useRef, useState } from 'react';
 import { Bell, AlertTriangle, XOctagon, Clock, XCircle, Info, WifiOff, Unplug } from 'lucide-react';
+import { classifyOperatingSeverity } from '../telemetry/devicePresentation.js';
 
 const ICON = { crit: XCircle, stop: XOctagon, warn: AlertTriangle, wait: Clock, info: Info, off: Unplug, net: WifiOff };
 const title = (s) => String(s ?? '').replaceAll('_', ' ');
@@ -20,10 +21,17 @@ export function deviceAlerts(stream) {
   const bad = Object.entries(snap.sensor_status || {}).filter(([k, s]) => {
     if (s === 'valid') return false;
     if (k === 'vibration_rms') return false;
-    if (k === 'ambient' && (s === 'unavailable' || s === 'invalid')) return false;
     return true;
   });
   if (live && bad.length) out.push({ key: 'sens', tone: 'warn', title: `${bad.length} sensor${bad.length > 1 ? 's' : ''} not reporting valid data`, text: bad.map(([k, s]) => `${title(k)}: ${s}`).join(', '), to: 'device' });
+  if (live && snap.telemetry_fresh) {
+    const op = classifyOperatingSeverity(snap);
+    if (op.tier === 'CRITICAL') {
+      out.push({ key: 'opcrit', tone: 'crit', icon: 'stop', title: 'Critical motor condition', text: op.reasons?.[0] || op.zoneLabel, to: 'live' });
+    } else if (op.tier === 'WARNING') {
+      out.push({ key: 'opwarn', tone: 'warn', title: op.zoneLabel || 'Operating warning', text: op.reasons?.[0] || 'Check live monitor', to: 'live' });
+    }
+  }
   return out;
 }
 

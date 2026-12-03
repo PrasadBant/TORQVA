@@ -128,25 +128,24 @@ describe('Page 5 — DiagnosticInvestigationPage UI & interactions', () => {
     expect(await screen.findByTestId('investigation-page')).toBeInTheDocument();
     expect(screen.getByTestId('inv5-hyp-mechanical_resistance_demand')).toBeInTheDocument();
 
-    // Graph node selection + table toggle
+    // Graph node selection + table toggle inside collapsed fault knowledge graph disclosure
+    fireEvent.click(screen.getByTestId('inv5-graph-disclosure').querySelector('summary'));
     fireEvent.click(screen.getByTestId('inv5-node-sig:current'));
     expect(screen.getByTestId('inv5-graph-selection')).toHaveTextContent('Motor current: 3.4 A');
     fireEvent.click(screen.getByTestId('inv5-graph-table-toggle'));
     expect(screen.getByTestId('inv5-graph-table')).toBeInTheDocument();
 
-    // Engineer progressive disclosure
-    fireEvent.click(screen.getByTestId('inv5-level-engineer'));
+    // Methodology & priors inside AdvancedDisclosure
+    fireEvent.click(screen.getByText(/Methodology, Bayesian priors, analytical weighting & recovery handover/i));
     expect(screen.getByTestId('inv5-engineer-detail')).toHaveTextContent('electrical_demand');
 
-    // Observation submission
-    fireEvent.click(screen.getByRole('tab', { name: /Operator Observations/ }));
+    // Observation submission directly accessible on main workspace
     fireEvent.change(screen.getByTestId('inv5-obs-input'), { target: { value: 'Checked coupling rub physically' } });
     fireEvent.click(screen.getByTestId('inv5-obs-submit'));
     await waitFor(() => expect(invObserve).toHaveBeenCalledTimes(1));
 
-    // Active physical tests explicitly disabled
-    fireEvent.click(screen.getByRole('tab', { name: /Disabled Physically/ }));
-    expect(screen.getByTestId('inv5-phys-exp-disabled')).toBeInTheDocument();
+    // Permanently disabled physical Experiments tab is cleanly omitted in Physical mode
+    expect(screen.queryByRole('tab', { name: /Experiments/i })).toBeNull();
   });
 
   it('supports Simulation Mode experiments via isolated /investigation/experiments endpoint', async () => {
@@ -159,7 +158,7 @@ describe('Page 5 — DiagnosticInvestigationPage UI & interactions', () => {
 
     render(<DiagnosticInvestigationPage mode="SIMULATION" d={{ status: { t: 25 } }} role="operator" />);
     await screen.findByTestId('investigation-page');
-    fireEvent.click(screen.getByRole('tab', { name: /Simulation Diagnostic Experiments/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Simulation Experiments/i }));
     fireEvent.click(screen.getByTestId('inv5-exp-run'));
     await waitFor(() => expect(invExp).toHaveBeenCalledTimes(1));
     expect(await screen.findByTestId('inv5-exp-result')).toHaveTextContent('EXP-SIM-0001');

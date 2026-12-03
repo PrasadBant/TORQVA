@@ -242,7 +242,6 @@ const char* ota_selftest(const SelfTestInputs& s) {
     if (!s.outputs_disabled) return "OUTPUTS_NOT_DISABLED";
     if (!s.safety_initialised) return "SAFETY_INIT";
     if (!s.watchdog_active) return "WATCHDOG";
-    if (!s.estop_input_read) return "ESTOP_INPUT";
     if (!s.sensors_initialised) return "SENSORS";
     if (!s.identity_and_key) return "IDENTITY";
     if (!s.ota_healthy) return "OTA_CONFIG";

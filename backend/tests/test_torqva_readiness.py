@@ -25,6 +25,9 @@ def test_disconnected_and_usb():
     assert usb["state"] == "USB_CONNECTED" and usb["ready"]
     no_sess = rd.compute(snap(transport={"kind": "usb"}, session={"active": False, "state": "wait_challenge"}), NOW)
     assert no_sess["state"] == "USB_CONNECTED" and not no_sess["ready"] and "authenticated session" in no_sess["reasons"][0]
+    usb_direct = rd.compute(snap(transport={"kind": "usb", "port": "COM7"}, direct_mode=True, session={"active": False, "state": "none"}), NOW)
+    # direct operator mode removes application gates, not the authenticated session: the firmware refuses non-STOP frames without one
+    assert usb_direct["state"] == "USB_CONNECTED" and not usb_direct["ready"] and "authenticated session" in usb_direct["reasons"][0]
 
 
 def test_wifi_steps_are_distinct():

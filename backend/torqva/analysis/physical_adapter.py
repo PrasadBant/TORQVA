@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from torqva.models.schemas import Provenance
 
-C1_REQUIRED = ("rpm", "voltage", "current", "power", "housing", "ambient", "vib_rms", "v1x", "v2x", "v3x", "vhf")
+C1_REQUIRED = ("rpm", "voltage", "current", "power", "housing", "vib_rms", "v1x", "v2x", "v3x", "vhf")
 MEASURED_C1_REQUIRED = ("rpm", "voltage", "current", "power", "housing")
 
 
@@ -35,7 +35,7 @@ def physical_window(snapshot: Dict[str, Any]) -> Optional[PhysicalWindow]:
     vals = snapshot.get("values", {})
     out: Dict[str, Optional[float]] = {}
     ok: Dict[str, bool] = {}
-    for k in ("rpm", "voltage", "current", "power", "housing", "ambient", "duty", "setpoint", "acceleration"):
+    for k in ("rpm", "voltage", "current", "power", "housing", "duty", "setpoint", "acceleration"):
         v = vals.get(k)
         good = bool(v and v.get("valid") and not v.get("stale") and isinstance(v.get("value"), (int, float)) and math.isfinite(v["value"]))
         out[k], ok[k] = (float(v["value"]) if good else None), good

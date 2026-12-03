@@ -27,14 +27,30 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 import numpy as np
 
+import torqva.safety.operating_policy as _operating_policy
+from torqva.intelligence.snapshots import clone
 from torqva.intelligence import measurements as M
 from torqva.intelligence import recordings as REC
+from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
+
+REGULAR_RPM_MAX = float(getattr(_operating_policy, "REGULAR_RPM_MAX", 2400.0))
+NOMINAL_RPM_MAX = float(getattr(_operating_policy, "NOMINAL_RPM_MAX", 3000.0))
+OVERSPEED_WARN_RPM = float(getattr(_operating_policy, "OVERSPEED_WARN_RPM", 3150.0))
+OVERSPEED_PROTECT_RPM = float(getattr(_operating_policy, "OVERSPEED_PROTECT_RPM", 3600.0))
+EXTENDED_MEASUREMENT_MAX_RPM = float(getattr(_operating_policy, "EXTENDED_MEASUREMENT_MAX_RPM", 30000.0))
 
 # Physical & simulation tracked signals for statistical/heatmap/correlation views
-PHYS_TRACKED = ("rpm", "current", "voltage", "housing", "power", "accel_variability", "heating_rate", "speed_stability", "duty")
+PHYS_TRACKED = ("rpm", "current", "voltage", "housing", "power", "accel_variability", "vib_rms", "vib_peak", "vib_dom_freq", "vib_o1", "heating_rate", "speed_stability", "duty", "sound_dbfs", "sound_dom_freq")
 SIM_TRACKED = ("rpm", "current", "voltage", "housing", "power", "vib_rms", "v1x", "v2x", "v3x", "vhf", "duty")
-CORR_SIGNALS_PHYS = ("rpm", "current", "voltage", "housing", "power", "accel_variability", "duty")
+CORR_SIGNALS_PHYS = ("rpm", "current", "voltage", "housing", "power", "accel_variability", "vib_rms", "duty")
 CORR_SIGNALS_SIM = ("rpm", "current", "voltage", "housing", "power", "vib_rms", "duty")
+
+STEADY_SPEED_REGIMES = ("low_speed", "mid_speed", "high_speed")
+SPEED_COUPLED_SIGNALS = (
+    "rpm", "current", "power", "accel_variability",
+    "vib_rms", "vib_peak", "vib_dom_freq", "vib_o1",
+    "sound_dbfs", "sound_dom_freq", "speed_stability",
+)
 
 # Minimum floor scales so quiet steady signals do not produce false multi-sigma alerts on quantization noise
 ABS_SCALE_FLOOR: Dict[str, float] = {
@@ -48,7 +64,11 @@ ABS_SCALE_FLOOR: Dict[str, float] = {
     "heating_rate": 0.5,
     "speed_stability": 1.0,
     "duty": 1.0,
+    "sound_dbfs": 3.0,
+    "sound_dom_freq": 40.0,
     "vib_rms": 0.015,
+    "vib_peak": 0.04,
+    "vib_dom_freq": 15.0,
     "v1x": 0.010,
     "v2x": 0.008,
     "v3x": 0.006,
@@ -94,6 +114,7 @@ def _robust_stats(arr: Sequence[float], floor: float) -> Dict[str, float]:
     mad = float(np.median(np.abs(a - med)))
     robust_std = 1.4826 * mad
     scale = max(robust_std, std * 0.5, floor, REL_SCALE_FLOOR * abs(med))
+    scale = max(scale, 0.10 * abs(med)) if floor >= 0.015 and floor < 0.1 and abs(med) > 0.0 else scale
     return {"n": float(n), "mean": mean, "median": med, "std": std, "mad": mad, "scale": scale}
 
 
@@ -113,6 +134,42 @@ def _limit_val(limits: Dict[str, Any], key: str, default: float) -> float:
     return default
 
 
+def _operating_zone_for_rpm(rpm: Optional[float], *, online: bool = True, driven: bool = True) -> str:
+    if not online:
+        return "OFFLINE"
+    if not driven and (rpm is None or float(rpm) < 40.0):
+        return "IDLE"
+    if rpm is None or not _fin(rpm):
+        return "UNKNOWN"
+    r = float(rpm)
+    if r >= OVERSPEED_PROTECT_RPM:
+        return "OVERSPEED_CRITICAL"
+    if r > NOMINAL_RPM_MAX:
+        return "OVERSPEED_WARNING"
+    if r > REGULAR_RPM_MAX:
+        return "EXTENDED"
+    return "REGULAR"
+
+
+def _zone_for_row(row: Dict[str, Any]) -> Optional[str]:
+    z = row.get("operating_zone")
+    if isinstance(z, str) and z:
+        return z
+    rv = row.get("rpm")
+    if _fin(rv):
+        return _operating_zone_for_rpm(float(rv), online=True, driven=True)
+    return None
+
+
+def _same_operating_point(row: Dict[str, Any], now: Dict[str, Any]) -> bool:
+    """True when a history row was recorded at (about) the same commanded operating point as `now`."""
+    for key, floor, rel in (("sp", 50.0, 0.04), ("duty", 2.0, 0.06), ("rpm", 80.0, 0.05)):
+        a, b = row.get(key), now.get(key)
+        if _fin(a) and _fin(b):
+            return abs(float(a) - float(b)) <= max(floor, rel * abs(float(b)))
+    return True
+
+
 def _classify_regime(
     rpm: Optional[float],
     duty: Optional[float],
@@ -120,24 +177,55 @@ def _classify_regime(
     online: bool,
 ) -> Dict[str, Any]:
     if not online:
-        return {"operating_state": "OFFLINE", "regime_key": "offline", "label": "Telemetry offline", "in_startup_grace": False}
+        return {
+            "operating_state": "OFFLINE",
+            "regime_key": "offline",
+            "operating_zone": "OFFLINE",
+            "label": "Telemetry offline",
+            "in_startup_grace": False,
+        }
     in_grace = cmd_changed_age_s is not None and 0.0 <= cmd_changed_age_s < STARTUP_GRACE_S
     d = float(duty) if _fin(duty) else 0.0
     r = float(rpm) if _fin(rpm) else None
     if d <= 0.5 and (r is None or r < 40.0):
-        return {"operating_state": "IDLE_STOPPED", "regime_key": "idle", "label": "Idle / stopped", "in_startup_grace": in_grace}
+        return {
+            "operating_state": "IDLE_STOPPED",
+            "regime_key": "idle",
+            "operating_zone": "IDLE",
+            "label": "Idle / stopped",
+            "in_startup_grace": in_grace,
+        }
     if d <= 0.5 and r is not None and r >= 40.0:
-        return {"operating_state": "COASTING_DOWN", "regime_key": "coasting", "label": "Coasting down", "in_startup_grace": in_grace}
+        return {
+            "operating_state": "COASTING_DOWN",
+            "regime_key": "coasting",
+            "operating_zone": _operating_zone_for_rpm(r, online=True, driven=False),
+            "label": "Coasting down",
+            "in_startup_grace": in_grace,
+        }
+    op_zone = _operating_zone_for_rpm(r, online=True, driven=True)
     if in_grace:
-        return {"operating_state": "STARTUP_TRANSIENT", "regime_key": "startup", "label": "Startup / speed change", "in_startup_grace": True}
-    # Steady driven speed or duty band
+        return {
+            "operating_state": "STARTUP_TRANSIENT",
+            "regime_key": "startup",
+            "operating_zone": op_zone,
+            "label": "Startup / speed change",
+            "in_startup_grace": True,
+        }
+    # Steady driven speed or duty band aligned with 0–2400 regular / 2400–3000 extended nominal range
     if r is not None:
-        if r < 900.0:
-            band = ("low_speed", "Low speed (< 900 rpm)")
-        elif r < 1800.0:
-            band = ("mid_speed", "Medium speed (900–1800 rpm)")
+        if r < 1000.0:
+            band = ("low_speed", "Low speed (< 1000 rpm)")
+        elif r < 2000.0:
+            band = ("mid_speed", "Medium speed (1000–2000 rpm)")
+        elif r <= REGULAR_RPM_MAX:
+            band = ("high_speed", f"Regular high speed (2000–{REGULAR_RPM_MAX:.0f} rpm)")
+        elif r <= NOMINAL_RPM_MAX:
+            band = ("high_speed", f"Extended high speed ({REGULAR_RPM_MAX:.0f}–{NOMINAL_RPM_MAX:.0f} rpm)")
+        elif r < OVERSPEED_PROTECT_RPM:
+            band = ("overspeed", f"Overspeed warning (> {NOMINAL_RPM_MAX:.0f} rpm)")
         else:
-            band = ("high_speed", "High speed (>= 1800 rpm)")
+            band = ("overspeed", f"Overspeed protection (>= {OVERSPEED_PROTECT_RPM:.0f} rpm)")
     else:
         if d < 35.0:
             band = ("low_duty", "Low commanded duty (< 35%)")
@@ -145,7 +233,13 @@ def _classify_regime(
             band = ("mid_duty", "Medium commanded duty (35–70%)")
         else:
             band = ("high_duty", "High commanded duty (>= 70%)")
-    return {"operating_state": "DRIVEN_STEADY", "regime_key": band[0], "label": band[1], "in_startup_grace": False}
+    return {
+        "operating_state": "DRIVEN_STEADY",
+        "regime_key": band[0],
+        "operating_zone": op_zone,
+        "label": band[1],
+        "in_startup_grace": False,
+    }
 
 
 def _reference_readiness_info(
@@ -176,13 +270,13 @@ def _reference_readiness_info(
             "unfamiliar_reason": None,
             "operating_point": None,
         }
-    op = active.get("operating_point") or {}
     summary = active.get("summary") or {}
-    # Check operating-regime comparability: compare measured speed / commanded duty / voltage against reference operating point
+    op = active.get("operating_point") or summary.get("operating_point") or {}
+    # Check operating-regime comparability: support both normalized (rpm_mean/duty_mean) and ReferenceRegistry (rpm/duty_pct) shapes
     rpm_now = (vals.get("rpm") or {}).get("value") if (vals.get("rpm") or {}).get("source") == M.MEASURED else None
     duty_now = (vals.get("duty") or {}).get("value")
-    ref_rpm = op.get("rpm_mean")
-    ref_duty = op.get("duty_mean")
+    ref_rpm = op.get("rpm_mean") if _fin(op.get("rpm_mean")) else (op.get("rpm") if _fin(op.get("rpm")) else ((summary.get("rpm") or {}).get("mean")))
+    ref_duty = op.get("duty_mean") if _fin(op.get("duty_mean")) else op.get("duty_pct")
     if regime.get("operating_state") == "IDLE_STOPPED":
         return {
             "state": "ACTIVE",
@@ -215,9 +309,10 @@ def _reference_readiness_info(
             "operating_point": op,
             "summary": summary,
         }
+    rpm_txt = f"{float(ref_rpm):.0f}" if _fin(ref_rpm) else "—"
     return {
         "state": "ACTIVE",
-        "detail": f"Comparing live telemetry against validated physical reference v{active.get('version')} (captured at {op.get('rpm_mean', '—')} rpm).",
+        "detail": f"Comparing live telemetry against validated physical reference v{active.get('version')} (captured at {rpm_txt} rpm).",
         "active_version": active.get("version"),
         "comparable": True,
         "unfamiliar_reason": None,
@@ -283,6 +378,8 @@ class _ModeState:
     last_duty: Optional[float] = None
     last_setpoint: Optional[float] = None
     cmd_changed_at: Optional[float] = None
+    last_regime: Optional[str] = None
+    last_steady_regime: Optional[str] = None
     # Per signature persistence & recurrence tracking
     sig_state: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     acknowledged: Dict[str, Dict[str, Any]] = field(default_factory=dict)
@@ -377,19 +474,20 @@ class AnomalyEngine:
 
             if mode == "PHYSICAL":
                 online = bool(meas.get("handshake") and meas.get("telemetry_fresh") and meas.get("values"))
-                frame_stamp = meas.get("last_rx_unix")
+                frame_stamp = meas.get("analysis_stamp", meas.get("last_rx_unix"))
             else:
                 online = bool(meas.get("running") and meas.get("sim_t") is not None)
                 frame_stamp = meas.get("sim_t")
 
             p7_ref = self._p7_active(mode)
-            cache_key = (mode, online, frame_stamp, ref_ver, ref_state, ack_epoch, meas.get("stop_reason"), (p7_ref or {}).get("id"), (p7_ref or {}).get("digest"))
+            pwm_sat_key = bool((meas.get("command_status") or {}).get("pwm_saturated") or ((meas.get("values") or {}).get("duty") or {}).get("pwm_saturated"))
+            cache_key = (mode, online, frame_stamp, ref_ver, ref_state, ack_epoch, meas.get("stop_reason"), pwm_sat_key, (p7_ref or {}).get("id"), (p7_ref or {}).get("digest"))
             if not sync_incidents and st.cache_key == cache_key and st.cache_value is not None:
-                return copy.deepcopy(st.cache_value)
+                return clone(st.cache_value)
 
             result = self._evaluate_uncached(mode, st, meas, ref_info, online, frame_stamp, sync_incidents=sync_incidents)
             st.cache_key = cache_key
-            st.cache_value = copy.deepcopy(result)
+            st.cache_value = clone(result)
             return result
 
     def _evaluate_uncached(
@@ -420,6 +518,8 @@ class AnomalyEngine:
             st.sig_state.clear()
             st.last_ts = None
             st.cmd_changed_at = None
+            st.last_regime = None
+            st.last_steady_regime = None
         st.last_session_id = sess_now
 
         # Hydrate history from DiagnosticsService raw history on cold start when physical history already exists
@@ -449,7 +549,14 @@ class AnomalyEngine:
         # Append point if live & new timestamp
         is_new_tick = online and (st.last_ts is None or abs(ts_point - st.last_ts) > 1e-6)
         if is_new_tick:
-            row: Dict[str, Any] = {"t": ts_point, "wall": now, "regime": regime["regime_key"], "operating_state": regime["operating_state"]}
+            row: Dict[str, Any] = {
+                "t": ts_point,
+                "wall": now,
+                "regime": regime["regime_key"],
+                "operating_state": regime["operating_state"],
+                "operating_zone": regime.get("operating_zone"),
+                "sp": float(sp_val) if _fin(sp_val) else None,
+            }
             for k in tracked_keys:
                 m = vals.get(k) or {}
                 src = m.get("source")
@@ -475,7 +582,7 @@ class AnomalyEngine:
         # Reference comparability & fallback assessment
         ref_status = _reference_readiness_info(mode, ref_info, regime, vals)
         ref_status["page7_model"] = self._p7_model_info(mode, meas, vals)
-        sensor_quality = self._sensor_quality(mode, vals, online)
+        sensor_quality = self._sensor_quality(mode, vals, online, meas=meas)
 
         if not online:
             # Handle telemetry dropout transition for any currently active signals
@@ -506,6 +613,12 @@ class AnomalyEngine:
         d_findings = self._layer_d_gradual(mode, hist_list, stat_signals, regime, ref_status, ts_point)
         raw_findings.extend(d_findings)
 
+        # A stopped / coasting drive has no driven behaviour to compare: statistical, multisensor and drift detectors abstain.
+        # Only hard evidence (Layer A rules: sensors, over-temperature, supply, idle current) may be reported.
+        if regime.get("operating_state") in ("IDLE_STOPPED", "COASTING_DOWN"):
+            raw_findings = [f for f in raw_findings if not str(f.get("layer", "")).startswith(("Layer B", "Layer C", "Layer D"))]
+            multivariate = {**multivariate, "anomalous": False}
+
         # Persist current point into rolling history (with computed composite/multivariate score!)
         if row is not None:
             row["score"] = multivariate.get("score")
@@ -531,9 +644,46 @@ class AnomalyEngine:
         ref_comparison = self._reference_comparison(mode, vals, stat_signals, ref_status)
 
         # Determine overall anomaly status cleanly without lying or conflating score with probability
-        overall = self._overall_status(mode, anomalies, multivariate, ref_status, sensor_quality, regime)
+        cmd_st = meas.get("command_status") or {}
+        sp_entry = vals.get("setpoint") or {}
+        v_entry = vals.get("voltage") or {}
+        i_entry = vals.get("current") or {}
+        t_entry = vals.get("housing") or {}
+        vib_entry = vals.get("vib_rms") or vals.get("vibration") or {}
+        fw_entry = meas.get("firmware") or {}
+        v_min_cls, v_max_cls, _ = M.resolve_voltage_bounds(limits=limits, meas=meas, history=hist_list)
+        op_class = classify_operating_severity(
+            rpm=rpm_val,
+            requested_rpm=cmd_st.get("requested_rpm") if _fin(cmd_st.get("requested_rpm")) else (sp_entry.get("value") if _fin(sp_entry.get("value")) else None),
+            drive_on=bool(_fin(duty_val) and float(duty_val) > 0.0),
+            duty_pct=float(duty_val) if _fin(duty_val) else None,
+            pwm_saturated=bool(cmd_st.get("pwm_saturated") or (vals.get("duty") or {}).get("pwm_saturated")),
+            voltage_v=v_entry.get("value") if v_entry.get("source") in (M.MEASURED, M.SIMULATED) and _fin(v_entry.get("value")) else None,
+            voltage_bounds=(v_min_cls, v_max_cls),
+            current_a=i_entry.get("value") if i_entry.get("source") in (M.MEASURED, M.SIMULATED) and _fin(i_entry.get("value")) else None,
+            temp_c=t_entry.get("value") if t_entry.get("source") in (M.MEASURED, M.SIMULATED) and _fin(t_entry.get("value")) else None,
+            vib_rms_g=vib_entry.get("value") if vib_entry.get("source") in (M.MEASURED, M.SIMULATED) and _fin(vib_entry.get("value")) else None,
+            safety_state=fw_entry.get("state") if fw_entry.get("state") in ("EMERGENCY_STOP", "WARNING_LIMIT", "NORMAL") else None,
+            stop_reason=meas.get("stop_reason"),
+            limits=limits,
+            qualified=(False if ref_status.get("state") == "UNFAMILIAR_OPERATING_CONDITION" else None),
+            online=True,
+            rpm_valid=(rpm_val is not None or (vals.get("rpm") or {}).get("source") not in (M.UNAVAILABLE, M.STALE)),
+        )
+        overall = self._overall_status(mode, anomalies, multivariate, ref_status, sensor_quality, regime, op_class)
         summary = self._build_summary(mode, overall, anomalies, multivariate, contributions, ref_status, sensor_quality, regime)
 
+        sh = (meas.get("sensor_health") or {}) if mode == "PHYSICAL" else {}
+        essential_ok = sh.get("essential_ok", True) is not False
+        essential_complete = all(k in sensor_quality["available"] for k in ("rpm", "current", "voltage", "housing"))
+        healthy_learning_ok = bool(
+            online
+            and len(anomalies) == 0
+            and sensor_quality["critical_missing_count"] == 0
+            and essential_complete
+            and not sensor_quality["stale"]
+            and essential_ok
+        )
         return {
             "mode": mode,
             "generated_at": now,
@@ -541,16 +691,23 @@ class AnomalyEngine:
             "device_id": meas.get("device_id") if mode == "PHYSICAL" else "SIMULATOR",
             "session_id": self._session_id(mode),
             "operating_context": regime,
+            "operating_envelope": operating_envelope_dict(),
+            "operating_classification": op_class,
             "overall": overall,
             "summary": summary,
             "multivariate": multivariate,
             "reference": {k: v for k, v in ref_status.items() if k not in ("summary", "page7_model")},
             "reference_model": {k: v for k, v in (ref_status.get("page7_model") or {}).items() if not k.startswith("_")},
             "healthy_reference_gate": {
-                "eligible_for_healthy_learning": bool(online and len(anomalies) == 0 and sensor_quality["critical_missing_count"] == 0),
-                "reason": "No active anomalies or critical missing sensors" if (online and not anomalies and sensor_quality["critical_missing_count"] == 0) else "Active anomaly or incomplete telemetry blocks learning ingestion",
+                "eligible_for_healthy_learning": healthy_learning_ok,
+                "reason": (
+                    "No active anomalies or degraded essential sensors"
+                    if healthy_learning_ok
+                    else "Active anomaly, stale reading, or incomplete essential telemetry blocks learning ingestion"
+                ),
             },
             "sensor_quality": sensor_quality,
+            "edge_digest": self._edge_digest(mode),
             "signals": stat_signals,
             "contributions": contributions,
             "anomalies": anomalies,
@@ -580,6 +737,16 @@ class AnomalyEngine:
             hist, _ = self.diag._history()
         except Exception:  # noqa: BLE001
             hist = []
+        # Hydrate optional INMP441 acoustic history by nearest second when DeviceModel keeps audio_history separately
+        aud_by_sec: Dict[int, Dict[str, Any]] = {}
+        try:
+            model = getattr(self.diag._bridge(), "model", None) if hasattr(self.diag, "_bridge") else None
+            for ah in (getattr(model, "audio_history", None) or ()):
+                at = ah.get("t")
+                if _fin(at):
+                    aud_by_sec[int(at)] = ah
+        except Exception:  # noqa: BLE001
+            aud_by_sec = {}
         # Take roughly 1-second downsampled slice of recent device history (up to 180s)
         by_sec: Dict[int, Dict[str, Any]] = {}
         for row in hist:
@@ -588,6 +755,9 @@ class AnomalyEngine:
                 by_sec[int(t)] = row
         for sec in sorted(by_sec)[-180:]:
             r = by_sec[sec]
+            ah = aud_by_sec.get(sec) or {}
+            sd = r.get("sound_dbfs") if _fin(r.get("sound_dbfs")) else ah.get("sound_dbfs")
+            sf = r.get("sound_dom_freq") if _fin(r.get("sound_dom_freq")) else ah.get("sound_dom_freq")
             item = {
                 "t": float(r["t"]),
                 "wall": float(r["t"]),
@@ -599,6 +769,9 @@ class AnomalyEngine:
                 "housing": float(r["housing"]) if _fin(r.get("housing")) else None,
                 "power": float(r["power"]) if _fin(r.get("power")) else (float(r["voltage"]) * float(r["current"]) if _fin(r.get("voltage")) and _fin(r.get("current")) else None),
                 "duty": float(r["duty"]) if _fin(r.get("duty")) else None,
+                "vib_rms": float(r["vib_rms"]) if _fin(r.get("vib_rms")) else None,
+                "sound_dbfs": float(sd) if _fin(sd) else None,
+                "sound_dom_freq": float(sf) if _fin(sf) else None,
                 "accel_variability": None,
                 "heating_rate": None,
                 "score": None,
@@ -632,6 +805,7 @@ class AnomalyEngine:
                 "wall": float(w.t),
                 "regime": regime["regime_key"],
                 "operating_state": regime["operating_state"],
+                "operating_zone": regime.get("operating_zone"),
                 "rpm": float(w.rpm),
                 "current": float(w.current),
                 "voltage": float(w.voltage),
@@ -706,23 +880,73 @@ class AnomalyEngine:
         o = getattr(self.diag.service, "orch", None)
         return getattr(o, "session", None) if o is not None else None
 
+    def _edge_digest(self, mode: str) -> Optional[Dict[str, Any]]:
+        """Fail-soft Edge Neural AI + L1-L5 acoustic digest; strictly advisory and never merged into Mahalanobis scoring."""
+        edge = getattr(getattr(self, "diag", None), "service", None)
+        edge_ai = getattr(edge, "edge_ai", None) if edge is not None else None
+        if edge_ai is None:
+            return None
+        try:
+            from torqva.edge_ai import evidence as edge_ev
+
+            ev = edge_ev.summary(edge_ai, mode)
+            ac = edge_ai.acoustic_summary(mode) if hasattr(edge_ai, "acoustic_summary") else None
+            return {"evidence": ev, "acoustic": ac}
+        except Exception:                                      # noqa: BLE001
+            return None
+
     # ------------------------------------------------------------------ sensor quality & fallback
-    def _sensor_quality(self, mode: str, vals: Dict[str, Dict[str, Any]], online: bool) -> Dict[str, Any]:
+    def _sensor_quality(
+        self,
+        mode: str,
+        vals: Dict[str, Dict[str, Any]],
+        online: bool,
+        meas: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         primary = ("rpm", "current", "voltage", "housing", "acceleration") if mode == "PHYSICAL" else ("rpm", "current", "voltage", "housing", "vib_rms")
-        available, stale, unavailable = [], [], []
+        available, stale, unavailable, degraded = [], [], [], []
         for k in primary:
             m = vals.get(k) or {"key": k, "label": (M.LABELS.get(k) or (k, ""))[0], "source": M.UNAVAILABLE, "reason": "not reported"}
             src = m.get("source")
             if src in (M.MEASURED, M.SIMULATED):
                 available.append(k)
             elif src == M.STALE:
-                stale.append({"signal": k, "label": m.get("label", k), "age_s": m.get("age_s"), "reason": m.get("reason") or "telemetry stale"})
+                item = {"signal": k, "label": m.get("label", k), "age_s": m.get("age_s"), "reason": m.get("reason") or "telemetry stale"}
+                stale.append(item)
+                degraded.append({**item, "kind": "stale"})
             else:
                 unavailable.append({"signal": k, "label": m.get("label", k), "reason": m.get("reason") or M.NO_FALLBACK.get(k, "unavailable")})
         crit_missing = sum(1 for k in ("rpm", "current") if k not in available)
         notes = []
+        audio_clip = bool(((meas or {}).get("audio") or {}).get("clipping") or (vals.get("sound_dbfs") or {}).get("clipping"))
+        vib_overruns = int(((meas or {}).get("vib") or {}).get("overruns") or (vals.get("vib_rms") or {}).get("overruns") or 0)
+        sh = ((meas or {}).get("sensor_health") or {}) if mode == "PHYSICAL" else {}
         if mode == "PHYSICAL":
-            notes.append("Physical hardware reports acceleration magnitude variability (std-dev of total acceleration), not vibration RMS or shaft-order harmonics.")
+            if M.motion_key(mode, vals) == "vib_rms":
+                notes.append("400 Hz ADXL345 FIFO vibration features (vib_rms, vib_dom_freq, vib_o1) are active.")
+            else:
+                notes.append("Physical hardware reports acceleration magnitude variability (std-dev of total acceleration), not vibration RMS or shaft-order harmonics.")
+            if (vals.get("sound_dbfs") or {}).get("source") == M.MEASURED:
+                notes.append("INMP441 acoustic channels report uncalibrated relative dBFS; uncorroborated ambient sound changes are informational only.")
+            for opt_k in ("vib_rms", "sound_dbfs"):
+                om = vals.get(opt_k) or {}
+                if om.get("source") == M.STALE:
+                    degraded.append({"signal": opt_k, "label": om.get("label", opt_k), "kind": "stale", "age_s": om.get("age_s"), "reason": om.get("reason") or "optional channel stale"})
+            if audio_clip:
+                degraded.append({"signal": "sound_dbfs", "label": "Acoustic level", "kind": "clipping", "reason": "INMP441 acoustic signal clipped (saturation)"})
+                notes.append("INMP441 acoustic clipping detected; peak amplitude is saturated.")
+            if vib_overruns > 0:
+                degraded.append({"signal": "vib_rms", "label": "Vibration RMS (400 Hz)", "kind": "fifo_overrun", "overruns": vib_overruns, "reason": f"{vib_overruns} ADXL345 FIFO overrun(s)"})
+                notes.append(f"ADXL345 FIFO reported {vib_overruns} sample overrun(s); vibration spectral fidelity may be reduced.")
+            for w in (sh.get("warnings") or []):
+                degraded.append({
+                    "signal": w.get("sensor") or "sensor",
+                    "label": w.get("label") or w.get("sensor") or "Sensor",
+                    "kind": w.get("severity") or "warning",
+                    "reason": w.get("message") or "sensor health degraded",
+                })
+                if w.get("message"):
+                    notes.append(w["message"])
         if stale:
             notes.append("Stale readings are withheld from baseline scoring rather than forward-filled: " + ", ".join(s["label"] for s in stale))
         if unavailable and online:
@@ -731,9 +955,13 @@ class AnomalyEngine:
             "available": available,
             "stale": stale,
             "unavailable": unavailable,
+            "degraded": degraded,
+            "audio_clipping": audio_clip,
+            "vib_overruns": vib_overruns,
+            "essential_ok": sh.get("essential_ok", True) if mode == "PHYSICAL" else True,
             "critical_missing_count": crit_missing,
             "coverage_pct": round(100.0 * len(available) / max(1, len(primary)), 1),
-            "limitations": notes,
+            "limitations": list(dict.fromkeys(notes)),
         }
 
     # ------------------------------------------------------------------ Layer A: Engineering & measurement rules
@@ -761,7 +989,7 @@ class AnomalyEngine:
                     "signature": f"FIRMWARE_{fw['state']}",
                     "layer": "Layer A (Engineering)",
                     "method": "Device status rule (R1)",
-                    "title": "Firmware reports " + ("an emergency stop" if fw["state"] == "EMERGENCY_STOP" else "a warning"),
+                    "title": "Firmware reports " + ("a protective fault" if fw["state"] == "EMERGENCY_STOP" else "a warning"),
                     "severity": "crit" if fw["state"] == "EMERGENCY_STOP" else "warn",
                     "affected_signals": ["firmware"],
                     "measured": {"state": fw["state"], "reason": fw.get("reason")},
@@ -788,7 +1016,7 @@ class AnomalyEngine:
 
         # 2. Sensor dropout & plausibility
         primary = ("rpm", "current", "voltage", "housing", "acceleration") if mode == "PHYSICAL" else ("rpm", "current", "voltage", "housing", "vib_rms")
-        ranges = {"rpm": (0.0, 20000.0), "current": (-1.0, 50.0), "voltage": (-0.5, 60.0), "housing": (-40.0, 150.0), "acceleration": (0.0, 32.0), "vib_rms": (0.0, 25.0)}
+        ranges = {"rpm": (0.0, EXTENDED_MEASUREMENT_MAX_RPM), "current": (-1.0, 50.0), "voltage": (-0.5, 60.0), "housing": (-40.0, 150.0), "acceleration": (0.0, 32.0), "vib_rms": (0.0, 25.0)}
         for k in primary:
             m = vals.get(k) or {}
             src = m.get("source")
@@ -845,6 +1073,23 @@ class AnomalyEngine:
                     "summary": f"Duty >= 15% commanded for {held_s:.0f} s with 0 rpm measured{v_note}.",
                     "evidence": [f"duty = {duty_v:.0f}%", "rpm = 0 rpm", f"hold = {held_s:.1f} s"],
                 })
+        elif duty_v >= 15.0 and not grace and rpm_m.get("source") in (M.MEASURED, M.SIMULATED) and _fin(rpm_m.get("value")) and float(rpm_m["value"]) < 150.0:
+            held_s = self._duration_matching(st.history, lambda r: _fin(r.get("duty")) and r["duty"] >= 15.0 and _fin(r.get("rpm")) and r["rpm"] < 150.0, now)
+            if held_s >= 3.0:
+                rv = float(rpm_m["value"])
+                out.append({
+                    "signature": "ANOMALY_STALL",
+                    "layer": "Layer A (Engineering)",
+                    "method": "Command vs shaft response stall check",
+                    "title": "Severely depressed shaft speed while drive is commanded",
+                    "severity": "warn",
+                    "affected_signals": ["rpm", "duty", "current"],
+                    "measured": {"rpm": _r(rv, 1), "duty": _r(duty_v, 1)},
+                    "reference_val": {"min_expected_rpm": 150.0},
+                    "deviation": f"{rv:.0f} rpm at {duty_v:.0f}% duty for {held_s:.0f}s",
+                    "summary": f"Duty {duty_v:.0f}% commanded for {held_s:.0f} s while shaft speed remained near stall ({rv:.0f} rpm).",
+                    "evidence": [f"duty = {duty_v:.0f}%", f"rpm = {rv:.1f} rpm", f"hold = {held_s:.1f} s"],
+                })
 
         # 4. Electrical demand anomaly
         cur_m = vals.get("current") or {}
@@ -885,8 +1130,7 @@ class AnomalyEngine:
         v_m = vals.get("voltage") or {}
         if v_m.get("source") in (M.MEASURED, M.SIMULATED) and _fin(v_m.get("value")):
             vv = float(v_m["value"])
-            v_min = _limit_val(limits, "voltage_min", _limit_val(limits, "voltage_min_v", 20.0))
-            v_max = _limit_val(limits, "voltage_max", _limit_val(limits, "voltage_max_v", 25.5))
+            v_min, v_max, _ = M.resolve_voltage_bounds(limits=limits, meas=meas, history=st.history)
             if vv > v_max or (driving and vv < v_min):
                 stalled_psu_off = bool(vv < 2.0 and ((rpm_m.get("value") or 0.0) <= 0.5) and any(a["signature"] == "NO_SHAFT_RESPONSE" for a in out))
                 out.append({
@@ -961,15 +1205,99 @@ class AnomalyEngine:
                         "evidence": [f"std({k}) = 0.0 over 15 samples"],
                     })
 
+        # 8. Overspeed (> nominal 3000 rpm envelope: WARNING > 3000..3599, CRITICAL >= 3600)
+        rpm_warn = max(NOMINAL_RPM_MAX, _limit_val(limits, "rpm", NOMINAL_RPM_MAX))
+        if rpm_m.get("source") in (M.MEASURED, M.SIMULATED) and _fin(rpm_m.get("value")):
+            rv = float(rpm_m["value"])
+            if rv > rpm_warn:
+                is_protect = rv >= OVERSPEED_PROTECT_RPM
+                out.append({
+                    "signature": "ANOMALY_OVERSPEED",
+                    "layer": "Layer A (Engineering)",
+                    "method": "Nominal speed envelope limit",
+                    "title": (
+                        "Shaft speed reached overspeed protection limit"
+                        if is_protect
+                        else "Measured shaft speed exceeds nominal 3000 rpm envelope"
+                    ),
+                    "severity": "crit" if is_protect else "warn",
+                    "affected_signals": ["rpm"],
+                    "measured": {"rpm": _r(rv, 1)},
+                    "reference_val": {
+                        "regular_max_rpm": REGULAR_RPM_MAX,
+                        "nominal_max_rpm": rpm_warn,
+                        "overspeed_warn_rpm": OVERSPEED_WARN_RPM,
+                        "protect_rpm": OVERSPEED_PROTECT_RPM,
+                    },
+                    "deviation": f"+{rv - rpm_warn:.0f} rpm above {rpm_warn:.0f} rpm",
+                    "summary": (
+                        f"Shaft speed {rv:.0f} rpm reached overspeed protection (>= {OVERSPEED_PROTECT_RPM:.0f} rpm)."
+                        if is_protect
+                        else f"Shaft speed {rv:.0f} rpm exceeds nominal ceiling ({rpm_warn:.0f} rpm; warning band)."
+                    ),
+                    "evidence": [f"rpm = {rv:.1f} rpm", f"nominal_max = {rpm_warn:.0f} rpm", f"protect_rpm = {OVERSPEED_PROTECT_RPM:.0f} rpm"],
+                })
+
+        # 9. PWM saturation / sustained RPM tracking deviation (WARNING, never CRITICAL on high-speed setpoint alone)
+        cmd_st = meas.get("command_status") or {}
+        pwm_saturated = bool(cmd_st.get("pwm_saturated") or duty.get("pwm_saturated"))
+        sp_m = vals.get("setpoint") or {}
+        req_rpm = (
+            float(cmd_st["requested_rpm"])
+            if _fin(cmd_st.get("requested_rpm"))
+            else (float(sp_m["value"]) if _fin(sp_m.get("value")) else None)
+        )
+        if driving and not grace and pwm_saturated:
+            out.append({
+                "signature": "ANOMALY_PWM_SATURATION",
+                "layer": "Layer A (Engineering)",
+                "method": "Commanded duty headroom check",
+                "title": "PWM output saturated at commanded ceiling",
+                "severity": "warn",
+                "affected_signals": ["duty", "rpm"],
+                "measured": {"duty": _r(duty_v, 1), "rpm": _r(rpm_now, 1), "requested_rpm": _r(req_rpm, 1)},
+                "reference_val": {"nominal_max_rpm": NOMINAL_RPM_MAX},
+                "deviation": f"duty {duty_v:.0f}% saturated",
+                "summary": "Controller PWM output is saturated while attempting the commanded speed target.",
+                "evidence": [f"duty = {duty_v:.1f}%", f"rpm = {rpm_now:.1f} rpm"],
+            })
+        elif (
+            driving
+            and not grace
+            and req_rpm is not None
+            and req_rpm >= 150.0
+            and rpm_m.get("source") in (M.MEASURED, M.SIMULATED)
+            and _fin(rpm_m.get("value"))
+            and float(rpm_m["value"]) > 5.0
+        ):
+            rv_track = float(rpm_m["value"])
+            track_err = abs(req_rpm - rv_track)
+            if track_err > max(120.0, 0.12 * req_rpm) and not any(a["signature"] == "NO_SHAFT_RESPONSE" for a in out):
+                out.append({
+                    "signature": "ANOMALY_RPM_DEVIATION",
+                    "layer": "Layer A (Engineering)",
+                    "method": "Setpoint tracking deviation check",
+                    "title": "Sustained RPM tracking deviation from setpoint",
+                    "severity": "warn",
+                    "affected_signals": ["rpm", "setpoint"],
+                    "measured": {"rpm": _r(rv_track, 1), "requested_rpm": _r(req_rpm, 1)},
+                    "reference_val": {"tolerance_rpm": _r(max(120.0, 0.12 * req_rpm), 1)},
+                    "deviation": f"{rv_track - req_rpm:+.0f} rpm vs setpoint",
+                    "summary": f"Measured speed {rv_track:.0f} rpm deviates from commanded {req_rpm:.0f} rpm target.",
+                    "evidence": [f"rpm = {rv_track:.1f} rpm", f"requested_rpm = {req_rpm:.1f} rpm"],
+                })
+
         return out
 
     def _p7_model_info(self, mode: str, meas: Dict[str, Any], vals: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         from torqva.intelligence.learning_hub import reference_applicability
         ref = self._p7_active(mode)
-        rpm_m, duty_m = vals.get("rpm") or {}, vals.get("duty") or {}
+        rpm_m, duty_m, volt_m = vals.get("rpm") or {}, vals.get("duty") or {}, vals.get("voltage") or {}
         rpm = float(rpm_m["value"]) if rpm_m.get("source") in (M.MEASURED, M.SIMULATED) and _fin(rpm_m.get("value")) else None
         duty = float(duty_m["value"]) if _fin(duty_m.get("value")) else None
-        ap = reference_applicability(ref, mode, meas.get("device_id") if mode == "PHYSICAL" else None, rpm, duty)
+        volt = float(volt_m["value"]) if volt_m.get("source") in (M.MEASURED, M.SIMULATED) and _fin(volt_m.get("value")) else None
+        s_prof = volt_m.get("supply_profile") if isinstance(volt_m, dict) else None
+        ap = reference_applicability(ref, mode, meas.get("device_id") if mode == "PHYSICAL" else None, rpm, duty, voltage=volt, supply_profile=s_prof)
         info = {"active": bool(ref), "id": (ref or {}).get("id"), "version": (ref or {}).get("version"), "digest": ((ref or {}).get("digest") or "")[:16] or None, **ap}
         info["_fit"] = (ref or {}).get("fit") if ap["applicable"] else None
         return info
@@ -996,16 +1324,91 @@ class AnomalyEngine:
         sim_c1 = self._latest_sim_c1() if mode == "SIMULATION" else None
         sim_z = (sim_c1 or {}).get("z", {})
 
+        # Reset speed-coupled CUSUM/EWMA state when transitioning between steady speed bands
+        cur_regime = regime.get("regime_key")
+        if is_new_tick:
+            if cur_regime in STEADY_SPEED_REGIMES and st.last_steady_regime is not None and st.last_steady_regime != cur_regime:
+                for sk in SPEED_COUPLED_SIGNALS:
+                    st.cusum_pos.pop(sk, None)
+                    st.cusum_neg.pop(sk, None)
+                    st.ewma.pop(sk, None)
+            st.last_regime = cur_regime
+            if cur_regime in STEADY_SPEED_REGIMES:
+                st.last_steady_regime = cur_regime
+
+        duty_val_now = (vals.get("duty") or {}).get("value")
+        rpm_val_now = (vals.get("rpm") or {}).get("value")
+        cur_val_now = (vals.get("current") or {}).get("value")
+        is_stalled_speed = (
+            _fin(rpm_val_now)
+            and float(rpm_val_now) < 150.0
+            and _fin(duty_val_now)
+            and float(duty_val_now) >= 15.0
+            and not regime.get("in_startup_grace")
+        )
+        # Distinguish intentional speed changes (both RPM & current move together) from load/drag faults
+        # where shaft speed drops while motor current surges above the prior driven regime baseline.
+        anti_correlated_drag = False
+        if cur_regime in STEADY_SPEED_REGIMES and _fin(rpm_val_now) and _fin(cur_val_now):
+            prior_driven = [
+                r for r in hist[-90:]
+                if r.get("regime") in STEADY_SPEED_REGIMES and r.get("regime") != cur_regime
+                and _fin(r.get("rpm")) and _fin(r.get("current"))
+            ]
+            if prior_driven:
+                prev_rpms = sorted(float(r["rpm"]) for r in prior_driven)
+                prev_curs = sorted(float(r["current"]) for r in prior_driven)
+                prev_rpm_med = prev_rpms[len(prev_rpms) // 2]
+                prev_cur_med = prev_curs[len(prev_curs) // 2]
+                if float(cur_val_now) >= prev_cur_med * 1.35 + 0.25 and float(rpm_val_now) <= prev_rpm_med * 0.85:
+                    anti_correlated_drag = True
+
+        # Speed-conditioned baseline: only samples taken at the same commanded operating point (setpoint, else duty,
+        # else measured rpm) are comparable, so a deliberate speed/PWM/mode change never reads as a deviation.
+        op_now = {"sp": (vals.get("setpoint") or {}).get("value"), "duty": duty_val_now, "rpm": rpm_val_now}
+
         for k in tracked:
             m = vals.get(k) or {}
             src = m.get("source")
             val = float(m["value"]) if src in (M.MEASURED, M.DERIVED, M.SIMULATED, M.COMMANDED) and _fin(m.get("value")) else None
             label, unit = M.LABELS.get(k, (k, ""))
 
-            # Filter comparable history in same regime if >= MIN_STAT_SAMPLES exist, otherwise recent valid samples
-            same_regime = [r for r in hist[-90:] if _fin(r.get(k)) and r.get("regime") == regime.get("regime_key")]
-            pool = same_regime if len(same_regime) >= MIN_STAT_SAMPLES else [r for r in hist[-60:] if _fin(r.get(k))]
-            basis = "regime_rolling" if len(same_regime) >= MIN_STAT_SAMPLES else "rolling_window"
+            # Filter comparable history in same regime & operating zone; never cross-compare 0–2400 regular vs 2400–3000 extended on clean speed transitions
+            cur_zone = regime.get("operating_zone")
+            zone_split = cur_zone in ("REGULAR", "EXTENDED")
+            same_regime = [
+                r for r in hist[-90:]
+                if _fin(r.get(k))
+                and r.get("regime") == cur_regime
+                and (not zone_split or _zone_for_row(r) in (None, cur_zone))
+                and (k not in SPEED_COUPLED_SIGNALS or _same_operating_point(r, op_now))
+            ]
+            other_steady_driven = any(
+                _fin(r.get(k))
+                and r.get("regime") in STEADY_SPEED_REGIMES
+                and (
+                    r.get("regime") != cur_regime
+                    or (zone_split and _zone_for_row(r) is not None and _zone_for_row(r) != cur_zone)
+                )
+                for r in hist[-90:]
+            )
+            unfamiliar_speed_band = (
+                cur_regime in STEADY_SPEED_REGIMES
+                and len(same_regime) < MIN_STAT_SAMPLES
+                and other_steady_driven
+                and k in SPEED_COUPLED_SIGNALS
+                and not is_stalled_speed
+                and not anti_correlated_drag
+            )
+            if len(same_regime) >= MIN_STAT_SAMPLES:
+                pool = same_regime
+                basis = "regime_rolling"
+            elif unfamiliar_speed_band:
+                pool = same_regime
+                basis = "unfamiliar_operating_regime"
+            else:
+                pool = [r for r in hist[-60:] if _fin(r.get(k)) and (k not in SPEED_COUPLED_SIGNALS or _same_operating_point(r, op_now))]
+                basis = "rolling_window"
 
             # Check irregular sampling interval in pool (using consistent sample clock)
             irregular_dt = False
@@ -1028,21 +1431,30 @@ class AnomalyEngine:
                 if 0.05 <= dt_last <= 10.0:
                     roc = (val - float(prev_r[k])) / dt_last
 
-            # Choose baseline center & scale: active comparable reference > C1 z (sim) > rolling median/MAD
+            # Choose baseline center & scale: Page 7 active model > C1 z (sim) > active comparable reference > unfamiliar guard / rolling median/MAD
             ref_entry = ref_summary.get(k) if use_ref else None
             ref_mean = None
             ref_std = None
             z_score: Optional[float] = None
-            z_basis = "insufficient_samples"
+            z_basis = "unfamiliar_operating_regime" if unfamiliar_speed_band else "insufficient_samples"
 
             p7 = ref_status.get("page7_model") or {}
             p7_ent = None
-            if val is not None and p7.get("applicable") and p7.get("_fit") and k in ("current", "voltage", "power"):
-                rpm_now = (vals.get("rpm") or {}).get("value")
-                p7_ent = ((p7["_fit"].get("bins") or {}).get(str(int(float(rpm_now) // p7["_fit"].get("bin_rpm", 250.0))), {}) or {}).get(k) if _fin(rpm_now) else None
+            if val is not None and p7.get("applicable") and p7.get("_fit") and _fin(rpm_val_now):
+                fit = p7["_fit"]
+                bin_key = str(int(float(rpm_val_now) // fit.get("bin_rpm", 250.0)))
+                if k in ("current", "voltage", "power"):
+                    p7_ent = ((fit.get("bins") or {}).get(bin_key) or {}).get(k)
+                elif k in ("sound_dbfs", "sound_dom_freq"):
+                    p7_ent = ((fit.get("optional_acoustic_bins") or {}).get(bin_key) or {}).get(k)
+                elif k in ("vib_rms", "vib_peak"):
+                    p7_ent = ((fit.get("optional_vibration_bins") or {}).get(bin_key) or {}).get(k)
+                if not (isinstance(p7_ent, dict) and _fin(p7_ent.get("median")) and _fin(p7_ent.get("sigma"))):
+                    p7_ent = None
+
             if val is not None:
                 if p7_ent:
-                    # Page 7 active validated model: per-speed-bin median/MAD learned from qualified recordings (consumed, not merely displayed)
+                    # Page 7 active validated model: per-speed-bin median/MAD learned from qualified recordings
                     ref_mean = float(p7_ent["median"])
                     ref_std = float(p7_ent["sigma"])
                     z_score = (val - ref_mean) / max(ref_std, ABS_SCALE_FLOOR.get(k, 0.05), REL_SCALE_FLOOR * abs(ref_mean))
@@ -1056,6 +1468,9 @@ class AnomalyEngine:
                     eff_scale = max(ref_std, ABS_SCALE_FLOOR.get(k, 0.05), REL_SCALE_FLOOR * abs(ref_mean))
                     z_score = (val - ref_mean) / eff_scale
                     z_basis = f"reference_v{ref_status.get('active_version')}"
+                elif unfamiliar_speed_band:
+                    z_score = None
+                    z_basis = "unfamiliar_operating_regime"
                 elif stats and len(pool) >= MIN_STAT_SAMPLES and k != "duty":
                     z_score = (val - stats["median"]) / stats["scale"]
                     z_basis = basis
@@ -1098,23 +1513,43 @@ class AnomalyEngine:
             }
 
             # Emit Layer B statistical findings (guarded by startup grace & sufficient sample/reference basis)
+            is_acoustic = k in ("sound_dbfs", "sound_dom_freq")
+            acoustic_comparable = (use_ref or bool(p7_ent) or basis == "regime_rolling") and regime.get("operating_state") == "DRIVEN_STEADY"
             if (
                 k not in ("duty",)
                 and val is not None
                 and z_score is not None
                 and not regime.get("in_startup_grace")
                 and regime.get("operating_state") not in ("IDLE_STOPPED", "COASTING_DOWN")
+                and (not is_acoustic or acoustic_comparable)
             ):
                 abs_z = abs(z_score)
-                if abs_z >= 3.5 or cusum_max >= 6.0:
+                stat_gate = 4.0 if is_acoustic else 3.5
+                if abs_z >= stat_gate or (not is_acoustic and cusum_max >= 6.0):
                     method = "Robust z-score + CUSUM" if cusum_max >= 6.0 and abs_z >= 3.5 else ("Two-sided CUSUM shift" if cusum_max >= 6.0 else "Robust standardized deviation")
                     baseline_desc = f"reference mean {ref_mean:.2f}" if ref_mean is not None else (f"rolling median {stats['median']:.2f}" if stats else "baseline")
+                    # Never treat uncorroborated ambient acoustic level change as motor degradation
+                    has_phys_corrob = bool(findings) or any(
+                        abs(float((signals_out.get(ck) or {}).get("robust_z") or 0.0)) >= 2.5
+                        for ck in ("rpm", "current", "housing", "accel_variability", "vib_rms")
+                    )
+                    sev = ("warn" if has_phys_corrob else "info") if is_acoustic else ("crit" if abs_z >= 6.0 else "warn")
+                    # Never classify healthy speed within 0–3000 RPM envelope as CRITICAL from statistical step alone
+                    if (
+                        sev == "crit"
+                        and k == "rpm"
+                        and _fin(rpm_val_now)
+                        and 0.0 <= float(rpm_val_now) <= NOMINAL_RPM_MAX
+                        and not is_stalled_speed
+                        and not anti_correlated_drag
+                    ):
+                        sev = "warn"
                     findings.append({
                         "signature": f"ANOMALY_STAT_{k.upper()}",
                         "layer": "Layer B (Statistical)",
                         "method": method,
                         "title": f"Statistical deviation in {label.lower()}",
-                        "severity": "crit" if abs_z >= 6.0 else "warn",
+                        "severity": sev,
                         "affected_signals": [k],
                         "measured": {k: _r(val, 3)},
                         "reference_val": {k: _r(ref_mean if ref_mean is not None else (stats["median"] if stats else None), 3)},
@@ -1203,7 +1638,7 @@ class AnomalyEngine:
             })
 
         # 4. Motion variability vs comparable operating regime
-        motion_key = "accel_variability" if mode == "PHYSICAL" else "vib_rms"
+        motion_key = M.motion_key(mode, vals)
         zm = _z(motion_key)
         if not grace and zm is not None and zm >= 3.0:
             findings.append({
@@ -1393,7 +1828,8 @@ class AnomalyEngine:
         out: List[Dict[str, Any]] = []
         if regime.get("operating_state") != "DRIVEN_STEADY" or len(hist) < MIN_DRIFT_SAMPLES:
             return out
-        same = [r for r in hist[-120:] if r.get("regime") == regime.get("regime_key")]
+        # Drift is only meaningful at one operating point: a deliberate speed/PWM/mode change is not a trend.
+        same = [r for r in hist[-120:] if r.get("regime") == regime.get("regime_key") and _same_operating_point(r, hist[-1])]
         if len(same) < MIN_DRIFT_SAMPLES:
             return out
         span_s = same[-1]["t"] - same[0]["t"]
@@ -1603,6 +2039,7 @@ class AnomalyEngine:
                 continue
             if stopped and not sig.startswith(always_observable):
                 info["lifecycle"] = "inconclusive"
+                self._release_driven_incident(mode, sig, dev, sync_incidents)
                 continue
             info["clear_streak"] = info.get("clear_streak", 0) + 1
             if info["clear_streak"] >= CLEARING_OBS:
@@ -1616,9 +2053,28 @@ class AnomalyEngine:
             else:
                 info["lifecycle"] = "improving"
 
+        if stopped and sync_incidents and hasattr(self.diag, "registry"):
+            # Incidents restored from disk (or raised before the motor stopped) have no in-memory signature state: release them too.
+            try:
+                for inc in self.diag.registry.list(mode, open_only=True):
+                    sg = str(inc.get("signature") or "")
+                    if inc.get("condition_active") and sg.startswith("ANOMALY_") and not sg.startswith(always_observable) and sg not in present_by_sig:
+                        self._release_driven_incident(mode, sg, dev, sync_incidents)
+            except Exception:  # noqa: BLE001
+                pass
+
         sev_order = {"crit": 0, "warn": 1, "info": 2}
         active_list.sort(key=lambda a: (sev_order.get(a["severity"], 9), -a["persistence_count"], a["title"]))
         return active_list
+
+    def _release_driven_incident(self, mode: str, sig: str, dev: Any, sync_incidents: bool) -> None:
+        """The motor is stopped, so a driven-behaviour condition is not currently observed. The incident stays open for review (never resolved)."""
+        if not (sync_incidents and hasattr(self.diag, "registry")):
+            return
+        try:
+            self.diag.registry.cleared(mode, sig, "Motor idle: this driven-behaviour check is not assessed while stopped, so the condition is not currently observed", device_id=dev)
+        except Exception:  # noqa: BLE001
+            pass
 
     @staticmethod
     def _duration_matching(hist: collections.deque, pred: Callable[[Dict[str, Any]], bool], now: float) -> float:
@@ -1686,7 +2142,14 @@ class AnomalyEngine:
         stat_signals: Dict[str, Dict[str, Any]],
         ref_status: Dict[str, Any],
     ) -> List[Dict[str, Any]]:
-        keys = ("rpm", "current", "voltage", "housing", "power", "accel_variability") if mode == "PHYSICAL" else ("rpm", "current", "voltage", "housing", "power", "vib_rms")
+        if mode == "PHYSICAL":
+            base_keys = ["rpm", "current", "voltage", "housing", "power", "accel_variability"]
+            for opt_k in ("vib_rms", "vib_dom_freq", "vib_o1", "sound_dbfs", "sound_dom_freq"):
+                if (stat_signals.get(opt_k) or {}).get("value") is not None:
+                    base_keys.append(opt_k)
+            keys: Sequence[str] = base_keys
+        else:
+            keys = ("rpm", "current", "voltage", "housing", "power", "vib_rms")
         rows = []
         for k in keys:
             s = stat_signals.get(k) or {}
@@ -1729,25 +2192,36 @@ class AnomalyEngine:
 
     @staticmethod
     def _series_payload(hist: List[Dict[str, Any]], mode: str) -> List[Dict[str, Any]]:
+        # Cap series payload to <=100 points and 4-decimal precision to keep /anomaly/state compact.
+        if len(hist) > 100:
+            step = (len(hist) - 1) / 99.0
+            idxs = [round(i * step) for i in range(100)]
+            sampled = [hist[i] for i in dict.fromkeys(idxs)]
+        else:
+            sampled = hist
         out = []
-        for r in hist:
-            pt = {
+        rnd = lambda v: round(v, 4) if isinstance(v, float) else v
+        for r in sampled:
+            pt: Dict[str, Any] = {
                 "t": r["t"],
-                "score": r.get("score"),
-                "threshold": r.get("threshold"),
-                "max_z": r.get("max_z"),
-                "rpm": r.get("rpm"),
-                "current": r.get("current"),
-                "voltage": r.get("voltage"),
-                "housing": r.get("housing"),
-                "power": r.get("power"),
-                "duty": r.get("duty"),
+                "score": rnd(r.get("score")),
+                "threshold": rnd(r.get("threshold")),
+                "max_z": rnd(r.get("max_z")),
+                "rpm": rnd(r.get("rpm")),
+                "current": rnd(r.get("current")),
+                "voltage": rnd(r.get("voltage")),
+                "housing": rnd(r.get("housing")),
+                "power": rnd(r.get("power")),
+                "duty": rnd(r.get("duty")),
                 "active_count": r.get("active_count", 0),
             }
             if mode == "PHYSICAL":
-                pt["accel_variability"] = r.get("accel_variability")
-            else:
-                pt["vib_rms"] = r.get("vib_rms")
+                for k in ("accel_variability", "vib_rms", "vib_dom_freq", "vib_o1", "sound_dbfs", "sound_dom_freq"):
+                    v = r.get(k)
+                    if v is not None:
+                        pt[k] = rnd(v)
+            elif r.get("vib_rms") is not None:
+                pt["vib_rms"] = rnd(r.get("vib_rms"))
             out.append(pt)
         return out
 
@@ -1759,22 +2233,31 @@ class AnomalyEngine:
         ref_status: Dict[str, Any],
         sensor_quality: Dict[str, Any],
         regime: Dict[str, Any],
+        op_class: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        tier = (op_class or {}).get("tier")
         if any(a["severity"] == "crit" for a in anomalies):
-            return {"state": "CRITICAL_ANOMALY", "label": "Critical abnormality detected", "tone": "crit"}
+            return {"state": "CRITICAL_ANOMALY", "label": "Critical abnormality detected", "tone": "crit", "severity_tier": "CRITICAL"}
         if any(a["severity"] == "warn" for a in anomalies) or multivariate.get("anomalous"):
-            return {"state": "ANOMALY_DETECTED", "label": "Abnormal behaviour detected", "tone": "warn"}
+            return {"state": "ANOMALY_DETECTED", "label": "Abnormal behaviour detected", "tone": "warn", "severity_tier": "WARNING"}
         if anomalies:
-            return {"state": "DRIFT_OBSERVED", "label": "Gradual drift trend observed", "tone": "info"}
+            return {"state": "DRIFT_OBSERVED", "label": "Gradual drift trend observed", "tone": "info", "severity_tier": "WARNING" if tier == "WARNING" else "NORMAL"}
         if sensor_quality["critical_missing_count"] > 0 or sensor_quality["stale"]:
-            return {"state": "LIMITED_MONITORING", "label": "Limited anomaly coverage", "tone": "warn"}
+            return {"state": "LIMITED_MONITORING", "label": "Limited anomaly coverage", "tone": "warn", "severity_tier": "WARNING"}
+        if tier == "CRITICAL":
+            return {"state": "CRITICAL_ANOMALY", "label": "Critical protection condition detected", "tone": "crit", "severity_tier": "CRITICAL"}
+        if regime.get("operating_state") == "IDLE_STOPPED" and tier in (None, "NORMAL"):
+            return {"state": "IDLE_NOT_ASSESSED", "label": "Motor idle: driven behaviour not assessed", "tone": "info", "severity_tier": "NORMAL"}
         if ref_status.get("state") in ("NO_REFERENCE", "COLLECTING", "CANDIDATE_PREPARED", "UNDER_EVALUATION", "UNFAMILIAR_OPERATING_CONDITION"):
             return {
                 "state": "MONITORING_UNREFERENCED",
                 "label": "Rules pass; awaiting healthy reference",
                 "tone": "info",
+                "severity_tier": tier or "NORMAL",
             }
-        return {"state": "NOMINAL", "label": "No abnormality observed", "tone": "ok"}
+        if tier == "WARNING":
+            return {"state": "WARNING_CONDITION", "label": "Operating condition requires attention", "tone": "warn", "severity_tier": "WARNING"}
+        return {"state": "NOMINAL", "label": "No abnormality observed", "tone": "ok", "severity_tier": "NORMAL"}
 
     @staticmethod
     def _build_summary(
@@ -1836,7 +2319,9 @@ class AnomalyEngine:
             "device_id": meas.get("device_id") if mode == "PHYSICAL" else None,
             "session_id": self._session_id(mode),
             "operating_context": regime,
-            "overall": {"state": "WAITING_FOR_TELEMETRY", "label": "Waiting for telemetry", "tone": "off"},
+            "operating_envelope": operating_envelope_dict(),
+            "operating_classification": classify_operating_severity(online=False),
+            "overall": {"state": "WAITING_FOR_TELEMETRY", "label": "Waiting for telemetry", "tone": "off", "severity_tier": "UNAVAILABLE"},
             "summary": {
                 "what": "Waiting for telemetry",
                 "why": meas.get("reason") or ("No fresh physical telemetry available." if mode == "PHYSICAL" else "No simulation scenario is running."),
@@ -1941,12 +2426,12 @@ class AnomalyEngine:
             # Build measurement dict matching normalize interface
             vals = {}
             src_tag = M.SIMULATED if mode == "SIMULATION" else M.MEASURED
-            for k in ("rpm", "current", "voltage", "housing", "power", "vib_rms", "duty"):
+            for k in ("rpm", "current", "voltage", "housing", "power", "vib_rms", "duty", "sound_dbfs", "sound_dom_freq"):
                 v = pt.get(k)
                 label, unit = M.LABELS.get(k, (k, ""))
                 if _fin(v):
                     vals[k] = {"key": k, "label": label, "unit": unit, "source": M.COMMANDED if k == "duty" else src_tag, "value": float(v), "measured_at": pt["t"]}
-                else:
+                elif k not in ("sound_dbfs", "sound_dom_freq"):
                     vals[k] = {"key": k, "label": label, "unit": unit, "source": M.UNAVAILABLE, "value": None}
             hist_list = list(temp_state.history)
             a_hits = self._layer_a_rules(mode, temp_state, {"firmware": {}, "stop_reason": None}, vals, regime, limits, pt["t"])
@@ -1958,14 +2443,14 @@ class AnomalyEngine:
                 "t": pt["t"],
                 "rel_t": round(rel_t, 2),
                 "regime": regime["regime_key"],
-                **{k: pt.get(k) for k in ("rpm", "current", "voltage", "housing", "power", "vib_rms", "duty")},
+                **{k: pt.get(k) for k in ("rpm", "current", "voltage", "housing", "power", "vib_rms", "duty", "sound_dbfs", "sound_dom_freq")},
                 "score": pt.get("score") if _fin(pt.get("score")) else (_r(max_z, 2)),
                 "threshold": 3.5 if not _fin(pt.get("score")) else None,
                 "max_z": _r(max_z, 2),
                 "active_count": len(combined),
             }
             temp_state.history.append(row_store)
-            series_out.append({k: row_store.get(k) for k in ("t", "rel_t", "rpm", "current", "voltage", "housing", "power", "vib_rms", "duty", "score", "threshold", "max_z", "active_count")})
+            series_out.append({k: row_store.get(k) for k in ("t", "rel_t", "rpm", "current", "voltage", "housing", "power", "vib_rms", "duty", "sound_dbfs", "sound_dom_freq", "score", "threshold", "max_z", "active_count")})
             for h in combined:
                 sig = h["signature"]
                 cur = hist_findings.get(sig)
@@ -2037,14 +2522,22 @@ class AnomalyEngine:
             "power": "power",
             "housing_temp[C]": "housing",
             "housing": "housing",
-            "ambient_temp[C]": "ambient",
             "duty[%]": "duty",
             "duty": "duty",
             "vib_rms[g]": "vib_rms",
             "vib_rms": "vib_rms",
+            "sound_dbfs[dBFS]": "sound_dbfs",
+            "sound_rms": "sound_rms",
+            "sound_dom_freq[Hz]": "sound_dom_freq",
+            "sound_centroid[Hz]": "sound_centroid",
             "score": "score",
         }
-        valid_cols = {"rpm": "rpm_valid", "current": "current_valid", "voltage": "voltage_valid", "housing": "housing_temp_valid", "vib_rms": "vib_rms_valid", "duty": "duty_valid"}
+        valid_cols = {
+            "rpm": "rpm_valid", "current": "current_valid", "voltage": "voltage_valid",
+            "housing": "housing_temp_valid", "vib_rms": "vib_rms_valid", "duty": "duty_valid",
+            "sound_dbfs": "sound_valid", "sound_rms": "sound_valid",
+            "sound_dom_freq": "sound_valid", "sound_centroid": "sound_valid",
+        }
         with open(path, newline="", encoding="utf-8", errors="ignore") as fh:
             reader = csv.DictReader(fh)
             for raw in reader:

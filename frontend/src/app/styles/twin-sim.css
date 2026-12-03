@@ -475,3 +475,27 @@
   .tq-scn-results .tq-scn-run .tq-btn { flex: 1 1 auto; }
 }
 
+
+/* Modules added for the current hardware (2D schematic second row, indicator states). */
+.tq-tw-led { fill: var(--tq-tw-chip); stroke: color-mix(in srgb, #fff 22%, transparent); stroke-width: 1.2; }
+.tq-tw-led.is-on { stroke: color-mix(in srgb, #fff 55%, transparent); filter: drop-shadow(0 0 4px currentColor); }
+.tq-tw-hwrow .tq-tw-wire { stroke: var(--tq-text-muted, #8a93a2); stroke-width: 1.5; opacity: 0.6; }
+.tq-t3-keynote { top: auto; bottom: 44px; }
+
+/* Historical replay bar. */
+.tq-tw-replay { display: grid; gap: 8px; padding: 8px 12px; border: 1px solid var(--tq-border, #2a3340); border-radius: 10px; }
+.tq-tw-replay-row, .tq-tw-replay-body, .tq-tw-replay-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tq-tw-replay-ctl input[type=range] { flex: 1 1 220px; min-width: 160px; }
+.tq-tw-replay-badge { font-weight: 700; letter-spacing: .04em; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--tq-info, #3b82f6) 22%, transparent); }
+.tq-tw-replay-time { min-width: 110px; }
+.tq-tw-replay-speed { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+
+/* Component panel extras: pins, spectrum, Copilot buttons. */
+.tq-tw-pins td, .tq-tw-pins th { padding: 3px 8px; font-size: 12px; }
+.tq-tw-spec { width: 100%; height: 64px; display: block; }
+.tq-tw-spec-bar { fill: var(--tq-accent, #3b82f6); }
+.tq-tw-ask { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Edge Neural AI section of the INMP441 panel (read-only, advisory): a column of facts, then the statement, incidents and the advisory line */
+.tq-tw-edge { display: flex; flex-direction: column; gap: 8px; }
+.tq-tw-edge .tq-pill { white-space: normal; text-align: left; max-width: 100%; }

@@ -15,11 +15,26 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from torqva.safety.operating_policy import (
+    EFFECTIVE_PWM_LIMIT_PCT,
+    EXTENDED_PWM_CANDIDATE_MAX_PCT,
+    EXTENDED_PWM_CANDIDATE_MIN_PCT,
+    EXTENDED_RPM_MAX,
+    EXTENDED_RPM_MIN,
+    HARDWARE_INVENTORY_V12,
+    NOMINAL_RPM_MAX,
+    REGULAR_RPM_MAX,
+    REGULAR_RPM_MIN,
+)
+
 # Firmware measurement / interface ceilings from runtime_config.h
 ABS_MAX_CURRENT_A = 3.2
 ABS_MAX_VOLTAGE_V = 26.0
 ABS_MAX_TEMP_C = 125.0
-ABS_MAX_RPM = 30000.0
+ABS_MAX_RPM = 30000.0          # sensor / interface ceiling (firmware runtime_config.h), NOT an operating limit
+REGULAR_MAX_RPM = REGULAR_RPM_MAX     # regular operating tier ceiling (2400 RPM)
+OPERATING_MAX_RPM = NOMINAL_RPM_MAX   # extended operating tier ceiling (3000 RPM): no stored or requested limit may exceed it
+EFFECTIVE_MAX_DUTY_PCT = EFFECTIVE_PWM_LIMIT_PCT
 ABS_MAX_DUTY_PCT = 100.0
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[3] / "config" / "defaults" / "device_config.json"
@@ -50,8 +65,8 @@ def validate_operating_limits(lim: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError(f"voltage window must satisfy 0 < min_voltage_v < max_voltage_v <= {ABS_MAX_VOLTAGE_V}")
     if not (0.0 < out["max_temp_c"] <= ABS_MAX_TEMP_C):
         raise ValueError(f"max_temp_c must be in (0, {ABS_MAX_TEMP_C}]")
-    if not (0.0 < out["max_rpm"] <= ABS_MAX_RPM):
-        raise ValueError(f"max_rpm must be in (0, {ABS_MAX_RPM}]")
+    if not (0.0 < out["max_rpm"] <= OPERATING_MAX_RPM):
+        raise ValueError(f"max_rpm must be in (0, {OPERATING_MAX_RPM}]")
     if not (0.0 < out["max_duty_pct"] <= ABS_MAX_DUTY_PCT):
         raise ValueError(f"max_duty_pct must be in (0, {ABS_MAX_DUTY_PCT}]")
     return out
@@ -61,7 +76,8 @@ class OperatingConfigManager:
     """Automatically loads, validates, and persists device operating configuration."""
 
     def __init__(self, path: Optional[str] = None, auto_init: bool = True):
-        env_path = os.environ.get("TORQVA_DEVICE_CONFIG_FILE") or os.environ.get("TORQVA_COMMISSIONING_FILE")
+        self.clamped_on_load = False
+        env_path = os.environ.get("TORQVA_DEVICE_CONFIG_FILE")
         self._path = Path(path or env_path or (Path(__file__).resolve().parents[2] / "data" / "device_config.json"))
         self._lock = threading.RLock()
         self.load_error: Optional[str] = None
@@ -86,6 +102,15 @@ class OperatingConfigManager:
                 if lim is None and auto_init:
                     lim = copy.deepcopy(DEFAULT_OPERATING_LIMITS)
                 if lim is not None:
+                    lim = dict(lim)
+                    # A file written by an older version may hold a speed limit above the verified operating range (20000 was found in use). Clamp it on load so the
+                    # device is never configured above that range; the file is rewritten with the clamped value on the next save.
+                    try:
+                        if float(lim.get("max_rpm", 0.0)) > OPERATING_MAX_RPM:
+                            lim["max_rpm"] = OPERATING_MAX_RPM
+                            self.clamped_on_load = True
+                    except (TypeError, ValueError):
+                        pass
                     self.limits = validate_operating_limits(lim)
                 mapping = raw.get("ds18b20_mapping") or {}
                 if not isinstance(mapping, dict):
@@ -93,7 +118,7 @@ class OperatingConfigManager:
                 self.ds18b20_mapping = {
                     str(k): str(v).strip().upper()
                     for k, v in mapping.items()
-                    if k in ("housing", "ambient") and isinstance(v, str) and v.strip()
+                    if k == "housing" and isinstance(v, str) and v.strip()
                 }
                 self.enabled = bool(raw.get("enabled", True)) and self.limits is not None
                 self.load_error = None
@@ -109,12 +134,28 @@ class OperatingConfigManager:
                 "enabled": self.enabled,
                 "limits": self.limits,
                 "ds18b20_mapping": self.ds18b20_mapping,
+                "operating_policy": {
+                    "regular_rpm_range": [REGULAR_RPM_MIN, REGULAR_RPM_MAX],
+                    "extended_rpm_range": [EXTENDED_RPM_MIN, EXTENDED_RPM_MAX],
+                    "effective_pwm_limit_pct": EFFECTIVE_PWM_LIMIT_PCT,
+                    "extended_pwm_candidate_pct": [EXTENDED_PWM_CANDIDATE_MIN_PCT, EXTENDED_PWM_CANDIDATE_MAX_PCT],
+                    "extended_pwm_qualified": False,
+                },
             }
             tmp = self._path.with_name(f".{self._path.name}.{secrets.token_hex(4)}.tmp")
             tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
             os.replace(tmp, self._path)
         except OSError:
             pass
+
+    def operating_range_summary(self) -> Dict[str, Any]:
+        """Return two-tier RPM and PWM policy metadata paired with current active config limits."""
+        with self._lock:
+            lim = dict(self.limits or DEFAULT_OPERATING_LIMITS)
+            out = copy.deepcopy(HARDWARE_INVENTORY_V12["operating_range"])
+            out["active_max_duty_pct"] = float(lim.get("max_duty_pct", EFFECTIVE_PWM_LIMIT_PCT))
+            out["active_max_rpm"] = float(lim.get("max_rpm", EXTENDED_RPM_MAX))
+            return out
 
     def physical_control_enabled(self) -> bool:
         with self._lock:
@@ -141,7 +182,7 @@ class OperatingConfigManager:
                 "voltage_min": ("min_voltage_v", 1.0),
                 "voltage_max": ("max_voltage_v", ABS_MAX_VOLTAGE_V),
                 "temp": ("max_temp_c", ABS_MAX_TEMP_C),
-                "rpm": ("max_rpm", ABS_MAX_RPM),
+                "rpm": ("max_rpm", OPERATING_MAX_RPM),
                 "duty": ("max_duty_pct", ABS_MAX_DUTY_PCT),
             }
             for lm_key, (cfg_key, fallback_ceil) in mapping.items():

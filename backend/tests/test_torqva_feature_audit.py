@@ -50,8 +50,9 @@ ROLE = {
     ("POST", "/attestation/candidates/{cid}/revoke"): "operator", ("POST", "/attestation/references/{version}/activate"): "operator",
     ("POST", "/attestation/references/rollback"): "operator",
     ("GET", "/audit"): "admin",
-    ("GET", "/device/status"): "viewer", ("GET", "/device/history"): "viewer", ("GET", "/device/ports"): "admin", ("POST", "/device/connect"): "admin",
+    ("GET", "/device/status"): "viewer", ("GET", "/device/history"): "viewer", ("GET", "/device/histories"): "viewer", ("GET", "/device/ports"): "admin", ("POST", "/device/connect"): "admin",
     ("POST", "/device/disconnect"): "admin", ("POST", "/device/commands"): "viewer", ("GET", "/device/commands"): "viewer",
+    ("POST", "/device/rfid/enroll"): "operator", ("POST", "/device/rfid/cancel"): "operator", ("POST", "/device/rfid/remove"): "operator",
     ("GET", "/device/discover"): "viewer", ("POST", "/device/connect-ip"): "admin",
     ("GET", "/device/wifi"): "viewer", ("POST", "/device/wifi"): "admin", ("POST", "/device/restart"): "admin",
     ("GET", "/device/logs"): "viewer", ("GET", "/device/logs/download"): "viewer",
@@ -75,11 +76,12 @@ ROLE = {
     ("POST", "/diagnostics/incidents/{iid}/close"): "operator", ("GET", "/diagnostics/timeline"): "viewer",
     ("GET", "/diagnostics/recordings/audit"): "viewer", ("GET", "/diagnostics/sessions"): "viewer", ("POST", "/diagnostics/sessions/{sid}/analyze"): "viewer",
     ("GET", "/copilot/status"): "viewer", ("POST", "/copilot/chat"): "viewer", ("POST", "/copilot/feedback"): "viewer",
+    ("GET", "/copilot/models"): "viewer", ("POST", "/copilot/report"): "viewer", ("POST", "/copilot/models/select"): "operator", ("POST", "/copilot/models/action"): "operator",
     ("GET", "/limits"): "viewer", ("PUT", "/limits"): "operator", ("POST", "/limits/reset"): "operator",
     ("POST", "/recording/start"): "operator", ("POST", "/recording/stop"): "operator", ("GET", "/recording/status"): "viewer",
     ("GET", "/recording/summary"): "viewer", ("GET", "/recording/sessions"): "viewer", ("GET", "/recording/sessions/{sid}"): "viewer",
     ("GET", "/recording/sessions/{sid}/summary"): "viewer", ("GET", "/recording/sessions/{sid}/export"): "viewer",
-    ("GET", "/recording/sessions/{sid}/report"): "viewer",
+    ("GET", "/recording/sessions/{sid}/report"): "viewer", ("GET", "/recording/sessions/{sid}/rows"): "viewer",
     ("GET", "/device/diagnostics"): "viewer", ("POST", "/device/test/run"): "operator",
     ("GET", "/evaluation/physical"): "viewer", ("POST", "/history/reset"): "operator",
     ("GET", "/recovery/physical"): "viewer", ("POST", "/recovery/verify-physical"): "operator",
@@ -212,7 +214,7 @@ def test_operator_may_request_motion_and_every_role_may_request_stop(ctx):
         r = c.post(P + "/device/commands", json={"action": "STOP"}, headers=H(token))
         assert r.status_code == 200 and r.json()["state"] in ("REJECTED", "FAILED"), r.json()     # accepted as a request, refused: no device
     r = c.post(P + "/device/commands", json={"action": "START", "duty_pct": 20}, headers=H("a-tok")).json()
-    assert r["state"] == "REJECTED" and r["reasons"], r                                           # authorised role, still refused by the interlocks
+    assert r["state"] == "REJECTED" and r["reasons"], r                                           # authorised role, still refused: no device
     assert not any(x["state"] in ("EXECUTED", "ACKNOWLEDGED", "SENT") for x in service.bridge.command_list())
 
 
@@ -221,10 +223,10 @@ def test_the_retired_force_unlock_flag_relaxes_nothing(ctx, monkeypatch):
     service, _, c = ctx
     monkeypatch.setenv("TORQVA_FORCE_UNLOCK", "1")
     b = service.bridge
-    assert b.control_blockers() == [] and not b.session_active()
+    assert not hasattr(b, "control_blockers") and not b.session_active()
     snap = c.get(P + "/device/status", headers=H("a-tok")).json()
-    assert snap["control_blockers"] == [] and snap["session"]["active"] is False
-    assert snap["estop_input"] is None
+    assert "control_blockers" not in snap and "interlocks" not in snap and snap["session"]["active"] is False
+    assert "estop_input" not in snap
     n = len(b.command_list())
     r = c.post(P + "/device/commands", json={"action": "START", "duty_pct": 20}, headers=H("a-tok")).json()
     assert r["state"] == "REJECTED" and r["reasons"] == ["DEVICE NOT CONNECTED"], r

@@ -58,7 +58,7 @@ def render_pdf(title: str, subtitle: str, sections: Iterable[Section], footer: s
         lines.append(("F2", 11, heading))
         for raw in body:
             indent = len(raw) - len(raw.lstrip(" "))
-            for j, w in enumerate(textwrap.wrap(raw.strip(), width=98 - indent) or [""]):
+            for j, w in enumerate(textwrap.wrap(raw.strip(), width=max(20, 98 - indent)) or [""]):
                 lines.append(("F1", 9, " " * indent + ("" if j == 0 else "  ") + w))
         lines.append(("F1", 9, ""))
     per_page = int((PAGE_H - 2 * MARGIN) // LEAD) - 1

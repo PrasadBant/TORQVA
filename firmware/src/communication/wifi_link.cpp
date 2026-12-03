@@ -256,12 +256,17 @@ bool find_network(const String& ssid, int32_t* ch, uint8_t bssid[6], int32_t* rs
     while (!g_scan_done_evt && millis() - t0 < 10000) delay(20);
     const int n = g_scan_done_evt ? WiFi.scanComplete() : -1;
     bool found = false;
-    for (int i = 0; i < n && !found; i++) {
+    int32_t best_rssi = -127;
+    for (int i = 0; i < n; i++) {
         if (WiFi.SSID(i) != ssid) continue;
-        *ch = WiFi.channel(i); *rssi = WiFi.RSSI(i);
+        const int32_t cand_rssi = WiFi.RSSI(i);
         const uint8_t* b = WiFi.BSSID(i);
-        if (b) memcpy(bssid, b, 6);
-        found = b != nullptr;
+        if (!b) continue;
+        if (!found || cand_rssi > best_rssi) {
+            *ch = WiFi.channel(i); *rssi = cand_rssi; best_rssi = cand_rssi;
+            memcpy(bssid, b, 6);
+            found = true;
+        }
     }
     WiFi.scanDelete();
     return found;

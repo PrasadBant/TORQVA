@@ -665,3 +665,68 @@ def test_synthetic_recommendation_quality_benchmark(tmp_path):
     assert svc.bridge.writes == 0
 
 
+def test_fifo_vibration_acoustic_context_and_calibration_readiness(tmp_path):
+    """Verify 400 Hz FIFO vib_rms + vib_o1 distinction, non-triggering dBFS audio context, and Page 7 calibration_readiness."""
+    clock, svc, diag = _make_diag(tmp_path)
+    _push_step(clock, svc, diag, rpm=1800.0, cur=1.0, volt=24.0, housing=32.0, steps=10)
+
+    # 1. Acoustic shift alone under healthy electrical/speed/vibration must NOT trigger mechanical inspection
+    now = clock()
+    svc.bridge.values["sound_dbfs"] = reading(-25.0, True, now)
+    svc.bridge.values["sound_dom_freq"] = reading(220.0, True, now)
+    orig_anom = diag.anomaly.state
+    diag.anomaly.state = lambda m: {
+        **orig_anom(m),
+        "anomalies": [{"id": "AN-AUD-1", "signal": "sound_dbfs", "signature": "ACOUSTIC_SHIFT", "severity": "info", "lifecycle": "newly_detected"}],
+        "signals": {**((orig_anom(m) or {}).get("signals") or {}), "sound_dbfs": {"robust_z": 5.0}},
+    }
+    st_aud = diag.recommendation.refresh("PHYSICAL")
+    assert "inspect_mechanical_resistance" not in [r["key"] for r in st_aud["recommendations"]]
+    diag.anomaly.state = orig_anom
+
+    # 2. Coupled drag with live 400 Hz FIFO vib_rms + vib_o1 + uncalibrated sound_dbfs
+    _push_step(clock, svc, diag, rpm=940.0, cur=3.45, volt=24.0, housing=34.0, accel=0.05, steps=5)
+    clock.t += 1.0
+    now = clock()
+    svc.bridge.values["vib_rms"] = reading(0.24, True, now)
+    svc.bridge.values["vib_o1"] = reading(0.18, True, now)
+    svc.bridge.values["sound_dbfs"] = reading(-24.5, True, now)
+    svc.bridge.values["sound_dom_freq"] = reading(185.0, True, now)
+    diag.observe("PHYSICAL")
+    orig_anom2 = diag.anomaly.state
+    diag.anomaly.state = lambda m: {
+        **orig_anom2(m),
+        "anomalies": [
+            {"id": "AN-MECH-1", "signal": "vib_rms", "signature": "ELECTRO_MECH_COUPLE", "severity": "warn", "lifecycle": "persisting"},
+            {"id": "AN-AUD-2", "signal": "sound_dbfs", "signature": "ACOUSTIC_SHIFT", "severity": "info", "lifecycle": "persisting"},
+        ],
+        "signals": {
+            **((orig_anom2(m) or {}).get("signals") or {}),
+            "vib_rms": {"robust_z": 4.2},
+            "sound_dbfs": {"robust_z": 4.5},
+        },
+    }
+    st = diag.recommendation.refresh("PHYSICAL")
+    mech = next(r for r in st["recommendations"] if r["key"] == "inspect_mechanical_resistance")
+    assert "400 Hz" in mech["explanation"]
+    assert any("400 Hz ADXL345 FIFO vibration RMS" in s for s in mech["supporting_evidence"])
+    assert any("1x=0.18 g" in s for s in mech["supporting_evidence"])
+    assert any("uncalibrated" in s and "not a standalone action trigger" in s for s in mech["supporting_evidence"])
+    assert mech["signal_provenance"].get("vib_rms") == "DERIVED"
+
+    # Calibration readiness metadata is exposed in both payload and engine_meta; expected_benefit stays hypothetical/uncalibrated
+    for container in (st["calibration_readiness"], st["engine_meta"]["calibration_readiness"]):
+        assert container["page7_family"] == "recommendation_outcomes"
+        assert container["ready"] is False
+        assert container["expected_benefit_hypothetical_only"] is True
+        assert container["expected_benefit_calibrated"] is False
+        assert "VERIFIED_PHYSICAL" in container["reason"]
+    for rec in st["recommendations"]:
+        eb = rec.get("expected_benefit")
+        if eb is not None:
+            assert eb["hypothetical_only"] is True
+            assert eb["calibrated"] is False
+    assert svc.bridge.writes == 0
+
+
+

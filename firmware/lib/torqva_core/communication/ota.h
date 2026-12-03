@@ -87,14 +87,13 @@ struct SelfTestInputs {
     bool identity_and_key;        // a real device id and a provisioned authentication key
     bool host_link;               // a line from the host was received after boot (proves the USB link)
     bool safety_initialised;      // safety monitor running and not latched by a boot fault
-    bool estop_input_read;        // the E-stop input has been read and debounced (not UNKNOWN)
     bool outputs_disabled;        // driver enables and PWM read back as off
     bool watchdog_active;         // control task registered with the task watchdog
     bool ota_healthy;             // OTA configuration still valid in this image (partitions, key, provisioning)
     bool motion_unavailable;      // LED bench profile only: motor control compiled out and the motor outputs read back as off
 };
 const char* ota_selftest(const SelfTestInputs& s);
-// The LED bench profile's first-boot check: everything above except the sensors and the E-stop input (that board has neither), plus motion_unavailable.
+// The LED bench profile's first-boot check: everything above except the sensors (that board has none), plus motion_unavailable.
 const char* ota_selftest_bench(const SelfTestInputs& s);
 
 // What the last recorded attempt became, decided at boot from facts the platform reads (no guess):

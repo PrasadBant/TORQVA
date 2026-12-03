@@ -63,7 +63,7 @@ def status(seq, **kw):
 # ====================================================================================== the legacy source is gone
 def test_legacy_firmware_source_is_absent_from_the_tracked_tree_and_the_working_tree():
     files = tracked()
-    assert not [f for f in files if f.lower().endswith((".ino", ".pde"))], "an Arduino sketch is tracked"
+    assert not [f for f in files if f.lower().endswith((".ino", ".pde")) and not f.startswith("firmware/reference/")], "an active Arduino sketch is tracked"
     assert not [f for f in files if "smart_motor_monitor" in f.lower() or f.startswith("esp32/firmware/")], "legacy firmware paths are tracked"
     assert not (ROOT / "esp32" / "firmware").exists()
     assert not (ROOT / "esp32" / "firmware" / "smart_motor_monitor" / "smart_motor_monitor.ino").exists()
@@ -127,7 +127,7 @@ def test_current_docs_state_the_supported_firmware_the_retirement_and_that_hardw
 # ====================================================================================== supported PlatformIO environments
 def test_supported_platformio_environments_remain_and_are_not_merged():
     # the two OTA LED bench profiles are additional, separately named environments (checked in test_torqva_p18_firmware_bringup.py); the production ones are unchanged
-    assert re.findall(r"^\[env:(\w+)\]", INI, re.M) == ["native", "fitl", "esp32s3", "esp32s3_uart", "esp32s3_wireless", "esp32s3_uart_wireless", "esp32s3_ota_led_v100", "esp32s3_ota_led_v110", "esp32s3_ota_led_v111", "esp32s3_ota_led_v112"]
+    assert re.findall(r"^\[env:(\w+)\]", INI, re.M) == ["native", "fitl", "edge_host", "esp32s3", "esp32s3_edge_ai", "esp32s3_wireless_edge_ai", "esp32s3_uart", "esp32s3_wireless", "esp32s3_uart_wireless", "esp32s3_uart_wireless_edge_ai", "esp32s3_ota_led_v100", "esp32s3_ota_led_v110", "esp32s3_ota_led_v111", "esp32s3_ota_led_v112"]
     uart =re.search(r"\[env:esp32s3_uart\](.*?)(?:\n\[|\Z)", INI, re.S).group(1)
     usb = re.search(r"\[env:esp32s3\](.*?)(?:\n\[|\Z)", INI, re.S).group(1)
     assert "ARDUINO_USB_CDC_ON_BOOT=1" in usb and "ARDUINO_USB_CDC_ON_BOOT=0" in uart and "extends = env:esp32s3" in uart
@@ -141,8 +141,8 @@ def test_gpio_map_is_unchanged_by_the_retirement():
                 ("BUZZER", 14), ("ADXL_SDA", 16), ("ADXL_SCL", 17), ("R_EN", 18), ("L_EN", 21), ("RPWM", 38), ("LPWM", 39))
     for name, pin in expected:
         assert re.search(r"constexpr int %s\s*=\s*%d;" % (name, pin), pm), f"{name} {pin}"
-    assert re.search(r"constexpr int ESTOP_INPUT\s*=\s*15;", pm)                         # owner-chosen E-stop monitoring input
-    for name in ("MOTOR_RELAY", "LOCAL_RESET_BUTTON"):                                     # never invented
+    assert re.search(r"constexpr int UNUSED_GPIO_INTENTIONAL\s*=\s*15;", pm)             # v12 contract reserves GPIO 15 intentionally unused
+    for name in ("MOTOR_RELAY", "LOCAL_RESET_BUTTON", "ESTOP_INPUT"):                    # never invented
         assert re.search(r"constexpr int %s\s*=\s*UNCONFIGURED;" % name, pm), name
 
 
@@ -184,7 +184,7 @@ def test_the_backend_never_treats_a_legacy_sketch_as_a_valid_torqva_device(monke
     err = b.snapshot()["error"]
     assert "legacy monitoring sketch" in err["message"] and any("retired" in r for r in err["recovery"])             # recognised only to explain the failure
     assert b.model.conn != Conn.CONNECTED and b.snapshot()["values"]["rpm"] is None
-    assert b.control_blockers() == []
+    assert "control_blockers" not in b.snapshot()
     b.disconnect()
 
 
@@ -196,7 +196,7 @@ def test_physical_motor_controls_stay_disabled_while_commissioning_is_incomplete
     for action, params in (("START", {"duty_pct": 30}), ("SET_SPEED", {"rpm": 1500})):
         rec = b.request_command(action, params, "olga", Role.ADMIN)
         assert rec.state == CmdState.SENT
-    assert b.control_blockers() == []
+    assert "control_blockers" not in b.snapshot()
     assert len(tr.written) == 2
     b.disconnect()
 
@@ -208,22 +208,24 @@ def test_supported_firmware_default_build_keeps_motor_control_compiled_out():
 
 
 # ====================================================================================== interlocks removed
-def test_interlocks_are_honest_without_a_device_and_hardware_facts_are_never_verified():
+def test_no_interlock_or_blocker_fields_exist_without_a_device():
     b = DeviceBridge()
-    assert b.snapshot()["interlocks"] == []
-    assert b.snapshot()["control_blockers"] == []
+    snap = b.snapshot()
+    assert "interlocks" not in snap and "control_blockers" not in snap and "start_blocked_reason" not in snap
 
 
 def test_a_healthy_handshake_still_leaves_every_physical_interlock_open():
     b = DeviceBridge(); tr = MemoryTransport(); b.connect(tr)
     tr.feed(status(0, dev="RIG-1"))
     assert wait(lambda: b.model.conn == Conn.CONNECTED)
-    assert b.snapshot()["interlocks"] == []
+    assert "interlocks" not in b.snapshot()
     tr.feed(status(1, state="EMERGENCY_STOP", reason="OVER_CURRENT_INSTANT", fm=1))
     assert wait(lambda: b.model.status["state"] == "EMERGENCY_STOP")
     snap = b.snapshot()
-    # The device's own trip is reported as sent (it used to be hidden behind a hard-coded OK); no software blocker is added.
-    assert snap["safety_state"] == "EMERGENCY_STOP" and snap["trip_reason"] == "OVER_CURRENT_INSTANT" and snap["control_blockers"] == []
+    # The device's own trip is retained as authoritative protection evidence;
+    # this is not an AI/application approval gate and commands still reach the device.
+    assert snap["safety_state"] == "EMERGENCY_STOP" and snap["trip_reason"] == "OVER_CURRENT_INSTANT"
+    assert snap["direct_mode"] is None and snap["host_direct_control_enabled"] is True
     b.disconnect()
 
 
@@ -234,13 +236,12 @@ def test_no_approved_limit_blocks_start_and_speed_and_an_approved_limit_only_rem
     tr.feed(status(0))
     assert wait(lambda: b.model.conn == Conn.CONNECTED)
     snap = b.snapshot()
-    assert snap["control_limits"]["max_duty_pct"] == 100.0 and snap["control_limits"]["max_rpm"] == 30000.0
-    assert snap["control_blockers"] == []
+    assert snap["control_limits"]["max_duty_pct"] == 70.0 and snap["control_limits"]["max_rpm"] == 3000.0
+    assert "control_blockers" not in snap
     b.disconnect()
     b2 = DeviceBridge(policy=PhysicalControlPolicy(physical_control_enabled=True, max_duty_pct=40.0, max_rpm=2000.0)); tr2 = MemoryTransport(); b2.connect(tr2)
     tr2.feed(status(0))
     assert wait(lambda: b2.model.conn == Conn.CONNECTED)
-    assert b2.snapshot()["control_blockers"] == []
     for action, params in (("START", {"duty_pct": 20}), ("SET_SPEED", {"rpm": 1000})):
         assert b2.request_command(action, params, "olga", Role.ADMIN).state == CmdState.SENT
     assert len(tr2.written) == 2

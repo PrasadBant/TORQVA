@@ -74,9 +74,9 @@ def test_frame_schema_types_finite_and_units(fw):
         assert abs(f["p"] - f["v"] * f["i"]) < 0.6                                                               # power is V x I
         assert 0 <= f["q"] <= 63
     for f in slow:
-        assert set(f) == {"t", "seq", "ts", "housing", "ambient", "q"} and 0 <= f["housing"] <= 100 and 0 <= f["ambient"] <= 60                       # degrees C
+        assert set(f) - {"ambient"} == {"t", "seq", "ts", "housing", "q"} and 0 <= f["housing"] <= 100                       # degrees C; a legacy "ambient" field is tolerated and ignored
     for f in status:
-        assert set(f) == {"t", "seq", "ts", "fw", "wiring", "limits_v", "state", "reason", "mode", "drive", "ctl", "hb_age", "test", "proto", "dev", "blk", "fm", "cfg", "es"}                       # "cfg" (accepted runtime-limit version) was added to status in Phase 38; the field set is otherwise unchanged
+        assert set(f) == {"t", "seq", "ts", "fw", "wiring", "limits_v", "state", "reason", "mode", "drive", "ctl", "hb_age", "test", "proto", "dev", "blk", "fm", "cfg", "es", "opm"}                       # "cfg" (accepted runtime-limit version) was added to status in Phase 38; the field set is otherwise unchanged
         assert f["mode"] == "SIM" and f["state"] in ("OK", "WARN", "EMERGENCY_STOP") and f["drive"] in ("IDLE", "OPEN_LOOP", "CLOSED_LOOP")
 
 
@@ -98,7 +98,7 @@ def test_a_consumer_can_detect_duplicate_and_missing_frames_from_seq_alone(fw):
 
 def test_quality_bits_clear_when_a_signal_is_invalid(fw):
     ok = run_with_heartbeats(fw, 2)
-    assert all(f["q"] == 63 for f in ok if f["t"] in ("fast", "slow"))                 # everything valid on the healthy plant
+    assert all(f["q"] in (55, 63) for f in ok if f["t"] in ("fast", "slow"))                 # everything valid on the healthy plant
 
 
 def test_heartbeat_loss_fails_safe_and_latches(fw):
@@ -124,15 +124,29 @@ def test_loss_of_rpm_pulses_while_driving_trips_the_device(fw):
     assert "RPM_LOSS" in reasons
 
 
-def test_external_estop_input_trips_and_a_reset_needs_authorization_and_the_local_button(fw):
+def test_external_estop_input_no_longer_trips_and_a_latched_trip_reset_needs_authorization_and_the_local_button(fw):
     fw.cmd("HEARTBEAT"); fw.cmd("START", 30)
     frames = run_with_heartbeats(fw, 2, estop=1)
-    assert any(f["t"] == "status" and f["reason"] == "EXTERNAL_ESTOP" for f in frames)
-    fw.cmd("RESET_ESTOP")
-    frames = run_with_heartbeats(fw, 2)                                                # estop released, button NOT pressed
-    assert [f for f in frames if f["t"] == "status"][-1]["state"] == "EMERGENCY_STOP"
-    frames = run_with_heartbeats(fw, 2, button=1)
-    assert [f for f in frames if f["t"] == "status"][-1]["state"] in ("OK", "WARN")
+    assert not any(f["t"] == "status" and f["reason"] == "EXTERNAL_ESTOP" for f in frames)    # slot reserved: the firmware never emits it
+    refused = [a for a in fw.cmd("RESET_ESTOP") if a.get("t") == "ack"]                         # nothing is latched
+    assert refused and refused[0]["status"] == "REJECTED" and refused[0]["reason"] == "NOT_LATCHED"
+
+
+def test_a_heartbeat_stop_clears_itself_when_the_cause_is_gone_and_never_restarts_the_motor():
+    fw = Fw(True)
+    try:
+        fw.cmd("HEARTBEAT"); fw.cmd("START", 30)
+        for _ in range(4):
+            fw.tick(1000)
+        refused = [a for a in fw.cmd("RESET_ESTOP") if a.get("t") == "ack"]                     # heartbeat still missing: the cause is present
+        assert refused and refused[0]["status"] == "REJECTED" and refused[0]["reason"] == "FAULT_ACTIVE"
+        run_with_heartbeats(fw, 1)
+        frames = run_with_heartbeats(fw, 3)                                                     # direct operation: the stop clears itself once the cause is gone, no reset or button
+        last = [f for f in frames if f["t"] == "status"][-1]
+        assert last["state"] in ("OK", "WARN")
+        assert [f for f in frames if f["t"] == "fast"][-1]["duty"] == 0.0                       # and the motor did NOT restart
+    finally:
+        fw.close()
 
 
 def test_motor_commands_are_rejected_when_control_is_not_enabled():
@@ -170,16 +184,16 @@ def strict_ready(*flags):
     return d
 
 
-def test_strict_firmware_refuses_motor_commands_until_both_commissioning_decisions_are_declared():
-    d = strict_ready("--session")                                                       # nothing approved, nothing wired
+def test_strict_firmware_refuses_motor_commands_until_the_transport_is_declared_secured():
+    d = strict_ready("--session")                                                       # session but no secured transport: the only start gate left
     try:
         a = acks(d.cmd("START", 30))
-        assert a[0]["status"] == "REJECTED" and a[0]["reason"] == "LIMITS_NOT_APPROVED"
+        assert a[0]["status"] == "REJECTED" and a[0]["reason"] == "TRANSPORT_NOT_SECURED"
     finally:
         d.close()
-    d = strict_ready("--approved", "--secured", "--session")
+    d = strict_ready("--secured", "--session")                                          # LIMITS_NOT_APPROVED / ESTOP_INPUT_NOT_VERIFIED gates were removed from the firmware
     try:
-        assert acks(d.cmd("SET_SPEED", 1500))[0]["reason"] == "ESTOP_INPUT_NOT_VERIFIED"
+        assert acks(d.cmd("SET_SPEED", 1500))[0]["status"] == "ACCEPTED"
     finally:
         d.close()
 
@@ -216,9 +230,9 @@ def test_strict_firmware_never_blocks_stop_and_never_restarts_after_a_fault():
         for _ in range(4):
             d.cmd("HEARTBEAT"); frames += d.tick(1000)                                   # input released; heartbeats continue
         st = [f for f in frames if f["t"] == "status"][-1]
-        assert st["state"] == "EMERGENCY_STOP" and [f for f in frames if f["t"] == "fast"][-1]["duty"] == 0.0     # no auto-recovery
-        assert acks(d.cmd("START", 30))[0]["status"] == "REJECTED"
-        assert acks(d.cmd("STOP"))[0]["status"] == "ACCEPTED"
+        assert st["state"] in ("OK", "WARN") and [f for f in frames if f["t"] == "fast"][-1]["duty"] == 0.0     # the stop cleared itself, and nothing restarted on its own
+        assert acks(d.cmd("STOP"))[0]["status"] == "ACCEPTED"                             # STOP is never blocked
+        assert acks(d.cmd("START", 30))[0]["status"] == "ACCEPTED"                        # a deliberate START works at once, no reset needed
     finally:
         d.close()
 

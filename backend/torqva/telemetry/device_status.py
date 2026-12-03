@@ -18,14 +18,13 @@ from typing import Any, Dict, Optional
 
 STALE_S = 5.0                   # status frames arrive at 1 Hz and on every change
 STATES = ("OK", "WARN", "EMERGENCY_STOP")
-ESTOP_INPUT = {0: "NOT_MONITORED", 1: "ASSERTED", 2: "RELEASED", 3: "UNKNOWN"}
 
 
 def device_status(status: Optional[Dict[str, Any]], received_unix: Optional[float], now_unix: float, connected: bool) -> Dict[str, Any]:
     """Pure function of the last validated status frame, its receipt time and the link state."""
     if not status or not connected:
         why = "no link to the device" if not connected else "no status frame received yet"
-        return {"state": "UNKNOWN", "reported_state": None, "reason": None, "fault_mask": None, "estop_input": None, "blocked_reason": None,
+        return {"state": "UNKNOWN", "reported_state": None, "reason": None, "fault_mask": None,
                 "drive": None, "firmware_mode": None, "received_unix": received_unix, "age_s": None, "fresh": False,
                 "trip_evaluation": "UNKNOWN", "note": why}
     age = None if received_unix is None or not math.isfinite(received_unix) else max(0.0, now_unix - received_unix)
@@ -42,7 +41,7 @@ def device_status(status: Optional[Dict[str, Any]], received_unix: Optional[floa
         trip_eval = "EVALUATED"
         note = "firmware simulation mode evaluates trips"
     out = {"state": (reported or "UNKNOWN") if fresh else "STALE", "reported_state": reported, "reason": (status.get("reason") or None),
-           "fault_mask": status.get("fm"), "estop_input": ESTOP_INPUT.get(status.get("es")), "blocked_reason": status.get("blk") or None,
+           "fault_mask": status.get("fm"),
            "drive": status.get("drive") or None, "firmware_mode": mode, "received_unix": received_unix, "age_s": None if age is None else round(age, 1),
            "fresh": fresh, "trip_evaluation": trip_eval, "note": note}
     if not fresh:

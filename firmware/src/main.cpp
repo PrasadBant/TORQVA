@@ -12,7 +12,10 @@
 #include <Adafruit_INA219.h>
 #include <esp_task_wdt.h>
 #include <esp_system.h>
+#include <driver/gpio.h>
+#include <rom/ets_sys.h>
 #include <Preferences.h>
+#include <esp_ota_ops.h>
 #include "drivers/adxl345.h"
 #ifndef TORQVA_OLED
 #define TORQVA_OLED 1          // local SH1106 status display on the software-I2C pins 4/5 (annunciation only; never a decision input)
@@ -22,6 +25,16 @@
 #endif
 #include "drivers/config_pins.h"
 #include "shared/device.h"
+#include "sensors/acoustic.h"
+#include "sensors/hall_qualifier.h"                                  // tells a genuine shaft signal from a toggling input (noise / floating / miswired)
+#include "sensors/rfid_auth.h"
+#include "sensors/sample_guard.h"
+#include "sensors/inmp441_mic.h"
+#if defined(TORQVA_EDGE_AI) && TORQVA_EDGE_AI
+#include "sensors/edge_ai_glue.h"                                    // Edge Neural AI (advisory, build-flag gated): acoustic neural anomaly detection on the device
+#endif
+#include "sensors/adxl345_vib.h"
+#include "sensors/rc522_driver.h"
 #include "communication/wifi_link.h"
 #include "communication/ota_esp32.h"
 #include "communication/usb_out.h"                                   // the only USB serial writer: whole lines or nothing, never waits on the host (1.1.2)
@@ -50,27 +63,16 @@ using namespace torqva;
 #endif
 // The same authenticated device protocol can use the Wi-Fi link in a dedicated production build.
 // The backend owns one authoritative transport; USB remains available for recovery.
-// ---- Commissioning decisions (human-owned). Both default to 0 = motor-energising commands are REFUSED by the start interlocks (interlock.h).
-//  TORQVA_LIMITS_APPROVED     1 only after a responsible person approved the safety-trip limits for this motor, driver, PSU and cooling (see docs/hardware/TORQVA_HARDWARE_READINESS.md).
-//  TORQVA_ESTOP_INPUT_WIRED   1 only after an independent emergency-stop input exists with a documented wiring contract AND config_pins.h defines its pin;
-//                             The firmware READS GPIO 15 (NC contact to GND, pull-up: closed = LOW = healthy) and reports its state in every status frame, but this flag is the owner's
-//                             declaration that the independent hardware circuit is installed and verified. Default 0: the input is monitored, not enforced, and motion stays refused.
 // Device identity reported to the backend bridge. A label (NOT authentication, NOT a secret); set per unit with -DTORQVA_DEVICE_ID=\"...\". The default is deliberately
 // recognisable as unprovisioned, and the bridge reports an unprovisioned or mismatching identity as unverified.
 #ifndef TORQVA_DEVICE_ID
 #define TORQVA_DEVICE_ID "UNPROVISIONED"
-#endif
-#ifndef TORQVA_LIMITS_APPROVED
-#define TORQVA_LIMITS_APPROVED 0
 #endif
 //  TORQVA_TRANSPORT_SECURED   1 = the owner accepts the AUTHENTICATED USB link as the trust boundary: per-device key, HMAC-SHA-256 sessions and commands, replay protection, session expiry.
 //                             It is NOT ENCRYPTED and is valid only for a direct USB connection to a controlled local PC (not network-exposed, not USB-over-IP). Without a provisioned key no session
 //                             can exist, so motion stays refused (NO_SECURE_SESSION) whatever this flag says.
 #ifndef TORQVA_TRANSPORT_SECURED
 #define TORQVA_TRANSPORT_SECURED 0
-#endif
-#ifndef TORQVA_ESTOP_INPUT_WIRED
-#define TORQVA_ESTOP_INPUT_WIRED 0
 #endif
 // Task watchdog timeout. ASSUMPTION (engineering choice to be reviewed, not a validated figure): the control task period is 10 ms and a normal iteration is
 // well under 1 ms, so 2 s is generous while still being shorter than a human reaction. It is a panic-reset watchdog: a reset leaves the pins high-impedance until
@@ -115,7 +117,7 @@ static void outputs_off() {
     out_low(R_EN);   out_low(L_EN);
     out_low(RPWM);   out_low(LPWM);
     out_low(MOTOR_RELAY);                       // UNCONFIGURED: nothing happens
-    out_low(LED_MOTOR); out_low(LED_TEMP); out_low(LED_ACCEL); out_low(LED_INA); out_low(BUZZER);
+    out_low(LED_MOTOR); out_low(LED_TEMP); out_low(LED_ACCEL); out_low(LED_INA); out_low(LED_MIC); out_low(BUZZER);
 }
 
 // Returns true only if the PWM peripheral was set up for the RPWM pin. LPWM is never driven (unidirectional): it is held LOW as a plain output.
@@ -161,65 +163,258 @@ static void apply(const HalOut& o) {
     pwm_write(o.duty_pct);
 }
 
-// Status LEDs and buzzer: annunciators only, never safety functions. LED_ACCEL stays off: the accelerometer is not supported by this firmware.
+// Five individual sensor-health LEDs + non-blocking 2 s sensor-fail buzzer + latched-trip alarm.
+// Solid ON = valid/working (1), fast blink (150 ms) = FAULT (2), OFF = unknown/untested (0).
+static uint32_t g_buzz_until_ms = 0;
+static uint8_t g_prev_sens[5] = {0, 0, 0, 0, 0};
+
+static void drive_health_led(int pin, uint8_t st, uint32_t now_ms) {
+    if (pin == UNCONFIGURED) return;
+    if (st == 1) digitalWrite(pin, HIGH);
+    else if (st == 2) digitalWrite(pin, ((now_ms / 150u) & 1u) ? HIGH : LOW);
+    else digitalWrite(pin, LOW);
+}
+
 static void indicators(const HalIn& in, const HalOut& o, bool latched) {
-    digitalWrite(LED_MOTOR, o.driver_enable ? HIGH : LOW);
-    digitalWrite(LED_TEMP, in.housing_valid ? HIGH : LOW);
-    digitalWrite(LED_INA, (in.current_valid && in.voltage_valid) ? HIGH : LOW);
-    digitalWrite(LED_ACCEL, in.acc_valid ? HIGH : LOW);
+    (void)o;
+    const uint32_t now = in.now_ms;
+    drive_health_led(LED_MOTOR, in.sensor_states[0], now);
+    drive_health_led(LED_TEMP,  in.sensor_states[1], now);
+    drive_health_led(LED_ACCEL, in.sensor_states[2], now);
+    drive_health_led(LED_INA,   in.sensor_states[3], now);
+    drive_health_led(LED_MIC,   in.sensor_states[4], now);
+    for (int i = 0; i < 5; i++) {
+        if (in.sensor_states[i] == 2 && g_prev_sens[i] != 2) {
+            const uint32_t end_ms = now + SENSOR_FAIL_BEEP_MS;
+            if ((int32_t)(end_ms - g_buzz_until_ms) > 0) g_buzz_until_ms = end_ms;
+        }
+        g_prev_sens[i] = in.sensor_states[i];
+    }
 #if TORQVA_OTA_LED_BENCH
     // The bench LED on GPIO 5 (OLED_SCL in the production map; the OLED is compiled out here) shows which image runs: its half-period is this build's.
     digitalWrite(torqva_pins::OLED_SCL, ((millis() / (uint32_t)(TORQVA_BENCH_BLINK_MS)) & 1u) ? HIGH : LOW);
 #endif
     static uint32_t last_toggle = 0; static bool beep = false;
-    if (latched) {                                          // a latched safety fault beeps (300 ms) until the intentional reset
-        if ((uint32_t)(millis() - last_toggle) >= 300) { last_toggle = millis(); beep = !beep; digitalWrite(BUZZER, beep ? HIGH : LOW); }
-    } else if (beep) { beep = false; digitalWrite(BUZZER, LOW); }
+    if (latched) {
+        if ((uint32_t)(now - last_toggle) >= 300) { last_toggle = now; beep = !beep; digitalWrite(BUZZER, beep ? HIGH : LOW); }
+    } else if ((int32_t)(g_buzz_until_ms - now) > 0) {
+        beep = true;
+        digitalWrite(BUZZER, HIGH);
+    } else if (beep) {
+        beep = false;
+        digitalWrite(BUZZER, LOW);
+    }
 }
 
-// ---------- hall RPM (1 pulse / rev, period timing) ----------
+// ---------- hall RPM (1 pulse / rev nominal, two-tier 0-2400 regular / 2400-3000 extended RPM range, period timing + noise floor) ----------
 static volatile uint32_t g_last_pulse_us = 0;
 static volatile uint32_t g_period_us = 0;
+static volatile uint32_t g_periods[5] = {0, 0, 0, 0, 0};
+static volatile uint8_t  g_period_idx = 0;
+static volatile uint8_t  g_period_count = 0;
 static volatile bool g_have_period = false;
+static volatile uint32_t g_hall_accepted = 0;                  // edges that passed the debounce (cumulative)
+static volatile uint32_t g_hall_rej_recheck = 0;               // edges dropped after the 2.5-6 ms fast exit or by the 10 us level recheck (diagnostics only)
+static volatile uint32_t g_hall_rejected = 0;                  // edges dropped by the debounce (cumulative): a burst of these per accepted pulse is the signature of noise
+static torqva::HallQualifier g_hall_q;
+static uint32_t g_drive_active_since_ms = 0;
+static bool g_prev_drive_on = false;
+static bool g_last_drive_on = false;
 
-void IRAM_ATTR hall_isr() {
-    const uint32_t now = micros();
-    const uint32_t dt = now - g_last_pulse_us;
-    if (g_last_pulse_us != 0 && dt < HALL_MIN_PERIOD_US) {
-        return; // debounce: drop noise pulses without shifting baseline
+// Hardware-timer asymmetric Schmitt integrator for Hall sensing (41 us tick, asynchronous to 50 us / 20 kHz PWM).
+// Eliminates GPIO edge interrupt storms from 20 kHz PWM coupling while detecting A3144 magnet pulses (>= 246 us LOW)
+// and rejecting <= 35 us switching spikes in deterministic IRAM time.
+static hw_timer_t* g_hall_timer = nullptr;
+void IRAM_ATTR hall_timer_isr() {
+    static uint8_t s_cnt = 0;
+    static uint8_t s_state = 1; // 1 = idle HIGH, 0 = latched LOW inside magnet pulse
+    static bool s_saw_low = false;
+    if (gpio_get_level((gpio_num_t)torqva_pins::HALL_INPUT) == 0) {
+        if (s_cnt < 7u) s_cnt++;
+        s_saw_low = true;
+        if (s_state != 0u && s_cnt >= 6u) {
+            s_state = 0u;
+            s_saw_low = false;
+            const uint32_t now = micros();
+            const uint32_t dt0 = now - g_last_pulse_us;
+            if (g_last_pulse_us != 0u && dt0 < 6000u) {
+                if (dt0 < HALL_MIN_PERIOD_US) g_hall_rejected++; else g_hall_rej_recheck++;
+            } else {
+                g_hall_accepted++;
+                if (g_last_pulse_us != 0u) {
+                    g_period_us = dt0;
+                    g_periods[g_period_idx] = dt0;
+                    g_period_idx = (uint8_t)((g_period_idx + 1u) % 5u);
+                    if (g_period_count < 5u) g_period_count++;
+                    g_have_period = true;
+                }
+                g_last_pulse_us = now ? now : 1u;
+            }
+        }
+    } else {
+        s_cnt = (s_cnt > 3u) ? (uint8_t)(s_cnt - 3u) : 0u;
+        if (s_state != 0u && s_saw_low && s_cnt == 0u) {
+            s_saw_low = false;
+            g_hall_rej_recheck++;
+        }
+        if (s_state == 0u && s_cnt <= 1u) {
+            s_state = 1u;
+        }
     }
-    if (g_last_pulse_us != 0) { g_period_us = dt; g_have_period = true; }
-    g_last_pulse_us = now;
+}
+
+static uint32_t median_period_u32(const uint32_t* p, uint8_t n) {
+    if (n == 0) return 0;
+    uint32_t a[5];
+    const uint8_t cnt = (n > 5u) ? 5u : n;
+    for (uint8_t i = 0; i < cnt; i++) a[i] = p[i];
+    for (uint8_t i = 1; i < cnt; i++) {
+        const uint32_t k = a[i];
+        int j = (int)i - 1;
+        while (j >= 0 && a[j] > k) { a[j + 1] = a[j]; j--; }
+        a[j + 1] = k;
+    }
+    return a[cnt / 2u];
 }
 
 static void read_rpm(HalIn& in) {
-    uint32_t last, period; bool have;
-    noInterrupts(); last = g_last_pulse_us; period = g_period_us; have = g_have_period; interrupts();
+    uint32_t last, period; uint32_t pbuf[5] = {0}; uint8_t pcnt; bool have;
+    uint32_t acc_total, rej_total;
+    noInterrupts();
+    last = g_last_pulse_us; period = g_period_us; have = g_have_period;
+    pcnt = g_period_count;
+    const uint8_t start = (pcnt >= 5u) ? g_period_idx : 0u;
+    for (uint8_t i = 0; i < pcnt && i < 5u; i++) pbuf[i] = g_periods[(uint8_t)((start + i) % 5u)];
+    acc_total = g_hall_accepted; rej_total = g_hall_rejected;
+    const uint32_t rrc_total = g_hall_rej_recheck;
+    interrupts();
     const uint32_t elapsed_us = (last != 0) ? (micros() - last) : 0;
     const uint32_t since_ms = elapsed_us / 1000;
-    in.pulse_recent = (last != 0) && since_ms < 1000;
+    in.pulse_recent = (last != 0) && since_ms < HALL_TIMEOUT_MS;
+    // ---- diagnostics (read-only copies; nothing below this block reads them) ----
+    {
+        const uint8_t rec_n = (pcnt > 3u) ? 3u : pcnt;
+        const uint8_t rec_off = (pcnt > 3u) ? (uint8_t)(pcnt - 3u) : 0u;
+        for (uint8_t i = 0; i < 3; i++) in.hall_per_us[i] = (i < rec_n) ? pbuf[rec_off + i] : 0;
+        in.hall_acc = acc_total; in.hall_rej = rej_total; in.hall_rej_recheck = rrc_total;
+        in.hall_age_ms = (last != 0) ? since_ms : 0;
+        {   // A speed is only enforceable as OVERSPEED when it rests on three consistent consecutive periods (max/min <= 1.6).
+            uint32_t mn = 0xFFFFFFFFu, mx = 0;
+            for (uint8_t i = 0; i < rec_n; i++) {
+                const uint32_t pv = pbuf[rec_off + i];
+                if (pv < mn) mn = pv;
+                if (pv > mx) mx = pv;
+            }
+            in.hall_unconfirmed = !(rec_n >= 3 && mn > 0 && mx <= (uint32_t)((uint64_t)mn * 16u / 10u));
+        }
+        if (have && pcnt > 0) { const uint32_t mp = median_period_u32(pbuf, pcnt); in.rpm_raw = mp ? 60.0e6f / ((float)mp * HALL_PULSES_PER_REV) : 0.0f; }
+        // Counts-over-window RPM: N intervals between two accepted pulses, 60e6*N/(t_last - t_first). Unbiased under period jitter; ~200 ms window.
+        static uint32_t w_last0 = 0, w_acc0 = 0, w_ms0 = 0; static float w_rpm = 0.0f;
+        const uint32_t nowm = millis();
+        if (w_ms0 == 0) { w_ms0 = nowm; w_last0 = last; w_acc0 = acc_total; }
+        if ((uint32_t)(nowm - w_ms0) >= 200u) {
+            const uint32_t dn = acc_total - w_acc0, dt = last - w_last0;
+            w_rpm = (dn >= 1u && dt > 0u && w_last0 != 0) ? 60.0e6f * (float)dn / ((float)dt * HALL_PULSES_PER_REV) : 0.0f;
+            if (dn >= 1u) { w_ms0 = nowm; w_last0 = last; w_acc0 = acc_total; }
+            else if (since_ms > 1000u) { w_rpm = 0.0f; w_ms0 = nowm; w_last0 = last; w_acc0 = acc_total; }
+        }
+        in.rpm_win = w_rpm;
+    }
 #if TORQVA_OTA_LED_BENCH
-    in.pulse_recent = false; in.rpm = 0.0f; in.rpm_valid = false;     // bench: there is no Hall sensor, so there is no speed reading (never "0 rpm")
+    in.pulse_recent = false; in.rpm = 0.0f; in.rpm_valid = false;
     (void)have; (void)period; return;
 #endif
-    // Sensor is "valid" whenever it is readable; a stopped shaft legitimately reads 0 rpm.
     in.rpm_valid = true;
-    if (in.pulse_recent && have && period > 0) {
-        // If elapsed time since last pulse exceeds the measured period, the motor is decelerating.
-        // If no pulse has arrived for >= 300 ms, the motor is effectively stopped.
-        if (since_ms >= 300) {
-            in.rpm = 0.0f;
-        } else if (elapsed_us > period && elapsed_us > 0) {
-            in.rpm = 60.0e6f / (float)elapsed_us;
-        } else {
-            in.rpm = 60.0e6f / (float)period;
+    static float s_rpm_filt = 0.0f;
+    static uint32_t s_prev_acc = 0;
+    static uint32_t s_prev_rej = 0;
+    static uint32_t s_prev_rrc = 0;
+    static uint32_t s_qual_rej = 0;
+    static uint32_t s_win_ms = 0;
+    static uint32_t s_win_acc = 0;
+    static uint32_t s_win_rej = 0;
+    static uint32_t s_win_rrc = 0;
+    static uint32_t s_noise_hold_until_ms = 0;
+    const uint32_t d_rej = (uint32_t)(rej_total - s_prev_rej);
+    const uint32_t d_rrc = (uint32_t)(rrc_total - s_prev_rrc);
+    s_prev_rej = rej_total;
+    s_prev_rrc = rrc_total;
+    const uint32_t now_ms = millis();
+    if (s_win_ms == 0) { s_win_ms = now_ms; s_win_acc = acc_total; }
+    s_win_rej += d_rej;
+    s_win_rrc += d_rrc;
+    // Impossible >=246 us wide pulses arriving <2500 us apart (>24,000 RPM) always count toward HallQualifier fault;
+    // brief sub-threshold PWM coupling glitches (d_rrc) are already suppressed cleanly by hall_timer_isr.
+    s_qual_rej += d_rej * 10u;
+    const uint32_t med_period = (pcnt > 0) ? median_period_u32(pbuf, pcnt) : period;
+    if ((uint32_t)(now_ms - s_win_ms) >= torqva::kHallWindowMs) {
+        const uint32_t w_acc = (uint32_t)(acc_total - s_win_acc);
+        const float w_inst = (in.pulse_recent && have && med_period > 0) ? (60.0e6f / ((float)med_period * HALL_PULSES_PER_REV)) : 0.0f;
+        const bool impossible_wide = (s_win_rej >= 4u);
+        const bool overspeed_noise = (w_inst > 6500.0f && (s_win_rej + s_win_rrc) >= 5u);
+        const bool erratic_chatter = (s_win_rej >= 3u && w_acc >= 3u && in.hall_unconfirmed);
+        if (impossible_wide || overspeed_noise || erratic_chatter) {
+            s_noise_hold_until_ms = now_ms + torqva::kHallNoiseHoldMs;
+            s_qual_rej += torqva::kHallBurstMinRejected;
         }
-        if (!isfinite(in.rpm) || in.rpm < 0.0f) {
-            in.rpm = 0.0f;
-            in.rpm_valid = false;
+        s_win_ms = now_ms;
+        s_win_acc = acc_total;
+        s_win_rej = 0;
+        s_win_rrc = 0;
+    }
+    if (s_noise_hold_until_ms != 0 && (int32_t)(now_ms - s_noise_hold_until_ms) < 0) {
+        (void)g_hall_q.update(now_ms, acc_total, s_qual_rej, 0.0f);
+        s_rpm_filt = 0.0f;
+        s_prev_acc = acc_total;
+        in.pulse_recent = false;
+        in.rpm = 0.0f;
+        in.rpm_new_pulse = false;
+        in.rpm_valid = false;
+        in.hall_unconfirmed = true;
+        return;
+    }
+    s_noise_hold_until_ms = 0;
+    if (in.pulse_recent && have && med_period > 0) {
+        if (since_ms >= 350 && (elapsed_us > med_period * 2u)) {
+            const float coast = 60.0e6f / ((float)elapsed_us * HALL_PULSES_PER_REV);
+            s_rpm_filt = (coast < 60.0f) ? 0.0f : (s_rpm_filt * 0.7f + coast * 0.3f);
+            in.rpm = s_rpm_filt;
+            in.rpm_new_pulse = true;
+        } else {
+            const bool new_pulse = (acc_total != s_prev_acc);
+            s_prev_acc = acc_total;
+            const float inst = 60.0e6f / ((float)med_period * HALL_PULSES_PER_REV);
+            if (isfinite(inst) && inst >= 0.0f && inst <= torqva::kHallSaturationRpm) {
+                if (inst > 6500.0f) s_qual_rej += d_rrc;
+                if (g_hall_q.update(millis(), acc_total, s_qual_rej, inst)) {
+                    s_rpm_filt = 0.0f; in.rpm = 0.0f; in.rpm_new_pulse = false; in.rpm_valid = false; in.hall_unconfirmed = true;
+                    return;
+                }
+                if (new_pulse || s_rpm_filt <= 0.0f) {
+                    s_rpm_filt = (s_rpm_filt <= 0.0f) ? inst : (s_rpm_filt * 0.55f + inst * 0.45f);
+                }
+                in.rpm = (s_rpm_filt < 1.0f) ? 0.0f : s_rpm_filt;
+                in.rpm_new_pulse = new_pulse;
+            } else {
+                // Reject saturated/implausible >19,200 RPM glitches without false-latching SENSOR_INVALID at standstill or during PWM ramp-up.
+                s_qual_rej += d_rrc;
+                if (g_hall_q.update(millis(), acc_total, s_qual_rej, isfinite(inst) ? inst : 0.0f)) {
+                    s_rpm_filt = 0.0f;
+                    in.rpm = 0.0f;
+                    in.pulse_recent = false;
+                    in.rpm_valid = false;
+                } else {
+                    in.rpm = s_rpm_filt;
+                }
+                in.rpm_new_pulse = false;
+            }
         }
     } else {
+        s_rpm_filt = 0.0f;
+        s_prev_acc = acc_total;
         in.rpm = 0.0f;
+        in.rpm_new_pulse = false;
+        if (g_hall_q.update(millis(), acc_total, s_qual_rej, 0.0f)) { in.rpm_valid = false; in.hall_unconfirmed = true; }   // keeps prior hold only if a burst tripped above
     }
 }
 
@@ -229,87 +424,95 @@ static DallasTemperature g_ds(&g_ow);
 static Adafruit_INA219 g_ina;
 static bool g_ina_ok = false;
 static uint32_t g_last_temp_ms = 0;
-static float g_housing = 0, g_ambient = 0;
-static bool g_housing_ok = false, g_ambient_ok = false;
-static uint32_t g_housing_ms = 0, g_ambient_ms = 0;     // time of the last successful reading of each sensor
+static volatile float g_housing = 0;
+static volatile bool g_housing_ok = false;
+static volatile uint32_t g_housing_ms = 0;     // time of the last successful reading
+static DeviceAddress g_housing_addr = {};
+static bool g_have_housing_addr = false;
+static portMUX_TYPE g_temp_mux = portMUX_INITIALIZER_UNLOCKED;
 
-static void read_temps(uint32_t now) {
-    if (now - g_last_temp_ms < 1000) return;           // DS18B20 12-bit needs ~750 ms: request, read next second
-    g_last_temp_ms = now;
-    float h = g_ds.getTempCByIndex(0);
-    float a = g_ds.getTempCByIndex(1);
-    // 85.0 C is the DS18B20 power-on reset default.
-    // Discard 85.0 C if previous reading was well below 70 C to avoid false TEMP_STOP trips on power jitter.
-    if (h == 85.0f && g_housing < 70.0f) {
+// OneWire bit-banging calls noInterrupts() (~35-60 ms total); keep it on Core 0 so Core 1 hall_isr and control_task are never stalled.
+static void read_temps_once(uint32_t now) {
+    float prev_h = 0.0f;
+    portENTER_CRITICAL(&g_temp_mux);
+    prev_h = g_housing;
+    portEXIT_CRITICAL(&g_temp_mux);
+
+    float h = g_have_housing_addr ? g_ds.getTempC(g_housing_addr) : g_ds.getTempCByIndex(0);
+    if (h == 85.0f && prev_h < 70.0f) {
         g_ds.requestTemperatures();
         return;
     }
-    g_housing_ok = (h != DEVICE_DISCONNECTED_C && h > -40.0f && h < 150.0f);
-    g_ambient_ok = (a != DEVICE_DISCONNECTED_C && a > -40.0f && a < 100.0f);
-    if (g_housing_ok) { g_housing = h; g_housing_ms = now; }
-    if (g_ambient_ok) { g_ambient = a; g_ambient_ms = now; }
+    const bool h_ok = (h != DEVICE_DISCONNECTED_C && h > -40.0f && h < 150.0f);
+    // One failed conversion (CRC error, bus noise) used to clear validity for a whole 1 s read period, which outlasts the 500 ms SENSOR_INVALID debounce: a single
+    // glitch used to trip the motor. Validity now survives up to two consecutive failed reads (the last good value is kept and still ages out after TORQVA_TEMP_STALE_MS);
+    // the third consecutive failure invalidates the probe: a recoverable WARN (the housing probe is not an essential feedback signal; it clears when the probe reads again).
+    static torqva::ReadFailGuard s_h_guard(3);
+    const bool h_valid = s_h_guard.update(h_ok);
+    portENTER_CRITICAL(&g_temp_mux);
+    g_housing_ok = h_valid;
+    if (h_ok) { g_housing = h; g_housing_ms = now; }
+    portEXIT_CRITICAL(&g_temp_mux);
     g_ds.requestTemperatures();
 }
 
+static void temp_task(void*) {
+    for (;;) {
+        read_temps_once(millis());
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
 // The Adafruit INA219 driver cannot report a failed read (it returns stale/zero values), so the bus is probed every 100 ms: a missing device invalidates current and voltage.
-static bool ina_alive(uint32_t now) {
+// All Wire1 I2C transactions (probing, initialization, calibration, and sample reads) execute strictly on control_task's core to avoid dual-core Wire1 races.
+static bool ina_alive(uint32_t now, bool* recovered_out = nullptr) {
     static uint32_t last = 0;
     static uint32_t last_ok = 0;
+    static uint32_t last_reinit = 0;
     static bool alive = false;
+    if (recovered_out) *recovered_out = false;
     if ((uint32_t)(now - last) >= 100 || last == 0) {
         last = now;
         Wire1.beginTransmission(TORQVA_INA219_ADDR);
         if (Wire1.endTransmission() == 0) {
+            if (!alive || !g_ina_ok) {
+                if (g_ina.begin(&Wire1)) {
+                    g_ina.setCalibration_32V_2A();
+                    g_ina_ok = true;
+                    if (recovered_out) *recovered_out = true;
+                }
+            }
             last_ok = now;
-            alive = true;
-        } else if (last_ok != 0 && (uint32_t)(now - last_ok) >= 2000) {
-            alive = false;
+            alive = g_ina_ok;
+        } else {
+            if (last_ok != 0 && (uint32_t)(now - last_ok) >= 2000) {
+                alive = false;
+                g_ina_ok = false;
+            }
+            if (!alive && (uint32_t)(now - last_reinit) >= 2000) {
+                last_reinit = now;
+                if (g_ina.begin(&Wire1)) {
+                    g_ina.setCalibration_32V_2A();
+                    g_ina_ok = true;
+                    last_ok = now;
+                    alive = true;
+                    if (recovered_out) *recovered_out = true;
+                }
+            }
         }
     }
     return alive;
 }
 
-// ---------- ADXL345 (I2C bus 0 on GPIO 16/17). Raw acceleration only: the magnitude includes gravity and is NOT vibration RMS. ----------
-static bool g_adxl_ok = false;                    // the sensor answered with the right device id at start-up
-static AccelSample g_acc = {0, 0, 0, 0, false};
-static uint32_t g_acc_ms = 0, g_acc_last_try = 0;
-
-static bool adxl_read(uint8_t reg, uint8_t* buf, uint8_t n) {
-    Wire.beginTransmission(ADXL345_I2C_ADDR);
-    Wire.write(reg);
-    if (Wire.endTransmission(false) != 0) return false;
-    if (Wire.requestFrom((int)ADXL345_I2C_ADDR, (int)n) != n) return false;
-    for (uint8_t i = 0; i < n; i++) buf[i] = (uint8_t)Wire.read();
-    return true;
-}
-
-static bool adxl_write(uint8_t reg, uint8_t v) {
-    Wire.beginTransmission(ADXL345_I2C_ADDR);
-    Wire.write(reg); Wire.write(v);
-    return Wire.endTransmission() == 0;
-}
-
-static bool adxl_begin() {
-    uint8_t id = 0;
-    if (!adxl_read(ADXL345_REG_DEVID, &id, 1) || !adxl345_devid_ok(id)) return false;
-    return adxl_write(ADXL345_REG_POWER_CTL, ADXL345_POWER_MEASURE) && adxl_write(ADXL345_REG_DATA_FORMAT, ADXL345_FORMAT_FULL_RES_16G);
-}
-
+// ---------- ADXL345 (I2C bus 0 on GPIO 16/17): FIFO stream at 400 Hz in its own task (sensors/adxl345_vib.cpp). The main loop only copies the newest results. ----------
 static void read_accel(HalIn& in) {
-    const uint32_t now = in.now_ms;
-    if (g_adxl_ok && (uint32_t)(now - g_acc_last_try) >= 100) {        // 10 Hz; a failed read invalidates the sample, it never leaves a stale value valid
-        g_acc_last_try = now;
-        uint8_t id = 0, raw[6];
-        if (adxl_read(ADXL345_REG_DEVID, &id, 1) && adxl345_devid_ok(id) && adxl_read(ADXL345_REG_DATAX0, raw, 6)) {
-            g_acc = adxl345_decode(raw);
-            if (g_acc.valid) g_acc_ms = now;
-        } else {
-            g_acc.valid = false;
-        }
-    }
-    const bool fresh = g_acc.valid && (uint32_t)(now - g_acc_ms) < TORQVA_ACCEL_STALE_MS;
+    AccelSample s; uint32_t s_ms = 0; VibrationFeatures w;
+    torqva_hw::vib_get(&s, &s_ms, &w);
+    const bool fresh = s.valid && s_ms != 0 && (uint32_t)(in.now_ms - s_ms) < TORQVA_ACCEL_STALE_MS;
     in.acc_valid = fresh;
-    in.acc_x_g = fresh ? g_acc.x_g : 0.0f; in.acc_y_g = fresh ? g_acc.y_g : 0.0f; in.acc_z_g = fresh ? g_acc.z_g : 0.0f; in.acc_mag_g = fresh ? g_acc.mag_g : 0.0f;   // zeros only when acc_valid is false: never shown
+    in.acc_x_g = fresh ? s.x_g : 0.0f; in.acc_y_g = fresh ? s.y_g : 0.0f; in.acc_z_g = fresh ? s.z_g : 0.0f; in.acc_mag_g = fresh ? s.mag_g : 0.0f;   // zeros only when acc_valid is false: never shown
+    if (w.valid && (uint32_t)(in.now_ms - w.ts_ms) > 3000u) { w.valid = false; w.quality = VIB_NO_DATA; }                                           // an old window is not current
+    in.vib = w;
 }
 
 #if TORQVA_OLED
@@ -319,70 +522,177 @@ static void oled_draw(const Device::DisplayInfo& d) {
     char l[40];
     g_oled.clearBuffer();
     g_oled.setFont(u8g2_font_5x8_tf);
-    snprintf(l, sizeof(l), "TORQVA %s", d.state == SafetyState::EMERGENCY_STOP ? "FAULT LATCHED" : (d.state == SafetyState::WARN ? "WARNING" : "OK")); g_oled.drawStr(0, 8, l);
-    snprintf(l, sizeof(l), "Reason: %s", trip_reason_name(d.reason)); g_oled.drawStr(0, 17, l);
-    snprintf(l, sizeof(l), "Drive: %s  Motion: %s", d.drive, d.start_block[0] ? "LOCKED" : "no lock"); g_oled.drawStr(0, 26, l);
-    if (d.rpm_valid) snprintf(l, sizeof(l), "RPM: %.0f", d.rpm); else snprintf(l, sizeof(l), "RPM: n/a");
+    snprintf(l, sizeof(l), "TORQVA %s %s", d.state == SafetyState::EMERGENCY_STOP ? "E-STOP" : (d.state == SafetyState::WARN ? "WARN" : "OK"), d.drive);
+    g_oled.drawStr(0, 8, l);
+    if (d.rpm_valid) snprintf(l, sizeof(l), "RPM:%.0f PWM:%.0f%%", d.rpm, d.duty_pct);
+    else snprintf(l, sizeof(l), "RPM:n/a PWM:%.0f%%", d.duty_pct);
+    g_oled.drawStr(0, 17, l);
+    snprintf(l, sizeof(l), "T:%s V:%s I:%s",
+             d.housing_valid ? "OK" : "n/a",
+             d.voltage_valid ? "OK" : "n/a",
+             d.current_valid ? "OK" : "n/a");
+    if (d.housing_valid && d.current_valid && d.voltage_valid) {
+        snprintf(l, sizeof(l), "T:%.1fC %.1fV %.2fA", d.housing_c, d.voltage_v, d.current_a);
+    } else if (d.housing_valid) {
+        snprintf(l, sizeof(l), "T:%.1fC I/V:n/a", d.housing_c);
+    } else if (d.current_valid && d.voltage_valid) {
+        snprintf(l, sizeof(l), "T:n/a %.1fV %.2fA", d.voltage_v, d.current_a);
+    }
+    g_oled.drawStr(0, 26, l);
+    if (d.audio_valid && d.acc_valid) snprintf(l, sizeof(l), "Mic:%.1fdB |a|:%.2fg", d.dbfs, d.acc_mag_g);
+    else if (d.audio_valid) snprintf(l, sizeof(l), "Mic:%.1fdBFS |a|:n/a", d.dbfs);
+    else if (d.acc_valid) snprintf(l, sizeof(l), "Mic:n/a |a|:%.2fg", d.acc_mag_g);
+    else snprintf(l, sizeof(l), "Mic:n/a |a|:n/a");
     g_oled.drawStr(0, 35, l);
-    if (d.housing_valid) snprintf(l, sizeof(l), "Housing: %.1f C", d.housing_c); else snprintf(l, sizeof(l), "Housing: n/a");
+    auto ch = [](uint8_t s) -> char { return s == 1 ? '+' : (s == 2 ? '!' : '-'); };
+    snprintf(l, sizeof(l), "S H%c T%c A%c C%c M%c",
+             ch(d.sensor_states[0]), ch(d.sensor_states[1]), ch(d.sensor_states[2]), ch(d.sensor_states[3]), ch(d.sensor_states[4]));
     g_oled.drawStr(0, 44, l);
-    if (d.current_valid && d.voltage_valid) snprintf(l, sizeof(l), "%.2f A  %.1f V", d.current_a, d.voltage_v); else snprintf(l, sizeof(l), "I/V: n/a");
+    snprintf(l, sizeof(l), "RFID:%s WiFi:%s",
+             d.rfid_health == 1 ? "OK" : (d.rfid_health == 2 ? "ERR" : "--"),
+             d.wifi_ok ? "UP" : "OFF");
     g_oled.drawStr(0, 53, l);
-    if (d.acc_valid) snprintf(l, sizeof(l), "|a| %.2f g (total)", d.acc_mag_g); else snprintf(l, sizeof(l), "Accel: n/a");
+    snprintf(l, sizeof(l), "Reason:%s", trip_reason_name(d.reason));
     g_oled.drawStr(0, 62, l);
-    // The caller transfers the frame tile row by tile row (see oled_task): one sendBuffer() is ~600 ms of bit-banged I2C.
 }
 #endif
 
+static volatile uint8_t g_rfid_health_atomic = 0;
+static volatile bool g_wifi_up_atomic = false;
+static bool g_temp_seen = false, g_acc_seen = false, g_ina_seen = false;
+static uint32_t g_last_drive_on_ms = 0;
+
+static portMUX_TYPE g_keys_mux = portMUX_INITIALIZER_UNLOCKED;
+static HalIn::RfidKeysInfo g_keys_snap;                       // copy of the RFID controller's key list for the control task (written by loop() under g_keys_mux)
 
 static void read_inputs(HalIn& in) {
+    memset(&in, 0, sizeof(in));
     in.now_ms = millis();
-    if (g_ina_ok && ina_alive(in.now_ms)) {
-        const float scale = 0.1f / TORQVA_SHUNT_OHM;   // library assumes a 0.1 ohm shunt
+    bool ina_rec = false;
+    static torqva::Median3 s_i_med, s_v_med;
+    if (ina_alive(in.now_ms, &ina_rec) && g_ina_ok) {
+        if (ina_rec) { s_i_med.reset(); s_v_med.reset(); }
+        const float scale = 0.1f / TORQVA_SHUNT_OHM;
         in.current_a = g_ina.getCurrent_mA() * 0.001f * scale;
         in.voltage_v = g_ina.getBusVoltage_V();
         in.current_valid = isfinite(in.current_a) && in.current_a > -10.0f && in.current_a < 20.0f;
-        // A responding INA219 that reads 0 V is a VALID measurement of an absent motor supply (the safety logic and the SUPPLY_NOT_PRESENT start interlock handle that);
-        // only a non-finite or out-of-range value is a sensor fault.
-        in.voltage_valid = isfinite(in.voltage_v) && in.voltage_v >= 0.0f && in.voltage_v < 27.0f;
+        in.voltage_valid = isfinite(in.voltage_v) && in.voltage_v >= 0.0f && in.voltage_v < 26.0f;      // the INA219 bus input is rated 26 V absolute maximum: above that the reading is refused (sensor-loss trip), never trusted
+        // Single-sample glitch rejection (sensors/sample_guard.h): a running median of the last three VALID samples, so one corrupted I2C read can never reach the
+        // instantaneous over-current or the voltage-window comparison on its own; a real step is passed one 10 ms sample later. Limits are unchanged.
+        if (in.current_valid) in.current_a = s_i_med.update(in.current_a);
+        if (in.voltage_valid) in.voltage_v = s_v_med.update(in.voltage_v);
     } else {
         in.current_a = 0; in.voltage_v = 0; in.current_valid = false; in.voltage_valid = false;
     }
-#if !TORQVA_OTA_LED_BENCH
-    read_temps(in.now_ms);                             // bench: no DS18B20 bus is started, so nothing is read and the temperatures stay invalid
-#endif
-    // Valid only if the LAST read succeeded AND it is recent (wrap-safe): a stuck bus or an unread sensor cannot stay "valid" forever.
+    portENTER_CRITICAL(&g_temp_mux);
     in.housing_c = g_housing;  in.housing_valid = g_housing_ok && (uint32_t)(in.now_ms - g_housing_ms) < TORQVA_TEMP_STALE_MS;
-    in.ambient_c = g_ambient;  in.ambient_valid = g_ambient_ok && (uint32_t)(in.now_ms - g_ambient_ms) < TORQVA_TEMP_STALE_MS;
+    portEXIT_CRITICAL(&g_temp_mux);
     read_rpm(in);
-    in.vib_rms_g = 0; in.vib_valid = false;            // vibration RMS is NOT implemented: the raw acceleration below is a different quantity
+    portENTER_CRITICAL(&g_keys_mux);
+    in.rfid_keys = g_keys_snap;
+    portEXIT_CRITICAL(&g_keys_mux);
+    torqva_hw::vib_set_rpm(in.rpm, in.rpm_valid && in.pulse_recent);
+    // total acceleration magnitude (NOT vibration RMS)
+    in.vib_rms_g = 0; in.vib_valid = false;
 #if TORQVA_OTA_LED_BENCH
-    in.acc_valid = false;                              // bench: no ADXL345
+    in.acc_valid = false;
+    memset(&in.vib, 0, sizeof(in.vib));
+    in.audio.valid = false;
+    in.audio.dbfs = -120.0f;
+    uint8_t st_mic = 0;
 #else
     read_accel(in);
+    uint8_t st_mic = 0;
+    torqva_hw::mic_get_snapshot(&in.audio, &st_mic, in.now_ms);
+#if defined(TORQVA_EDGE_AI) && TORQVA_EDGE_AI
+    torqva_hw::edge_glue_set_context(in.rpm, in.rpm_valid);       // plain numbers handed over; the Edge AI result is reported only, never read by any control path
+    torqva_hw::edge_glue_snapshot(&in.edge);
 #endif
-    // Local reset: BOOT button (GPIO 0) on ESP32-S3 DevKit or the configured local reset button.
+#endif
+    if (in.housing_valid) g_temp_seen = true;
+    if (in.acc_valid) g_acc_seen = true;
+    if (in.current_valid && in.voltage_valid) g_ina_seen = true;
+
+    // 5 sensor-health states: 0 = untested/off, 1 = OK, 2 = FAULT
+    in.sensor_states[0] = in.pulse_recent ? 1u : ((g_last_drive_on && (uint32_t)(in.now_ms - g_last_drive_on_ms) > HALL_FAULT_MS) ? 2u : 0u);
+    in.sensor_states[1] = in.housing_valid ? 1u : ((g_temp_seen || in.now_ms > 4000u) ? 2u : 0u);
+    in.sensor_states[2] = in.acc_valid ? 1u : ((g_acc_seen || in.now_ms > 2000u) ? 2u : 0u);
+    in.sensor_states[3] = (in.current_valid && in.voltage_valid) ? 1u : ((g_ina_seen || in.now_ms > 2000u) ? 2u : 0u);
+    in.sensor_states[4] = st_mic;
+
+    in.rfid_health = g_rfid_health_atomic;
+    in.wifi_ok = g_wifi_up_atomic;
     in.button_pressed = (torqva_pins::LOCAL_RESET_BUTTON != torqva_pins::UNCONFIGURED && digitalRead(torqva_pins::LOCAL_RESET_BUTTON) == LOW)
         || (digitalRead(0) == LOW);
-    {   // Direct motor mode: E-stop monitoring disabled so an open/unwired GPIO never latches or blocks commands.
-        in.estop_state = 0;
-        in.external_estop = false;
-    }
 }
 
 // ---------- device + tasks ----------
 static Device* g_dev = nullptr;
 static bool g_wdt_init_ok = false;     // esp_task_wdt_init() returned ESP_OK with OUR timeout (anything else leaves the interlocks refusing motor commands)
 static SemaphoreHandle_t g_mu;
+static torqva_hw::Rc522Driver g_rfid;
+static RfidController g_rfid_ctrl(2000u);
+static volatile bool g_rfid_save_failed = false;
+// ---------- registered RFID keys: their own NVS namespace ("rfidkeys", entries k1..k8 = 16-hex hashes). Wi-Fi credentials, the authentication key and OTA state live in other
+// namespaces and are never touched; removing a key also deletes the legacy "rfid_tag" entry when it holds the same hash (that one key only). ----------
+static void rfid_keys_load() {
+    Preferences p;
+    if (!p.begin("rfidkeys", true)) return;
+    for (int i = 1; i <= 8; i++) {
+        char key[4], v[17] = {0};
+        snprintf(key, sizeof(key), "k%d", i);
+        p.getString(key, v, sizeof(v));                      // Preferences returns the length INCLUDING the terminator (17), so the length is checked by authorize_tag_hash instead
+        if (v[0]) g_rfid_ctrl.authorize_tag_hash(v);
+    }
+    p.end();
+}
+static bool rfid_keys_save() {
+    Preferences p;
+    if (!p.begin("rfidkeys", false)) return false;
+    bool ok = true;
+    for (int i = 1; i <= 8; i++) {
+        char key[4];
+        snprintf(key, sizeof(key), "k%d", i);
+        const char* h = g_rfid_ctrl.key_at((size_t)i - 1);
+        if (*h) ok = ok && p.putString(key, h) == 16;
+        else p.remove(key);
+    }
+    p.end();
+    return ok;
+}
+static void rfid_legacy_remove(const char* hash16) {
+    Preferences a;
+    if (!a.begin("torqva", false)) return;
+    char rtag[17] = {0};
+    if (a.getString("rfid_tag", rtag, sizeof(rtag)) > 0 && strcmp(rtag, hash16) == 0) a.remove("rfid_tag");
+    a.end();
+}
+static void rfid_keys_publish(uint32_t now) {
+    HalIn::RfidKeysInfo k;
+    memset(&k, 0, sizeof(k));
+    k.n = (uint8_t)g_rfid_ctrl.allowlist_count();
+    for (uint8_t i = 0; i < k.n && i < 8; i++) memcpy(k.hash[i], g_rfid_ctrl.key_at(i), 17);
+    k.enrolling = g_rfid_ctrl.enrolling(now);
+    k.save_failed = g_rfid_save_failed;
+    k.left_s = (uint16_t)((g_rfid_ctrl.enroll_left_ms(now) + 999u) / 1000u);
+    portENTER_CRITICAL(&g_keys_mux);
+    g_keys_snap = k;
+    portEXIT_CRITICAL(&g_keys_mux);
+}
 
 static void control_task(void*) {
     // Register THIS task with the task watchdog. If registration fails the device is told so and its start interlocks keep refusing motor commands.
     const bool wdt_ok = g_wdt_init_ok && (esp_task_wdt_add(nullptr) == ESP_OK);
     if (xSemaphoreTake(g_mu, portMAX_DELAY) == pdTRUE) { g_dev->set_watchdog_active(wdt_ok); xSemaphoreGive(g_mu); }
     TickType_t wake = xTaskGetTickCount();
+    uint32_t prev_start_us = 0, prev_exec_us = 0;
     for (;;) {
+        const uint32_t start_us = micros();
         HalIn in;
         read_inputs(in);
+        in.loop_exec_us = prev_exec_us;                                   // diagnostics: execution time of the previous cycle
+        in.loop_period_us = prev_start_us ? (uint32_t)(start_us - prev_start_us) : 0;
+        prev_start_us = start_us;
         HalOut out;
         // Bounded wait: if the communications task holds the lock too long the outputs go OFF (fail-safe) and the watchdog is NOT fed, so a stuck lock ends in a reset.
         if (xSemaphoreTake(g_mu, pdMS_TO_TICKS(5)) != pdTRUE) {
@@ -393,8 +703,11 @@ static void control_task(void*) {
         out = g_dev->step(in);
         const bool latched = g_dev->safety().state() == SafetyState::EMERGENCY_STOP;
         xSemaphoreGive(g_mu);
+        if (out.driver_enable && !g_last_drive_on) g_last_drive_on_ms = in.now_ms;
+        g_last_drive_on = out.driver_enable;
         apply(out);
         indicators(in, out, latched);
+        prev_exec_us = (uint32_t)(micros() - start_us);
         if (wdt_ok) esp_task_wdt_reset();              // fed ONLY after a complete read -> decide -> apply iteration
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(10));     // 100 Hz
     }
@@ -416,28 +729,58 @@ void setup() {
     g_pwm_ok = pwm_begin();
     pwm_write(0);
 #if TORQVA_OTA_LED_BENCH
-    // Bench: no sensor bus, no Hall interrupt, no driver. Only the LED pin is configured (starts LOW). g_ina_ok / g_adxl_ok stay false.
+    // Bench: no sensor bus, no Hall interrupt, no driver. Only the LED pin is configured (starts LOW). g_ina_ok stays false.
     pinMode(torqva_pins::OLED_SCL, OUTPUT); digitalWrite(torqva_pins::OLED_SCL, LOW);
-    pinMode(torqva_pins::ESTOP_INPUT, INPUT_PULLUP);          // read and reported only (not wired, never latches: TORQVA_ESTOP_INPUT_WIRED=0)
 #else
+    {
+        const int leds[5] = {LED_MOTOR, LED_TEMP, LED_ACCEL, LED_INA, LED_MIC};
+        for (int i = 0; i < 5; i++) {
+            if (leds[i] != UNCONFIGURED) { digitalWrite(leds[i], HIGH); delay(120); digitalWrite(leds[i], LOW); }
+        }
+    }
     Wire1.begin(torqva_pins::INA_SDA, torqva_pins::INA_SCL);          // INA219 bus
+    Wire1.setClock(400000);
+    Wire1.setTimeOut(10);
     Wire.begin(torqva_pins::ADXL_SDA, torqva_pins::ADXL_SCL);         // ADXL345 bus (separate from the INA219 bus)
     Wire.setTimeOut(20);
-    g_adxl_ok = adxl_begin();                                          // false if the sensor is absent or answers with a wrong id: accel frames then report ok=0
+    torqva_hw::vib_start(torqva_pins::ADXL_SDA, torqva_pins::ADXL_SCL);       // configures 400 Hz + FIFO and starts the acquisition task
     g_ina_ok = g_ina.begin(&Wire1);
     if (!g_ina_ok) { delay(20); Wire1.begin(torqva_pins::INA_SDA, torqva_pins::INA_SCL); g_ina_ok = g_ina.begin(&Wire1); }
     if (g_ina_ok) g_ina.setCalibration_32V_2A();
     g_ds.begin();
     if (g_ds.getDeviceCount() == 0) { delay(20); g_ds.begin(); }
+    g_have_housing_addr = g_ds.getAddress(g_housing_addr, 0);
     g_ds.setWaitForConversion(false);
     g_ds.requestTemperatures();
     pinMode(torqva_pins::HALL_INPUT, INPUT_PULLUP);
-    pinMode(torqva_pins::ESTOP_INPUT, INPUT_PULLUP);          // NC contact to GND: closed = LOW (healthy); an open circuit floats HIGH = emergency-stop condition
-    attachInterrupt(digitalPinToInterrupt(torqva_pins::HALL_INPUT), hall_isr, FALLING);
+    g_hall_timer = timerBegin(0, 80, true); // 1 MHz tick
+    if (g_hall_timer != nullptr) {
+        timerAttachInterrupt(g_hall_timer, &hall_timer_isr, true);
+        timerAlarmWrite(g_hall_timer, 41u, true); // 41 us integrator sampling
+        timerAlarmEnable(g_hall_timer);
+    }
+    g_rfid.begin(torqva_pins::RFID_SCK, torqva_pins::RFID_MISO, torqva_pins::RFID_MOSI, torqva_pins::RFID_SS, torqva_pins::RFID_RST);
+    g_rfid_ctrl.update_reader_probe(g_rfid.probe(), millis());
+    g_rfid_health_atomic = (uint8_t)g_rfid_ctrl.health();
+#if defined(TORQVA_EDGE_AI) && TORQVA_EDGE_AI
+    torqva_hw::edge_glue_begin();
+#endif
+    torqva_hw::mic_start_task(torqva_pins::MIC_BCLK, torqva_pins::MIC_WS, torqva_pins::MIC_DIN, MIC_SAMPLE_RATE_HZ, MIC_WINDOW_SAMPLES);
 #endif
 
     DeviceConfig cfg = {};
     cfg.fw_version = TORQVA_FW_VERSION;
+    {   // build identity independent of the version string: the running image's own ELF SHA-256 (prefix) plus a source fingerprint stamped by tools/src_hash.py
+        static char elf[17] = {0};
+        esp_ota_get_app_elf_sha256(elf, sizeof(elf));
+        cfg.build_elf_sha = elf;
+        cfg.build_stamp = __DATE__ " " __TIME__;
+#ifdef TORQVA_SRC_HASH
+        cfg.src_hash = TORQVA_SRC_HASH;
+#else
+        cfg.src_hash = "unstamped";
+#endif
+    }
     cfg.wiring_id = TORQVA_WIRING_ID;
     cfg.mode = "HW";
     {
@@ -445,33 +788,91 @@ void setup() {
         if (auth.begin("torqva", true)) {
             cfg.auth_enabled = auth.getBytesLength("authkey") == sizeof(cfg.auth_key)
                 && auth.getBytes("authkey", cfg.auth_key, sizeof(cfg.auth_key)) == sizeof(cfg.auth_key);
+            char rtag[17] = {0};
+            if (auth.getString("rfid_tag", rtag, sizeof(rtag)) > 0) {
+                g_rfid_ctrl.authorize_tag_hash(rtag);          // legacy single-tag entry (kept: nothing provisioned earlier is lost)
+            }
             auth.end();
         }
+        rfid_keys_load();
     }
 #if defined(TORQVA_CONTROL_ENABLED) && TORQVA_CONTROL_ENABLED
     cfg.control_enabled = true;
 #else
     cfg.control_enabled = false;
 #endif
-    cfg.kp = 0.0f; cfg.ki = 0.0f;                    // Existing feedforward speed behavior; Hall sensor remains the measured speed source.
+    // Closed-loop Feedforward + pulse-gated PI speed controller using Hall RPM feedback and INA219 voltage compensation.
+    // FF operating points (nominal 12.0 V) anchored directly from today's physical RIG-1 sweep (ctl_20261201, 1182-1908 RPM)
+    // with linear continuation to 2400/3000 RPM and 50% PI trim headroom so closed-loop tracks full 1200-3000 RPM cleanly.
+    cfg.kp = 0.008f; cfg.ki = 0.024f;
+    cfg.closed_loop.ff_enabled = !TORQVA_OTA_LED_BENCH;
+    cfg.closed_loop.v_nom_v = 12.0f;
+    cfg.closed_loop.v_comp_min_v = 6.0f;
+    cfg.closed_loop.v_comp_scale_min = 0.45f;
+    cfg.closed_loop.v_comp_scale_max = 1.6f;
+    cfg.closed_loop.pulse_gated_pi = !TORQVA_OTA_LED_BENCH;
+    cfg.closed_loop.max_pulse_dt_s = 0.35f;
+    cfg.closed_loop.deadband_rpm = 25.0f;
+    cfg.closed_loop.deadband_hyst_rpm = 15.0f;
+    // Proportional deadband (0.4% clamped [3, 12] RPM) keeps steady-state error inside +-1..2% from 500 to 3000 RPM.
+    cfg.closed_loop.deadband_pct = 0.004f;
+    cfg.closed_loop.deadband_min_rpm = 3.0f;
+    cfg.closed_loop.deadband_max_rpm = 12.0f;
+    cfg.closed_loop.deadband_hyst_frac = 0.5f;
+    cfg.closed_loop.gain_scale_by_voltage = true;
+    cfg.closed_loop.max_pi_trim_pct = 50.0f;
+    cfg.closed_loop.startup_no_pulse_s = 0.25f;
+    cfg.closed_loop.ff_count = 6;
+    cfg.closed_loop.ff_table[0] = {1182.0f, 34.13f};
+    cfg.closed_loop.ff_table[1] = {1514.0f, 42.89f};
+    cfg.closed_loop.ff_table[2] = {1802.0f, 55.27f};
+    cfg.closed_loop.ff_table[3] = {1908.0f, 58.81f};
+    cfg.closed_loop.ff_table[4] = {2400.0f, 75.50f};
+    cfg.closed_loop.ff_table[5] = {3000.0f, 95.50f};
+    // Separate PROVISIONAL 20 V FF profile (scaled 12/20 from validated 12 V points; NOT declared calibrated until physical 20 V sweeps verify).
+    cfg.closed_loop.ff_20v_enabled = !TORQVA_OTA_LED_BENCH;
+    cfg.closed_loop.v_profile_switch_v = 16.5f;
+    cfg.closed_loop.v_nom_20v = 20.0f;
+    cfg.closed_loop.ff_20v_count = 7;
+    cfg.closed_loop.ff_20v_table[0] = {500.0f, 9.00f};
+    cfg.closed_loop.ff_20v_table[1] = {1000.0f, 17.32f};
+    cfg.closed_loop.ff_20v_table[2] = {1182.0f, 20.48f};
+    cfg.closed_loop.ff_20v_table[3] = {1514.0f, 25.73f};
+    cfg.closed_loop.ff_20v_table[4] = {1802.0f, 33.16f};
+    cfg.closed_loop.ff_20v_table[5] = {2400.0f, 45.30f};
+    cfg.closed_loop.ff_20v_table[6] = {3000.0f, 57.30f};
     cfg.device_id = TORQVA_DEVICE_ID;
     cfg.rand32 = []() -> uint32_t { return esp_random(); };
-    // Runtime limits: a copy of the last configuration accepted over the authenticated session is kept in NVS (namespace "torqva", key "cfg"). After a reboot it is restored ONLY so the
-    // safety trips use the approved numbers; it does not approve motion. The backend re-sends the configuration over the new authenticated session, and only that re-approves.
     cfg.persist_cfg = [](const RuntimeLimits& r) {
         Preferences p;
         if (p.begin("torqva", false)) { p.putBytes("cfg", &r, sizeof(r)); p.end(); }
     };
 #if TORQVA_OTA_LED_BENCH
-    cfg.accel_supported = false;                       // bench: no ADXL345, so no accel frames (nothing invented)
-    cfg.ota_led_bench = true;                          // device-core bench eligibility + "prof":"ota_led_bench" in ota_info
+    cfg.accel_supported = false;
+    cfg.vib_supported = false;
+    cfg.audio_supported = false;
+    cfg.ext_hw_supported = false;
+    cfg.ota_led_bench = true;
 #else
-    cfg.accel_supported = true;                        // this build reads the ADXL345 (frames report ok=0 when it is absent or invalid)
+    cfg.accel_supported = true;
+    cfg.vib_supported = true;
+    cfg.audio_supported = true;
+    cfg.ext_hw_supported = true;
+    cfg.hw_caps_mask = 0x00FFu;
+    cfg.nominal_max_rpm = OPERATING_RPM_MAX;
+#if defined(TORQVA_EDGE_AI) && TORQVA_EDGE_AI
+    cfg.edge_supported = true;
+    cfg.audio_spec_supported = true;                              // "asp" acoustic spectrum frame (backend must parse it before this profile is deployed)
+    cfg.capture_supported = true;                                 // bounded raw capture: armed only by an authenticated host request, never continuous
+    cfg.cap_start = torqva_hw::edge_glue_capture_start;
+    cfg.cap_stop = torqva_hw::edge_glue_capture_stop;
+    cfg.cap_next_line = torqva_hw::edge_glue_capture_next_line;
 #endif
-    cfg.limits_approved = true;
-    cfg.estop_input_wired = true;
+#endif
     cfg.transport_secured = true;
     cfg.relaxed_interlocks = !TORQVA_OTA_LED_BENCH;
+    // Direct operator mode removes AI/diagnostic/workflow approval only. Motion still needs an authenticated session/MAC, confirmed limits, fresh essential feedback,
+    // a present supply and heartbeat. Protective trips latch until an explicit authenticated clear after the measured condition is safe.
     cfg.direct_mode = !TORQVA_OTA_LED_BENCH;
     cfg.on_sys_cmd = [](const char* cmd, void*) {
         if (!cmd) return;
@@ -517,18 +918,28 @@ void setup() {
 #endif
     ota_platform_capability(cfg);                      // OTA partitions, compiled-in signing key and NVS provisioning decide whether this boot can update at all
     Limits lim = default_limits();
-    if (cfg.direct_mode) {
-        lim.max_rpm = 30000.0f;
-        lim.max_duty_pct = 100.0f;
-        lim.ramp_pct_per_s = 1000.0f;
-        lim.volt_min_v = 0.0f;
-        lim.volt_max_v = 60.0f;
-        lim.current_stop_a = 100.0f;
-        lim.current_inst_a = 100.0f;
-        lim.temp_stop_c = 150.0f;
-        lim.heartbeat_timeout_ms = 0;
-        lim.rpm_loss_ms = 0;
-    }
+#if !TORQVA_OTA_LED_BENCH
+    // Genuine independent protections for RS-775 + INA219 + DS18B20 without artificial workflow blockers:
+    //  - Two-tier operating range: 0-2400 RPM regular, 2400-3000 RPM extended (Hall still measures up to 30k RPM for overspeed detection)
+    //  - 0-70% smooth ramped duty (EFFECTIVE_PWM_LIMIT_PCT, enforced from boot; 80-100% remains a post-qualification candidate)
+    //  - 9.0 - 25.5 V supply envelope: 0.5 V below the INA219's 26 V absolute maximum (its own gain/offset error is about 0.5 %). This is a SOFTWARE trip only; it does
+    //    not protect the INA219 from transients faster than the control loop, which needs the independent hardware protection described in docs/reports/INA219_SUPPLY_PROTECTION.md
+    lim.regular_max_rpm = REGULAR_RPM_MAX;
+    lim.extended_max_rpm = EXTENDED_RPM_MAX;
+    lim.max_rpm = OPERATING_RPM_MAX;
+    lim.max_duty_pct = EFFECTIVE_PWM_LIMIT_PCT;      // the 70 % effective PWM cap is enforced from boot (a stored configuration may lower it, never raise it)
+    lim.ramp_pct_per_s = 300.0f;
+    lim.volt_min_v = 0.0f;
+    lim.volt_max_v = 25.5f;
+    lim.current_stop_a = 4.0f;
+    lim.current_stop_ms = 2000;
+    lim.current_inst_a = 6.0f;
+    lim.temp_warn_c = 50.0f;
+    lim.temp_stop_c = 60.0f;
+    lim.rpm_loss_duty_pct = 15.0f;
+    lim.rpm_loss_ms = HALL_FAULT_MS;
+    lim.heartbeat_timeout_ms = 2000;
+#endif
     g_dev = new Device(lim, cfg);
     g_mu = xSemaphoreCreateMutex();
     {
@@ -544,6 +955,9 @@ void setup() {
     if (!g_wdt_init_ok) usb_out_line("{\"t\":\"warn\",\"msg\":\"task watchdog init failed: motor commands stay refused\"}");
 
     xTaskCreatePinnedToCore(control_task, "control", 6144, nullptr, configMAX_PRIORITIES - 2, nullptr, 1);
+#if !TORQVA_OTA_LED_BENCH
+    xTaskCreatePinnedToCore(temp_task, "temp", 3072, nullptr, 1, nullptr, 0);   // Core 0: isolates OneWire critical sections from Core 1 Hall ISR & control task
+#endif
     // Over-the-air update: its own task (Wi-Fi + TLS on the other core, lower priority). It never touches a motor output; the Device refuses motion while it runs
     // and while a new image is unconfirmed, and the first-boot self-test decides whether the new image is kept.
 #if TORQVA_OLED
@@ -596,6 +1010,81 @@ void loop() {
     wifi_scan_poll();                                  // emits a finished scan's results (no-op without Wi-Fi or without a scan); never waits
     wifi_link_poll();                                  // network info + link measurements every 5 s (no-op without the Wi-Fi link); never waits
     ota_wifi_trial_tick(millis());                     // a staged network that was never committed is dropped here, and the previous one is used again
+    g_wifi_up_atomic = wifi_link_up();
+#if !TORQVA_OTA_LED_BENCH
+    {
+        static uint32_t last_bus_retry = 0;
+        static uint32_t last_rfid_poll = 0;
+        const uint32_t now_l = millis();
+        if ((uint32_t)(now_l - last_bus_retry) >= 5000u) {
+            last_bus_retry = now_l;
+            bool detected = g_rfid.probe();
+            if (!detected) {
+                g_rfid.reinit();
+                detected = g_rfid.probe();
+            }
+            if (g_rfid_ctrl.update_reader_probe(detected, now_l)) {
+                g_rfid_health_atomic = (uint8_t)g_rfid_ctrl.health();
+                if (xSemaphoreTake(g_mu, pdMS_TO_TICKS(5)) == pdTRUE) {
+                    g_dev->report_rfid_health(g_rfid_health_atomic, now_l);
+                    xSemaphoreGive(g_mu);
+                }
+            }
+        }
+        // One reader poll every 60 ms. Presence is tracked on EVERY poll (card seen or not) so one presentation gives exactly one action, and a card left on the
+        // reader, or lying on it at boot or after the reader recovered, never acts. An action that finds the device lock busy is kept and retried: a STOP is
+        // never lost because the control task happened to hold the lock at that moment.
+        static bool rfid_pending = false;
+        static uint8_t rfid_uid[10] = {0};
+        static uint8_t rfid_uid_len = 0;
+        static uint32_t rfid_pending_since = 0;
+        if (g_rfid_ctrl.health() == RFID_OK && (uint32_t)(now_l - last_rfid_poll) >= 60u) {
+            last_rfid_poll = now_l;
+            uint8_t uid[10] = {0};
+            uint8_t uid_len = 0;
+            const bool present = g_rfid.pollCard(uid, &uid_len);
+            if (g_rfid_ctrl.poll_presence(present, uid, uid_len, now_l)) {
+                memcpy(rfid_uid, uid, sizeof(rfid_uid));
+                rfid_uid_len = uid_len;
+                rfid_pending = true;
+                rfid_pending_since = now_l;
+            }
+        }
+        if (rfid_pending) {
+            if (xSemaphoreTake(g_mu, pdMS_TO_TICKS(20)) == pdTRUE) {
+                const bool running = (g_dev->drive().mode() != DriveMode::IDLE);
+                const bool latched = (g_dev->safety().state() == SafetyState::EMERGENCY_STOP);
+                const bool ota_on = g_dev->ota_active();
+                const RfidEvent ev = g_rfid_ctrl.on_card_tap(rfid_uid, rfid_uid_len, running, latched, ota_on, now_l);
+                g_dev->submit_rfid_tap(ev, RFID_DEFAULT_TARGET_RPM);
+                xSemaphoreGive(g_mu);
+                rfid_pending = false;
+            } else if ((uint32_t)(now_l - rfid_pending_since) > 3000u) {
+                rfid_pending = false;                       // stale presentation: the operator will present the key again
+            }
+        }
+        {   // key management requested by authenticated commands (enrol / cancel / remove); none of it touches the motor
+            uint8_t kind = 0; float arg = 0; bool got = false;
+            if (xSemaphoreTake(g_mu, pdMS_TO_TICKS(5)) == pdTRUE) { got = g_dev->take_rfid_request(&kind, &arg); xSemaphoreGive(g_mu); }
+            if (got) {
+                if (kind == 1) g_rfid_ctrl.begin_enrollment((uint32_t)(arg * 1000.0f), now_l);
+                else if (kind == 2) g_rfid_ctrl.cancel_enrollment();
+                else if (kind == 3) {
+                    if (arg < 0.5f) {
+                        for (size_t i = 0; i < g_rfid_ctrl.allowlist_count(); i++) rfid_legacy_remove(g_rfid_ctrl.key_at(i));
+                        g_rfid_ctrl.remove_all();
+                    } else {
+                        char hh[17] = {0};
+                        strncpy(hh, g_rfid_ctrl.key_at((size_t)arg - 1), 16);
+                        if (g_rfid_ctrl.remove_slot((size_t)arg) && hh[0]) rfid_legacy_remove(hh);
+                    }
+                }
+            }
+            if (g_rfid_ctrl.take_keys_dirty()) g_rfid_save_failed = !rfid_keys_save();       // reported in the keys frame ("sv":0) so the operator sees that it did not persist
+            rfid_keys_publish(now_l);
+        }
+    }
+#endif
     {
         static uint32_t last_wifi_state = 0;
         if ((uint32_t)(millis() - last_wifi_state) >= 500) {

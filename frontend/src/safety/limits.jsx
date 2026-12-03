@@ -69,7 +69,6 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
   };
 
   const handleResetDefaults = async () => {
-    if (!window.confirm('Reset all operational limits to torqva_limits.h defaults?')) return;
     setLoading(true);
     setError(null);
     try {
@@ -130,6 +129,24 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
       {successMsg && (
         <div className="tq-callout ok" style={{ marginBottom: '12px' }}>
           <Check size={14} /> <span>{successMsg}</span>
+        </div>
+      )}
+
+      {data.operating_range && (
+        <div className="tq-callout info" data-testid="limits-operating-policy" style={{ marginBottom: '12px', fontSize: '0.82rem' }}>
+          <div>
+            <strong>Operating Envelope:</strong>{' '}
+            Regular {data.operating_range.regular_min_rpm ?? 0}–{data.operating_range.regular_max_rpm ?? 2400} RPM ·{' '}
+            Extended {data.operating_range.extended_min_rpm ?? 2400}–{data.operating_range.extended_max_rpm ?? 3000} RPM ·{' '}
+            Effective PWM Limit {data.operating_range.effective_pwm_limit_pct ?? 70}%{' '}
+            ({data.operating_range.extended_pwm_candidate_min_pct ?? 80}–{data.operating_range.extended_pwm_candidate_max_pct ?? 100}% candidate{' '}
+            {data.operating_range.extended_pwm_qualified ? 'qualified' : 'pending hardware qualification'})
+          </div>
+          {data.operating_range.physical_findings?.why_pwm_does_not_guarantee_rpm && (
+            <div className="tq-muted" style={{ marginTop: '4px' }}>
+              {data.operating_range.physical_findings.why_pwm_does_not_guarantee_rpm}
+            </div>
+          )}
         </div>
       )}
 

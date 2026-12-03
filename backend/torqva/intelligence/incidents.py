@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import copy
 import json
-import os
-import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+
+from torqva.intelligence.snapshots import clone, write_json_atomic
 
 LIFECYCLE = ("DETECTED", "UNDER_INVESTIGATION", "RECOMMENDATION_AVAILABLE", "ACTION_RECORDED", "RECOVERY_MONITORING", "RECOVERED", "UNRESOLVED", "INCONCLUSIVE")
 VERDICTS = ("RECOVERED", "UNRESOLVED", "INCONCLUSIVE")
@@ -85,11 +85,7 @@ class IncidentRegistry:
         items = sorted(self._inc.values(), key=lambda i: i["opened_at"])[-MAX_INCIDENTS:]
         data = {"version": 1, "seq": self._seq, "incidents": items, "assessments": self._assess}
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix=self.path.name + ".", dir=str(self.path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, separators=(",", ":"), default=str)
-            os.replace(tmp, self.path)
+            write_json_atomic(self.path, data, prefix="torqva_inc_")
         except OSError:
             pass                                                       # best effort: the in-memory registry stays authoritative for this run
 
@@ -121,7 +117,7 @@ class IncidentRegistry:
 
     @staticmethod
     def public(inc: Dict[str, Any]) -> Dict[str, Any]:
-        return {k: copy.deepcopy(v) for k, v in inc.items() if not k.startswith("_")}
+        return clone({k: v for k, v in inc.items() if not k.startswith("_")})
 
     # ------------------------------------------------------------------ signals from detectors
     def signal(self, mode: str, signature: str, *, title: str, summary: str, severity: str, evidence: Dict[str, Any], device_id: Optional[str] = None,
@@ -325,3 +321,46 @@ class IncidentRegistry:
         m = _mode(mode)
         with self._mu:
             return copy.deepcopy(list(reversed(self._assess[m]))[:max(1, min(limit, MAX_ASSESSMENTS))])
+
+    def summary_for_learning(self, mode: str) -> Dict[str, Any]:
+        """Lightweight, mode-isolated metadata summary for continuous learning and governance."""
+        m = _mode(mode)
+        with self._mu:
+            incs = sorted((i for i in self._inc.values() if i["mode"] == m), key=lambda i: i["updated_at"], reverse=True)
+            by_state: Dict[str, int] = {}
+            eligible_ids: List[str] = []
+            items: List[Dict[str, Any]] = []
+            for inc in incs:
+                st = inc["state"]
+                by_state[st] = by_state.get(st, 0) + 1
+                learning = copy.deepcopy(inc.get("learning") or {"eligible": False, "reason": "not evaluated"})
+                if learning.get("eligible"):
+                    eligible_ids.append(inc["id"])
+                items.append({
+                    "id": inc["id"],
+                    "signature": inc["signature"],
+                    "title": inc["title"],
+                    "state": st,
+                    "severity": inc["severity"],
+                    "open": inc["open"],
+                    "condition_active": inc["condition_active"],
+                    "opened_at": inc["opened_at"],
+                    "updated_at": inc["updated_at"],
+                    "device_id": inc.get("device_id"),
+                    "session": inc.get("session"),
+                    "learning": learning,
+                    "n_evidence": len(inc.get("evidence", [])),
+                    "n_events": len(inc.get("events", [])),
+                    "n_notes": len(inc.get("notes", [])),
+                })
+            return {
+                "mode": m,
+                "total_incidents": len(incs),
+                "open_incidents": sum(1 for i in incs if i["open"]),
+                "active_conditions": sum(1 for i in incs if i["open"] and i["condition_active"]),
+                "by_state": by_state,
+                "learning_eligible_count": len(eligible_ids),
+                "learning_eligible_ids": eligible_ids,
+                "assessments_count": len(self._assess[m]),
+                "incidents": items,
+            }

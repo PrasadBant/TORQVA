@@ -33,10 +33,10 @@ Ack CommandValidator::validate(const Command& c, const CommandContext& ctx) {
     if (c.age_ms >= c.ttl_ms) return rej("EXPIRED");
     if (seq_seen_ && c.seq <= last_seq_) return rej("OUT_OF_SEQUENCE");
 
-    // Latched emergency stop: only heartbeat and reset are meaningful.
+    // Latched protective shutdown: only heartbeat and reset are meaningful.
     if (ctx.safety_state == SafetyState::EMERGENCY_STOP &&
         c.type != CmdType::HEARTBEAT && c.type != CmdType::RESET_ESTOP)
-        return rej("ESTOP_LATCHED");
+        return rej("PROTECTIVE_TRIP_LATCHED");
 
     switch (c.type) {
         case CmdType::HEARTBEAT:
@@ -46,6 +46,10 @@ Ack CommandValidator::validate(const Command& c, const CommandContext& ctx) {
             if (!ctx.hardware_control_mode) return rej("NOT_IN_HARDWARE_CONTROL");
             if (lim_.max_rpm <= 0.0f) return rej("NOT_COMMISSIONED");
             if (!(c.param >= 0.0f && c.param <= lim_.max_rpm)) return rej("RPM_OUT_OF_RANGE");
+            if (!ctx.extended_mode && c.param > lim_.regular_max_rpm) return rej("EXTENDED_MODE_REQUIRED");
+            break;
+        case CmdType::SET_OPMODE:                       // never moves the motor; the "target above REGULAR" refusal needs the drive state and is made at execution
+            if (!(c.param == 0.0f || c.param == 1.0f)) return rej("BAD_MODE");
             break;
         case CmdType::SET_RAMP:
             if (!ctx.hardware_control_mode) return rej("NOT_IN_HARDWARE_CONTROL");
@@ -67,6 +71,12 @@ Ack CommandValidator::validate(const Command& c, const CommandContext& ctx) {
             if (!(c.param == 1.0f || c.param == 3.0f || c.param == 4.0f)) return rej("UNKNOWN_TEST");
             break;   // test-specific envelope checked by TestExecutor::start
         case CmdType::ABORT_TEST:
+            break;
+        case CmdType::RFID_ENROLL:                      // p = window seconds (0 = cancel); never moves the motor, so no control-mode requirement
+            if (!(c.param == 0.0f || (c.param >= 3.0f && c.param <= 60.0f))) return rej("BAD_WINDOW");
+            break;
+        case CmdType::RFID_REMOVE:                      // p = 1-based slot, 0 = every key
+            if (!(c.param >= 0.0f && c.param <= 8.0f)) return rej("BAD_SLOT");
             break;
         case CmdType::RESET_ESTOP:
             if (ctx.safety_state != SafetyState::EMERGENCY_STOP) return rej("NOT_LATCHED");

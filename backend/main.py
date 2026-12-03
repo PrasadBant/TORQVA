@@ -12,12 +12,16 @@ from typing import Dict
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from torqva.api.routes import create_router, install_error_handlers
+from torqva.api.recording_routes import create_recording_router
+from torqva.api.simulation_routes import create_simulation_router
 from torqva.access.auth import TokenAuth
 from torqva.service import SimulationService
+from torqva.telemetry.recording import recorder as _global_recorder
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s")
 logger = logging.getLogger("torqva.main")
@@ -45,23 +49,56 @@ def shutdown_torqva_bridge(reason: str = "backend shutdown") -> None:
         logger.warning(f"serial bridge shutdown: {e}")
 
 
+def finalize_open_recordings() -> None:
+    """Finalize (checksums, stopped_at) any recording still open when the backend stops, so it is not left incomplete."""
+    try:
+        from torqva.telemetry.recording import recorder
+        if recorder.is_active():
+            recorder.stop_session()
+    except Exception as e:                   # shutdown must never raise
+        logger.warning(f"recording finalize on shutdown: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     _torqva_service.warm_up()                # simulation models only; touches no device
     _torqva_service.diagnostics.start()      # live diagnostic monitoring: reads telemetry about once a second, never writes to the device
     yield
     _torqva_service.diagnostics.stop()
+    finalize_open_recordings()
     shutdown_torqva_bridge()
 
 
 app = FastAPI(title="TORQVA API", description="Motor monitoring, diagnostics and intervention platform", version="3.0.0", lifespan=lifespan)
+
+class _SmartGZipMiddleware(GZipMiddleware):
+    """Compress responses >= minimum_size while bypassing live NDJSON streams so tokens flush immediately."""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("path", "").endswith("/copilot/chat"):
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+# Compress HTTP payloads > 1 KB (~80-90% wire reduction for JSON state responses).
+app.add_middleware(_SmartGZipMiddleware, minimum_size=1024, compresslevel=6)
 
 # CORS: only the listed origins (default: the local Vite dev server). The API uses bearer tokens, not cookies, so credentials are not allowed cross-origin.
 # Set TORQVA_CORS_ORIGINS="https://a.example,https://b.example" to change it; a wildcard is ignored on purpose.
 _cors_origins = [o.strip() for o in os.environ.get("TORQVA_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip() and o.strip() != "*"]
 app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"])
 
+app.include_router(create_recording_router(_torqva_service, _global_recorder, _auth))
+app.include_router(create_simulation_router(_torqva_service, _auth))
 app.include_router(create_router(_torqva_service, _auth))
+try:                                    # Edge Neural AI is an optional, read-only extension: a failure here must never stop the rest of the application
+    from torqva.api.edge_ai_routes import create_edge_ai_router
+    _edge_router = create_edge_ai_router(_torqva_service, _auth)
+    app.include_router(_edge_router)
+    _torqva_service.edge_ai = _edge_router.edge_service
+except Exception as _edge_err:
+    logger.error(f"Edge AI API disabled ({type(_edge_err).__name__}: {_edge_err}); every other API is unaffected")
 install_error_handlers(app)
 
 

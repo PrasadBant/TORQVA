@@ -12,7 +12,7 @@ export function PhysicalLearningPage({ role, simView, go, stale = false, banner 
       stale={stale}
       banner={banner}
       legacyLabel={physicalMode ? 'Healthy reference' : 'Simulation attestation'}
-      legacyNode={physicalMode ? <PhysicalReferencesHonest role={role} /> : simView}
+      legacyNode={physicalMode ? <PhysicalReferencesHonest role={role} embedded /> : simView}
     />
   );
 }

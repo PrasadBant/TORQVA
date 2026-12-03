@@ -123,7 +123,7 @@ int SessionAuth::handle(const char* line, uint32_t now_ms, char* out, size_t n, 
     hmac_sha256(cfg_.key, 32, msg, strlen(msg), sk_);
     active_ = true; expiry_ms_ = now_ms + ttl; last_seq_ = 0;
     memcpy(sid_out, sid_, 17); sid_out[16] = 0;
-    snprintf(out, n, "{\"t\":\"auth_ok\",\"sid\":\"%s\",\"ttl\":%lu}", sid_, (unsigned long)ttl);
+    snprintf(out, n, "{\"t\":\"auth_ok\",\"sid\":\"%s\",\"ttl\":%lu,\"rn\":1}", sid_, (unsigned long)ttl);
     return 2;
 }
 

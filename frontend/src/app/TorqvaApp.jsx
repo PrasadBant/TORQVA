@@ -1,6 +1,6 @@
 import Login from '../access/Login.jsx';
-import React, { Suspense, lazy, useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { Activity, Box, Gauge, ListChecks, Microscope, Workflow, ShieldCheck, LogOut, FlaskConical, Beaker, LineChart, TestTube2, Settings, WifiOff, Usb, SlidersHorizontal, Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen, Cpu, Brain, ChevronDown, Server, HardDrive } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Activity, Box, Gauge, ListChecks, Microscope, Workflow, ShieldCheck, LogOut, FlaskConical, Beaker, LineChart, TestTube2, Settings, WifiOff, Usb, SlidersHorizontal, Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen, Cpu, Brain, ChevronDown, Server, HardDrive, AudioWaveform } from 'lucide-react';
 import { api, ApiError } from '../shared/api.js';
 import { setToken, getToken } from '../access/token.js';
 import { SimulationBanner, Pill, Logo, NavContext, PageHead, Empty, AlertPanel, Tabs, TabPanel } from '../components/components.jsx';
@@ -11,11 +11,12 @@ import { useDeviceStream } from '../telemetry/useDeviceStream.js';
 import { DevicePage, DeviceCard } from '../device/device.jsx';
 import { DeviceLive } from '../telemetry/DeviceLive.jsx';
 import { isOverrideActive } from '../telemetry/devicePresentation.js';
-import { ModeSwitch, PhysicalBanner, PhysicalOverview, PhysicalLive, PhysicalAiPage, physHealth } from '../pages/physical/physical.jsx';
+import { ModeSwitch, PhysicalBanner, PhysicalOverview, PhysicalLive, physHealth } from '../pages/physical/physical.jsx';
 import { AlertsMenu, deviceAlerts, simAlerts } from '../safety/alerts.jsx';
 import { RecordingIndicator } from '../shared/recording.jsx';
 import { AlarmProvider } from '../safety/alarmContext.jsx';
 import { CopilotProvider, CopilotLauncher, CopilotPanel } from '../shared/copilot/Copilot.jsx';
+import { resetAnalysisContext, setAnalysisContext } from '../shared/IntelligenceWorkspace.jsx';
 import './torqva.css';
 import './styles/system.css';
 import './styles/monitoring.css';
@@ -31,6 +32,7 @@ import './styles/recommendations.css';
 import './styles/investigation.css';
 import './styles/learning.css';
 import './styles/evaluation.css';
+import './styles/intelligence-ux.css';
 import '../shared/viz/viz.css';
 
 // The analyst's path through the product, top to bottom: watch the motor, diagnose and decide, verify and learn, then the engineering tools.
@@ -44,19 +46,20 @@ const NAV_GROUPS = [
     ]
   },
   {
-    heading: 'Diagnose', items: [
+    heading: 'Diagnose & Recover', items: [
       ['workflow', 'Diagnostic Workflow', Workflow],
       ['diagnostics', 'Anomaly Detection', Microscope],
+      ['tests', 'Diagnostic Investigation', TestTube2],
       ['predictions', 'Failure Prediction', LineChart],
       ['interventions', 'Action Recommendations', ListChecks],
-      ['tests', 'Diagnostic Investigation', TestTube2],
+      ['recovery', 'Recovery Verification', ShieldCheck],
     ]
   },
   {
-    heading: 'Intelligence', items: [
-      ['recovery', 'Recovery Verification', ShieldCheck],
+    heading: 'Models & Benchmarks', items: [
       ['learning', 'Continuous Intelligence', Brain],
       ['evaluation', 'Performance Evaluation', FlaskConical],
+      ['edgeai', 'Edge Neural AI', AudioWaveform],
     ]
   },
   {
@@ -123,6 +126,8 @@ const PhysicalEvaluation = page('physEvaluation', 'PhysicalEvaluation');
 const Lab = page('lab', 'default');
 const Attestation = page('attestation', 'default');
 const ScenarioPage = page('scenario', 'ScenarioPage');
+// Edge Neural AI (read-only, advisory) is fetched when first opened.
+const EdgeAiPage = lazy(() => import('../pages/edge_ai/EdgeAiPage.jsx').then((m) => ({ default: m.EdgeAiPage })));
 const S = (el) => <Suspense fallback={pageFallback}>{el}</Suspense>;
 
 const NAV = NAV_GROUPS.flatMap((g) => g.items);
@@ -207,7 +212,13 @@ function useStale(lastOk, offline, limitMs) {
 // "N s ago": only this text ticks every second, and only while the stale warning is shown.
 function SecondsAgo({ since }) {
   const [now, setNow] = useState(Date.now);
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setNow(Date.now());
+    }, 1000);
+    return () => clearInterval(id);
+  }, []);
   return Math.round((now - since) / 1000);
 }
 
@@ -217,16 +228,18 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const [rawView, setView] = useState(() => readRoute()?.view || 'overview');
   const [appMode, setAppMode] = useState(readMode);
   const [theme, setTheme] = useState(readTheme);
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    storeTheme(next);
-  };
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      storeTheme(next);
+      return next;
+    });
+  }, []);
   useEffect(() => { try { document.documentElement.setAttribute('data-theme', theme === 'light' ? 'light' : 'dark'); } catch { /* no document */ } }, [theme]);
   const compact = useCompact();
   const [navOpen, setNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
-  const toggleCollapsed = () => setCollapsed((c) => { const n = !c; try { window.localStorage.setItem(NAV_KEY, n ? 'collapsed' : 'open'); } catch { /* storage unavailable */ } return n; });
+  const toggleCollapsed = useCallback(() => setCollapsed((c) => { const n = !c; try { window.localStorage.setItem(NAV_KEY, n ? 'collapsed' : 'open'); } catch { /* storage unavailable */ } return n; }), []);
   const navRef = useRef(null);
   const [devTab, setDevTab] = useState(() => readRoute()?.tab || 'system');
   // Browser Back / Forward and a hand-edited URL: show the route's page. An unknown route falls back to Overview.
@@ -244,7 +257,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   }, []);
   const go = useCallback((k) => { const a = ALIASES[k]; if (a) setDevTab(a[1]); else if (k === 'device') setDevTab('system'); setView(a ? a[0] : k); setNavOpen(false); scrollTop(); }, []);
   const [folded, setFolded] = useState(readFolded);
-  const toggleGroup = (h) => setFolded((f) => { const n = f.includes(h) ? f.filter((x) => x !== h) : [...f, h]; try { window.localStorage.setItem(GROUPS_KEY, JSON.stringify(n)); } catch { /* storage unavailable */ } return n; });
+  const toggleGroup = useCallback((h) => setFolded((f) => { const n = f.includes(h) ? f.filter((x) => x !== h) : [...f, h]; try { window.localStorage.setItem(GROUPS_KEY, JSON.stringify(n)); } catch { /* storage unavailable */ } return n; }), []);
   useEffect(() => { if (!compact) setNavOpen(false); }, [compact]);
   useEffect(() => {
     if (!navOpen) return undefined;
@@ -274,10 +287,10 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   }, [view, deviceTab, rawView, devTab]);           // the raw values too: a hand-edited URL that is corrected leaves the shown page unchanged
   // Analyst workbench state (simulation): the selected action, the last test run and a test to pre-add. Never carried across modes or runs.
   const [wb, setWb] = useState({ selection: null, run: null, prefill: null, lastRequest: null });
-  const changeMode = (m) => { setAppMode(m); storeMode(m); setRunning(false); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); };
   const [error, setError] = useState(null);
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const changeMode = useCallback((m) => { setAppMode(m); storeMode(m); setRunning(false); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); resetAnalysisContext(); }, []);
   const [lastOk, setLastOk] = useState(null);
   const [offline, setOffline] = useState(false);
   const [evalState, setEvalState] = useState({ run: null, error: null });
@@ -326,15 +339,10 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   }, [user, physicalMode, d.status, d.telemetry, refresh]);
 
   useEffect(() => {
-    if (!user) return undefined;
-    if (physicalMode) {
-      if (['device', 'recovery', 'learning', 'tests', 'workflow', 'interventions'].includes(view)) {
-        refresh();
-      }
-      return undefined;
-    }
+    if (!user || physicalMode) return undefined;
     refresh();
     const id = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (ticking.current) return;
       ticking.current = true;
       try {
@@ -344,36 +352,72 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
         await refresh();
       } finally { ticking.current = false; }
     }, pollMs);
-    return () => clearInterval(id);
-  }, [user, running, refresh, pollMs, stepSeconds, physicalMode, view]);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) refresh();
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(id);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [user, running, refresh, pollMs, stepSeconds, physicalMode]);
 
   useEffect(() => {
     if (!user) return;
-    if (view === 'evaluation' || view === 'tests') {
+    if (!physicalMode && (view === 'evaluation' || view === 'tests')) {
       api.evaluation().then((r) => setEvalState({ run: r, error: null })).catch((e) => setEvalState({ run: null, error: e }));
       api.evaluationC2C4().then((r) => setC2c4({ data: r, error: null })).catch((e) => setC2c4({ data: null, error: e }));
     }
     if (view === 'device' && user.role === 'admin') api.audit().then((rows) => setAudit({ rows, error: null })).catch((e) => setAudit({ rows: [], error: e }));
-  }, [view, user]);
+  }, [view, user, physicalMode]);
 
-  // Resolves true only when the backend accepted the request (so a caller can confirm a NEW run started), false when it refused.
-  const act = (fn) => async (...a) => {
-    setBusy(true);
-    try { await fn(...a); setError(null); return true; } catch (e) { setError(e); return false; } finally { setBusy(false); refresh(); }
-  };
-  const actions = {
-    start: act(async (body) => { await api.start(body); setRunning(false); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); }),
-    approve: act(() => api.approve()), reject: act(() => api.reject()), stop: act(() => api.stop()),
-    step: act(() => api.step(stepSeconds)),           // one manual step while paused (the button is disabled while time advances on its own)
-  };
+  useEffect(() => {
+    if (physicalMode) return;
+    const latest = (d.log || []).slice().reverse().find((r) => r && r.incident);
+    const patch = {};
+    if (latest?.incident) patch.incidentId = latest.incident;
+    if (wb.selection?.action || wb.selection?.id) patch.wbSelection = wb.selection.action || wb.selection.id;
+    if (Object.keys(patch).length) setAnalysisContext('SIMULATION', { ...patch, sourcePage: view });
+  }, [physicalMode, d.log, wb.selection, view]);
+
+  const actions = useMemo(() => {
+    // Resolves true only when the backend accepted the request (so a caller can confirm a NEW run started), false when it refused.
+    const act = (fn) => async (...a) => {
+      setBusy(true);
+      try { await fn(...a); setError(null); return true; } catch (e) { setError(e); return false; } finally { setBusy(false); refresh(); }
+    };
+    return {
+      start: act(async (body) => { await api.start(body); setRunning(false); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); resetAnalysisContext('SIMULATION'); }),
+      approve: act(() => api.approve()),
+      reject: act(() => api.reject()),
+      stop: act(() => api.stop()),
+      step: act(() => api.step(stepSeconds)),           // one manual step while paused (the button is disabled while time advances on its own)
+    };
+  }, [refresh, stepSeconds]);
 
   const stale = useStale(lastOk, offline, Math.max(8000, pollMs * 4));
+  const currentIcon = useMemo(() => (NAV.find((n) => n[0] === view) || [])[2], [view]);
+  const alerts = useMemo(() => (physicalMode ? deviceAlerts(device) : simAlerts(d, stale)), [physicalMode, device, d, stale]);
+  const navCondition = useMemo(
+    () => (view === 'overview' ? null : physicalMode ? physHealth(device.snap) : simHealth(d, running, stale)),
+    [view, physicalMode, device.snap, d, running, stale],
+  );
+  const navProgress = useMemo(
+    () => (!physicalMode && JOURNEY_VIEWS.has(view) ? <JourneyBar d={d} view={view} go={go} /> : null),
+    [physicalMode, view, d, go],
+  );
+  const navContextValue = useMemo(
+    () => ({ icon: currentIcon, condition: navCondition, progress: navProgress }),
+    [currentIcon, navCondition, navProgress],
+  );
+  const deviceCard = useMemo(() => <DeviceCard stream={device} go={go} />, [device, go]);
+  const deviceLive = useMemo(() => <DeviceLive stream={device} />, [device]);
+  const signOut = useCallback(() => { setToken(''); setUser(null); setRunning(false); }, []);
+  const openNav = useCallback(() => setNavOpen(true), []);
+  const closeNav = useCallback(() => setNavOpen(false), []);
   if (!user) return <Login onLogin={onLogin} error={loginError} theme={theme === 'light' ? 'light' : 'dark'} />;
   const mode = physicalMode ? 'PHYSICAL' : (d.status?.mode || 'SIMULATION');
-  const ctx = { d, role: user.role, user, actions, running, setRunning, busy, error, stale, go, wb, setWb, ctl: canStart(user.role), device, physicalMode, isPhys, deviceCard: <DeviceCard stream={device} go={go} />, deviceLive: <DeviceLive stream={device} /> };
-  // Evaluation is the same page in both modes (it only ever shows simulator evidence); physical mode adds a note saying so.
-  const evaluationPage = (note) => (<><PageHead title="Performance Evaluation" sub="How detection, prediction and recovery verification performed against simple baselines." />{note}
-    {S(<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />)}</>);
+  const ctx = { d, role: user.role, user, actions, running, setRunning, busy, error, stale, go, wb, setWb, ctl: canStart(user.role), device, physicalMode, isPhys, deviceCard, deviceLive };
   // Device page: connection, device information, session and audit log.
   const hardwareManager = (connection, system) => {
     const tabs = [{ key: 'system', label: 'Device', icon: Server }, { key: 'connection', label: 'Connection & Readiness', icon: Usb },
@@ -383,63 +427,62 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       <Tabs label="Hardware Manager sections" idBase="tq-dev" value={deviceTab} onChange={setDevTab} tabs={tabs} />
       <TabPanel tab={deviceTab} idBase="tq-dev">{body}</TabPanel></>);
   };
-  const simPages = {
-    overview: <SimOverview {...ctx} stepSeconds={stepSeconds} />, live: S(<LivePage {...ctx} stepSeconds={stepSeconds} />), twin: <Suspense fallback={twinFallback}><SimTwinPage d={d} running={running} stale={stale} go={go} /></Suspense>, diagnostics: <Suspense fallback={pageFallback}><SimDiagnosticsPage {...ctx} /></Suspense>,
-    predictions: <Suspense fallback={pageFallback}><SimPredictionsPage {...ctx} /></Suspense>, tests: <Suspense fallback={pageFallback}><SimInvestigationPage mode="SIMULATION" d={ctx.d} role={ctx.role} stale={ctx.stale} go={ctx.go} simWorkbenchNode={<SimTestsPage {...ctx} c2c4={c2c4.data} />} /></Suspense>,
-    interventions: <Suspense fallback={pageFallback}><SimInterventionsPage {...ctx} /></Suspense>,
-    workflow: <Suspense fallback={pageFallback}><WorkflowPage mode="SIMULATION" d={d} role={user.role} stale={stale} go={go} /></Suspense>,
-    recovery: S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} stale={stale} physicalMode={false} simView={S(<RecoveryPage {...ctx} />)} />),
-    learning: S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={false} simView={S(<LearningPage {...ctx}>{S(<Attestation role={user.role} hasSim={d.status?.t !== undefined && d.status?.t !== null} />)}</LearningPage>)} />),
-    evaluation: S(<PhysicalEvaluation role={user.role} go={go} physicalMode={false} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />),
-    device: hardwareManager(<DevicePage stream={device} role={user.role} go={go} simMode embedded />, S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />)),
-    lab: (<><PageHead title="Lab" sub="Recording sessions and matched experiments." />{S(<Lab role={user.role} isPhys={physicalMode} />)}</>),
-    scenario: S(<ScenarioPage {...ctx} stepSeconds={stepSeconds} />),
-    // Firmware belongs to the physical board: simulation mode has nothing to update and never reaches the firmware routes.
-    firmware: (<><PageHead title="Firmware Manager" sub="Firmware updates apply to the physical ESP32-S3 device." />
-      <AlertPanel tone="info" icon={HardDrive} title="PHYSICAL DEVICE ONLY" testid="fw-sim-note"
-        action={<button type="button" className="tq-btn" onClick={() => changeMode('PHYSICAL')}><Usb size={14} aria-hidden="true" />Switch to Physical mode</button>}>
-        The software simulator has no firmware. Switch to Physical mode to manage the board's firmware.</AlertPanel></>),
-  };
   // Simulation-only tools in physical mode: say so, and offer the explicit mode switch (changing mode never commands a motor).
   const simOnly = (t, testid) => (<><PageHead title={t} sub="This tool runs the software simulator only." />
     <AlertPanel tone="warn" icon={FlaskConical} title="SIMULATION ONLY" testid={testid}
       action={<button type="button" className="tq-btn" onClick={() => changeMode('SIMULATION')}><FlaskConical size={14} aria-hidden="true" />Switch to Simulation mode</button>}>
       {t} uses simulated data and is not available in physical mode. Nothing here can command the physical motor.</AlertPanel></>);
-  // useDeviceStream exposes the reconciled REST/WebSocket snapshot as `snap`.
-  // Reading the old `data` name kept every physical intelligence page on its
-  // disconnected capability fallback even while fresh hardware telemetry was live.
-  const physLiveNow = !!(device.snap?.handshake && device.snap?.origin === 'physical_device' && device.snap?.telemetry_fresh);
-  const phys = (layer, fallback) => (physLiveNow ? fallback : <PhysicalAiPage stream={device} layer={layer} go={go} />);
-  const physDiag = (layer, fallbackComponent) => (
-    physLiveNow
-      ? <Suspense fallback={pageFallback}>{fallbackComponent}</Suspense>
-      : <PhysicalAiPage stream={device} layer={layer} go={go} />
-  );
-  const physPages = {
-    overview: <PhysicalOverview stream={device} go={go} role={user.role} />,
-    live: <PhysicalLive stream={device} go={go} />,
-    twin: <Suspense fallback={twinFallback}><PhysTwinPage stream={device} go={go} /></Suspense>,
-    diagnostics: <Suspense fallback={pageFallback}><PhysicalDiagnosticsPage stream={device} go={go} role={user.role} /></Suspense>,
-    predictions: <Suspense fallback={pageFallback}><PhysicalPredictionsPage stream={device} go={go} role={user.role} /></Suspense>,
-    tests: <Suspense fallback={pageFallback}><PhysicalTestsPage stream={device} go={go} role={user.role} /></Suspense>,
-    interventions: <Suspense fallback={pageFallback}><PhysicalInterventionsPage stream={device} go={go} role={user.role} /></Suspense>,
-    workflow: <Suspense fallback={pageFallback}><WorkflowPage mode="PHYSICAL" role={user.role} stale={false} go={go} stream={device} /></Suspense>,
-    recovery: S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} physicalMode={true} />),
-    // Not gated on a live device: qualification, datasets and the model registry work from stored recordings and must stay reachable offline.
-    learning: S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={true} simView={S(<LearningPage {...ctx}>{S(<Attestation role={user.role} />)}</LearningPage>)} />),
-    evaluation: S(<PhysicalEvaluation role={user.role} go={go} physicalMode={true} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />),
-    device: hardwareManager(<DevicePage stream={device} role={user.role} go={go} embedded />,
-      S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />)),
-    lab: simOnly('Lab', 'lab-sim-note'),
-    scenario: simOnly('Scenario Studio', 'scenario-sim-note'),
-    firmware: <Suspense fallback={pageFallback}><FirmwarePage role={user.role} go={go} /></Suspense>,
+  const renderActivePage = () => {
+    if (physicalMode) {
+      switch (view) {
+        case 'overview': return <PhysicalOverview stream={device} go={go} role={user.role} />;
+        case 'live': return <PhysicalLive stream={device} go={go} />;
+        case 'twin': return <Suspense fallback={twinFallback}><PhysTwinPage stream={device} go={go} /></Suspense>;
+        case 'diagnostics': return <Suspense fallback={pageFallback}><PhysicalDiagnosticsPage stream={device} go={go} role={user.role} /></Suspense>;
+        case 'predictions': return <Suspense fallback={pageFallback}><PhysicalPredictionsPage stream={device} go={go} role={user.role} /></Suspense>;
+        case 'tests': return <Suspense fallback={pageFallback}><PhysicalTestsPage stream={device} go={go} role={user.role} /></Suspense>;
+        case 'interventions': return <Suspense fallback={pageFallback}><PhysicalInterventionsPage stream={device} go={go} role={user.role} /></Suspense>;
+        case 'workflow': return <Suspense fallback={pageFallback}><WorkflowPage mode="PHYSICAL" role={user.role} stale={false} go={go} stream={device} /></Suspense>;
+        case 'recovery': return S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} physicalMode={true} />);
+        // Not gated on a live device: qualification, datasets and the model registry work from stored recordings and must stay reachable offline.
+        case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={true} />);
+        case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={true} />);
+        case 'edgeai': return S(<EdgeAiPage key="PHYSICAL" mode="PHYSICAL" go={go} />);
+        case 'device': return hardwareManager(<DevicePage stream={device} role={user.role} go={go} embedded />, S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />));
+        case 'lab': return simOnly('Lab', 'lab-sim-note');
+        case 'scenario': return simOnly('Scenario Studio', 'scenario-sim-note');
+        case 'firmware': return <Suspense fallback={pageFallback}><FirmwarePage role={user.role} go={go} /></Suspense>;
+        default: return undefined;
+      }
+    }
+    switch (view) {
+      case 'overview': return <SimOverview {...ctx} stepSeconds={stepSeconds} />;
+      case 'live': return S(<LivePage {...ctx} stepSeconds={stepSeconds} />);
+      case 'twin': return <Suspense fallback={twinFallback}><SimTwinPage d={d} running={running} stale={stale} go={go} /></Suspense>;
+      case 'diagnostics': return <Suspense fallback={pageFallback}><SimDiagnosticsPage {...ctx} /></Suspense>;
+      case 'predictions': return <Suspense fallback={pageFallback}><SimPredictionsPage {...ctx} /></Suspense>;
+      case 'tests': return <Suspense fallback={pageFallback}><SimInvestigationPage mode="SIMULATION" d={ctx.d} role={ctx.role} stale={ctx.stale} go={ctx.go} simWorkbenchNode={<SimTestsPage {...ctx} c2c4={c2c4.data} />} /></Suspense>;
+      case 'interventions': return <Suspense fallback={pageFallback}><SimInterventionsPage {...ctx} /></Suspense>;
+      case 'workflow': return <Suspense fallback={pageFallback}><WorkflowPage mode="SIMULATION" d={d} role={user.role} stale={stale} go={go} /></Suspense>;
+      case 'recovery': return S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} stale={stale} physicalMode={false} simView={S(<RecoveryPage {...ctx} embedded />)} />);
+      case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={false} simView={S(<LearningPage {...ctx} embedded>{S(<Attestation role={user.role} hasSim={d.status?.t !== undefined && d.status?.t !== null} />)}</LearningPage>)} />);
+      case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={false} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />);
+      case 'edgeai': return S(<EdgeAiPage key="SIMULATION" mode="SIMULATION" go={go} />);
+      case 'device': return hardwareManager(<DevicePage stream={device} role={user.role} go={go} simMode embedded />, S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />));
+      case 'lab': return (<><PageHead title="Lab" sub="Recording sessions and matched experiments." />{S(<Lab role={user.role} isPhys={physicalMode} />)}</>);
+      case 'scenario': return S(<ScenarioPage {...ctx} stepSeconds={stepSeconds} />);
+      // Firmware belongs to the physical board: simulation mode has nothing to update and never reaches the firmware routes.
+      case 'firmware': return (<><PageHead title="Firmware Manager" sub="Firmware updates apply to the physical ESP32-S3 device." />
+        <AlertPanel tone="info" icon={HardDrive} title="PHYSICAL DEVICE ONLY" testid="fw-sim-note"
+          action={<button type="button" className="tq-btn" onClick={() => changeMode('PHYSICAL')}><Usb size={14} aria-hidden="true" />Switch to Physical mode</button>}>
+          The software simulator has no firmware. Switch to Physical mode to manage the board's firmware.</AlertPanel></>);
+      default: return undefined;
+    }
   };
-  const pages = physicalMode ? physPages : simPages;
   const navItem = (k) => {
     const item = NAV.find((n) => n[0] === k) || [];
     return { label: item[1], Icon: item[2], ariaLabel: item[3] || item[1] };
   };
-  const current = navItem(view);
   const drawerHidden = compact && !navOpen;
   // Top-bar context. Physical: what the device path reports (connection, handshake, freshness), never inferred from a green dot.
   const snap = device.snap;
@@ -459,7 +502,6 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       text: devConnected ? [snap?.device_id, snap?.firmware && `Firmware ${snap.firmware}`].filter(Boolean).join(' · ') || snap?.state_label || '' : 'No physical readings'
     }
     : null;
-  const alerts = physicalMode ? deviceAlerts(device) : simAlerts(d, stale);
   return (
     <AlarmProvider>
       <CopilotProvider mode={appMode} device={physicalMode ? device.snap?.device_id : 'simulator'} page={view}>
@@ -489,7 +531,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
               </button>
             </div>
           </nav>
-          <button type="button" className="tq-scrim" tabIndex={-1} aria-hidden="true" onClick={() => setNavOpen(false)} />
+          <button type="button" className="tq-scrim" tabIndex={-1} aria-hidden="true" onClick={closeNav} />
           <div className="tq-content">
             <div className="tq-sticky">
               {physicalMode ? <PhysicalBanner snap={device.snap} /> : <SimulationBanner mode={mode} physical={device.snap?.origin === 'physical_device' && device.snap?.handshake === true} />}
@@ -500,7 +542,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
                 <div className="tq-conn" role="alert" data-testid="conn-warning"><WifiOff size={16} aria-hidden="true" /><strong>Backend unreachable.</strong>
                   <span>Values shown are STALE{lastOk ? <> (last updated <SecondsAgo since={lastOk} /> s ago)</> : ''} and are not live. Start the backend and this page recovers automatically.</span></div>)}
               <header className="tq-top">
-                <button type="button" className="tq-iconbtn tq-menu-btn" data-testid="nav-toggle" aria-label="Open navigation" aria-expanded={navOpen} aria-controls="tq-nav" onClick={() => setNavOpen(true)}>
+                <button type="button" className="tq-iconbtn tq-menu-btn" data-testid="nav-toggle" aria-label="Open navigation" aria-expanded={navOpen} aria-controls="tq-nav" onClick={openNav}>
                   <Menu size={18} aria-hidden="true" /></button>
                 <span className="tq-top-logo"><Logo size={26} /></span>
                 <div className="tq-ctx tq-ctx-mode" data-testid="top-mode" title={physicalMode ? 'Physical Hardware Mode' : 'Software Simulator Mode'}>
@@ -520,12 +562,12 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
                   {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}</button>
                 <button type="button" className="tq-iconbtn" onClick={() => go('devices')} aria-label="Inventory, session and audit log" title="Inventory, session and audit log"><Settings size={16} aria-hidden="true" /></button>
                 <span className="tq-user" title={`${user.user} · ${user.role}`}><span className="tq-avatar" aria-hidden="true">{String(user.user || '?').slice(0, 1)}</span><span className="tq-user-name tq-user-badge">{user.user} · {user.role}</span></span>
-                <button type="button" className="tq-iconbtn" onClick={() => { setToken(''); setUser(null); setRunning(false); }} aria-label="Sign out" title="Sign out"><LogOut size={16} aria-hidden="true" /></button>
+                <button type="button" className="tq-iconbtn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} aria-hidden="true" /></button>
               </header>
             </div>
             <main className="tq-main">
               <h1 className="tq-sr">{NAV.find((n) => n[0] === view)[1]}</h1>
-              <NavContext.Provider value={{ icon: current.Icon, condition: view === 'overview' ? null : physicalMode ? physHealth(device.snap) : simHealth(d, running, stale), progress: !physicalMode && JOURNEY_VIEWS.has(view) ? <JourneyBar d={d} view={view} go={go} /> : null }}><div className="tq-view" data-page={view} data-mode={appMode} key={`${appMode}-${view}`}>{pages[view]}</div></NavContext.Provider>
+              <NavContext.Provider value={navContextValue}><div className="tq-view" data-page={view} data-mode={appMode} key={`${appMode}-${view}`}>{renderActivePage()}</div></NavContext.Provider>
             </main>
           </div>
         </div>

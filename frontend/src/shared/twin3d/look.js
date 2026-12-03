@@ -142,3 +142,12 @@ export function brushedTexture(seed = 11) {
   });
   return c ? tex(c, { srgb: false }) : null;
 }
+
+/** Silkscreen marking (white text on a transparent ground) for a breakout board. Used with alphaTest, so it needs no depth sorting. */
+export function silkTexture(text) {
+  const c = cached(`silk:${text}`, 256, 64, (g) => {
+    g.clearRect(0, 0, 256, 64);
+    g.fillStyle = '#f4f4f0'; g.font = 'bold 40px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
+  });
+  return c ? tex(c) : null;
+}

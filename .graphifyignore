@@ -1,0 +1,23 @@
+# graphify extraction exclusions (gitignore syntax; .gitignore is also honored)
+# Secrets and key material: never extract
+.env
+.env.*
+*.pem
+*.key
+*secret*
+*credential*
+*private*key*
+# Runtime state, device keys, sessions and history (may contain operator data)
+backend/data/
+sessions/
+.tmp/
+# Generated and binary-heavy folders (screenshots, builds, firmware toolchain)
+frontend/dist/
+frontend/visual-review/
+frontend/e2e-shots/
+frontend/layout-review/
+frontend/quality-review/
+firmware/.pio/
+graphify-out/
+.pytest_cache/
+docs/reports/physical_validation/baseline_snapshot_*/

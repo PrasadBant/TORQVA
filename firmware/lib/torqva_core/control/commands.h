@@ -7,7 +7,7 @@
 namespace torqva {
 
 enum class CmdType : uint8_t {
-    HEARTBEAT = 0, SET_SPEED, STOP, START, RUN_TEST, ABORT_TEST, REQUEST_RAW_BURST, RESET_ESTOP, SET_PWM, SET_RAMP, UNKNOWN
+    HEARTBEAT = 0, SET_SPEED, STOP, START, RUN_TEST, ABORT_TEST, REQUEST_RAW_BURST, RESET_ESTOP, SET_PWM, SET_RAMP, RFID_ENROLL, RFID_REMOVE, SET_OPMODE, UNKNOWN
 };
 
 enum class AckStatus : uint8_t { ACCEPTED = 0, REJECTED, COMPLETED, ABORTED };
@@ -15,7 +15,7 @@ enum class AckStatus : uint8_t { ACCEPTED = 0, REJECTED, COMPLETED, ABORTED };
 struct Command {
     uint32_t id;
     CmdType type;
-    float param;          // SET_SPEED: rpm | START: duty % | RUN_TEST: test id (1,3,4)
+    float param;          // SET_OPMODE: 0 = REGULAR, 1 = EXTENDED | SET_SPEED: rpm | START: duty % | RUN_TEST: test id (1,3,4)
     float param2;         // RUN_TEST: T1 target fraction | T3 duration_ms
     float param3;         // RUN_TEST: T1 hold_ms
     uint32_t ttl_ms;
@@ -34,6 +34,7 @@ struct CommandContext {
     SafetyState safety_state;
     bool hardware_control_mode;
     bool test_active;
+    bool extended_mode;   // operating mode: false = REGULAR (0-2400 rpm), true = EXTENDED (up to the approved max_rpm). RAM only, REGULAR at every boot
 };
 
 class CommandValidator {

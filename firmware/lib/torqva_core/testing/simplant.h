@@ -25,7 +25,6 @@ struct SimFaults {
     bool current_sensor_dead = false;
     float extra_friction_a = 0.0f;   // adds load current
     float supply_sag_v = 0.0f;
-    bool estop_pressed = false;      // external E-stop sensed
     float imbalance_gain = 1.0f;
 };
 

@@ -4,8 +4,9 @@
 // Two presentations share the same form, run controls and status: `ScenarioStudio` (a card embedded on the Overview and, `compact`, on Live
 // Monitor) and `ScenarioPage` (the guided page: select, configure, parameters, review, run, inspect).
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Pause, StopCircle, RotateCcw, StepForward, Clock, FlaskConical, Activity, Workflow, Box, ListChecks, Gauge } from 'lucide-react';
+import { Play, Pause, StopCircle, RotateCcw, StepForward, Clock, FlaskConical, Activity, Workflow, Box, ListChecks, Gauge, Sliders, Radio } from 'lucide-react';
 import { Card, Empty, ErrorBox, ProvBadge, fmt, canControl, PageHead, StepTracker, SourceTag, LinkButton, Pill, Disclosure, MetricList } from '../../components/components.jsx';
+import { getToken } from '../../access/token.js';
 import { lifecycle, scenarioText, hasSimOf, title, pipelineStages, STAGE_TONE, STAGE_WORD } from './pipeline.js';
 
 // The faults the backend accepts (schemas.Hypothesis; POST /simulation/start rejects anything else).
@@ -24,6 +25,29 @@ const FAULT_INFO = {
 const LIMITS = { setpoint: [1, 3000], inject: [0, 3600], seed: [0, 4294967295] };
 const CLEARS_BELOW = 1500;
 const DEFAULTS = { fault: 'imbalance', severity: 0.5, transient: true, approval: false, seed: 1, setpoint: 1800, inject: 40 };
+const ADV_DEFAULTS = { load_torque_nm: 0, cooling_factor: 1.0, noise_scale: 1.0, bus_voltage_mode: 'compat_24v' };
+const API_BASE = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '';
+
+async function simPost(path, body) {
+  const res = await fetch(`${API_BASE}/api/torqva${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    throw new Error(typeof j.detail === 'string' ? j.detail : `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+async function simGet(path) {
+  const res = await fetch(`${API_BASE}/api/torqva${path}`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
 // Starting points for the form. A preset only fills in the fields below; nothing starts until Start new simulation is pressed.
 const PRESETS = [
   ['healthy', 'Healthy baseline', 'no fault, to see normal behaviour', { ...DEFAULTS, fault: 'none' },
@@ -43,9 +67,15 @@ const presetOf = (form) => PRESETS.find((p) => JSON.stringify(p[3]) === JSON.str
 /** The new-scenario form: values, validation and the StartSimulation body. Validation mirrors the backend limits; the backend still decides. */
 function useScenarioForm() {
   const [form, setForm] = useState(DEFAULTS);
+  const [adv, setAdv] = useState(ADV_DEFAULTS);
   const touched = useRef(false);            // the user has edited the new-scenario form
   const submitted = useRef(false);          // the user pressed Start new simulation
   const set = (k) => (e) => { touched.current = true; setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })); };
+  const setAdvField = (k) => (e) => {
+    touched.current = true;
+    const v = e.target.value;
+    setAdv((a) => ({ ...a, [k]: k === 'bus_voltage_mode' ? v : v === '' ? '' : Number(v) }));
+  };
   const apply = (v) => { touched.current = true; setForm(v); };
   const healthy = form.fault === 'none';
   const errors = {
@@ -58,15 +88,22 @@ function useScenarioForm() {
     errors.inject && `injection time must be a whole number of seconds, 0–${LIMITS.inject[1]}`,
     errors.seed && 'seed must be a whole number from 0 to 4294967295',
   ].filter(Boolean);
-  const body = () => ({
-    fault: healthy ? null : form.fault, severity: Number(form.severity), seed: Number(form.seed),
-    clears_below_rpm: !healthy && form.transient ? CLEARS_BELOW : null, require_human_approval: form.approval,
-    setpoint_rpm: Number(form.setpoint), ...(healthy ? {} : { inject_after_s: Number(form.inject) }),
-  });
+  const body = () => {
+    const base = {
+      fault: healthy ? null : form.fault, severity: Number(form.severity), seed: Number(form.seed),
+      clears_below_rpm: !healthy && form.transient ? CLEARS_BELOW : null, require_human_approval: form.approval,
+      setpoint_rpm: Number(form.setpoint), ...(healthy ? {} : { inject_after_s: Number(form.inject) }),
+    };
+    if (Number(adv.load_torque_nm) !== ADV_DEFAULTS.load_torque_nm && Number.isFinite(Number(adv.load_torque_nm))) base.load_torque_nm = Number(adv.load_torque_nm);
+    if (Number(adv.cooling_factor) !== ADV_DEFAULTS.cooling_factor && Number.isFinite(Number(adv.cooling_factor))) base.cooling_factor = Number(adv.cooling_factor);
+    if (Number(adv.noise_scale) !== ADV_DEFAULTS.noise_scale && Number.isFinite(Number(adv.noise_scale))) base.noise_scale = Number(adv.noise_scale);
+    if (adv.bus_voltage_mode !== ADV_DEFAULTS.bus_voltage_mode) base.params_override = { bus_voltage_mode: adv.bus_voltage_mode };
+    return base;
+  };
   const summary = healthy
     ? `Healthy run at ${form.setpoint || '—'} rpm, seed ${form.seed === '' ? '—' : form.seed}.`
     : `${title(form.fault)} at severity ${Number(form.severity).toFixed(2)}, injected at t = ${form.inject === '' ? '—' : form.inject} s, ${form.transient ? `clears below ${CLEARS_BELOW} rpm` : 'persists'}; ${form.setpoint || '—'} rpm, seed ${form.seed === '' ? '—' : form.seed}.`;
-  return { form, set, apply, healthy, errors, bad, body, summary, touched, submitted, preset: presetOf(form) };
+  return { form, adv, set, setAdvField, apply, healthy, errors, bad, body, summary, touched, submitted, preset: presetOf(form) };
 }
 
 /** Step 1: the presets. */
@@ -125,6 +162,178 @@ function ParamFields({ f, ctl }) {
       <label className="tq-check"><input type="checkbox" checked={form.approval} onChange={set('approval')} disabled={!ctl} />
         <span>Require human approval (as in hardware mode)<small className="tq-muted tq-scn-checkhint">The pipeline holds its proposed action until an analyst approves or rejects it.</small></span></label>
     </>
+  );
+}
+
+/** Progressive disclosure: optional electro-mechanical, thermal, and noise model parameters + assumptions. */
+function AdvancedPhysicsFields({ f, ctl, assumptions }) {
+  const { adv, setAdvField } = f;
+  const elec = assumptions?.electrical || {};
+  const therm = assumptions?.thermal || {};
+  return (
+    <Disclosure summary="Advanced Physics, Thermal & Noise" meta="RS-775 / BTS7960 model (SIMULATED · optional)" testid="scn-advanced-physics">
+      <div className="tq-scn-grid">
+        <div className="tq-scn-field"><label>Load torque (N·m)
+          <input type="number" min="0" max="0.5" step="0.01" value={adv.load_torque_nm} onChange={setAdvField('load_torque_nm')} disabled={!ctl} />
+        </label><small className="tq-muted">External shaft brake load (0.00–0.50 N·m)</small></div>
+        <div className="tq-scn-field"><label>Cooling factor (×)
+          <input type="number" min="0.1" max="3.0" step="0.1" value={adv.cooling_factor} onChange={setAdvField('cooling_factor')} disabled={!ctl} />
+        </label><small className="tq-muted">1.0 = nominal airflow; &lt;1.0 = restricted</small></div>
+        <div className="tq-scn-field"><label>Noise scale (×)
+          <input type="number" min="0" max="5.0" step="0.1" value={adv.noise_scale} onChange={setAdvField('noise_scale')} disabled={!ctl} />
+        </label><small className="tq-muted">Measurement noise multiplier (default 1.0)</small></div>
+        <div className="tq-scn-field"><label>Supply bus profile
+          <select value={adv.bus_voltage_mode} onChange={setAdvField('bus_voltage_mode')} disabled={!ctl}>
+            <option value="compat_24v">24 V intelligence-compatible (default)</option>
+            <option value="bench_12v">12 V RS-775 bench</option>
+          </select>
+        </label><small className="tq-muted">24 V keeps intelligence-layer baselines calibrated; 12 V exercises bench supply sag</small></div>
+      </div>
+      <div className="tq-small tq-muted tq-mt" data-testid="scn-physics-assumptions">
+        <strong>SIMULATED model assumptions:</strong> {assumptions?.motor_model || 'RS-775 12V brushed DC motor + BTS7960 H-bridge + bench inertia disc'} ·
+        Ra = {elec.ra_ohm ?? 0.65} Ω · Ke = {elec.ke_v_per_krpm ?? 3.2} V/krpm · Kt = {elec.kt_nm_per_a ?? 0.0305} N·m/A ·
+        Rth = {therm.r_th_c_per_w ?? 3.8} °C/W · Cth = {therm.c_th_j_per_c ?? 55.0} J/°C · INMP441 in uncalibrated dBFS (not dB SPL).
+      </div>
+    </Disclosure>
+  );
+}
+
+/** Mid-run interactive controls & isolated virtual peripherals (strictly SIMULATED · software only). */
+function MidRunControlsCard({ d, role, actions, stale }) {
+  const s = d.status || {};
+  const hasSim = hasSimOf(s);
+  const ctl = canControl(role);
+  const dev = s.device || {};
+  const hw = s.sim_hardware || {};
+  const dropouts = dev.dropouts || {};
+  const [speedInput, setSpeedInput] = useState('1500');
+  const [faultPick, setFaultPick] = useState('imbalance');
+  const [sevPick, setSevPick] = useState('0.5');
+  const [localMsg, setLocalMsg] = useState(null);
+  const [localErr, setLocalErr] = useState(null);
+  const [pending, setPending] = useState(false);
+
+  const sendControls = async (payload, label) => {
+    setPending(true); setLocalErr(null);
+    try {
+      const fn = actions?.controls || ((b) => simPost('/simulation/controls', b));
+      await fn(payload);
+      setLocalMsg(`SIMULATED: ${label}`);
+    } catch (e) {
+      setLocalErr(e?.message || 'Control update failed');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const sendRfid = async (authorized) => {
+    setPending(true); setLocalErr(null);
+    try {
+      const fn = actions?.tapRfid || ((b) => simPost('/simulation/rfid/tap', b));
+      const res = await fn({ authorized, tag_id: authorized ? 'SIM-795860dc' : 'SIM-unreg' });
+      const act = res?.event?.action || (authorized ? 'TAP' : 'DENIED');
+      setLocalMsg(`SIMULATED RC522 tap: ${act} (${authorized ? 'registered key' : 'unregistered key'})`);
+    } catch (e) {
+      setLocalErr(e?.message || 'RFID simulation failed');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const ledLabels = ['Hall', 'DS18B20', 'ADXL345', 'INA219', 'INMP441'];
+  const leds = Array.isArray(hw.sensor_health_leds) ? hw.sensor_health_leds : [];
+  const oledLines = Array.isArray(hw.oled?.lines) ? hw.oled.lines : [];
+  const bz = hw.buzzer || {};
+  const rfidEvents = hw.rfid?.events || [];
+  const lastRfid = rfidEvents[rfidEvents.length - 1];
+  const disabled = !ctl || !hasSim || stale || pending;
+
+  return (
+    <Card title="Mid-run controls & virtual peripherals" id="scn-midrun-h" icon={Sliders} testid="scn-midrun-controls"
+      right={<ProvBadge kind="SIMULATED" />} sub="SIMULATED · software only (isolated from physical serial & hardware)">
+      {!hasSim ? <Empty>Start a simulation to unlock mid-run speed/load steps, sensor dropouts, and virtual RFID taps.</Empty> : (
+        <div className="tq-form">
+          <div className="tq-row" role="group" aria-label="Mid-run speed step">
+            <span className="tq-small tq-muted">Speed step:</span>
+            {[900, 1200, 1500, 1800, 2100].map((rpm) => (
+              <button key={rpm} type="button" className="tq-btn" disabled={disabled}
+                onClick={() => sendControls({ setpoint_rpm: rpm }, `setpoint -> ${rpm} rpm`)}>{rpm}</button>
+            ))}
+            <button type="button" className="tq-btn" disabled={disabled}
+              onClick={() => sendControls({ setpoint_rpm: 0 }, 'coast stop (0 rpm)')}>0 (Coast)</button>
+            <input type="number" min="0" max="3000" step="50" aria-label="Custom setpoint rpm" value={speedInput}
+              onChange={(e) => setSpeedInput(e.target.value)} style={{ width: '5.5rem' }} disabled={disabled} />
+            <button type="button" className="tq-btn" disabled={disabled}
+              onClick={() => sendControls({ setpoint_rpm: Number(speedInput) }, `setpoint -> ${speedInput} rpm`)}>Apply</button>
+          </div>
+
+          <div className="tq-row" role="group" aria-label="Mid-run load torque step">
+            <span className="tq-small tq-muted">Load torque:</span>
+            {[0, 0.03, 0.06, 0.12].map((nm) => (
+              <button key={nm} type="button" className="tq-btn" disabled={disabled}
+                onClick={() => sendControls({ load_torque_nm: nm }, `load -> ${nm.toFixed(2)} N·m`)}>{nm.toFixed(2)} N·m</button>
+            ))}
+            <span className="tq-small tq-muted">Cooling:</span>
+            {[1.0, 0.4].map((cf) => (
+              <button key={cf} type="button" className="tq-btn" disabled={disabled}
+                onClick={() => sendControls({ cooling_factor: cf }, `cooling -> ${cf.toFixed(1)}×`)}>{cf.toFixed(1)}×</button>
+            ))}
+          </div>
+
+          <div className="tq-row" role="group" aria-label="Mid-run fault toggle">
+            <select aria-label="Mid-run fault" value={faultPick} onChange={(e) => setFaultPick(e.target.value)} disabled={disabled}>
+              {FAULTS.map((x) => <option key={x} value={x}>{title(x)}</option>)}
+            </select>
+            <input type="number" min="0.05" max="1" step="0.05" aria-label="Mid-run fault severity" value={sevPick}
+              onChange={(e) => setSevPick(e.target.value)} style={{ width: '4.5rem' }} disabled={disabled} />
+            <button type="button" className="tq-btn" disabled={disabled}
+              onClick={() => sendControls({ fault: faultPick, severity: Number(sevPick) }, `injected ${faultPick}`)}>Inject fault</button>
+            <button type="button" className="tq-btn" disabled={disabled}
+              onClick={() => sendControls({ clear_fault: true }, 'cleared fault')}>Clear fault</button>
+          </div>
+
+          <div className="tq-row" role="group" aria-label="Simulated sensor dropouts">
+            <span className="tq-small tq-muted">Dropouts (SIMULATED):</span>
+            {[['hall', 'Hall'], ['accel', 'ADXL345'], ['acoustic', 'INMP441'], ['temp', 'DS18B20'], ['ina', 'INA219']].map(([k, lbl]) => (
+              <button key={k} type="button" className="tq-btn" aria-pressed={!!dropouts[k]} disabled={disabled}
+                onClick={() => sendControls({ sensor_dropouts: { [k]: !dropouts[k] } }, `${lbl} dropout ${!dropouts[k] ? 'ON' : 'OFF'}`)}>
+                {lbl}: {dropouts[k] ? 'DROP' : 'OK'}
+              </button>
+            ))}
+            <button type="button" className="tq-btn" aria-pressed={!!dev.sound_clipping_test} disabled={disabled}
+              onClick={() => sendControls({ sound_clipping_test: !dev.sound_clipping_test }, `INMP441 clipping test ${!dev.sound_clipping_test ? 'ON' : 'OFF'}`)}>
+              INMP441 Clipping: {dev.sound_clipping_test ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="tq-row" role="group" aria-label="Virtual RFID tap">
+            <Radio size={14} aria-hidden="true" />
+            <span className="tq-small tq-muted">SIMULATED · software only:</span>
+            <button type="button" className="tq-btn tq-primary" data-testid="sim-rfid-auth" disabled={disabled} onClick={() => sendRfid(true)}>
+              Simulate RFID Tap (Registered · 1500 RPM)
+            </button>
+            <button type="button" className="tq-btn" data-testid="sim-rfid-denied" disabled={disabled} onClick={() => sendRfid(false)}>
+              Simulate RFID Tap (Unregistered · Denied)
+            </button>
+          </div>
+
+          {(leds.length > 0 || oledLines.length > 0) && (
+            <div className="tq-motor-state-grid tq-small" data-testid="sim-peripherals-state">
+              <div className="tq-motor-state-item"><span className="tq-muted">Sensor LEDs (SIMULATED)</span>
+                <span>{leds.map((v, i) => `${ledLabels[i]}:${v ? 'ON' : 'OFF'}`).join(' · ')}</span></div>
+              <div className="tq-motor-state-item"><span className="tq-muted">Virtual OLED (SIMULATED)</span>
+                <span className="tq-num">{oledLines.join(' | ') || '—'}</span></div>
+              <div className="tq-motor-state-item"><span className="tq-muted">Virtual Buzzer (visual only)</span>
+                <span>{bz.active ? `ACTIVE (${bz.pattern})` : 'IDLE'}</span></div>
+              <div className="tq-motor-state-item"><span className="tq-muted">Last Virtual RFID</span>
+                <span>{lastRfid ? `${lastRfid.action} (${lastRfid.authorized ? 'registered' : 'denied'}, ${lastRfid.reason})` : 'none'}</span></div>
+            </div>
+          )}
+          {localMsg && <p className="tq-small tq-muted" role="status">{localMsg}</p>}
+          {localErr && <p className="tq-scn-err" role="alert">{localErr}</p>}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -303,6 +512,15 @@ export function ScenarioPage({ d, role, actions, running, setRunning, busy, erro
   const ctl = canControl(role);
   const life = lifecycle(d, running, stale);
   const { launched, start: launchStart } = useLaunch(f, d);
+  const [assumptions, setAssumptions] = useState(() => s.sim_config?.assumptions || null);
+  useEffect(() => {
+    if (s.sim_config?.assumptions) { setAssumptions(s.sim_config.assumptions); return; }
+    let live = true;
+    if (typeof fetch === 'function' && getToken()) {
+      simGet('/simulation/config').then((cfg) => { if (live && cfg?.assumptions) setAssumptions(cfg.assumptions); }).catch(() => {});
+    }
+    return () => { live = false; };
+  }, [s.sim_config?.assumptions]);
   const submit = (e) => { e.preventDefault(); if (!f.bad.length && ctl && !busy) launchStart(actions.start(f.body())); };
   const nErr = Object.values(f.errors).filter(Boolean).length;
   const steps = [
@@ -337,6 +555,7 @@ export function ScenarioPage({ d, role, actions, running, setRunning, busy, erro
             <section className="tq-scn-step" id="scn-s3" aria-labelledby="scn-s3-h">
               <StepHead n={3} id="scn-s3-h" sub={null}>Parameters</StepHead>
               <ParamFields f={f} ctl={ctl} />
+              <AdvancedPhysicsFields f={f} ctl={ctl} assumptions={assumptions} />
             </section>
             <section className="tq-scn-step" id="scn-s4" aria-labelledby="scn-s4-h">
               <StepHead n={4} id="scn-s4-h">Review the configuration</StepHead>
@@ -368,6 +587,7 @@ export function ScenarioPage({ d, role, actions, running, setRunning, busy, erro
             <SimState d={d} life={life} />
             <RunControls d={d} role={role} actions={actions} running={running} setRunning={setRunning} busy={busy} stale={stale} stepSeconds={stepSeconds} life={life} />
           </Card>
+          <MidRunControlsCard d={d} role={role} actions={actions} stale={stale} />
           <RunResults d={d} stale={stale} go={go} />
           <Card title="Scenario description" id="scn-desc-h" icon={Activity}>
             <RunDescription d={d} go={go} />

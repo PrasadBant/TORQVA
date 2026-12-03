@@ -10,7 +10,7 @@ Sensors and firmware state -> ESP32-S3 -> same device link -> FastAPI -> website
 ```
 
 > **Firmware status.** `firmware/` (PlatformIO) is the **sole supported firmware**. The old `smart_motor_monitor` sketch was retired from the current tree, together with its backend (unauthenticated `/api/motor`, `/api/ingest`, TCP port 5001); they exist only in Git history and must not be recovered, built or uploaded. Old serial text such as `STATUS: MOTOR OFF` is **not** valid TORQVA telemetry; the supported firmware must implement the current TORQVA device protocol.
-> **Hardware readiness is unverified; the hardware is not ready for physical motor operation.** Software builds and simulated tests do not prove physical motor operation. Confirm board revision, wiring, driver reset behavior, and firmware protections before applying motor power. See `docs/reports/TORQVA_GAP_AUDIT.md` and `docs/hardware/TORQVA_HARDWARE_READINESS.md`.
+> **Hardware readiness is unverified; the hardware is not ready for physical motor operation.** Software builds and simulated tests do not prove physical motor operation. Confirm board revision, wiring, driver reset behavior, and firmware protections before applying motor power. See `docs/hardware/TORQVA_HARDWARE_READINESS.md` and `docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md`. (The earlier `TORQVA_GAP_AUDIT.md` was retired with the interlock design and remains only in git history; phase history up to session 21 is in `docs/reports/TORQVA_PROGRESS.md`.)
 
 ## Current project overview
 
@@ -77,4 +77,4 @@ cd frontend ; node e2e/torqva-app.e2e.mjs      # needs the servers running and C
 - `tests/` indexes system verification and hardware acceptance.
 - `docs/` contains the architecture, hardware guide, testing, reports and history.
 
-See the [repository map](docs/architecture/REPOSITORY_STRUCTURE.md), [direct control trace](docs/architecture/CONTROL_ARCHITECTURE.md), and [safety inventory](docs/SAFETY_INVENTORY.md). The [reorganization report](REORGANIZATION_REPORT.md) records the file moves and verification results.
+See the [repository map](docs/architecture/REPOSITORY_STRUCTURE.md), [direct control trace](docs/architecture/CONTROL_ARCHITECTURE.md), and the [firmware safety library notes](config/safety/README.md) with the [open motor-safety items](docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md) (the former safety inventory was retired when the E-stop and interlock design was removed). The [reorganization report](REORGANIZATION_REPORT.md) records the file moves and verification results.

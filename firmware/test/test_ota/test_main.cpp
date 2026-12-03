@@ -215,11 +215,11 @@ void test_flash_failures_abort_and_keep_the_running_image() {
 
 // ------------------------------------------------------------------------------------------------ first boot: confirm or roll back
 void test_the_new_image_is_confirmed_only_when_every_self_test_passes() {
-    SelfTestInputs ok = {true, true, true, true, true, true, true, true, true, false};
+    SelfTestInputs ok = {true, true, true, true, true, true, true, true, false};
     TEST_ASSERT_NULL(ota_selftest(ok));
     struct { bool SelfTestInputs::*f; const char* why; } cases[] = {
         {&SelfTestInputs::device_initialised, "DEVICE_INIT"}, {&SelfTestInputs::outputs_disabled, "OUTPUTS_NOT_DISABLED"},
-        {&SelfTestInputs::safety_initialised, "SAFETY_INIT"}, {&SelfTestInputs::watchdog_active, "WATCHDOG"}, {&SelfTestInputs::estop_input_read, "ESTOP_INPUT"},
+        {&SelfTestInputs::safety_initialised, "SAFETY_INIT"}, {&SelfTestInputs::watchdog_active, "WATCHDOG"},
         {&SelfTestInputs::sensors_initialised, "SENSORS"}, {&SelfTestInputs::identity_and_key, "IDENTITY"}, {&SelfTestInputs::ota_healthy, "OTA_CONFIG"},
         {&SelfTestInputs::host_link, "HOST_LINK"}};
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
@@ -247,23 +247,22 @@ struct OtaRig {
     static DeviceConfig cfg(uint8_t* key, bool capable, bool bench = false) {
         DeviceConfig c = {};
         c.fw_version = "3.0.1"; c.wiring_id = "W"; c.mode = "HW"; c.control_enabled = true; c.kp = 0.01f; c.ki = 0.03f;
-        c.limits_approved = true; c.estop_input_wired = true; c.transport_secured = true; c.relaxed_interlocks = false;
+        c.transport_secured = true; c.relaxed_interlocks = false;
         c.device_id = "RIG-1"; c.auth_enabled = true; c.rand32 = rnd; c.ota_capable = capable; c.ota_why = capable ? "" : "NO_OTA_PARTITIONS";
         for (int i = 0; i < 32; i++) key[i] = c.auth_key[i] = (uint8_t)(i * 3 + 2);
-        if (bench) { c.ota_led_bench = true; c.control_enabled = false; c.limits_approved = false; c.estop_input_wired = false; }   // the LED bench build
+        if (bench) { c.ota_led_bench = true; c.control_enabled = false; }   // the LED bench build
         return c;
     }
     static DeviceConfig bench_cfg(uint8_t* key, bool control) { DeviceConfig c = cfg(key, true, true); c.control_enabled = control; return c; }
     OtaRig(uint8_t* k, bool capable = true) : dev(default_limits(), cfg(k, capable)), now(1000), seq(0) { memcpy(key, k, 32); dev.set_watchdog_active(true); }
     OtaRig(uint8_t* k, const DeviceConfig& c) : dev(default_limits(), c), now(1000), seq(0) { memcpy(key, k, 32); dev.set_watchdog_active(true); }
     // The LED bench board: no sensor exists, so every reading is invalid (nothing invented); the E-stop input is not wired.
-    HalIn nothing() { HalIn in = {}; in.now_ms = now; in.estop_state = 0; return in; }
+    HalIn nothing() { HalIn in = {}; in.now_ms = now; return in; }
     // A bench snapshot: shaft still and measured (Hall valid, 0 rpm, no recent pulse), motor supply measured as absent.
     HalIn bench(float rpm = 0, bool rpm_valid = true, bool pulse = false, float volts = 0.05f, bool v_valid = true) {
         HalIn in = {}; in.now_ms = now;
         in.current_a = 0.01f; in.current_valid = true; in.voltage_v = volts; in.voltage_valid = v_valid;
-        in.housing_c = 24; in.housing_valid = true; in.ambient_c = 23; in.ambient_valid = true; in.rpm = rpm; in.rpm_valid = rpm_valid; in.pulse_recent = pulse;
-        in.estop_state = 2;
+        in.housing_c = 24; in.housing_valid = true; in.rpm = rpm; in.rpm_valid = rpm_valid; in.pulse_recent = pulse;
         return in;
     }
     HalOut step(const HalIn& in) { HalOut o = dev.step(in); return o; }
@@ -417,10 +416,9 @@ void test_ota_info_names_the_bench_profile_and_production_frames_are_unchanged()
 }
 
 void test_the_bench_self_test_needs_motion_unavailable_but_no_sensors() {
-    SelfTestInputs ok = {true, false, true, true, true, false, true, true, true, true};   // sensors and E-stop absent, motion unavailable
+    SelfTestInputs ok = {true, false, true, true, true, true, true, true, true};   // sensors absent, motion unavailable
     TEST_ASSERT_NULL(ota_selftest_bench(ok));
-    TEST_ASSERT_EQUAL_STRING("ESTOP_INPUT", ota_selftest(ok));                              // the production self-test is unchanged:
-    { SelfTestInputs e = ok; e.estop_input_read = true; TEST_ASSERT_EQUAL_STRING("SENSORS", ota_selftest(e)); }   // it still needs the E-stop input and the sensors
+    TEST_ASSERT_EQUAL_STRING("SENSORS", ota_selftest(ok));                                  // the production self-test is unchanged: it still needs the sensors
     struct { bool SelfTestInputs::*f; const char* why; } cases[] = {
         {&SelfTestInputs::device_initialised, "DEVICE_INIT"}, {&SelfTestInputs::outputs_disabled, "OUTPUTS_NOT_DISABLED"}, {&SelfTestInputs::motion_unavailable, "MOTION_AVAILABLE"},
         {&SelfTestInputs::safety_initialised, "SAFETY_INIT"}, {&SelfTestInputs::watchdog_active, "WATCHDOG"}, {&SelfTestInputs::identity_and_key, "IDENTITY"},

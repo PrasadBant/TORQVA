@@ -1,9 +1,10 @@
 import { ago, clock, originOf, transportOf, isOverrideActive } from '../telemetry/devicePresentation.js';
 import React, { useEffect, useState } from 'react';
-import { Usb, Unplug, Cpu, HeartPulse, Gauge, Zap, Thermometer, Plug, Move3d, Activity, Waves, Radio, Wifi } from 'lucide-react';
+import { Usb, Unplug, Cpu, HeartPulse, Gauge, Zap, Thermometer, Plug, Move3d, Activity, Waves, Radio, Wifi, Volume2, ShieldCheck } from 'lucide-react';
 import { api } from '../shared/api.js';
 import { Card, Empty, ErrorBox, Pill, fmt, title, PageHead, CardLink, Disclosure, MetricList } from '../components/components.jsx';
 import { WirelessControlCard } from './wirelessWorkspace.jsx';
+import { RfidManagerCard } from './rfidManager.jsx';
 
 function ConnPill({ snap }) {
   const c = snap?.connection || 'DISCONNECTED';
@@ -13,10 +14,11 @@ function ConnPill({ snap }) {
 
 /** Sensor names and status words used by the device pages (the backend's sensor_status keys and values). */
 export const SENSOR_NAME = {
-  rpm: 'Speed (Hall sensor)', current: 'Current', voltage: 'DC bus voltage', power: 'Motor power', housing: 'Motor temperature', ambient: 'Ambient temperature',
-  acceleration: 'Accelerometer', vibration_rms: 'Vibration RMS', duty: 'Drive duty', setpoint: 'Setpoint'
+  rpm: 'Speed (Hall sensor)', current: 'Current', voltage: 'DC bus voltage', power: 'Motor power', housing: 'Motor temperature',
+  acceleration: 'Accelerometer', vibration_rms: 'Vibration RMS', sound_dbfs: 'Acoustic level (INMP441)', sound_dom_freq: 'Acoustic peak freq',
+  sound_centroid: 'Acoustic centroid', duty: 'Drive duty', setpoint: 'Setpoint'
 };
-const SENSOR_ICON = { rpm: Gauge, current: Zap, voltage: Plug, power: Zap, housing: Thermometer, ambient: Thermometer, acceleration: Move3d, vibration_rms: Waves };
+const SENSOR_ICON = { rpm: Gauge, current: Zap, voltage: Plug, power: Zap, housing: Thermometer, acceleration: Move3d, vibration_rms: Waves, sound_dbfs: Volume2, sound_dom_freq: Waves, sound_centroid: Activity };
 const SENSOR_WORDS = { valid: 'Reading valid', unavailable: 'Not reported by this firmware, or no frame yet', invalid: 'Sensor fault: the reading is rejected', stale: 'No recent update', missing: 'No reading' };
 const sensorTone = (v) => (v === 'valid' ? 'ok' : v === 'unavailable' ? 'off' : 'warn');
 
@@ -189,6 +191,31 @@ export function DevicePage({ stream, role, go, simMode = false, embedded = false
           </ul>)}
         </Card>
       </div>
+
+      <RfidManagerCard snap={snap} operator={role === 'operator' || role === 'admin'} />
+
+      <Card title="Hardware Inventory, Sensor LEDs & Pin Contract" id="c-hwinv" icon={ShieldCheck} className="tq-mt" testid="dev-hw-inventory"
+        sub="ESP32-S3 N16R8 · RS-775 (0–3000 RPM) · CH343 UART + Wi-Fi/OTA"
+        right={<Pill tone={connected ? 'ok' : 'off'}>{snap?.device_profile || 'esp32s3_uart_wireless (contract)'}</Pill>}>
+        <MetricList label="Hardware contract" items={[
+          { key: 'mcu', label: 'Controller', value: snap?.hardware_inventory?.mcu || 'ESP32-S3 N16R8 (CH343 UART + USB/Wi-Fi/OTA)' },
+          { key: 'range', label: 'Operating range', value: `${snap?.operating_range?.nominal_rpm_min ?? 0}–${snap?.operating_range?.nominal_rpm_max ?? 3000} RPM nominal` },
+          { key: 'sensors', label: '5 Sensors', value: 'Hall A3144 · DS18B20 · ADXL345 · INA219 · INMP441 I2S Mic' },
+          { key: 'rfid', label: 'RC522 reader', value: snap?.rfid?.health === 1 ? 'Connected (STOP-safe / allowlisted START)' : snap?.rfid?.health === 2 ? 'NOT FOUND (check SPI wiring)' : 'SPI configured (awaiting hw frame)' },
+          { key: 'leds', label: '5 Health LEDs + Buzzer', value: Array.isArray(snap?.sensor_health_leds) ? ['HALL', 'TEMP', 'ACCEL', 'INA', 'MIC'].map((n, i) => `${n}:${snap.sensor_health_leds[i] === 1 ? 'OK' : snap.sensor_health_leds[i] === 2 ? 'FAULT' : '—'}`).join(' · ') : 'GPIO 10, 11, 12, 13, 42 + Buzzer GPIO 14' },
+        ]} />
+        <Disclosure summary="GPIO Pin Map Reference (v12 hardware contract)" meta="26 mapped GPIOs · GPIO 15 unused" testid="dev-pinmap">
+          <dl className="tq-kv tq-small">
+            <dt>OLED (SH1106)</dt><dd className="tq-num">SDA GPIO 4 · SCL GPIO 5</dd>
+            <dt>DS18B20 / Hall</dt><dd className="tq-num">1-Wire GPIO 6 · Hall GPIO 9</dd>
+            <dt>INA219 / ADXL345</dt><dd className="tq-num">INA SDA/SCL 7/8 · ADXL SDA/SCL 16/17</dd>
+            <dt>H-Bridge Driver</dt><dd className="tq-num">R_EN 18 · L_EN 21 · RPWM 38 · LPWM 39</dd>
+            <dt>RC522 RFID (SPI)</dt><dd className="tq-num">SS 1 · SCK 2 · MOSI 3 · MISO 40 · RST 41</dd>
+            <dt>INMP441 Mic (I2S)</dt><dd className="tq-num">DIN(SD) GPIO 46 · BCLK GPIO 47 · WS GPIO 48</dd>
+            <dt>5 LEDs &amp; Buzzer</dt><dd className="tq-num">LED1..5 = 10, 11, 12, 13, 42 · Buzzer 14 (GPIO 15 unused)</dd>
+          </dl>
+        </Disclosure>
+      </Card>
 
       <Card title="Recent device events" id="c-devev" icon={Radio} className="tq-mt" sub="This session">
         {!events.length ? <Empty>No events yet.</Empty> : (

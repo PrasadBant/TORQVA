@@ -11,26 +11,48 @@ import copy
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from torqva.safety.operating_policy import (
+    EFFECTIVE_PWM_LIMIT_PCT,
+    EXTENDED_PWM_CANDIDATE_MAX_PCT,
+    EXTENDED_PWM_CANDIDATE_MIN_PCT,
+    EXTENDED_RPM_MAX,
+    EXTENDED_RPM_MIN,
+    HARDWARE_INVENTORY_V12,
+    REGULAR_RPM_MAX,
+    REGULAR_RPM_MIN,
+)
+
 
 DEFAULT_LIMITS_CONFIG = {
     "duty": {
         "name": "Max Duty Cycle",
-        "description": "Absolute motor PWM drive duty limit",
+        "description": (
+            f"Absolute motor PWM drive duty limit ({EFFECTIVE_PWM_LIMIT_PCT:.0f}% current effective cap; "
+            f"{EXTENDED_PWM_CANDIDATE_MIN_PCT:.0f}-{EXTENDED_PWM_CANDIDATE_MAX_PCT:.0f}% candidate only after hardware qualification)"
+        ),
         "unit": "%",
-        "value": 70.0,
-        "default": 70.0,
+        "value": EFFECTIVE_PWM_LIMIT_PCT,
+        "default": EFFECTIVE_PWM_LIMIT_PCT,
+        "effective_cap_pct": EFFECTIVE_PWM_LIMIT_PCT,
+        "extended_candidate_min_pct": EXTENDED_PWM_CANDIDATE_MIN_PCT,
+        "extended_candidate_max_pct": EXTENDED_PWM_CANDIDATE_MAX_PCT,
         "enabled": True,
         "min": 0.0,
         "max": 100.0,
     },
     "rpm": {
         "name": "Max Speed Setpoint",
-        "description": "Maximum closed-loop target speed ceiling",
+        "description": (
+            f"Maximum closed-loop target speed ceiling "
+            f"(Regular {REGULAR_RPM_MIN:.0f}-{REGULAR_RPM_MAX:.0f} RPM, Extended {EXTENDED_RPM_MIN:.0f}-{EXTENDED_RPM_MAX:.0f} RPM)"
+        ),
         "unit": "rpm",
-        "value": 3000.0,
-        "default": 3000.0,
+        "value": EXTENDED_RPM_MAX,
+        "default": EXTENDED_RPM_MAX,
+        "regular_max_rpm": REGULAR_RPM_MAX,
+        "extended_max_rpm": EXTENDED_RPM_MAX,
         "enabled": True,
-        "min": 0.0,
+        "min": REGULAR_RPM_MIN,
         "max": 20000.0,
     },
     "current": {
@@ -105,6 +127,7 @@ class LimitsManager:
         return {
             "limits": copy.deepcopy(self._limits),
             "change_log": list(self._change_log),
+            "operating_range": copy.deepcopy(HARDWARE_INVENTORY_V12["operating_range"]),
         }
 
     def update_limit(

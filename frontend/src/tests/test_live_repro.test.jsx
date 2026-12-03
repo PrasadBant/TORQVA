@@ -30,7 +30,6 @@ const mockSnap = {
     voltage: null,
     power: null,
     housing: null,
-    ambient: null,
     duty: null,
     setpoint: null,
     vibration: { value: null, valid: false, stale: false, origin: "unavailable" },

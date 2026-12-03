@@ -218,10 +218,10 @@ export function unit(v, domain, center = null) {
   if (center == null) return (v - lo) / (hi - lo);
   return v >= center ? 0.5 + 0.5 * ((v - center) / (hi - center || 1)) : 0.5 - 0.5 * ((center - v) / (center - lo || 1));
 }
-/** Relative luminance based text colour for a filled cell. */
+/** Relative luminance based text colour for a filled cell (WCAG AA crossover ~0.18). */
 export function textOn(bg) {
   const [r, g, b] = hex(bg).map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#101828' : '#ffffff';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? '#101828' : '#ffffff';
 }
 
 /* ------------------------------------------------------------------------------------------------ export */

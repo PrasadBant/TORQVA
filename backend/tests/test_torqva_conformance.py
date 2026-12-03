@@ -116,12 +116,15 @@ def run_estop_flow(driver_cls):
     d.advance(5)                                       # no heartbeat for 5 s -> device trips
     go(C(4, "START", 30))                              # latched
     go(C(5, "SET_SPEED", 1000))                        # latched
-    go(C(6, "RESET_ESTOP"))                            # accepted, needs the local button
+    go(C(6, "RESET_ESTOP"))                            # the host is still silent (cause present): FAULT_ACTIVE, nothing clears
+    go(C(7, "HEARTBEAT"))                              # the host is alive again: the cause is gone
+    go(C(8, "RESET_ESTOP"))                            # accepted, needs the local button (this non-direct build)
     acks += norm(d.advance(1))
-    acks += norm(d.advance(1, button=True))            # button + prior command -> reset completes
-    go(C(7, "HEARTBEAT"))
-    go(C(8, "RESET_ESTOP"))                            # not latched any more
-    go(C(9, "STOP"))
+    go(C(9, "HEARTBEAT"))                              # the host keeps heartbeating, so the cause stays gone
+    acks += norm(d.advance(1, button=True))            # button + prior command -> reset completes; the drive stays stopped
+    go(C(10, "HEARTBEAT"))
+    go(C(11, "RESET_ESTOP"))                           # not latched any more
+    go(C(12, "STOP"))
     return acks
 
 
@@ -129,7 +132,7 @@ def test_estop_latch_and_reset_flow_matches_cpp():
     cpp, py = run_estop_flow(Cpp), run_estop_flow(Py)
     assert cpp == py, "\nC++:    %s\nPython: %s" % (cpp, py)
     reasons = [r for _, _, r in cpp]
-    assert "ESTOP_LATCHED" in reasons and "RESET" in reasons and "NOT_LATCHED" in reasons
+    assert "PROTECTIVE_TRIP_LATCHED" in reasons and "RESET" in reasons and "NOT_LATCHED" in reasons
 
 
 def test_cpp_never_acks_accepted_then_rejected_for_the_same_command():

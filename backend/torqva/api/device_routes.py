@@ -11,7 +11,7 @@ import json
 import os
 import re
 import time
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse
@@ -22,6 +22,7 @@ from torqva.device.discovery import DeviceDiscoveryManager
 from torqva.analysis.physical_adapter import compute_physical_diagnostics  # honest capability report (no scores)
 from torqva.models.schemas import Role
 from torqva.device.transport import ERROR_HELP, SerialTransport, TransportError, possible_port_holders
+from torqva.telemetry.device_state import Conn
 
 _PORT = re.compile(r"^(COM[0-9]{1,3}|/dev/(tty|cu)[A-Za-z0-9._-]{1,40})$")
 WS_AUTH_TIMEOUT_S = 5.0
@@ -35,6 +36,14 @@ class ConnectIn(BaseModel):
     expected_device_id: Optional[str] = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
 
 
+class RfidEnrollIn(BaseModel):
+    window_s: int = Field(default=20, ge=3, le=60)
+
+
+class RfidRemoveIn(BaseModel):
+    slot: int = Field(ge=0, le=8)
+
+
 class CommandIn(BaseModel):
     action: str = Field(max_length=32)
     duty_pct: Optional[float] = Field(default=None, allow_inf_nan=False, ge=0, le=100)
@@ -43,22 +52,7 @@ class CommandIn(BaseModel):
     ramp_up: Optional[float] = Field(default=None, allow_inf_nan=False, ge=0.001)
     ramp_down: Optional[float] = Field(default=None, allow_inf_nan=False, ge=0.001)
     duration_s: Optional[float] = Field(default=None, allow_inf_nan=False, ge=0, le=3600)
-
-
-class LimitsIn(BaseModel):
-    max_current_a: float = Field(allow_inf_nan=False)
-    min_voltage_v: float = Field(allow_inf_nan=False)              # required like every other limit: an approval never contains a value nobody entered
-    max_voltage_v: float = Field(allow_inf_nan=False)
-    max_temp_c: float = Field(allow_inf_nan=False)
-    max_rpm: float = Field(allow_inf_nan=False)
-    max_duty_pct: float = Field(allow_inf_nan=False)
-    evidence: str = Field(default="", max_length=500)
-    confirm: str = Field(default="", max_length=64)
-
-
-class EnableIn(BaseModel):
-    enabled: bool
-    confirm: str = Field(default="", max_length=64)
+    mode: Optional[str] = Field(default=None, max_length=16)             # SET_OPMODE: REGULAR | EXTENDED
 
 
 class TestRunIn(BaseModel):
@@ -77,13 +71,30 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
         return s
 
     @r.get("/device/history")
-    def device_history(signal: str = Query("rpm", max_length=16), seconds: float = Query(60, gt=0, le=600), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+    def device_history(signal: str = Query("rpm", max_length=24), seconds: float = Query(60, gt=0, le=600), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         import time
         try:
             pts = bridge.model.history_series(signal, seconds, time.time())
         except ValueError:
             raise HTTPException(422, "unsupported signal")
         return {"signal": signal, "seconds": seconds, "points": pts, "note": "null = invalid reading (a gap), never zero", "origin": bridge.snapshot()["origin"]}
+
+    @r.get("/device/histories")
+    def device_histories(signals: List[str] = Query(["rpm"]), seconds: float = Query(60, gt=0, le=600), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        sig_list = [s.strip() for item in signals for s in item.split(",") if s.strip()]
+        if not sig_list or len(sig_list) > 32:
+            raise HTTPException(422, "invalid signals list")
+        now_wall = time.time()
+        with bridge._lock:
+            try:
+                series = bridge.model.histories(sig_list, seconds, now_wall)
+            except ValueError:
+                raise HTTPException(422, "unsupported signal")
+            st = bridge.model.status or {}
+            handshake = bridge.model.conn in (Conn.CONNECTED, Conn.STALE) and bridge.model.status is not None
+            physical = bool(handshake and st.get("mode") == "HW" and bridge.model.identity != "mismatch")
+            origin = "physical_device" if physical else ("device_firmware_simulation" if handshake else "none")
+        return {"series": series, "seconds": seconds, "note": "null = invalid reading (a gap), never zero", "origin": origin}
 
     @r.get("/device/ports")
     def device_ports(p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
@@ -144,9 +155,29 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
             params["ramp_down"] = body.ramp_down
         if body.duration_s is not None:
             params["duration_s"] = body.duration_s
+        if body.mode is not None:
+            params["mode"] = body.mode.upper()
         audit(p, "device_command_requested", action=body.action, params=params)
         rec = bridge.request_command(body.action, params, p.user, p.role)
         return rec.public()
+
+    # ---- RFID key management: authenticated device commands (the same MAC-bound path as motor commands). None of them moves the motor.
+    @r.post("/device/rfid/enroll")
+    def rfid_enroll(body: RfidEnrollIn, p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        """Open a short enrolment window on the device: the first distinct card presented to the reader inside it is registered."""
+        audit(p, "rfid_enroll_requested", window_s=body.window_s)
+        return bridge.request_command("RFID_ENROLL", {"window_s": body.window_s}, p.user, p.role).public()
+
+    @r.post("/device/rfid/cancel")
+    def rfid_cancel(p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        audit(p, "rfid_enroll_cancelled")
+        return bridge.request_command("RFID_ENROLL", {"window_s": 0}, p.user, p.role).public()
+
+    @r.post("/device/rfid/remove")
+    def rfid_remove(body: RfidRemoveIn, p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        """Remove one registered key by slot (1-8), or every key with slot 0."""
+        audit(p, "rfid_key_remove_requested", slot=body.slot)
+        return bridge.request_command("RFID_REMOVE", {"slot": body.slot}, p.user, p.role).public()
 
     @r.get("/device/diagnostics")
     def device_diagnostics(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:

@@ -93,7 +93,7 @@ struct Rig {
     static DeviceConfig cfg(uint8_t* key, bool supported) {
         DeviceConfig c = {};
         c.fw_version = "3.2.0"; c.wiring_id = "W"; c.mode = "HW"; c.control_enabled = true; c.kp = 0.01f; c.ki = 0.03f;
-        c.limits_approved = true; c.estop_input_wired = true; c.transport_secured = true; c.relaxed_interlocks = false;
+        c.transport_secured = true; c.relaxed_interlocks = false;
         c.device_id = "RIG-1"; c.auth_enabled = true; c.rand32 = rnd; c.ota_capable = true; c.ota_why = "";
         c.wifi_stage_supported = supported; c.on_wifi_stage = on_stage; c.on_wifi_commit = on_commit; c.on_wifi_scan = on_scan;
         for (int i = 0; i < 32; i++) key[i] = c.auth_key[i] = (uint8_t)(i * 3 + 2);
@@ -194,19 +194,16 @@ void test_commit_needs_an_active_trial_and_scan_reports_busy() {
 void test_staging_is_refused_while_the_motor_is_running_but_commit_and_scan_are_not() {
     uint8_t k[32];
     DeviceConfig c = Rig::cfg(k, true);
-    c.direct_mode = true; c.relaxed_interlocks = true;                              // the project's direct-control mode: a plain SET_PWM starts the drive
+    c.direct_mode = false; c.relaxed_interlocks = true;                             // this Wi-Fi unit test isolates staging; motor auth is still real, hardware start gates are covered by test_device
     Rig r(k);                                                                      // (only for its key material; the device under test is built below)
     Device dev(default_limits(), c);
     dev.set_watchdog_active(true);
     H = Hooks();
     uint32_t now = 1000;
-    HalIn in = {}; in.now_ms = now; in.voltage_v = 12; in.voltage_valid = true; in.current_valid = true; in.housing_valid = true; in.housing_c = 25; in.rpm_valid = true;
+    HalIn in = {}; in.now_ms = now; in.voltage_v = 24; in.voltage_valid = true; in.current_valid = true; in.housing_valid = true; in.housing_c = 25; in.rpm_valid = true;
+    in.pulse_recent = true;                                                     // a running motor produces Hall pulses; without them the (now always enforced) RPM_LOSS trip stops it
     dev.step(in);
-    dev.on_line("{\"id\":9,\"type\":\"START\",\"p\":30,\"p2\":0,\"p3\":0,\"ttl\":5000,\"age\":0,\"seq\":1,\"k\":\"sim-key\"}", now);
-    for (int i = 0; i < 20; i++) { now += 10; in.now_ms = now; dev.step(in); }
-    drain(dev);
-    TEST_ASSERT_TRUE(dev.drive().mode() != DriveMode::IDLE);                       // the premise: the drive really is running
-    // An authenticated session in this device: replay the handshake with this device's own key.
+    // Establish the authenticated session before the direct motor command.
     const std::string cn = "00112233445566778899aabbccddeeff";
     dev.on_line(("{\"t\":\"hello\",\"cn\":\"" + cn + "\"}").c_str(), now);
     std::string dn = field(drain(dev), "dn", 32);
@@ -216,6 +213,12 @@ void test_staging_is_refused_while_the_motor_is_running_but_commit_and_scan_are_
     uint8_t sk[32]; std::string skm = "sk|" + cn + "|" + dn; hmac_sha256(k, 32, skm.data(), skm.size(), sk);
     auto send = [&](const std::string& canon, const std::string& body) { dev.on_line(body.c_str(), now); return drain(dev); (void)canon; };
     auto M = [&](const std::string& canon) { return hmachex(sk, canon, 16); };
+    std::string motor_canon = "9|START|30.000|0.000|0.000|5000|1|0|" + sid;
+    std::string motor_out = send(motor_canon, "{\"id\":9,\"type\":\"START\",\"p\":30,\"p2\":0,\"p3\":0,\"ttl\":5000,\"age\":0,\"seq\":1,\"k\":\"\",\"sid\":\"" + sid + "\",\"m\":\"" + M(motor_canon) + "\"}");
+    TEST_ASSERT_TRUE(accepted(motor_out));
+    for (int i = 0; i < 20; i++) { now += 10; in.now_ms = now; dev.step(in); }
+    drain(dev);
+    TEST_ASSERT_TRUE(dev.drive().mode() != DriveMode::IDLE);                    // the premise: the drive really is running
     std::string canon = "wstage|71|71|" + sid + "|HomeNet|https://192.168.1.50:8443|90";
     std::string out = send(canon, "{\"t\":\"wifi_stage\",\"id\":71,\"seq\":71,\"sid\":\"" + sid + "\",\"ssid\":\"HomeNet\",\"pass\":\"password1\",\"base\":\"https://192.168.1.50:8443\",\"tr\":90,\"m\":\"" + M(canon) + "\"}");
     TEST_ASSERT_TRUE(rejected(out, "MOTOR_NOT_STOPPED"));

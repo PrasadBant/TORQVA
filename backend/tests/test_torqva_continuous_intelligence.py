@@ -51,7 +51,11 @@ def make_session(root: Path, name: str, *, mode="PHYSICAL", seed=1, rpm=1625.0, 
     (d / "events.csv").write_text("t,event\n", encoding="utf-8")
     meta = {"session_id": name, "mode": mode, "started_at_unix": T0, "stopped_at_unix": T0 + n * 0.25, "sample_count": n, "duration_s": n * 0.25}
     if verified and mode == "PHYSICAL":
-        meta["provenance"] = {"origin": "physical_device", "device_id": device, "handshake": True, "firmware": "3.2.6", "transport": "wifi"}
+        meta["provenance"] = {"origin": "physical_device", "device_id": device, "handshake": True, "identity": "verified", "firmware": "3.2.6", "transport": "wifi"}
+        meta["config_snapshot"] = {"device_build": {"elf": "0123456789abcdef", "src": "0123456789ab"},
+                                   "runtime_config": {"confirmed": True, "device_version": 12}, "supply_profile": "20V", "calibration_id": "fixture:cfg12"}
+        meta["checksums"] = {"readings_sha256": hashlib.sha256((d / "readings.csv").read_bytes()).hexdigest(),
+                             "events_sha256": hashlib.sha256((d / "events.csv").read_bytes()).hexdigest()}
     (d / "session.json").write_text(json.dumps(meta), encoding="utf-8")
     return d
 
@@ -517,3 +521,153 @@ def test_session_facts_persist_across_restart_and_invalidate_on_change(tmp_path)
         assert calls == [1]
     finally:
         LH.fast_window_quality = real
+
+
+def _make_v2_session(root: Path, name: str, *, seed: int = 1, rpm: float = 1625.0, n: int = 160, verified: bool = True):
+    d = root / name
+    d.mkdir(parents=True)
+    rnd = random.Random(seed)
+    hdr = (
+        "time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,power[W],power_valid,"
+        "housing_temp[C],housing_temp_valid,duty[%],duty_valid,"
+        "vib_rms[g],vib_rms_valid,vib_peak[g],vib_dom_freq[Hz],vib_o1[g],vib_o2[g],vib_o3[g],"
+        "sound_dbfs[dBFS],sound_dom_freq[Hz],sound_centroid[Hz],sound_valid"
+    )
+    lines = [hdr]
+    for i in range(n):
+        t = T0 + i * 0.25
+        r = rpm + rnd.gauss(0, 6.0)
+        cur = 0.4 + r / 2500.0 + rnd.gauss(0, 0.02)
+        volt = 24.0 + rnd.gauss(0, 0.05)
+        vib_ok = "0" if i == 0 else "1"
+        snd_ok = "0" if i == 1 else "1"
+        v_rms = 9.99 if i == 0 else 0.025 + rnd.gauss(0, 0.002)
+        v_peak = 9.99 if i == 0 else 0.065 + rnd.gauss(0, 0.005)
+        v_freq = 999.0 if i == 0 else 54.0 + rnd.gauss(0, 1.5)
+        v_o1 = 9.99 if i == 0 else 0.012 + rnd.gauss(0, 0.001)
+        v_o2 = 9.99 if i == 0 else 0.008 + rnd.gauss(0, 0.001)
+        v_o3 = 9.99 if i == 0 else 0.004 + rnd.gauss(0, 0.0005)
+        s_db = -1.0 if i == 1 else -42.0 + rnd.gauss(0, 1.2)
+        s_df = 12345.0 if i == 1 else 210.0 + rnd.gauss(0, 8.0)
+        s_ct = 12345.0 if i == 1 else 520.0 + rnd.gauss(0, 15.0)
+        lines.append(
+            f"{t:.3f},{r:.1f},1,{cur:.4f},1,{volt:.3f},1,{cur * volt:.3f},1,"
+            f"{30 + i * 0.002:.2f},1,40.0,1,"
+            f"{v_rms:.4f},{vib_ok},{v_peak:.4f},{v_freq:.1f},{v_o1:.4f},{v_o2:.4f},{v_o3:.4f},"
+            f"{s_db:.2f},{s_df:.1f},{s_ct:.1f},{snd_ok}"
+        )
+    (d / "readings.csv").write_text("\n".join(lines), encoding="utf-8")
+    (d / "events.csv").write_text("t,event\n", encoding="utf-8")
+    meta = {"session_id": name, "mode": "PHYSICAL", "started_at_unix": T0, "stopped_at_unix": T0 + n * 0.25, "sample_count": n, "duration_s": n * 0.25}
+    if verified:
+        meta["provenance"] = {"origin": "physical_device", "device_id": "RIG-1", "handshake": True, "identity": "verified", "firmware": "3.2.6", "transport": "wifi"}
+        meta["config_snapshot"] = {"device_build": {"elf": "0123456789abcdef", "src": "0123456789ab"},
+                                   "runtime_config": {"confirmed": True, "device_version": 12}, "supply_profile": "20V", "calibration_id": "fixture:cfg12"}
+        meta["checksums"] = {"readings_sha256": hashlib.sha256((d / "readings.csv").read_bytes()).hexdigest(),
+                             "events_sha256": hashlib.sha256((d / "events.csv").read_bytes()).hexdigest()}
+    (d / "session.json").write_text(json.dumps(meta), encoding="utf-8")
+    return d
+
+
+def test_v2_acoustic_and_vibration_csv_parsing_and_optional_bins(tmp_path):
+    root = tmp_path / "v2"
+    root.mkdir()
+    for i in range(6):
+        _make_v2_session(root, f"v2s{i}", seed=100 + i)
+
+    rows = LH.read_session_rows(root / "v2s0")
+    assert len(rows) == 160
+    # Row 0 had vib_rms_valid=0, Row 1 had sound_valid=0
+    assert rows[0]["vib_rms"] is None and rows[0]["vib_peak"] is None and rows[0]["vib_o1"] is None
+    assert rows[1]["sound_dbfs"] is None and rows[1]["sound_dom_freq"] is None and rows[1]["sound_centroid"] is None
+    assert rows[2]["vib_rms"] is not None and rows[2]["vib_peak"] is not None and rows[2]["vib_dom_freq"] is not None
+    assert rows[2]["vib_o1"] is not None and rows[2]["vib_o2"] is not None and rows[2]["vib_o3"] is not None
+    assert rows[2]["sound_dbfs"] is not None and rows[2]["sound_dom_freq"] is not None and rows[2]["sound_centroid"] is not None
+
+    # Fallback vib_rms_valid="1" when vib_rms_valid column is omitted
+    noval_dir = tmp_path / "noval"
+    noval_dir.mkdir()
+    (noval_dir / "readings.csv").write_text(
+        "time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,housing_temp[C],housing_temp_valid,duty[%],duty_valid,vib_peak[g],vib_o1[g]\n"
+        f"{T0:.3f},1600.0,1,1.1,1,24.0,1,30.0,1,40.0,1,0.075,0.015\n",
+        encoding="utf-8",
+    )
+    nv_rows = LH.read_session_rows(noval_dir)
+    assert nv_rows[0]["vib_peak"] == pytest.approx(0.075) and nv_rows[0]["vib_o1"] == pytest.approx(0.015)
+
+    assert LH.fast_window_quality(root / "v2s0") == LH.window_quality(rows)
+    q = LH.fast_window_quality(root / "v2s0")
+    assert q["has_vib_rms"] is True and q["has_acoustic"] is True and q["max_rpm"] > 1600.0
+
+    # Existing v1 fit_reference structure is untouched while v2 adds optional_acoustic_bins + optional_vibration_bins
+    v1_rows = [{k: r[k] for k in ("t", "rpm", "current", "voltage", "housing", "duty", "power")} for r in rows]
+    v1_fit = LH.fit_reference(v1_rows)
+    v2_fit = LH.fit_reference(rows)
+    assert "optional_acoustic_bins" not in v1_fit and "optional_vibration_bins" not in v1_fit
+    assert v2_fit["bins"] == v1_fit["bins"]
+    bkey = str(int(1625 // LH.BIN_RPM))
+    assert bkey in v2_fit["optional_acoustic_bins"] and "sound_dbfs" in v2_fit["optional_acoustic_bins"][bkey] and "sound_dom_freq" in v2_fit["optional_acoustic_bins"][bkey]
+    assert bkey in v2_fit["optional_vibration_bins"] and "vib_rms" in v2_fit["optional_vibration_bins"][bkey] and "vib_peak" in v2_fit["optional_vibration_bins"][bkey]
+
+    eng = engine_for(root)
+    ds = eng.build_dataset("PHYSICAL", "op", seed=5)
+    job = wait_job(eng, "PHYSICAL", eng.start_training("PHYSICAL", "op", dataset_id=ds["id"], seed=5, wait=True)["id"])
+    assert job["status"] == "COMPLETED"
+    full = eng._model("PHYSICAL", job["model_id"])
+    assert "optional_acoustic_bins" in full["artifact"]["fit"] and "optional_vibration_bins" in full["artifact"]["fit"]
+
+
+def test_facts_cache_backwards_compatibility_for_missing_channel_keys(tmp_path):
+    root = tmp_path / "s"
+    root.mkdir()
+    make_session(root, "s0", seed=1)
+    st_ = (root / "s0" / "readings.csv").stat()
+    store = tmp_path / "p7.json"
+    facts_file = tmp_path / "p7_session_facts.json"
+    legacy_quality = {"rows": 240, "duration_s": 59.75, "valid_fraction": 1.0, "driven_fraction": 1.0, "rpm_cv_pct": 0.5, "driven_rows": 240}
+    facts_file.write_text(json.dumps({"schema": 1, "facts": {str(root / "s0"): {"sig": [int(st_.st_size), int(st_.st_mtime_ns)], "quality": legacy_quality}}}), encoding="utf-8")
+    eng = engine_for(root, store)
+    q = eng.qualify("PHYSICAL")["sessions"][0]["quality"]
+    assert q["has_vib_rms"] is False and q["has_acoustic"] is False and q["max_rpm"] is None
+
+
+def test_calibration_plan_and_task_readiness_prerequisites(tmp_path):
+    root = tmp_path / "s"
+    root.mkdir()
+    make_session(root, "u0", seed=1, verified=False)
+    eng = engine_for(root)
+    st0 = eng.state("PHYSICAL")
+    plan0 = st0["calibration_plan"]
+    assert set(st0["task_readiness"]) == set(LH.TASKS)
+    assert len(plan0["tasks"]) == 5 and plan0["verified_physical_sessions"] == 0
+    assert all(t["status"] == "BLOCKED" for t in plan0["tasks"])
+    assert any("VERIFIED_PHYSICAL" in b for b in st0["task_readiness"]["healthy_reference"]["blocking_prerequisites"])
+    assert any("Page 3" in b for b in st0["task_readiness"]["forecast_calibration"]["blocking_prerequisites"])
+    assert any("HUMAN_CONFIRMED" in b for b in st0["task_readiness"]["fault_model"]["blocking_prerequisites"])
+    assert any("non-operator-reported" in b for b in st0["task_readiness"]["recommendation_outcomes"]["blocking_prerequisites"])
+
+    # Now add 4 verified v2 sessions + mock Page 3 residuals + Page 6 handovers
+    for i in range(4):
+        _make_v2_session(root, f"v{i}", seed=20 + i)
+    eng.diag.prediction = SimpleNamespace(state=lambda m: {"reliability": {"verified_count": 3, "total_stored": 4}})
+    handovers = {
+        "REC-1": {"contract_version": LH.CONTRACT_P6_IN, "recovery_id": "REC-1", "handover_id": "HO-1", "recovery_verdict": "RECOVERED",
+                  "execution_provenance": "OPERATOR_REPORTED", "confirmation_provenance": "UNCONFIRMED_SUSPECTED_ONLY",
+                  "eligible_for_physical_model_training": False, "eligible_candidate_healthy_reference": False, "content_fingerprint": "fp1"},
+        "REC-2": {"contract_version": LH.CONTRACT_P6_IN, "recovery_id": "REC-2", "handover_id": "HO-2", "recovery_verdict": "RECOVERED",
+                  "execution_provenance": "VERIFIED_TELEMETRY", "confirmation_provenance": "HUMAN_CONFIRMED",
+                  "eligible_for_physical_model_training": True, "eligible_candidate_healthy_reference": True, "content_fingerprint": "fp2"},
+    }
+    eng.diag.recovery = SimpleNamespace(
+        history=lambda m, limit=200: {"records": [{"recovery_id": k} for k in handovers]},
+        page7_handover=lambda m, recovery_id=None: handovers[recovery_id],
+    )
+    st1 = eng.state("PHYSICAL")
+    tr = st1["task_readiness"]
+    assert tr["healthy_reference"]["status"] == "READY" and tr["healthy_reference"]["eligible_count"] == 4
+    assert tr["anomaly_model"]["status"] == "READY" and tr["anomaly_model"]["eligible_count"] == 4
+    assert tr["forecast_calibration"]["verified_residuals"] == 3 and tr["forecast_calibration"]["eligible_count"] == 4
+    assert tr["fault_model"]["eligible_count"] == 1 and tr["fault_model"]["required_count"] == 20
+    assert tr["recommendation_outcomes"]["eligible_count"] == 1 and tr["recommendation_outcomes"]["required_count"] == 10
+    cov = st1["calibration_plan"]["channel_coverage"]
+    assert cov["with_vib_rms"] == 4 and cov["with_acoustic"] == 4 and cov["eligible_with_vib_rms"] == 4 and cov["eligible_with_acoustic"] == 4

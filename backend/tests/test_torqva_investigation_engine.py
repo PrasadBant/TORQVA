@@ -287,7 +287,7 @@ def test_operator_observations_documented_confirmation_and_corrupt_recovery(tmp_
         target_hypothesis_id=mech["hypothesis_id"],
     )
     assert obs_res["observation"]["provenance"] == "OPERATOR_REPORTED"
-    assert "does not contain a microphone" in obs_res["observation"]["limitation"].lower()
+    assert "never promotes subjective notes into sensor readings" in obs_res["observation"]["limitation"].lower()
     st_after = obs_res["investigation"]
     mech_after = next(h for h in st_after["hypotheses"] if h["hypothesis_id"] == mech["hypothesis_id"])
     assert mech_after["status"] != "CONFIRMED"
@@ -533,3 +533,109 @@ def test_sensor_fallback_recovery_and_copilot_offline_fastpath(tmp_path):
     assert evs[-1]["fast_path"] == "deterministic_offline_authoritative"
     assert evs[-1]["fallback"] is False
     assert evs[-1]["validation"]["ok"] is True
+
+
+def test_400hz_vibration_orders_and_uncorroborated_acoustic_abstention(tmp_path):
+    clock, svc, diag = _make_diag(tmp_path)
+    _push(clock, svc, diag, rpm=1800.0, cur=1.0, volt=24.0, housing=32.0, accel=0.02, steps=8)
+
+    # 1. Uncorroborated INMP441 acoustic spike + clipping must remain strictly contextual / insufficient
+    now = clock()
+    svc.bridge.snapshot = lambda: {
+        "connection": "CONNECTED",
+        "handshake": True,
+        "origin": "physical_device",
+        "device_id": "RIG-TEST",
+        "telemetry_fresh": True,
+        "telemetry_age_s": 0.1,
+        "last_rx_unix": clock(),
+        "values": dict(svc.bridge.values),
+        "audio": {"valid": True, "clipping": True, "cal_status": "UNCCALIBRATED_DBFS"},
+        "stop_reason": None,
+        "state_label": "PHYSICAL DEVICE CONNECTED",
+        "counters": {"frames": 60},
+    }
+    for _ in range(5):
+        clock.t += 1.0
+        t_now = clock()
+        svc.bridge.model.history.append({
+            "t": t_now, "rpm": 1800.0, "current": 1.0, "voltage": 24.0,
+            "power": 24.0, "duty": 50.0, "setpoint": 1800.0, "housing": 32.0,
+            "sound_dbfs": -12.0, "sound_dom_freq": 420.0, "sound_centroid": 680.0,
+        })
+        svc.bridge.values.update({
+            "rpm": reading(1800.0, True, t_now),
+            "current": reading(1.0, True, t_now),
+            "voltage": reading(24.0, True, t_now),
+            "housing": reading(32.0, True, t_now),
+            "acceleration": reading(1.02, True, t_now),
+            "duty": {"value": 50.0, "valid": True, "origin": "commanded", "received_unix": t_now},
+            "sound_dbfs": reading(-12.0, True, t_now),
+            "sound_dom_freq": reading(420.0, True, t_now),
+            "sound_centroid": reading(680.0, True, t_now),
+        })
+        diag.observe("PHYSICAL")
+
+    st_aud = diag.investigation.refresh("PHYSICAL")
+    assert st_aud["hypotheses"][0]["category"] == "unknown_insufficient_evidence"
+    assert not any(h["status"] in ("SUPPORTED", "STRONGLY_SUPPORTED", "CONFIRMED") for h in st_aud["hypotheses"])
+    assert st_aud["sensor_quality"]["audio_clipping"] is True
+    assert st_aud["calibration_readiness"]["probability_calibrated"] is False
+    assert len(st_aud["calibration_readiness"]["future_physical_learning_requirements"]) >= 2
+
+    # 2. 400 Hz ADXL345 FIFO vib_rms + vib_o1 shaft-order dominance feeds mechanical hypotheses cleanly
+    clock.t += 1.0
+    t_v = clock()
+    svc.bridge.values.update({
+        "vib_rms": reading(0.28, True, t_v),
+        "vib_peak": reading(0.65, True, t_v),
+        "vib_dom_freq": reading(30.0, True, t_v),
+        "vib_o1": reading(0.21, True, t_v),
+        "vib_o2": reading(0.04, True, t_v),
+        "vib_o3": reading(0.02, True, t_v),
+    })
+    st_vib = diag.investigation.refresh("PHYSICAL")
+    assert st_vib["sensor_quality"]["motion_signal"] == "vib_rms"
+    imb = next(h for h in st_vib["hypotheses"] if h["category"] == "mechanical_imbalance")
+    assert any(e.get("signal") == "vib_o1" for e in imb["supporting_evidence"])
+    assert any(e.get("signal") == "vib_rms" for e in imb["supporting_evidence"])
+    assert imb["independent_evidence_groups"].count("vibration_motion") == 1
+    assert not any(h["status"] == "CONFIRMED" for h in st_vib["hypotheses"])
+
+
+def test_stale_sensors_and_degraded_telemetry_surface_in_investigation(tmp_path):
+    clock, svc, diag = _make_diag(tmp_path)
+    _push(clock, svc, diag, rpm=1800.0, cur=1.2, volt=24.0, housing=32.0, accel=0.08, steps=6)
+    orig_snap = svc.bridge.snapshot
+
+    def stale_snap():
+        snap = orig_snap()
+        snap["connection"] = "CONNECTED"
+        snap["handshake"] = True
+        snap["origin"] = "physical_device"
+        snap["device_id"] = "RIG-STALE"
+        snap["telemetry_fresh"] = True
+        snap["telemetry_age_s"] = 0.2
+        snap["last_rx_unix"] = clock()
+        snap["vib"] = {"overruns": 2}
+        snap["audio"] = {"clipping": True}
+        return snap
+
+    svc.bridge.snapshot = stale_snap
+    clock.t += 1.0
+    t_now = clock()
+    svc.bridge.values = {
+        "rpm": reading(1800.0, True, t_now),
+        "current": {"value": 1.2, "valid": True, "stale": True, "age_s": 14.0, "origin": "physical_device", "received_unix": t_now - 14.0},
+        "voltage": reading(24.0, True, t_now),
+        "housing": reading(32.0, True, t_now),
+        "acceleration": reading(0.08, True, t_now),
+        "duty": {"value": 50.0, "valid": True, "origin": "commanded", "received_unix": t_now},
+    }
+    res = diag.investigation.refresh("PHYSICAL")
+    assert res["edge_digest"] is None
+    assert "current" in res["sensor_quality"]["stale_signals"]
+    assert res["sensor_quality"]["vib_overruns"] == 2
+    assert res["sensor_quality"]["audio_clipping"] is True
+    assert res["overall"]["state"] == "LIMITED_BY_MISSING_SENSORS"
+    assert any(h["category"] == "electrical_sensor_issue" for h in res["hypotheses"])

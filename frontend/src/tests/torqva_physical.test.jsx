@@ -93,6 +93,37 @@ describe('physical-device-first application', () => {
     expect(screen.getByTestId('status-strip')).toHaveTextContent(/sensors/);
   });
 
+  it('PhysicalOverview shows honest 0 VERIFIED_PHYSICAL, unavailable model, calibration readiness, and 400 Hz / INMP441 modality badges', async () => {
+    const withModalities = {
+      ...CONNECTED,
+      vib: { valid: true, stale: false, rms_g: 0.0421 },
+      audio: { valid: true, stale: false, dbfs: -41.5 },
+      values: {
+        ...CONNECTED.values,
+        vibration: val(0.0421, 'g', { origin: 'derived_on_device_from_fifo' }),
+        sound_dbfs: val(-41.5, 'dBFS'),
+      },
+    };
+    await open(withModalities);
+    const intel = await screen.findByTestId('phys-intel-summary');
+    expect(intel).toHaveTextContent('0 VERIFIED_PHYSICAL');
+    expect(screen.getByTestId('phys-ov-model')).toHaveTextContent('Unavailable');
+    expect(screen.getByTestId('phys-ov-calibration')).toHaveTextContent('CALIBRATION_PENDING');
+    const badges = screen.getByTestId('phys-modality-badges');
+    expect(badges).toHaveTextContent('400 Hz Vibration: 0.0421 g RMS');
+    expect(badges).toHaveTextContent('INMP441 Acoustic: -41.5 dBFS (uncalibrated)');
+  });
+
+  it('navigating across physical intelligence pages never polls simulator /status or /simulation routes', async () => {
+    const calls = await open(DISCONNECTED, 'Diagnostic Workflow');
+    expect(await screen.findByTestId('dg-page')).toHaveAttribute('data-mode', 'PHYSICAL');
+    fireEvent.click(screen.getByRole('button', { name: /^Action Recommendations/ }));
+    await waitFor(() => expect(document.querySelector('[data-page="interventions"]')).toHaveAttribute('data-mode', 'PHYSICAL'));
+    fireEvent.click(screen.getByRole('button', { name: /^Recovery Verification/ }));
+    await waitFor(() => expect(document.querySelector('[data-page="recovery"]')).toHaveAttribute('data-mode', 'PHYSICAL'));
+    expect(calls.filter((c) => ['/status', '/telemetry', '/incidents', '/simulation/start', '/simulation/step'].includes(c))).toEqual([]);
+  });
+
   it('a stale device reports a telemetry timeout', async () => {
     await open({ ...CONNECTED, telemetry_fresh: false, values: { ...CONNECTED.values, rpm: val(1200, 'rpm', { stale: true }) } });
     await screen.findByTestId('motor-state');
@@ -135,8 +166,8 @@ describe('physical-device-first application', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Performance Evaluation/ }));
     // Rewritten: this used a hidden anchor element carrying the words "SIMULATION EVIDENCE" in physical mode. The physical page now shows only measured
     // statistics and says what is unavailable; it makes no simulation claim and starts nothing.
-    // Page 8 now leads with the research workspace; the measured-statistics view this test guards is its 'Measured statistics' tab.
-    fireEvent.click(await screen.findByRole('tab', { name: /Measured statistics/ }));
+    // Measured physical motor & link statistics are consolidated on Detailed Evaluation.
+    fireEvent.click(await screen.findByRole('tab', { name: /Detailed Evaluation/i }));
     expect(await screen.findByTestId('phys-honest-evaluation')).toBeInTheDocument();
     expect(calls).not.toContain('/simulation/start');
   });
@@ -260,54 +291,48 @@ describe('physical-device-first application', () => {
     expect(strip).not.toHaveTextContent(/encrypted USB|secure link/i);
   });
 
-  describe('motor speed classification (normal ~1300 rpm, warning, critical)', () => {
+  describe('motor speed classification (0–3000 rpm operating range, warning, critical)', () => {
     it('classifies idle, normal, warning, and critical RPM bands correctly', () => {
       // Stopped / not running
       expect(classifyRpm(0, false)).toBe('IDLE');
       expect(classifyRpm(null, false)).toBe('IDLE');
 
-      // Normal range: around 1300 RPM (1100 – 1500 RPM)
-      expect(classifyRpm(1300, true)).toBe('NORMAL');
+      // Running bands (display only): <1100 LOW, 1100-2000 NORMAL, >2000 CRITICAL
+      expect(classifyRpm(300, true)).toBe('LOW');
+      expect(classifyRpm(1099, true)).toBe('LOW');
+      expect(classifyRpm(0, true)).toBe('LOW');
       expect(classifyRpm(1100, true)).toBe('NORMAL');
-      expect(classifyRpm(1500, true)).toBe('NORMAL');
-
-      // Warning range: moderate deviation (700-1099 or 1501-1900 RPM)
-      expect(classifyRpm(1000, true)).toBe('WARNING');
-      expect(classifyRpm(700, true)).toBe('WARNING');
-      expect(classifyRpm(1600, true)).toBe('WARNING');
-      expect(classifyRpm(1900, true)).toBe('WARNING');
-
-      // Critical range: stall (<700 RPM while running) or severe overspeed (>1900 RPM)
-      expect(classifyRpm(500, true)).toBe('CRITICAL');
-      expect(classifyRpm(0, true)).toBe('CRITICAL');
-      expect(classifyRpm(2000, true)).toBe('CRITICAL');
-      expect(classifyRpm(2500, true)).toBe('CRITICAL');
+      expect(classifyRpm(1300, true)).toBe('NORMAL');
+      expect(classifyRpm(2000, true)).toBe('NORMAL');
+      expect(classifyRpm(2001, true)).toBe('CRITICAL');
+      expect(classifyRpm(3500, true)).toBe('CRITICAL');
+      expect(classifyRpm(900, true, { lowBelow: 800 })).toBe('NORMAL');
     });
 
     it('renders SpeedStatus banner with correct label, live RPM and responds to mute toggle', () => {
       const onToggleMute = vi.fn();
       const { rerender } = render(
-        <SpeedStatus rpm={1310} isRunning={true} muted={false} onToggleMute={onToggleMute} />
+        <SpeedStatus rpm={1500} isRunning={true} muted={false} onToggleMute={onToggleMute} />
       );
       const status = screen.getByTestId('speed-status');
       expect(status).toHaveTextContent('NORMAL');
-      expect(status).toHaveTextContent('1310');
+      expect(status).toHaveTextContent('1500');
       expect(status).toHaveTextContent('Alarm on');
 
       // Toggle mute button
       fireEvent.click(screen.getByRole('button', { name: /Alarm on/i }));
       expect(onToggleMute).toHaveBeenCalled();
 
-      // Rerender as warning
-      rerender(<SpeedStatus rpm={950} isRunning={true} muted={true} onToggleMute={onToggleMute} />);
-      expect(status).toHaveTextContent('WARNING');
-      expect(status).toHaveTextContent('950');
+      // Rerender as LOW speed
+      rerender(<SpeedStatus rpm={900} isRunning={true} muted={true} onToggleMute={onToggleMute} />);
+      expect(status).toHaveTextContent('LOW');
+      expect(status).toHaveTextContent('900');
       expect(status).toHaveTextContent('Muted');
 
-      // Rerender as critical
-      rerender(<SpeedStatus rpm={2200} isRunning={true} muted={false} onToggleMute={onToggleMute} />);
+      // Rerender as critical overspeed
+      rerender(<SpeedStatus rpm={2500} isRunning={true} muted={false} onToggleMute={onToggleMute} />);
       expect(status).toHaveTextContent('CRITICAL');
-      expect(status).toHaveTextContent('2200');
+      expect(status).toHaveTextContent('2500');
     });
 
     it('shows speed status on overview when device is connected and running', async () => {
@@ -371,5 +396,42 @@ describe('physical mode never shows frozen readings as live and never hides a re
     await screen.findByText(/tester · /);                                                   // signed in first (the sign-in form also shows before /me answers)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent(/HTTP 401/);
+  });
+
+  it('displays RFID 1500 RPM command source, ack, execution status, and never fakes measured RPM when Hall is unavailable', async () => {
+    const rfidActive = {
+      ...CONNECTED,
+      drive: 'CLOSED_LOOP',
+      values: {
+        ...CONNECTED.values,
+        rpm: { value: null, valid: false, stale: false, origin: 'device_measurement' },
+        setpoint: { value: 1500, valid: true, stale: false, origin: 'device_command_state' },
+        duty: { value: 18.5, valid: true, stale: false, origin: 'device_command_state' },
+      },
+      command_status: {
+        source: 'RFID key (795860dc1264b03e)',
+        channel: 'rfid',
+        action: 'START',
+        control_mode: 'CLOSED_LOOP',
+        requested_rpm: 1500,
+        measured_rpm: null,
+        rpm_feedback_available: false,
+        applied_pwm_pct: 18.5,
+        acknowledgement: 'ACCEPTED',
+        execution_state: 'ACKNOWLEDGED',
+        execution_status: 'Waiting for Hall RPM feedback (target speed unverified)',
+        reason: 'LOCAL_RFID_START',
+        feedback_limitation: 'Target speed 1500 rpm requested (CLOSED_LOOP), but valid Hall RPM feedback is unavailable.',
+        updated_unix: Date.now() / 1000,
+      },
+    };
+    await open(rfidActive);
+    const ms = await screen.findByTestId('motor-state');
+    expect(ms).toHaveTextContent('RFID key (795860dc1264b03e)');
+    expect(ms).toHaveTextContent('1500 rpm');
+    expect(ms).toHaveTextContent('RPM feedback unavailable');
+    expect(ms).toHaveTextContent('18.5 %');
+    expect(ms).toHaveTextContent('ACCEPTED (LOCAL_RFID_START)');
+    expect(screen.getByTestId('rpm-feedback-warning')).toHaveTextContent('valid Hall RPM feedback is unavailable');
   });
 });

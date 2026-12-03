@@ -1,0 +1,72 @@
+{
+  "_note": "Retrieval relevance set for the project's own documents. A hit means one of the expected files is among the top-k chunks. Labels revised once after the first run: two expected files (TORQVA_GAP_AUDIT.md, SAFETY_INVENTORY.md) do not exist in the repo although the README links to them, and the readiness query has several equally valid checklists. The original-label run (BM25 as first written: hit@1 0.2, hit@3 0.5) is kept in rag_retrieval_baseline_bm25_original.json.",
+  "queries": [
+    {
+      "q": "how do I provision Wi-Fi on the board",
+      "expect": [
+        "WIFI_SETUP_GUIDE.md"
+      ]
+    },
+    {
+      "q": "INA219 bus voltage rating and motor supply protection",
+      "expect": [
+        "INA219_SUPPLY_PROTECTION.md"
+      ]
+    },
+    {
+      "q": "why does the Wi-Fi link drop and how is a slow send retried",
+      "expect": [
+        "WIFI_LINK_RELIABILITY.md"
+      ]
+    },
+    {
+      "q": "trace of a direct manual START command through the system",
+      "expect": [
+        "DIRECT_CONTROL_REPORT.md",
+        "CONTROL_ARCHITECTURE.md"
+      ]
+    },
+    {
+      "q": "motor supply protection and safety items",
+      "expect": [
+        "MOTOR_SAFETY_OPEN_ITEMS.md",
+        "INA219_SUPPLY_PROTECTION.md",
+        "CONTROL_ARCHITECTURE.md"
+      ]
+    },
+    {
+      "q": "hardware readiness checklist before applying motor power",
+      "expect": [
+        "TORQVA_HARDWARE_READINESS.md",
+        "TORQVA_HARDWARE_BRINGUP_CHECKLIST.md",
+        "HARDWARE_VERIFICATION_CHECKLIST.md"
+      ]
+    },
+    {
+      "q": "open safety items that are not yet verified",
+      "expect": [
+        "MOTOR_SAFETY_OPEN_ITEMS.md",
+        "TORQVA_HARDWARE_READINESS.md"
+      ]
+    },
+    {
+      "q": "repository structure and where each package lives",
+      "expect": [
+        "REPOSITORY_STRUCTURE.md"
+      ]
+    },
+    {
+      "q": "how the control path is layered from website to firmware",
+      "expect": [
+        "CONTROL_ARCHITECTURE.md"
+      ]
+    },
+    {
+      "q": "what is the ESP32 pin map and is it verified",
+      "expect": [
+        "TORQVA_HARDWARE_READINESS.md",
+        "pinmap"
+      ]
+    }
+  ]
+}

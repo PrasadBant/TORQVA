@@ -32,6 +32,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from torqva.intelligence.snapshots import write_json_atomic
+from torqva.telemetry.device_state import operating_envelope_dict
+
 ENGINE_VERSION = "performance-evaluation-v2"
 MAX_RUNS = 200
 
@@ -42,7 +45,7 @@ BASELINE_POLICY = {   # conventional fixed engineering alarms: the same four pro
 }
 COUNTING_RULE = {      # what counts as a Page 2 detection (frozen before any run)
     "id": "p2-count-v1", "severities": ["warn", "crit"], "signals": ["rpm", "current", "voltage", "housing", "power"],
-    "description": "an anomaly of severity warn or crit that affects at least one of the measured process signals; notices about unfitted sensors (vibration, ambient) do not count",
+    "description": "an anomaly of severity warn or crit that affects at least one of the measured process signals; notices about unfitted sensors (vibration) do not count",
 }
 
 # (id, kind, magnitude, onset_s). Frozen. Magnitudes deliberately span "below a fixed alarm" to "gross" so neither arm is favoured by construction.
@@ -104,6 +107,8 @@ SUITES += [
      "metrics": ["raw_grounding", "unsupported_numbers", "unsupported_claims", "fallback_rate", "ttft_ms", "total_ms", "retrieval_relevance"], "ground_truth": "independently written expected phrases"},
     {"id": "soak_smoke", "title": "Bounded software soak (smoke)", "page": 0, "scope": "LIVE_PROCESS_SIMULATED_TELEMETRY", "budget_s": 40,
      "objective": "Over about 40 s of scripted telemetry, do latency, memory and error counts stay flat? This is a smoke test, not long-duration validation.", "metrics": ["tick_latency", "heap_growth", "errors", "bounded_state"], "ground_truth": "wall-clock measurement"},
+    {"id": "acoustic_feature_comparison", "title": "Acoustic sensor comparison (Page 2/5)", "page": 2, "scope": "SYNTHETIC",
+     "objective": "Compare existing sensor set vs existing + INMP441 acoustic features without loud-sound-only false alarms.", "metrics": ["baseline_detected", "acoustic_detected"], "ground_truth": "scripted acoustic & mechanical scenarios"},
 ]
 NOT_RUN = [
     {"id": "physical_accuracy", "title": "Physical detection / forecast / recovery / investigation accuracy", "reason": "there are zero VERIFIED_PHYSICAL recordings; physical accuracy is unavailable, which is neither zero nor perfect"},
@@ -214,19 +219,27 @@ def gen_forecast_rows(kind: str, seed: int, n: int = 360, hz: float = 4.0) -> Li
 def write_session(root: Path, name: str, rows: List[Dict[str, Any]], mode: str = "SIMULATION", provenance: Optional[Dict[str, Any]] = None) -> Path:
     d = root / name
     d.mkdir(parents=True)
-    hdr = "time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,power[W],power_valid,housing_temp[C],housing_temp_valid,ambient_temp[C],ambient_temp_valid,duty[%],duty_valid,vib_rms[g],vib_rms_valid,score,score_status"
+    hdr = "time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,power[W],power_valid,housing_temp[C],housing_temp_valid,duty[%],duty_valid,vib_rms[g],vib_rms_valid,score,score_status"
     out = [hdr]
     for r in rows:
         def f(k: str, fmt: str) -> Tuple[str, int]:
             v = r.get(k)
             return (fmt % v, 1) if v is not None else ("", 0)
         rp, rv = f("rpm", "%.1f"); cu, cv = f("current", "%.4f"); vo, vv = f("voltage", "%.3f"); pw, pv = f("power", "%.3f"); hs, hv = f("housing", "%.2f"); du, dv = f("duty", "%.2f")
-        out.append(f"{r['t']:.3f},{rp},{rv},{cu},{cv},{vo},{vv},{pw},{pv},{hs},{hv},,0,{du},{dv},,0,,")
+        out.append(f"{r['t']:.3f},{rp},{rv},{cu},{cv},{vo},{vv},{pw},{pv},{hs},{hv},{du},{dv},,0,,")
     (d / "readings.csv").write_text("\n".join(out), encoding="utf-8")
     (d / "events.csv").write_text("t,event\n", encoding="utf-8")
     meta = {"session_id": name, "mode": mode, "sample_count": len(rows), "duration_s": rows[-1]["t"] if rows else 0, "synthetic_fixture": True}
     if provenance:
         meta["provenance"] = provenance               # a SYNTHETIC FIXTURE that imitates a provenance block to exercise the gate; never real evidence
+        if mode == "PHYSICAL":                        # ... and the finalized recording context a real qualified session carries (fixture-labelled values)
+            import hashlib
+            meta["config_snapshot"] = {"device_build": {"elf": "fixture-elf", "src": "fixture-src", "supply_profile": "20V"},
+                                       "runtime_config": {"confirmed": True, "device_version": 1}, "supply_profile": "20V", "calibration_id": "fixture-src:cfg1"}
+            meta["started_at_unix"] = rows[0]["t"] if rows else None
+            meta["stopped_at_unix"] = rows[-1]["t"] if rows else None
+            meta["checksums"] = {"readings_sha256": hashlib.sha256((d / "readings.csv").read_bytes()).hexdigest(),
+                                 "events_sha256": hashlib.sha256((d / "events.csv").read_bytes()).hexdigest()}
     (d / "session.json").write_text(json.dumps(meta), encoding="utf-8")
     return d
 
@@ -299,10 +312,7 @@ class PerformanceEvaluationEngine:
             return
         try:
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix="torqva_p8_", suffix=".tmp", dir=str(self.store_path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump({"schema_version": ENGINE_VERSION, "seq": self.seq, "runs": self.runs[-MAX_RUNS:]}, fh, default=str)
-            os.replace(tmp, self.store_path)
+            write_json_atomic(self.store_path, {"schema_version": ENGINE_VERSION, "seq": self.seq, "runs": self.runs[-MAX_RUNS:]}, prefix="torqva_p8_")
         except OSError:
             pass
 
@@ -326,10 +336,18 @@ class PerformanceEvaluationEngine:
                 raise BenchmarkError(409, "BUSY", "a benchmark is already running; one bounded worker at a time")
             self.seq += 1
             rid = f"BM-{self.seq:04d}"
+            vc = self._verified_count()
+            elig = self._verified_eligible_count()
+            if vc == 0:
+                scope_stmt = "Synthetic and live-process results only. No verified physical recording exists, so physical accuracy is UNAVAILABLE."
+            elif elig == 0:
+                scope_stmt = f"Synthetic and live-process results only. {vc} verified physical recording(s) exist, but 0 steady driven sessions pass quality gates, so physical accuracy is UNAVAILABLE."
+            else:
+                scope_stmt = f"Synthetic and live-process results only ({vc} verified physical recording(s) found, {elig} steady driven passing quality gates; physical fault-detection accuracy remains UNAVAILABLE without independently labelled fault recordings)."
             run = {"id": rid, "mode": mode, "status": "QUEUED", "created_at": self.wall(), "created_by": user, "seed": seed, "suites": ids, "progress": 0.0, "phase": "queued",
                    "started_at": None, "finished_at": None, "error": None, "results": {}, "environment": self._env(),
                    "definitions": {i: suite_digest(next(s for s in SUITES if s["id"] == i)) for i in ids},
-                   "scope_statement": "Synthetic and live-process results only. No verified physical recording exists, so physical accuracy is UNAVAILABLE.",
+                   "scope_statement": scope_stmt,
                    "reproduce": f"POST /api/torqva/evaluation/runs?mode={mode} with suites={ids} and seed={seed}; identical definitions digests and seed give identical metrics"}
             self.runs.append(run)
             self._cancel[rid] = threading.Event()
@@ -390,7 +408,8 @@ class PerformanceEvaluationEngine:
                    "learning_evaluation": lambda m, sd, t, e, c: BS.suite_learning(self, m, sd, t, e, c, ratio),
                    "reference_ablation": lambda m, sd, t, e, c: BS.suite_reference_ablation(self, m, sd, t, e, c, ratio),
                    "copilot_llm": lambda m, sd, t, e, c: BS.suite_copilot_llm(self, m, sd, t, e, c, ratio),
-                   "soak_smoke": lambda m, sd, t, e, c: BS.suite_soak(self, m, sd, t, e, c, ratio)}
+                   "soak_smoke": lambda m, sd, t, e, c: BS.suite_soak(self, m, sd, t, e, c, ratio),
+                   "acoustic_feature_comparison": lambda m, sd, t, e, c: BS.suite_acoustic_comparison(self, m, sd, t, e, c, ratio)}
             cache: Dict[str, Any] = {}
             for k, sid in enumerate(ids):
                 if ev.is_set():
@@ -646,9 +665,11 @@ class PerformanceEvaluationEngine:
             runs = copy.deepcopy([r for r in reversed(self.runs) if r.get("mode") == mode][:30])      # a mode only ever sees its own runs
         latest = next((r for r in runs if r["status"] == "COMPLETED"), None)
         cat = self.catalogue()
+        pv = self._physical_validation_info()
         return {"mode": mode, "engine": ENGINE_VERSION, "generated_at": self.wall(), "catalogue": cat, "runs": [self._slim(r) for r in runs], "latest": latest,
+                "operating_envelope": operating_envelope_dict(),
                 "motor": self.live_motor(mode), "communication": self.live_communication(mode),
-                "physical_validation": {"status": "UNAVAILABLE", "verified_physical_sessions": self._verified_count(), "reason": "physical accuracy cannot be measured without verified, independently labelled physical recordings"},
+                "physical_validation": pv,
                 "pdf_export_available": True, "pdf_note": "PDF, JSON and CSV reports are supported (PDF is a plain text record from the shared writer)",
                 "copilot_context": {"p8_runs": len(runs), "latest_run": latest["id"] if latest else None,
                                     "headline": self._headline(latest)}}
@@ -659,9 +680,10 @@ class PerformanceEvaluationEngine:
             runs = [r for r in self.runs if r.get("mode") == mode]
         running = next((r for r in reversed(runs) if r["status"] in ("QUEUED", "RUNNING")), None)
         done = next((r for r in reversed(runs) if r["status"] == "COMPLETED"), None)
+        pv_status = self._physical_validation_info()["status"]
         return {"status": "RUNNING" if running else ("COMPLETED" if done else "NO_RUN"), "running": running["id"] if running else None,
                 "latest": ({"id": done["id"], "finished_at": done["finished_at"], "seed": done["seed"], "suites": len(done["results"]), "headline": self._headline(done)} if done else None),
-                "physical_validation": "UNAVAILABLE", "page": "evaluation"}
+                "physical_validation": pv_status, "page": "evaluation"}
 
     @staticmethod
     def _slim(r: Dict[str, Any]) -> Dict[str, Any]:
@@ -672,6 +694,42 @@ class PerformanceEvaluationEngine:
             return int(self.diag.continuous.qualify("PHYSICAL")["class_counts"].get("VERIFIED_PHYSICAL", 0))
         except Exception:                                      # noqa: BLE001
             return 0
+
+    def _verified_eligible_count(self) -> int:
+        try:
+            q = self.diag.continuous.qualify("PHYSICAL")
+            return sum(
+                1 for r in (q.get("sessions") or [])
+                if r.get("class") == "VERIFIED_PHYSICAL"
+                and ((r.get("tasks") or {}).get("healthy_reference") or {}).get("eligible")
+            )
+        except Exception:                                      # noqa: BLE001
+            return 0
+
+    def _physical_validation_info(self) -> Dict[str, Any]:
+        vc = self._verified_count()
+        elig = self._verified_eligible_count()
+        if vc == 0:
+            return {
+                "status": "UNAVAILABLE",
+                "verified_physical_sessions": 0,
+                "eligible_steady_driven_sessions": 0,
+                "reason": "no verified physical recording exists; physical accuracy cannot be measured without verified, independently labelled physical recordings",
+            }
+        if elig == 0:
+            return {
+                "status": "UNAVAILABLE",
+                "verified_physical_sessions": vc,
+                "eligible_steady_driven_sessions": 0,
+                "reason": f"{vc} VERIFIED_PHYSICAL recording(s) exist, but 0 steady driven sessions pass quality gates; physical accuracy cannot be measured without verified, independently labelled physical recordings",
+            }
+        return {
+            "status": "UNAVAILABLE",
+            "healthy_candidates_only": True,
+            "verified_physical_sessions": vc,
+            "eligible_steady_driven_sessions": elig,
+            "reason": f"{vc} VERIFIED_PHYSICAL recording(s) exist ({elig} steady driven pass quality gates); physical fault-detection accuracy remains UNAVAILABLE without independently labelled physical fault recordings",
+        }
 
     @staticmethod
     def _headline(run: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -686,8 +744,15 @@ class PerformanceEvaluationEngine:
 
     def export(self, rid: str, fmt: str = "json", mode: Optional[str] = None) -> Dict[str, Any]:
         run = self.get_run(rid, mode)
+        vc = self._verified_count()
+        elig = self._verified_eligible_count()
+        phys_lim = (
+            "zero verified physical recordings"
+            if vc == 0
+            else f"{vc} verified physical recording(s) on disk ({elig} steady driven passing quality gates; no independently labelled physical fault benchmark)"
+        )
         report = {"report_schema": ENGINE_VERSION, "disclaimer": "Internal TORQVA engineering evaluation. Not an independently certified safety or accuracy document.", "run": run,
-                  "not_run": NOT_RUN, "limitations": ["synthetic scenarios only", "zero verified physical recordings"]}
+                  "not_run": NOT_RUN, "limitations": ["synthetic scenarios only", phys_lim]}
         if fmt == "pdf":
             from torqva.intelligence import pdf_report as PR
             secs = [("RUN", [f"id {run['id']}  mode {run['mode']}  status {run['status']}  seed {run['seed']}", f"scope: {run['scope_statement']}", f"environment: {run['environment']}", f"reproduce: {run['reproduce']}",
@@ -696,6 +761,13 @@ class PerformanceEvaluationEngine:
                 body = [f"status {res.get('status')}  runtime {res.get('runtime_s')} s  scope {res.get('scope')}"]
                 skip = ("cases", "checks", "per_scenario", "definition_digest", "limitations", "runtime_s", "status", "scope", "confusion", "classes", "class_mapping")
                 body += PR.flatten({k: v for k, v in res.items() if k not in skip}, depth=2)
+                if sid == "acoustic_feature_comparison":
+                    for c in res.get("cases", []):
+                        body.append(
+                            f"case {c.get('id')} ({c.get('scenario')}): truth_fault={c.get('truth_fault')} "
+                            f"baseline={c.get('baseline_detected')} acoustic={c.get('acoustic_detected')} "
+                            f"top_hypothesis={c.get('top_hypothesis')}"
+                        )
                 for c in res.get("checks", []):
                     body.append(f"{'PASS' if c['passed'] else 'FAIL'} {c['id']} {c['name']}: {c['detail']}")
                 for l in res.get("limitations", []):
@@ -715,6 +787,11 @@ class PerformanceEvaluationEngine:
                     lines.append(f"{sid},mae,{sig},{v['mae']}")
                     lines.append(f"{sid},persistence_mae,{sig},{v['persistence_mae']}")
                     lines.append(f"{sid},coverage,{sig},{v['observed_interval_coverage']}")
+                if sid == "acoustic_feature_comparison":
+                    for case in res.get("cases", []):
+                        lines.append(f"{sid},baseline_detected,{case['id']}:{case['scenario']},{case['baseline_detected']}")
+                        lines.append(f"{sid},acoustic_detected,{case['id']}:{case['scenario']},{case['acoustic_detected']}")
+                        lines.append(f"{sid},top_hypothesis,{case['id']}:{case['scenario']},{case.get('top_hypothesis')}")
             return {"format": "csv", "csv": "\n".join(lines), "run_id": rid}
         return {"format": "json", "report": report, "run_id": rid}
 

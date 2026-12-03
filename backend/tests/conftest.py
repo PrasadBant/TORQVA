@@ -15,7 +15,7 @@ _ISOLATED = tempfile.mkdtemp(prefix="torqva-tests-")
 for _k in ("TORQVA_DEVICE_PORT", "TORQVA_FORCE_UNLOCK"):
     os.environ.pop(_k, None)
 os.environ["TORQVA_AUTOCONNECT"] = "0"
-os.environ["TORQVA_COMMISSIONING_FILE"] = os.path.join(_ISOLATED, "commissioning.json")
+os.environ["TORQVA_DEVICE_CONFIG_FILE"] = os.path.join(_ISOLATED, "device_config.json")
 os.environ["TORQVA_DEVICE_KEYS_FILE"] = os.path.join(_ISOLATED, "device_keys.json")
 os.environ["TORQVA_PROVISIONING_HISTORY"] = os.path.join(_ISOLATED, "wifi_provisioning_history.json")      # tests never touch the operator's real job history
 os.environ["TORQVA_LINK_LOG"] = os.path.join(_ISOLATED, "link_log")      # and never write their simulated device links into the bench link log (.tmp/link_log)
@@ -97,9 +97,9 @@ def _reset_device_operation_lock():
 
 
 @pytest.fixture(autouse=True)
-def _isolated_commissioning_file(tmp_path, monkeypatch):
-    """Tests never read or write the operator's real commissioning record."""
+def _isolated_device_config_file(tmp_path, monkeypatch):
+    """Tests never read or write the operator's real operating config record."""
     monkeypatch.setenv("TORQVA_AUTOCONNECT", "0")                     # tests never scan or open real ports
-    monkeypatch.setenv("TORQVA_COMMISSIONING_FILE", str(tmp_path / "commissioning.json"))
+    monkeypatch.setenv("TORQVA_DEVICE_CONFIG_FILE", str(tmp_path / "device_config.json"))
     monkeypatch.setenv("TORQVA_DEVICE_KEYS_FILE", str(tmp_path / "device_keys.json"))
     monkeypatch.setenv("TORQVA_PROVISIONING_HISTORY", str(tmp_path / "wifi_provisioning_history.json"))

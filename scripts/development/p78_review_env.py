@@ -55,7 +55,7 @@ def main() -> None:
         "TORQVA_INCIDENTS_FILE": str(root / "incidents.json"), "TORQVA_REFERENCES_FILE": str(root / "references.json"),
         "TORQVA_RECOVERY_FILE": str(root / "recovery.json"), "TORQVA_PREDICTIONS_FILE": str(root / "predictions.json"),
         "TORQVA_INTERVENTIONS_FILE": str(root / "interventions.json"), "TORQVA_INVESTIGATIONS_FILE": str(root / "investigations.json"),
-        "TORQVA_COMMISSIONING_FILE": str(root / "commissioning.json"), "TORQVA_DEVICE_KEYS_FILE": str(root / "device_keys.json"),
+        "TORQVA_DEVICE_KEYS_FILE": str(root / "device_keys.json"),
         "TORQVA_DEVICE_CONFIG_FILE": str(root / "device_config.json"), "TORQVA_PROVISIONING_HISTORY": str(root / "wifi_history.json"),
         "TORQVA_LINK_LOG": str(root / "link_log"), "TORQVA_SECRETS_DIR": str(root / "secrets"),
     })

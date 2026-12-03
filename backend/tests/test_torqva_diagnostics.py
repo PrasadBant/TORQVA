@@ -258,6 +258,7 @@ def test_firmware_trips_are_read_from_the_raw_status_frame(rig):
     diag.observe("PHYSICAL")
     (inc,) = diag.registry.list("PHYSICAL")
     assert inc["signature"] == "FIRMWARE_EMERGENCY_STOP" and "TEMP_STOP" in inc["summary"] and inc["severity"] == "crit"
+    assert inc["title"] == "Firmware reports a protective fault"
 
 
 def test_with_no_captured_reference_the_condition_is_never_normal(rig):
@@ -265,6 +266,11 @@ def test_with_no_captured_reference_the_condition_is_never_normal(rig):
     svc.bridge.fill(5, housing=25.0)
     ref = next(r for r in diag.readiness("PHYSICAL") if r["key"] == "reference")
     assert ref["state"] == "REFERENCE_UNAVAILABLE" and "no reference has been captured" in ref["detail"]
+    # stopped drive: neither a fault nor demonstrated health
+    assert diag.overview("PHYSICAL")["condition"]["state"] == "IDLE_NOT_ASSESSED"
+    # driven at a normal speed without any validated reference: still never "normal"
+    clock.t += 2.0
+    svc.bridge.fill(5, rpm=1500.0, duty=50.0, cur=1.0, housing=25.0)
     assert diag.overview("PHYSICAL")["condition"]["state"] == "INSUFFICIENT_EVIDENCE"
 
 
@@ -407,7 +413,7 @@ def test_copilot_streams_a_grounded_answer_and_closing_cancels_the_model(rig):
     svc.bridge.fill(5, rpm=900.0, duty=30.0, housing=25.0)
     fake = FakeOllama("**Answer** Measured speed is 900 rpm while duty 30 % is commanded.")
     cop = Copilot(diag, ROOT, client=fake)
-    evs = list(cop.chat(mode="PHYSICAL", page="workflow", question="speed?", include=["measurements"]))
+    evs = list(cop.chat(mode="PHYSICAL", page="workflow", question="Explain the measured speed", include=["measurements"]))
     assert evs[-1]["fallback"] is False and any(e["type"] == "token" for e in evs)
     fake2 = FakeOllama("one two three four five six")
     gen = Copilot(diag, ROOT, client=fake2).chat(mode="PHYSICAL", page="workflow", question="x", include=[])
@@ -500,8 +506,9 @@ def test_device_status_is_never_a_hard_coded_ok():
     assert device_status({"state": "OK", "mode": "HW"}, 99.0, 100.0, False)["state"] == "UNKNOWN"          # no link
     old = device_status({"state": "EMERGENCY_STOP", "reason": "TEMP_STOP", "mode": "SIM"}, 80.0, 100.0, True)
     assert old["state"] == "STALE" and old["reported_state"] == "EMERGENCY_STOP" and "20 s old" in old["note"]
-    trip = device_status({"state": "EMERGENCY_STOP", "reason": "OVER_CURRENT_INSTANT", "fm": 1, "mode": "SIM", "es": 1}, 99.5, 100.0, True)
-    assert (trip["state"], trip["reason"], trip["fault_mask"], trip["estop_input"], trip["trip_evaluation"]) == ("EMERGENCY_STOP", "OVER_CURRENT_INSTANT", 1, "ASSERTED", "EVALUATED")
+    trip = device_status({"state": "EMERGENCY_STOP", "reason": "OVER_CURRENT_INSTANT", "fm": 1, "mode": "SIM"}, 99.5, 100.0, True)
+    assert (trip["state"], trip["reason"], trip["fault_mask"], trip["trip_evaluation"]) == ("EMERGENCY_STOP", "OVER_CURRENT_INSTANT", 1, "EVALUATED")
+    assert "estop_input" not in trip and "blocked_reason" not in trip
     hw = device_status({"state": "OK", "mode": "HW"}, 99.5, 100.0, True)
     assert hw["state"] == "OK" and hw["trip_evaluation"] == "REPORTED_OK_NOT_EVALUATED" and "does not mean no fault" in hw["note"]
 
@@ -589,6 +596,12 @@ def _make_session(base, name, mode, rows, provenance=None, extra_meta=None):
     if provenance is not None:
         meta["provenance"] = provenance
     meta.update(extra_meta or {})
+    if provenance and provenance.get("identity") == "verified":
+        if not meta.get("config_snapshot"):
+            meta["config_snapshot"] = {"device_build": {"elf": "0123456789abcdef", "src": "0123456789ab"},
+                                       "runtime_config": {"confirmed": True, "device_version": 12}, "supply_profile": "12V", "calibration_id": "fixture:cfg12"}
+        meta.setdefault("checksums", {"readings_sha256": hashlib.sha256((d / "readings.csv").read_bytes()).hexdigest(),
+                                      "events_sha256": hashlib.sha256((d / "events.csv").read_bytes()).hexdigest()})
     (d / "session.json").write_text(json.dumps(meta), encoding="utf-8")
     return d
 
@@ -601,7 +614,7 @@ def test_recordings_are_classified_by_evidence_and_never_assumed_verified(tmp_pa
     from torqva.intelligence.recordings import classify_session
     unix = [_row(1.8e9 + i / 10) for i in range(50)]
     rel = [_row(float(i + 1)) for i in range(50)]
-    prov = {"origin": "physical_device", "device_id": "RIG-1", "firmware": "3.2.6", "transport": "usb", "handshake": True}
+    prov = {"origin": "physical_device", "device_id": "RIG-1", "firmware": "3.2.6", "transport": "usb", "handshake": True, "identity": "verified"}
     cases = {
         "20261201_000000_physical": ("PHYSICAL", unix, prov, "VERIFIED_PHYSICAL"),
         "20261201_000001_physical": ("PHYSICAL", unix, None, "PHYSICAL_UNVERIFIED"),
@@ -671,3 +684,88 @@ def test_sessions_dir_setting_redirects_the_recorder_and_an_explicit_directory_w
     monkeypatch.setenv("TORQVA_SESSIONS_DIR", str(tmp_path / "elsewhere"))
     assert SessionRecorder().base_dir == tmp_path / "elsewhere"
     assert SessionRecorder(tmp_path / "explicit").base_dir == tmp_path / "explicit"
+
+
+def test_inflated_hall_sessions_are_reclassified_non_destructively(tmp_path):
+    from torqva.intelligence.recordings import classify_session
+    base = tmp_path / "s"
+    d = _make_session(base, "20261201_170459_physical", "PHYSICAL", [_row(1.8e9 + i / 10) for i in range(40)])
+    # Add valid device provenance so only Hall reclassification demotes it
+    meta = json.loads((d / "session.json").read_text(encoding="utf-8"))
+    meta["provenance"] = {"origin": "physical_device", "device_id": "RIG-1", "firmware": "3.2.6", "transport": "usb", "handshake": True}
+    (d / "session.json").write_text(json.dumps(meta), encoding="utf-8")
+    before = (d / "readings.csv").read_bytes()
+    res = classify_session(d)
+    assert res["class"] == "PHYSICAL_UNVERIFIED"
+    assert res["hall_qualified"] is False
+    assert res["qualification_flag"] == "UNQUALIFIED_INFLATED_HALL"
+    assert res["allowed"] == {"history": True, "physical_learning": False, "diagnostic_evaluation": False, "benchmarking": False}
+    assert (d / "readings.csv").read_bytes() == before
+
+    # Generic ratio trigger catches any future session where Hall >= 1.75x ADXL345 fundamental
+    d2 = base / "20261202_000001_physical"
+    d2.mkdir(parents=True)
+    (d2 / "session.json").write_text(json.dumps({"mode": "PHYSICAL", "provenance": meta["provenance"]}), encoding="utf-8")
+    rows = ["time_s,rpm[rpm],duty[%],rpm_valid,vib_dom_freq[Hz],vib_rms[g]"]
+    for i in range(25):
+        rows.append(f"{1.8e9 + i / 10:.3f},4800.0,55.0,1,32.0,0.42")
+    (d2 / "readings.csv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    res2 = classify_session(d2)
+    assert res2["class"] == "PHYSICAL_UNVERIFIED" and res2["qualification_flag"] == "UNQUALIFIED_INFLATED_HALL"
+    assert res2["time_base"]["hall_vib_ratio"] > 1.75
+
+
+def test_overview_surfaces_sensor_health_and_optional_edge_digest(tmp_path):
+    clock = Clock(1000.0)
+    svc = FakeService(clock)
+    svc.bridge.fill(12.0, rpm=2500.0, duty=60.0, volt=24.0, cur=1.4, housing=34.0)
+    orig_snap = svc.bridge.snapshot
+
+    def rich_snap():
+        snap = orig_snap()
+        snap["sensor_health"] = {
+            "essential_ok": True,
+            "warnings": [{"sensor": "inmp441", "label": "INMP441 mic", "severity": "warn", "message": "INMP441 acoustic frame stale"}],
+            "sensors": {},
+        }
+        snap["audio"] = {"clipping": True}
+        snap["vib"] = {"overruns": 2}
+        return snap
+
+    svc.bridge.snapshot = rich_snap
+    diag = DiagnosticsService(svc, IncidentRegistry(tmp_path / "inc.json"), wall=clock)
+    ov = diag.overview("PHYSICAL")
+    assert svc.bridge.writes == 0
+    assert ov["edge_digest"] is None
+    assert ov["measurements"]["sensor_health"]["warnings"][0]["sensor"] == "inmp441"
+    assert any("clipped" in lim.lower() for lim in ov["situation"]["limitations"])
+    assert any("overrun" in lim.lower() for lim in ov["situation"]["limitations"])
+    assert ov["operating_envelope"]["regular_rpm_max"] == 2400.0
+    assert ov["operating_envelope"]["nominal_rpm_max"] == 3000.0
+    assert ov["operating_classification"]["zone"] == "HIGH"
+
+    class _FakeEdgeAI:
+        def __init__(self, fail=False):
+            self.fail = fail
+            self.svc = svc
+
+        def overview(self, mode):
+            if self.fail:
+                raise RuntimeError("edge unavailable")
+            return {
+                "available": True,
+                "execution_source": "esp32s3",
+                "label": "normal",
+                "reading": {"edge_state_code": 1, "edge_anomaly_score": 0.4, "edge_severity": 0, "edge_input_quality": "OK", "edge_model_version": "m1", "edge_rpm": 2500.0},
+            }
+
+        def acoustic_summary(self, mode):
+            return {"mode": mode, "levels": {"L1": {"label": "Presence"}}}
+
+    svc.edge_ai = _FakeEdgeAI(fail=False)
+    ov_edge = diag.overview("PHYSICAL")
+    assert ov_edge["edge_digest"]["evidence"]["available"] is True
+    assert ov_edge["edge_digest"]["acoustic"]["levels"]["L1"]["label"] == "Presence"
+
+    svc.edge_ai = _FakeEdgeAI(fail=True)
+    assert diag.overview("PHYSICAL")["edge_digest"] is None

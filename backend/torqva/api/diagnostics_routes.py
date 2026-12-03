@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import Depends, HTTPException, Query, Request
+from fastapi import Depends, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal
+from torqva.intelligence.copilot_models import ModelFitError
 from torqva.intelligence.incidents import IncidentError
 from torqva.intelligence.investigation import InvestigationError
 from torqva.intelligence.recommendation import RecommendationError
@@ -21,6 +24,9 @@ from torqva.intelligence.benchmark import BenchmarkError
 from torqva.intelligence.learning_hub import LearningError
 from torqva.intelligence.recovery import RecoveryError
 from torqva.models.schemas import Role
+
+
+COPILOT_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="copilot")   # bounded and separate from asyncio's shared executor
 
 
 class NoteIn(BaseModel):
@@ -142,6 +148,28 @@ class ChatIn(BaseModel):
     selection: Optional[Dict[str, Any]] = None
     history: List[Dict[str, str]] = Field(default_factory=list, max_length=12)
     use_model: bool = True
+    model: Optional[str] = Field(None, max_length=64)
+    speed: Optional[str] = Field(None, pattern="^(fast|balanced|deep)$")
+    judge: bool = False
+
+
+class ReportIn(BaseModel):
+    mode: str
+    kind: str = Field(..., max_length=24)
+    sessions: List[str] = Field(default_factory=list, max_length=2)
+    incident: Optional[str] = Field(None, max_length=32)
+    format: str = Field("markdown", pattern="^(markdown|pdf)$")
+
+
+class ModelSelectIn(BaseModel):
+    model: Optional[str] = Field(None, max_length=64)                    # None / "auto" = automatic selection
+    speed: Optional[str] = Field(None, pattern="^(fast|balanced|deep)$")
+    force: bool = False                                                  # "use anyway" for a model that would not fit in free memory
+
+
+class CopilotModelActionIn(BaseModel):
+    model: str = Field(..., max_length=64)
+    action: str = Field(..., pattern="^(warm|unload)$")
 
 
 class FeedbackIn(BaseModel):
@@ -156,6 +184,7 @@ class FeedbackIn(BaseModel):
 def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
     diag = service.diagnostics
     cop = service.copilot
+    cop.edge_provider = lambda: getattr(service, "edge_ai", None)       # Edge Neural AI evidence for the Copilot (read-only; absent until main.py attaches it)
 
     def _http(exc: IncidentError) -> HTTPException:
         return HTTPException(exc.status, {"code": exc.code, "message": exc.message})
@@ -165,6 +194,16 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
         if m not in ("PHYSICAL", "SIMULATION"):
             raise HTTPException(400, {"code": "BAD_MODE", "message": "mode must be PHYSICAL or SIMULATION"})
         return m
+
+    def _report_headers(response: Response, fmt: str, out: Dict[str, Any]) -> Dict[str, Any]:
+        """Attach consistent cache and filename headers for deterministic JSON/CSV/PDF report exports."""
+        response.headers["Cache-Control"] = "no-store"
+        if isinstance(out, dict):
+            if fmt in ("pdf", "csv"):
+                response.headers["X-Torqva-Report-Format"] = fmt
+            if out.get("filename"):
+                response.headers["Content-Disposition"] = f'inline; filename="{out["filename"]}"'
+        return out
 
     @r.get("/diagnostics/overview")
     def diag_overview(mode: str = Query(...), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
@@ -258,8 +297,11 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
         """Counts per provenance class, the folders audited, and any recorded file that changed since the manifest was written."""
         a = diag._audit()
         m = a.load()
-        counts = (m or a.build())["counts"]
+        # Counts are always current (incremental index, re-classified whenever a file or the classification rules change). The stored manifest is the
+        # tamper-evidence baseline; its own counts are reported separately and flagged stale when written under older rules.
+        counts = a.build()["counts"]
         return {"counts": counts, "manifest": bool(m), "generated_at": (m or {}).get("generated_at"), "folders": [str(d) for d in a.dirs],
+                "manifest_counts": (m or {}).get("counts"), "manifest_stale": a.manifest_stale(),
                 "changed_since_manifest": a.changed_since_manifest() if m else [], "uses": ["history", "physical_learning", "diagnostic_evaluation", "benchmarking"]}
 
     @r.get("/copilot/status")
@@ -272,10 +314,11 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
     async def copilot_chat(body: ChatIn, request: Request, p: Principal = Depends(need(Role.VIEWER))):
         """Streams NDJSON events: meta, token*, final. Disconnecting stops generation (the model request is closed)."""
         m = _mode(body.mode)
+        loop = asyncio.get_running_loop()
         try:
             gen = cop.chat(mode=m, page=body.page, question=body.question, include=body.include, incident=body.incident, evidence=body.evidence,
-                           selection=body.selection, history=body.history, use_model=body.use_model)
-            first = await asyncio.to_thread(next, gen)
+                           selection=body.selection, history=body.history, use_model=body.use_model, model=body.model, speed=body.speed, judge=body.judge)
+            first = await loop.run_in_executor(COPILOT_POOL, next, gen)       # Copilot work runs on its own small pool, never on the shared default executor
         except IncidentError as e:
             raise _http(e)
         audit(p, "copilot_question", mode=m, page=body.page, incident=body.incident)
@@ -287,14 +330,63 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
                 while True:
                     if await request.is_disconnected():
                         break
-                    ev = await asyncio.to_thread(next, gen, sentinel)
+                    ev = await loop.run_in_executor(COPILOT_POOL, next, gen, sentinel)
                     if ev is sentinel:
                         break
                     yield json.dumps(ev, default=str) + "\n"
             finally:
-                await asyncio.to_thread(gen.close)
+                await loop.run_in_executor(COPILOT_POOL, gen.close)
 
         return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    @r.post("/copilot/report")
+    async def copilot_report_route(body: ReportIn, response: Response, p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        """Deterministic, evidence-grounded report (markdown or PDF). Read-only: no device, limit or registry write."""
+        from torqva.intelligence import copilot_report
+        m = _mode(body.mode)
+        if body.kind not in copilot_report.KINDS:
+            raise HTTPException(400, {"code": "BAD_KIND", "message": f"kind must be one of {', '.join(sorted(copilot_report.KINDS))}"})
+        try:
+            rep = await asyncio.get_running_loop().run_in_executor(COPILOT_POOL, lambda: copilot_report.build(diag, m, body.kind, sessions=body.sessions, incident=body.incident))
+        except IncidentError as e:
+            raise _http(e)
+        audit(p, "copilot_report", mode=m, report=body.kind, format=body.format)
+        if body.format == "pdf":
+            from torqva.intelligence.pdf_report import pdf_response
+            out = pdf_response(f"torqva-{body.kind}-{m.lower()}-{int(time.time())}.pdf", copilot_report.pdf(rep))
+            return _report_headers(response, "pdf", out)
+        return _report_headers(response, body.format, {"title": rep["title"], "markdown": rep["markdown"], "meta": rep["meta"]})
+
+    # ---- Model Manager: affects only the Copilot's own settings; the motor, telemetry and control paths never read any of this.
+    @r.get("/copilot/models")
+    def copilot_models(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        return cop.manager.diagnostics()
+
+    @r.post("/copilot/models/select")
+    def copilot_models_select(body: ModelSelectIn, p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        try:
+            sel = cop.manager.select(body.model if body.model is not None else (None if body.speed is None else cop.manager.selection()["model"] or "auto"), body.speed, force=body.force)
+        except ModelFitError as e:
+            raise HTTPException(409, {"code": "MODEL_TOO_LARGE", "message": str(e), "fallback": e.fallback})
+        except ValueError as e:
+            raise HTTPException(400, {"code": "BAD_MODEL", "message": str(e)})
+        audit(p, "copilot_model_select", model=sel["model"], speed=sel["mode"], forced=body.force)
+        return sel
+
+    @r.post("/copilot/models/action")
+    def copilot_models_action(body: CopilotModelActionIn, p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        if body.model not in [m["name"] for m in cop.manager.discover(max_age_s=0).get("models", [])]:
+            raise HTTPException(400, {"code": "BAD_MODEL", "message": f"model {body.model} is not installed"})
+        if body.action == "warm":
+            f = cop.manager.fit(body.model)
+            if f["level"] == "too_large" and not cop.manager.selection().get("forced"):
+                raise HTTPException(409, {"code": "MODEL_TOO_LARGE", "message": f"{body.model} {f['reason']}", "fallback": cop.manager.fallback_for(body.model)})
+            cop.manager.warm_async(body.model)
+            ok = True
+        else:
+            ok = cop.manager.unload(body.model)
+        audit(p, "copilot_model_" + body.action, model=body.model)
+        return {"model": body.model, "action": body.action, "accepted": ok}
 
     @r.post("/copilot/feedback")
     def copilot_feedback(body: FeedbackIn, p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
@@ -639,13 +731,14 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
 
     @r.get("/recovery/report")
     def rec6_report(
+        response: Response,
         mode: str = Query(...),
         recovery_id: Optional[str] = Query(None, max_length=48),
         format: str = Query("json", pattern="^(json|csv|pdf)$"),
         p: Principal = Depends(need(Role.VIEWER)),
     ) -> Dict[str, Any]:
         try:
-            return diag.recovery.export_report(_mode(mode), recovery_id=recovery_id, fmt=format)
+            return _report_headers(response, format, diag.recovery.export_report(_mode(mode), recovery_id=recovery_id, fmt=format))
         except RecoveryError as e:
             raise _rec6_http(e)
 
@@ -678,16 +771,18 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
 
     @r.post("/continuous/datasets")
     def p7_dataset(body: Optional[DatasetIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        m = _mode(mode)
         b = body or DatasetIn()
-        out = _p7(lambda: cont.build_dataset(_mode(mode), p.user, task=b.task, seed=b.seed))
-        audit(p, "continuous_dataset", mode=mode.upper(), dataset=out.get("id"), status=out.get("status"))
+        out = _p7(lambda: cont.build_dataset(m, p.user, task=b.task, seed=b.seed))
+        audit(p, "continuous_dataset", mode=m, dataset=out.get("id"), status=out.get("status"))
         return out
 
     @r.post("/continuous/training")
     def p7_train(body: Optional[TrainIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        m = _mode(mode)
         b = body or TrainIn()
-        out = _p7(lambda: cont.start_training(_mode(mode), p.user, dataset_id=b.dataset_id, seed=b.seed))
-        audit(p, "continuous_training", mode=mode.upper(), job=out.get("id"), status=out.get("status"))
+        out = _p7(lambda: cont.start_training(m, p.user, dataset_id=b.dataset_id, seed=b.seed))
+        audit(p, "continuous_training", mode=m, job=out.get("id"), status=out.get("status"))
         return out
 
     @r.get("/continuous/jobs/{jid}")
@@ -696,8 +791,9 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
 
     @r.post("/continuous/jobs/{jid}/cancel")
     def p7_cancel(jid: str, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.cancel_job(_mode(mode), jid, p.user))
-        audit(p, "continuous_cancel", mode=mode.upper(), job=jid)
+        m = _mode(mode)
+        out = _p7(lambda: cont.cancel_job(m, jid, p.user))
+        audit(p, "continuous_cancel", mode=m, job=jid)
         return out
 
     @r.get("/continuous/models/{mid}")
@@ -706,44 +802,51 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
 
     @r.post("/continuous/models/{mid}/compare")
     def p7_compare(mid: str, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.compare(_mode(mode), mid, p.user))
-        audit(p, "continuous_compare", mode=mode.upper(), model=mid, verdict=out.get("verdict"))
+        m = _mode(mode)
+        out = _p7(lambda: cont.compare(m, mid, p.user))
+        audit(p, "continuous_compare", mode=m, model=mid, verdict=out.get("verdict"))
         return out
 
     @r.post("/continuous/models/{mid}/shadow")
     def p7_shadow(mid: str, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.shadow_evaluate(_mode(mode), mid, p.user))
-        audit(p, "continuous_shadow", mode=mode.upper(), model=mid)
+        m = _mode(mode)
+        out = _p7(lambda: cont.shadow_evaluate(m, mid, p.user))
+        audit(p, "continuous_shadow", mode=m, model=mid)
         return out
 
     @r.post("/continuous/models/{mid}/activate")
     def p7_activate(mid: str, body: Optional[ModelActionIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.activate(_mode(mode), mid, p.user, (body or ModelActionIn()).reason))
-        audit(p, "continuous_activate", mode=mode.upper(), model=mid)
+        m = _mode(mode)
+        out = _p7(lambda: cont.activate(m, mid, p.user, (body or ModelActionIn()).reason))
+        audit(p, "continuous_activate", mode=m, model=mid)
         return out
 
     @r.post("/continuous/models/{mid}/reject")
     def p7_reject(mid: str, body: Optional[ModelActionIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.reject(_mode(mode), mid, p.user, (body or ModelActionIn()).reason))
-        audit(p, "continuous_reject", mode=mode.upper(), model=mid)
+        m = _mode(mode)
+        out = _p7(lambda: cont.reject(m, mid, p.user, (body or ModelActionIn()).reason))
+        audit(p, "continuous_reject", mode=m, model=mid)
         return out
 
     @r.post("/continuous/rollback")
     def p7_rollback(body: Optional[ModelActionIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.rollback(_mode(mode), p.user, (body or ModelActionIn()).reason))
-        audit(p, "continuous_rollback", mode=mode.upper())
+        m = _mode(mode)
+        out = _p7(lambda: cont.rollback(m, p.user, (body or ModelActionIn()).reason))
+        audit(p, "continuous_rollback", mode=m)
         return out
 
     @r.post("/continuous/knowledge/{kid}/revoke")
     def p7_knowledge_revoke(kid: str, body: Optional[ModelActionIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.revoke_knowledge(_mode(mode), kid, p.user, (body or ModelActionIn()).reason))
-        audit(p, "continuous_knowledge_revoke", mode=mode.upper(), entry=kid)
+        m = _mode(mode)
+        out = _p7(lambda: cont.revoke_knowledge(m, kid, p.user, (body or ModelActionIn()).reason))
+        audit(p, "continuous_knowledge_revoke", mode=m, entry=kid)
         return out
 
     @r.post("/continuous/knowledge")
     def p7_knowledge(body: KnowledgeIn, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p7(lambda: cont.publish_knowledge(_mode(mode), p.user, body.kind, body.ref))
-        audit(p, "continuous_knowledge", mode=mode.upper(), entry=out.get("id"))
+        m = _mode(mode)
+        out = _p7(lambda: cont.publish_knowledge(m, p.user, body.kind, body.ref))
+        audit(p, "continuous_knowledge", mode=m, entry=out.get("id"))
         return out
 
     # ---------------- Page 8 — Performance Evaluation (isolated; never touches active models, recordings or the device) ----------------
@@ -761,9 +864,10 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
 
     @r.post("/evaluation/runs")
     def p8_start(body: Optional[BenchmarkIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        m = _mode(mode)
         b = body or BenchmarkIn()
-        out = _p8(lambda: bench.start(_mode(mode), p.user, suite_ids=b.suites, seed=b.seed))
-        audit(p, "evaluation_run", mode=mode.upper(), run=out.get("id"))
+        out = _p8(lambda: bench.start(m, p.user, suite_ids=b.suites, seed=b.seed))
+        audit(p, "evaluation_run", mode=m, run=out.get("id"))
         return out
 
     @r.get("/evaluation/runs/{rid}")
@@ -772,14 +876,15 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
 
     @r.post("/evaluation/runs/{rid}/cancel")
     def p8_cancel(rid: str, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
-        out = _p8(lambda: bench.cancel(rid, p.user, _mode(mode)))
-        audit(p, "evaluation_cancel", mode=mode.upper(), run=rid)
+        m = _mode(mode)
+        out = _p8(lambda: bench.cancel(rid, p.user, m))
+        audit(p, "evaluation_cancel", mode=m, run=rid)
         return out
 
     @r.get("/evaluation/runs/{rid}/report")
-    def p8_report(rid: str, mode: str = Query(...), format: str = Query("json", pattern="^(json|csv|pdf)$"), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
-        return _p8(lambda: bench.export(rid, format, _mode(mode)))
+    def p8_report(response: Response, rid: str, mode: str = Query(...), format: str = Query("json", pattern="^(json|csv|pdf)$"), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        return _report_headers(response, format, _p8(lambda: bench.export(rid, format, _mode(mode))))
 
     @r.get("/continuous/report")
-    def p7_report(mode: str = Query(...), format: str = Query("json", pattern="^(json|pdf)$"), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
-        return _p7(lambda: cont.export_report(_mode(mode), format))
+    def p7_report(response: Response, mode: str = Query(...), format: str = Query("json", pattern="^(json|pdf)$"), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        return _report_headers(response, format, _p7(lambda: cont.export_report(_mode(mode), format)))

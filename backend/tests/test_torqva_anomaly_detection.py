@@ -220,7 +220,7 @@ def test_sensor_fallback_never_crashes_or_fabricates_vibration_rms(engine):
     assert "acceleration" in [u["signal"] for u in res["sensor_quality"]["unavailable"]]
     assert "housing" in [u["signal"] for u in res["sensor_quality"]["unavailable"]]
     # accel_variability must never claim to be vib_rms
-    assert "vib_rms" not in res["signals"]
+    assert res["signals"].get("vib_rms", {}).get("value") is None and res["signals"].get("vib_rms", {}).get("source") == "UNAVAILABLE"   # no vibration window: unavailable, never filled from accel_variability
     assert any("vibration RMS" in l for l in res["sensor_quality"]["limitations"])
 
 
@@ -273,10 +273,20 @@ def test_historical_session_analysis_and_mixed_clock_guard(tmp_path):
     sid = "20261128_000100_physical"
     sdir = tmp_path / sid
     sdir.mkdir()
-    (sdir / "session.json").write_text(json.dumps({"session_id": sid, "mode": "PHYSICAL", "provenance": {"origin": "physical_device", "device_id": "RIG-1", "handshake": True}}))
     hdr = "time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,power[W],power_valid,housing_temp[C],housing_temp_valid,duty[%],duty_valid\n"
     rows = [hdr] + [f"{1_800_000_000 + i},{1200 if i < 20 else 950},1,{1.2 if i < 20 else 6.0},1,24.0,1,30.0,1,28.0,1,40.0,1\n" for i in range(30)]
     (sdir / "readings.csv").write_text("".join(rows), encoding="utf-8")
+    (sdir / "events.csv").write_text("time_s,timestamp_iso,event_type,level,details\n", encoding="utf-8")
+    import hashlib
+    # A finalized recording with the full qualification context: identity via an authenticated key session, firmware fingerprints, confirmed config.
+    (sdir / "session.json").write_text(json.dumps({
+        "session_id": sid, "mode": "PHYSICAL", "stopped_at_unix": 1_800_000_030,
+        "provenance": {"origin": "physical_device", "device_id": "RIG-1", "handshake": True, "identity": "unverified",
+                       "session": {"authenticated": True, "key_provisioned": True, "sid": "s1", "device_id": "RIG-1"}},
+        "config_snapshot": {"device_build": {"elf": "80535b8345171848", "src": "a5ac8101bf53"}, "runtime_config": {"confirmed": True, "device_version": 12},
+                            "supply_profile": "20V", "calibration_id": "a5ac8101bf53:cfg12"},
+        "checksums": {"readings_sha256": hashlib.sha256((sdir / "readings.csv").read_bytes()).hexdigest(),
+                      "events_sha256": hashlib.sha256((sdir / "events.csv").read_bytes()).hexdigest()}}))
 
     diag = DiagnosticsService(svc, IncidentRegistry(None, wall=clock), wall=clock, sessions_dir=tmp_path)
     out = diag.anomaly.analyze_session("PHYSICAL", sid)
@@ -424,3 +434,229 @@ def test_copilot_receives_exact_selected_heatmap_and_correlation_cell(engine):
     ctx, chips = build_context(diag, "PHYSICAL", "diagnostics", ["measurements", "evidence"], selection=sel)
     assert ctx["selected_item"]["z_score"] == 4.1
     assert any(c["key"] == "evidence" and "Motor current" in c["label"] for c in chips)
+
+
+def test_clean_healthy_speed_step_1800_to_2950_produces_no_false_statistical_alarms(engine):
+    clock, svc, diag = engine
+    # 12 ticks steady at 1800 rpm (mid_speed)
+    for idx in range(12):
+        clock.t += 1.0
+        j = 0.4 if idx % 2 == 0 else -0.4
+        svc.bridge.push(rpm=1800.0 + j * 4.0, duty=50.0, volt=24.0 + j * 0.02, cur=1.05 + j * 0.02, housing=30.0, vib=1.0 + j * 0.02)
+        svc.bridge.values["sound_dbfs"] = reading(-44.0 + j, True, clock())
+        svc.bridge.values["sound_dom_freq"] = reading(180.0 + j * 3.0, True, clock())
+        res_mid = diag.anomaly.evaluate("PHYSICAL")
+    assert res_mid["operating_context"]["regime_key"] == "mid_speed"
+    assert not any(a["severity"] in ("warn", "crit") for a in res_mid["anomalies"])
+
+    # Step cleanly to 2950 rpm (high_speed, still within 0-3000 RPM nominal operating range) for 6 ticks (< MIN_STAT_SAMPLES)
+    for idx in range(6):
+        clock.t += 1.0
+        j = 0.4 if idx % 2 == 0 else -0.4
+        svc.bridge.push(rpm=2950.0 + j * 4.0, duty=50.0, volt=24.0 + j * 0.02, cur=1.65 + j * 0.02, housing=30.5, vib=1.0 + j * 0.03)
+        svc.bridge.values["sound_dbfs"] = reading(-37.0 + j, True, clock())
+        svc.bridge.values["sound_dom_freq"] = reading(295.0 + j * 4.0, True, clock())
+        res_high = diag.anomaly.evaluate("PHYSICAL")
+
+    assert res_high["operating_context"]["regime_key"] == "high_speed"
+    assert not any(a["severity"] in ("warn", "crit") for a in res_high["anomalies"])
+    for sig_key in ("rpm", "current", "power", "accel_variability", "sound_dbfs", "sound_dom_freq"):
+        assert res_high["signals"][sig_key]["z_basis"] == "unfamiliar_operating_regime"
+        assert res_high["signals"][sig_key]["robust_z"] is None
+        assert res_high["signals"][sig_key]["cusum"] == 0.0
+
+    # Overspeed (> 3000 RPM) still triggers Layer A engineering limit
+    clock.t += 1.0
+    svc.bridge.push(rpm=3200.0, duty=95.0, volt=24.0, cur=2.0, housing=31.0, vib=1.02)
+    res_over = diag.anomaly.evaluate("PHYSICAL")
+    assert any(a["signature"] == "ANOMALY_OVERSPEED" and a["layer"] == "Layer A (Engineering)" for a in res_over["anomalies"])
+
+
+def test_page7_optional_acoustic_and_vibration_bins_consumed_when_active(engine):
+    clock, svc, diag = engine
+    bin_id = str(int(1800.0 // 250.0))  # bin "7"
+    p7_model = {
+        "id": "MDL-PHY-0009",
+        "version": 3,
+        "digest": "abcdef1234567890",
+        "mode": "PHYSICAL",
+        "scope": "PHYSICAL",
+        "device_ids": ["FIXTURE-ANOM"],
+        "feature_schema": {"signals": ["current", "voltage", "power"], "bin_rpm": 250.0},
+        "fit": {
+            "bin_rpm": 250.0,
+            "bins": {
+                bin_id: {
+                    "n": 30,
+                    "current": {"median": 1.1, "sigma": 0.05},
+                    "voltage": {"median": 24.0, "sigma": 0.1},
+                    "power": {"median": 26.4, "sigma": 1.2},
+                }
+            },
+            "optional_acoustic_bins": {
+                bin_id: {
+                    "n": 30,
+                    "sound_dbfs": {"median": -44.0, "sigma": 1.5},
+                    "sound_dom_freq": {"median": 180.0, "sigma": 25.0},
+                }
+            },
+            "optional_vibration_bins": {
+                bin_id: {
+                    "n": 30,
+                    "vib_rms": {"median": 0.015, "sigma": 0.005},
+                    "vib_peak": {"median": 0.045, "sigma": 0.015},
+                }
+            },
+        },
+    }
+    diag.continuous.active_reference = lambda mode: p7_model if mode == "PHYSICAL" else None
+
+    # Settle past startup grace (STARTUP_GRACE_S = 5s) with steady healthy operation
+    for _ in range(6):
+        clock.t += 1.0
+        svc.bridge.push(rpm=1800.0, duty=50.0, volt=24.0, cur=1.1, housing=30.0, vib=1.0)
+        svc.bridge.values["vib_rms"] = reading(0.015, True, clock(), origin="derived_on_device_from_fifo")
+        svc.bridge.values["vib_peak"] = reading(0.045, True, clock(), origin="derived_on_device_from_fifo")
+        svc.bridge.values["sound_dbfs"] = reading(-44.0, True, clock())
+        svc.bridge.values["sound_dom_freq"] = reading(180.0, True, clock())
+        diag.anomaly.evaluate("PHYSICAL")
+
+    # 1. Uncorroborated loud ambient acoustic shift against active Page 7 bin -> severity stays "info"
+    clock.t += 1.0
+    svc.bridge.push(rpm=1800.0, duty=50.0, volt=24.0, cur=1.1, housing=30.0, vib=1.0)
+    svc.bridge.values["vib_rms"] = reading(0.015, True, clock(), origin="derived_on_device_from_fifo")
+    svc.bridge.values["vib_peak"] = reading(0.045, True, clock(), origin="derived_on_device_from_fifo")
+    svc.bridge.values["sound_dbfs"] = reading(-20.0, True, clock())  # +24 dBFS shift -> > 4 sigma
+    svc.bridge.values["sound_dom_freq"] = reading(185.0, True, clock())
+    res_ac = diag.anomaly.evaluate("PHYSICAL")
+
+    assert res_ac["signals"]["sound_dbfs"]["z_basis"] == "page7_model_MDL-PHY-0009"
+    assert res_ac["signals"]["sound_dbfs"]["model_used"] == "MDL-PHY-0009"
+    assert res_ac["signals"]["vib_rms"]["z_basis"] == "page7_model_MDL-PHY-0009"
+    ac_hit = next(a for a in res_ac["anomalies"] if a["signature"] == "ANOMALY_STAT_SOUND_DBFS")
+    assert ac_hit["severity"] == "info"
+    assert ac_hit["reference_model"] == "MDL-PHY-0009"
+
+    # 2. High 400 Hz FIFO vibration against active Page 7 optional_vibration_bins -> detected as warn
+    clock.t += 1.0
+    svc.bridge.push(rpm=1800.0, duty=50.0, volt=24.0, cur=1.1, housing=30.0, vib=1.0)
+    svc.bridge.values["vib_rms"] = reading(0.12, True, clock(), origin="derived_on_device_from_fifo")
+    svc.bridge.values["vib_peak"] = reading(0.32, True, clock(), origin="derived_on_device_from_fifo")
+    svc.bridge.values["sound_dbfs"] = reading(-44.0, True, clock())
+    svc.bridge.values["sound_dom_freq"] = reading(180.0, True, clock())
+    res_vib = diag.anomaly.evaluate("PHYSICAL")
+
+    assert res_vib["signals"]["vib_rms"]["z_basis"] == "page7_model_MDL-PHY-0009"
+    assert res_vib["signals"]["vib_peak"]["z_basis"] == "page7_model_MDL-PHY-0009"
+    assert any(a["signature"] == "ANOMALY_STAT_VIB_RMS" and a["severity"] in ("warn", "crit") for a in res_vib["anomalies"])
+
+
+def test_diagnostics_overview_preserves_calibration_readiness_and_analysis_stamp(engine):
+    clock, svc, diag = engine
+    clock.t += 1.0
+    svc.bridge.push(rpm=1800.0, duty=50.0, volt=24.0, cur=1.1, housing=30.0)
+    diag.continuous.summary = lambda mode: {
+        "readiness": "INSUFFICIENT_EVIDENCE",
+        "scope": mode,
+        "active_model": None,
+        "eligible_sessions": 2,
+        "required_sessions": 4,
+        "verified_physical_sessions": 2,
+        "calibration_readiness": {"state": "COLLECTING", "detail": "2 of 4 sessions verified"},
+    }
+    ov = diag.overview("PHYSICAL")
+    assert ov["measurements"]["analysis_stamp"] == int(clock())
+    assert ov["learning"]["calibration_readiness"] == {"state": "COLLECTING", "detail": "2 of 4 sessions verified"}
+    assert svc.bridge.writes == 0
+
+
+def test_acoustic_dropout_and_restore_in_live_and_recorded_session(engine, tmp_path):
+    clock, svc, diag = engine
+    for idx in range(6):
+        clock.t += 1.0
+        svc.bridge.push(rpm=1800.0, duty=50.0, volt=24.0, cur=1.1, housing=30.0, vib=1.0)
+        svc.bridge.values["sound_dbfs"] = reading(-44.0, True, clock())
+        svc.bridge.values["sound_dom_freq"] = reading(180.0, True, clock())
+        diag.anomaly.evaluate("PHYSICAL")
+
+    # Microphone drops out -> warning/info only, no critical missing sensor blocker, monitoring stays online
+    clock.t += 1.0
+    svc.bridge.push(rpm=1800.0, duty=50.0, volt=24.0, cur=1.1, housing=30.0, vib=1.0)
+    svc.bridge.values["sound_dbfs"] = reading(0.0, False, clock())
+    svc.bridge.values["sound_dom_freq"] = reading(0.0, False, clock())
+    drop_res = diag.anomaly.evaluate("PHYSICAL")
+    assert drop_res["online"] is True
+    assert drop_res["sensor_quality"]["critical_missing_count"] == 0
+    assert not any(a["signature"].startswith("SENSOR_SOUND") for a in drop_res["anomalies"])
+
+    # Microphone resumes -> live measurement auto-restores
+    clock.t += 1.0
+    svc.bridge.push(rpm=1800.0, duty=50.0, volt=24.0, cur=1.1, housing=30.0, vib=1.0)
+    svc.bridge.values["sound_dbfs"] = reading(-43.8, True, clock())
+    svc.bridge.values["sound_dom_freq"] = reading(182.0, True, clock())
+    restored_res = diag.anomaly.evaluate("PHYSICAL")
+    assert restored_res["signals"]["sound_dbfs"]["value"] == pytest.approx(-43.8)
+    assert restored_res["signals"]["sound_dom_freq"]["value"] == pytest.approx(182.0)
+
+    # Recorded CSV with sound_valid=0 during dropout and sound_valid=1 afterward
+    sdir = tmp_path / "sess_ac_drop"
+    sdir.mkdir(parents=True)
+    (sdir / "session.json").write_text('{"session_id":"sess_ac_drop","mode":"PHYSICAL"}', encoding="utf-8")
+    lines = [
+        "time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,housing_temp[C],housing_temp_valid,duty[%],duty_valid,sound_dbfs[dBFS],sound_dom_freq[Hz],sound_valid"
+    ]
+    t0 = 1700000000.0
+    for i in range(24):
+        j = 0.4 if i % 2 == 0 else -0.4
+        sv = 0 if 16 <= i <= 18 else 1
+        sdb = -99.0 if sv == 0 else (-44.0 + j * 0.2 if i < 19 else -20.0 + j * 0.2)
+        lines.append(
+            f"{t0 + i},{1800.0 + j * 4.0},1,{1.1 + j * 0.02},1,{24.0 + j * 0.02},1,{30.0 + j * 0.02},1,50.0,1,{sdb},{180.0 + j},{sv}"
+        )
+    (sdir / "readings.csv").write_text("\n".join(lines), encoding="utf-8")
+    diag.sessions_dir = tmp_path
+    out = diag.anomaly.analyze_session("PHYSICAL", "sess_ac_drop")
+    # Dropped acoustic rows must have None (not -99.0) and uncorroborated sound shifts never exceed info severity
+    for row in out["series"]:
+        if 16.0 <= row["rel_t"] <= 18.0:
+            assert row["sound_dbfs"] is None
+    assert out["series"][-1]["sound_dbfs"] == pytest.approx(-20.0, abs=0.2)
+    assert not any(f["severity"] in ("warn", "crit") for f in out["anomalies"]), out["anomalies"]
+    assert any(f["signature"] == "ANOMALY_STAT_SOUND_DBFS" and f["severity"] == "info" for f in out["anomalies"])
+
+
+def test_degraded_sensors_block_healthy_learning_and_high_rpm_plausibility(tmp_path):
+    clock = Clock(1000.0)
+    svc = FakeService(clock)
+    orig_snap = svc.bridge.snapshot
+
+    def degraded_snap():
+        snap = orig_snap()
+        snap["sensor_health"] = {
+            "essential_ok": True,
+            "warnings": [{"sensor": "adxl345", "label": "ADXL345", "severity": "warn", "message": "ADXL345 FIFO sample overruns detected"}],
+        }
+        snap["audio"] = {"clipping": True}
+        snap["vib"] = {"overruns": 3}
+        return snap
+
+    svc.bridge.snapshot = degraded_snap
+    diag = DiagnosticsService(svc, IncidentRegistry(tmp_path / "inc_deg.json"), wall=clock)
+    clock.t += 1.0
+    svc.bridge.push(rpm=2500.0, duty=60.0, volt=24.0, cur=1.3, housing=31.0, vib=0.08)
+    svc.bridge.values["housing"] = {"value": 31.0, "valid": True, "stale": True, "age_s": 12.0, "origin": "physical_device", "received_unix": clock() - 12.0}
+    res = diag.anomaly.evaluate("PHYSICAL")
+    assert svc.bridge.writes == 0
+    assert res["edge_digest"] is None
+    assert res["operating_context"]["operating_zone"] == "EXTENDED"
+    assert res["sensor_quality"]["audio_clipping"] is True
+    assert res["sensor_quality"]["vib_overruns"] == 3
+    kinds = {d["kind"] for d in res["sensor_quality"]["degraded"]}
+    assert {"stale", "clipping", "fifo_overrun"}.issubset(kinds)
+    assert res["healthy_reference_gate"]["eligible_for_healthy_learning"] is False
+
+    # 25,000 RPM measurement must stay within EXTENDED_MEASUREMENT_MAX_RPM (30,000 RPM) plausibility ceiling
+    clock.t += 1.0
+    svc.bridge.push(rpm=25000.0, duty=60.0, volt=24.0, cur=1.3, housing=31.0, vib=0.08)
+    res_hi = diag.anomaly.evaluate("PHYSICAL")
+    assert not any(a["signature"] == "SENSOR_PLAUSIBILITY_RPM" for a in res_hi["anomalies"])

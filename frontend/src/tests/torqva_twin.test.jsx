@@ -21,7 +21,7 @@ const reading = (m, part, key) => m.parts.find((p) => p.id === part).readings.fi
 const val = (v, extra = {}) => ({ value: v, valid: v !== null, stale: false, origin: 'device_measurement', received_unix: now, ...extra });
 const CONNECTED = { connection: 'CONNECTED', handshake: true, origin: 'physical_device', device_id: 'RIG-1', firmware: '3.0.1', port: 'COM7', telemetry_fresh: true, last_rx_unix: now,
   safety_state: 'OK', drive: 'RUNNING', control_blockers: ['PHYSICAL CONTROL DISABLED'],
-  values: { rpm: val(1210), current: val(0.8), voltage: val(23.9), power: val(19.1), housing: val(29.5), ambient: null, duty: val(30, { origin: 'device_command_state' }), setpoint: val(1200, { origin: 'device_command_state' }),
+  values: { rpm: val(1210), current: val(0.8), voltage: val(23.9), power: val(19.1), housing: val(29.5), duty: val(30, { origin: 'device_command_state' }), setpoint: val(1200, { origin: 'device_command_state' }),
     acceleration: { value: 1.01, x_g: 0.02, y_g: -0.01, z_g: 1.0, valid: true, stale: false, origin: 'device_measurement', received_unix: now } },
   analysis: { layers: { C1: { status: 'NOT AVAILABLE', reason: 'needs vibration RMS' }, C2: { status: 'NOT AVAILABLE', reason: 'needs vibration RMS' } } } };
 const DISCONNECTED = { connection: 'DISCONNECTED', handshake: false, origin: 'none', telemetry_fresh: false, values: {}, control_blockers: ['DEVICE NOT CONNECTED'],
@@ -101,7 +101,6 @@ describe('physical twin mapping', () => {
     expect(reading(m, 'hall', 'rpm')).toMatchObject({ value: 1210, status: 'ok', prov: 'MEASURED' });
     expect(reading(m, 'driver', 'duty').prov).toBe('COMMAND');
     expect(reading(m, 'ina', 'power')).toMatchObject({ value: 19.1, prov: 'DERIVED' });            // the firmware computes P = V x I
-    expect(reading(m, 'temp', 'ambient')).toMatchObject({ value: null, status: 'unavailable' });
     expect(m.motion).toMatchObject({ spinning: true, rpm: 1210 });
     expect(m.parts.find((p) => p.id === 'accel').notes[0]).toMatch(/x 0\.020 g/);
   });
@@ -120,10 +119,19 @@ describe('physical twin mapping', () => {
   });
 
   it('a board in firmware simulation mode is labelled SIMULATED and never animates', () => {
-    const m = physTwin({ ...CONNECTED, origin: 'device_firmware_simulation' });
+    const m = physTwin({ ...CONNECTED, origin: 'device_firmware_simulation', audio: { valid: true, dbfs: -42.0, rms: 0.008, peak: 0.03, crest_factor: 3.5, dominant_hz: 240, spectral_centroid_hz: 600, band_low_pct: 50, band_mid_pct: 40, band_high_pct: 10, clipping: false, quality: 'OK', stale: false, received_unix: now } });
     expect(m.state.label).toBe('FIRMWARE SIMULATION MODE');
     expect(reading(m, 'hall', 'rpm').prov).toBe('SIMULATED');
+    expect(reading(m, 'mic', 'sound_dbfs').prov).toBe('SIMULATED');
     expect(m.motion.spinning).toBe(false);
+  });
+
+  it('surfaces operating severity tier and emergency stop in physical state', () => {
+    const warn = physTwin({ ...CONNECTED, operating_classification: { tier: 'WARNING', zone: 'OVERSPEED_WARNING', zone_label: 'Overspeed warning (> 3000 rpm)', summary: 'Overspeed warning' } });
+    expect(warn.state.tone).toBe('warn');
+    expect(warn.facts.find(([k]) => k === 'Operating severity')?.[1]).toMatch(/WARNING/);
+    const estop = physTwin({ ...CONNECTED, safety_state: 'EMERGENCY_STOP', trip_reason: 'OVERCURRENT' });
+    expect(estop.state).toMatchObject({ tone: 'crit', label: 'EMERGENCY STOP' });
   });
 
   it('a backend that never answered is not "loading" forever, and an unreachable backend makes the device state unknown', () => {
@@ -226,7 +234,9 @@ describe('twin pages', () => {
     render(<SimTwinPage d={D} running stale={false} go={() => {}} />);
     for (const id of ['hall', 'temp', 'ina', 'accel', 'driver', 'controller']) { fireEvent.click(screen.getByTestId(`twin-hot-${id}`)); await screen.findByTestId('twin-detail'); }
     expect(calls.filter(([m]) => m !== 'GET')).toEqual([]);
-    expect(calls).toEqual([]);                                                    // the twin renders the stream it is given; it fetches nothing itself
+    // the twin renders the stream it is given. The one thing it fetches is the intelligence pages' read-only overview, once per mode mounted: exploring parts adds no request
+    expect(calls.every(([m, u]) => m === 'GET' && /\/(diagnostics\/overview|anomaly\/state|prediction\/state|investigation\/state)/.test(u))).toBe(true);
+    expect(calls.length).toBeLessThanOrEqual(8);                                   // the four read-only summaries, once per mode mounted
   });
 
   it('the twin modules reference no command, start, step or commissioning API', () => {
@@ -242,5 +252,26 @@ describe('twin pages', () => {
     expect(spinPeriod(1500)).toBeCloseTo(1.6, 9);
     expect(spinPeriod(1)).toBe(12);
     expect(spinPeriod(100000)).toBe(0.6);
+  });
+
+  it('replaySnap preserves CSV v2 acoustic peak, crest factor, bands and quality', async () => {
+    const { replaySnap } = await import('../shared/twinReplay.js');
+    const snap = replaySnap({
+      mode: 'PHYSICAL',
+      columns: ['time_s', 'rpm[rpm]', 'rpm_valid', 'sound_dbfs[dBFS]', 'sound_valid', 'sound_rms', 'sound_peak', 'sound_crest', 'sound_dom_freq[Hz]', 'sound_centroid[Hz]', 'sound_band_low[%]', 'sound_band_mid[%]', 'sound_band_high[%]', 'sound_clipping', 'sound_quality'],
+      rows: [[0.5, 1500, 1, -41.2, 1, 0.01, 0.085, 4.2, 240, 620, 40, 45, 15, 0, 1]],
+      events: [],
+    }, 0.5);
+    expect(snap.audio).toMatchObject({
+      valid: true,
+      dbfs: -41.2,
+      peak: 0.085,
+      crest_factor: 4.2,
+      band_low_pct: 40,
+      band_mid_pct: 45,
+      band_high_pct: 15,
+      clipping: false,
+      quality: 'OK',
+    });
   });
 });

@@ -8,8 +8,9 @@ export function useAlarmContext() {
   if (!ctx) {
     // Return safe fallback if not wrapped
     return {
-      threshold: 3000,
-      clearThreshold: 2900,
+      threshold: 3150,
+      critThreshold: 3600,
+      clearThreshold: 3050,
       active: false,
       hallInvalid: false,
       muted: false,
@@ -24,7 +25,8 @@ export function useAlarmContext() {
 }
 
 export function AlarmProvider({ children }) {
-  const [threshold, setThresholdState] = useState(3000);
+  const [threshold, setThresholdState] = useState(3150);
+  const critThreshold = 3600;
   const [active, setActive] = useState(false);
   const [hallInvalid, setHallInvalid] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -110,17 +112,18 @@ export function AlarmProvider({ children }) {
       if (speed < clearThreshold) {
         return false;
       }
-      return prevActive; // Hysteresis zone (between 2900 and 3000)
+      return prevActive; // Hysteresis zone (between clearThreshold and threshold)
     });
   }, [threshold, clearThreshold]);
 
   const setThreshold = (val) => {
-    const num = Math.max(100, Math.min(20000, Number(val) || 3000));
+    const num = Math.max(100, Math.min(20000, Number(val) || 3150));
     setThresholdState(num);
   };
 
   const value = {
     threshold,
+    critThreshold,
     clearThreshold,
     active,
     hallInvalid,
@@ -135,9 +138,9 @@ export function AlarmProvider({ children }) {
   return <AlarmContext.Provider value={value}>{children}</AlarmContext.Provider>;
 }
 
-/** Shared 3000 RPM Advisory Alarm and Speed Unavailable Banner */
+/** Shared Overspeed Warning (>3000 / >=3150 RPM) & Protection (>=3600 RPM) Advisory Banner */
 export function RpmAlarmBanner({ rpm, className = '' }) {
-  const { active, hallInvalid, threshold, clearThreshold, muted, muteRemaining, mute, unmute, setThreshold } = useAlarmContext();
+  const { active, hallInvalid, threshold, critThreshold = 3600, clearThreshold, muted, muteRemaining, mute, unmute, setThreshold } = useAlarmContext();
 
   if (!active && !hallInvalid) return null;
 
@@ -169,9 +172,14 @@ export function RpmAlarmBanner({ rpm, className = '' }) {
     );
   }
 
+  const isCrit = rpm != null && Number.isFinite(Number(rpm)) && Number(rpm) >= critThreshold;
+  const accent = isCrit ? '#ef4444' : '#f59e0b';
+  const bg = isCrit ? 'rgba(239, 68, 68, 0.12)' : 'rgba(245, 158, 11, 0.12)';
+  const bdr = isCrit ? 'rgba(239, 68, 68, 0.4)' : 'rgba(245, 158, 11, 0.4)';
+
   return (
     <div
-      className={`tq-callout crit ${className}`.trim()}
+      className={`tq-callout ${isCrit ? 'crit' : 'warn'} ${className}`.trim()}
       role="alert"
       data-testid="rpm-alarm-banner"
       style={{
@@ -180,22 +188,22 @@ export function RpmAlarmBanner({ rpm, className = '' }) {
         justifyContent: 'space-between',
         padding: '10px 16px',
         margin: '8px 0',
-        background: 'rgba(239, 68, 68, 0.12)',
-        border: '1px solid rgba(239, 68, 68, 0.4)',
+        background: bg,
+        border: `1px solid ${bdr}`,
         borderRadius: '6px',
         flexWrap: 'wrap',
         gap: '8px',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <ShieldAlert size={18} style={{ color: '#ef4444' }} aria-hidden="true" />
+        {isCrit ? <ShieldAlert size={18} style={{ color: accent }} aria-hidden="true" /> : <AlertTriangle size={18} style={{ color: accent }} aria-hidden="true" />}
         <div>
-          <strong style={{ color: '#ef4444' }}>SPEED ADVISORY ALARM: </strong>
+          <strong style={{ color: accent }}>{isCrit ? 'CRITICAL OVERSPEED PROTECTION: ' : 'SPEED ADVISORY WARNING: '}</strong>
           <span>
-            Measured speed {rpm != null ? `${Math.round(rpm)} rpm` : ''} exceeded advisory threshold ({threshold} rpm). Clears &lt; {clearThreshold} rpm (hysteresis).
+            Measured speed {rpm != null ? `${Math.round(rpm)} rpm` : ''} {isCrit ? `reached protection limit (${critThreshold} rpm)` : `exceeded advisory threshold (${threshold} rpm)`}. Clears &lt; {clearThreshold} rpm (hysteresis).
           </span>
           <span className="tq-small tq-muted" style={{ display: 'block' }}>
-            Advisory warning only — does not cut motor power.
+            {isCrit ? 'Overspeed protection band active.' : 'Advisory warning only — does not cut motor power.'}
           </span>
         </div>
       </div>

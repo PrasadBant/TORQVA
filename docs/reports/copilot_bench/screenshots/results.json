@@ -1,0 +1,289 @@
+{
+ "at": "2026-11-30T09:55:46.347Z",
+ "url": "http://localhost:5180/",
+ "passed": 55,
+ "failed": 0,
+ "results": [
+  {
+   "n": "[dark] theme applied",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] Copilot panel opens with page-specific suggestions",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] states the board is not connected, no invented device",
+   "ok": true,
+   "x": "The ESP32 is not connected, so there is no live physical telemetry. no physical device has completed the TORQVA handshak"
+  },
+  {
+   "n": "[dark] command request answered with the advisory reply",
+   "ok": true,
+   "x": "I can't operate the motor or change any limit: the Copilot only reads and explains evidence, and it "
+  },
+  {
+   "n": "[dark] no device command POST was sent by the Copilot",
+   "ok": true,
+   "x": "posts=0"
+  },
+  {
+   "n": "[dark] efficiency not claimed (needs torque)",
+   "ok": true,
+   "x": "Mechanical efficiency cannot be calculated: it needs measured shaft torque (mechanical output power "
+  },
+  {
+   "n": "[dark] asks which graph instead of inventing one",
+   "ok": true,
+   "x": "Which graph do you mean? Nothing is selected, and I won't guess. Use Ask Copilot on the gr"
+  },
+  {
+   "n": "[dark] model or evidence answer returned",
+   "ok": true,
+   "x": "ANSWER\n\nImplausible Shaft speed reading: Measured rpm (2.4e+04 rpm) falls outside physically plausib"
+  },
+  {
+   "n": "[dark] chat requests carry the answer mode",
+   "ok": true,
+   "x": "\"balanced\""
+  },
+  {
+   "n": "[dark] lists installed models and live resources",
+   "ok": true,
+   "x": "These settings affect only the Copilot. Motor control, telemetry and the device "
+  },
+  {
+   "n": "[dark] shows model fit and benchmark table",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] mode switch is reflected",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] report has limitations, verification and no fabricated live data",
+   "ok": true,
+   "x": "ANOMALY DETECTION REPORT  Mode: physical · physical device ·"
+  },
+  {
+   "n": "[dark] judge request was sent with judge=true",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] Stop returns the composer to ready",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] backend still responsive after cancel",
+   "ok": true,
+   "x": "status 200"
+  },
+  {
+   "n": "[dark] judge explanation completes for a first-time reader",
+   "ok": true,
+   "x": "What this module does (Anomaly Detection)  Flags when the motor's behaviour depa"
+  },
+  {
+   "n": "[dark] new conversation clears the thread",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] history lists the archived conversation",
+   "ok": true,
+   "x": "n=1"
+  },
+  {
+   "n": "[dark] history restores the conversation",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] the physical conversation does not appear in simulation mode",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[dark] simulation answer says there is no physical device",
+   "ok": true,
+   "x": "Simulation mode: there is no physical device in this mode; the values are simulated.\n\ndirect reading"
+  },
+  {
+   "n": "[dark] no horizontal overflow at 1440px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "[dark] no horizontal overflow at 1024px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "[dark] no horizontal overflow at 768px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "[dark] no horizontal overflow at 390px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "[light] theme applied",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] Copilot panel opens with page-specific suggestions",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] states the board is not connected, no invented device",
+   "ok": true,
+   "x": "The ESP32 is not connected, so there is no live physical telemetry. no physical device has completed the TORQVA handshak"
+  },
+  {
+   "n": "[light] command request answered with the advisory reply",
+   "ok": true,
+   "x": "I can't operate the motor or change any limit: the Copilot only reads and explains evidence, and it "
+  },
+  {
+   "n": "[light] no device command POST was sent by the Copilot",
+   "ok": true,
+   "x": "posts=0"
+  },
+  {
+   "n": "[light] efficiency not claimed (needs torque)",
+   "ok": true,
+   "x": "Mechanical efficiency cannot be calculated: it needs measured shaft torque (mechanical output power "
+  },
+  {
+   "n": "[light] asks which graph instead of inventing one",
+   "ok": true,
+   "x": "Which graph do you mean? Nothing is selected, and I won't guess. Use Ask Copilot on the gr"
+  },
+  {
+   "n": "[light] model or evidence answer returned",
+   "ok": true,
+   "x": "ANSWER\n\nThe anomaly detector is not showing results because the physical device has not completed th"
+  },
+  {
+   "n": "[light] chat requests carry the answer mode",
+   "ok": true,
+   "x": "\"balanced\""
+  },
+  {
+   "n": "[light] lists installed models and live resources",
+   "ok": true,
+   "x": "These settings affect only the Copilot. Motor control, telemetry and the device "
+  },
+  {
+   "n": "[light] shows model fit and benchmark table",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] mode switch is reflected",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] report has limitations, verification and no fabricated live data",
+   "ok": true,
+   "x": "ANOMALY DETECTION REPORT  Mode: physical · physical device ·"
+  },
+  {
+   "n": "[light] judge request was sent with judge=true",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] Stop returns the composer to ready",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] backend still responsive after cancel",
+   "ok": true,
+   "x": "status 200"
+  },
+  {
+   "n": "[light] judge explanation completes for a first-time reader",
+   "ok": true,
+   "x": "What this module does (Anomaly Detection)  Flags when the motor's behaviour depa"
+  },
+  {
+   "n": "[light] new conversation clears the thread",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] history lists the archived conversation",
+   "ok": true,
+   "x": "n=1"
+  },
+  {
+   "n": "[light] history restores the conversation",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] the physical conversation does not appear in simulation mode",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "[light] simulation answer says there is no physical device",
+   "ok": true,
+   "x": "Simulation mode: there is no physical device in this mode; the values are simulated.\n\ndirect reading"
+  },
+  {
+   "n": "[light] no horizontal overflow at 1440px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "[light] no horizontal overflow at 1024px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "[light] no horizontal overflow at 768px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "[light] no horizontal overflow at 390px with the panel open",
+   "ok": true,
+   "x": "overflow=0"
+  },
+  {
+   "n": "no console errors or page errors in either theme",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "no unexpected failed requests",
+   "ok": true,
+   "x": ""
+  },
+  {
+   "n": "the Copilot never issued a device command in the whole run",
+   "ok": true,
+   "x": "posts=0"
+  }
+ ],
+ "consoleErrs": [],
+ "badResp": [],
+ "failedReq": [
+  "[dark] net::ERR_ABORTED POST http://localhost:5180/api/torqva/copilot/chat",
+  "[light] net::ERR_ABORTED POST http://localhost:5180/api/torqva/copilot/chat"
+ ]
+}

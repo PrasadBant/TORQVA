@@ -1,16 +1,17 @@
 // AI Diagnostics (C1), simulation mode: the analyst's investigation workspace. Overview (current status, evidence summary,
 // recommended next step) → Hypotheses → Evidence → Details. Everything shown comes from the simulator's records or the workbench plan;
 // a hypothesis is a ranking (an AI interpretation), never a confirmed fault, and the scenario's injected fault is shown apart as ground truth.
-import React, { useState } from 'react';
-import { FlaskConical, ArrowRight, Activity, Gauge, Microscope, ListChecks, Compass, Workflow } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { FlaskConical, ArrowRight, Microscope, Compass, Workflow } from 'lucide-react';
 import {
-  Card, Empty, Pill, ProvBadge, fmt, stateTone, PageHead, CardLink, AlertPanel, StatTile, StatGrid, Tabs, TabPanel, LinkButton, SourceTag, CheckList,
+  Card, Empty, Pill, ProvBadge, fmt, stateTone, Tabs, TabPanel,
 } from '../../components/components.jsx';
-import { TEST_SPECS, TEST_OUTCOMES, FEATURE_LABEL, SCORE_STATUS } from '../../shared/diagnostics.js';
+import { TEST_SPECS, FEATURE_LABEL, SCORE_STATUS } from '../../shared/diagnostics.js';
+import { useAnalysisContext } from '../../shared/IntelligenceWorkspace.jsx';
 import { C1ScoreCard, C1TimelineCard } from './analysis.jsx';
 import { usePlan, title, pct } from './workbench.js';
 import { TraceLink } from './trace.jsx';
-import { SufficiencyBadge, SUFF } from './adaptive.jsx';
+import { SufficiencyBadge } from './adaptive.jsx';
 import { AnomalyDetectionPage } from '../diagnostics/AnomalyDetectionPage.jsx';
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -71,12 +72,13 @@ function HypothesisRow({ h, top, compact, rank }) {
 
 const postTone = (post) => (post?.label === 'confident' ? 'ok' : post?.label === 'ambiguous' ? 'warn' : 'info');
 
-export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer' }) {
+export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer', embedded = false }) {
   const { plan, error } = usePlan(d);
+  const [ctx, setCtx] = useAnalysisContext('SIMULATION');
   const [tab, setTab] = useState('hypotheses');
-  const s = d.status || {}; const w = s.last_window; const sc = s.scenario || {};
+  const s = d?.status || {}; const sc = s.scenario || {};
   const hasSim = s.t !== undefined && s.t !== null;
-  const [tone, head, detail] = conditionOf(d, plan, stale);
+  const [tone, head, detail] = conditionOf(d || {}, plan, stale);
   const injected = sc.fault && finite(s.t) && finite(sc.inject_after_s) && s.t >= sc.inject_after_s;
   const rec = plan?.recommended_test;
   const spec = rec && TEST_SPECS[rec.test];
@@ -85,6 +87,13 @@ export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer' }) {
   const suff = plan?.sufficiency;
   const ranked = post && plan?.hypotheses?.length ? plan.hypotheses : [];
   const configure = () => { setWb?.((x) => ({ ...x, prefill: rec?.worth_running ? rec.test : 'profile' })); go('tests'); };
+
+  useEffect(() => {
+    const incId = s.incident?.id;
+    if (incId && !ctx?.incidentId) {
+      setCtx({ incidentId: incId, sourcePage: 'diagnostics' });
+    }
+  }, [s.incident?.id, ctx?.incidentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recommendation = (
     <Card title="Diagnostic test suggestion (simulated)" id="c-next-test" icon={Compass} sub="The most informative next active test in simulation" right={<ProvBadge kind="DERIVED" />}>
@@ -105,13 +114,13 @@ export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer' }) {
     </Card>);
 
   const simExtra = (
-    <div className="tq-an-page">
+    <div className="tq-an-page" data-testid="sim-diagnostics-embedded">
       {error && error !== 'unavailable' && hasSim && <p className="tq-callout warn">The workbench plan could not be loaded: {error}</p>}
       <Tabs label="Simulation analyst views" idBase="c1-tab" value={tab} onChange={setTab}
         tabs={[{ key: 'hypotheses', label: 'Hypotheses', count: ranked.length || undefined }, { key: 'evidence', label: 'Simulation evidence' }, { key: 'explain', label: 'Top features & timeline' }]} />
       {tab === 'hypotheses' && (
         <TabPanel tab="hypotheses" idBase="c1-tab">
-          <Card title="Fault hypotheses" id="c-hyps-all" icon={Microscope} sub="Posterior hypothesis ranking (simulated model)"
+          <Card title="Fault hypotheses" id="c-hyps-all" icon={Microscope} sub="Posterior hypothesis ranking (simulated model · % probability)"
             right={<span className="tq-an-right">{post && <Pill tone={postTone(post)}>{post.label}{post.ood ? ' · OOD' : ''}</Pill>}<ProvBadge kind="DERIVED" /></span>}>
             {!ranked.length ? <Empty>No hypothesis ranking yet.</Empty> : (
               <ol className="tq-hyps" aria-label="Ranked fault hypotheses">{ranked.map((h, i) => <HypothesisRow key={h.hypothesis} h={h} top={i === 0} rank={i + 1} />)}</ol>)}
@@ -122,11 +131,14 @@ export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer' }) {
         <TabPanel tab="evidence" idBase="c1-tab">
           <C1ScoreCard d={d} />
           <div className="tq-an-grid tq-mt">
-            <Card title="Operating condition" id="c-cond" right={<ProvBadge kind="SIMULATED" />}>
+            <Card title="Operating condition & ground truth" id="c-cond" right={<ProvBadge kind="SIMULATED" />}>
               <dl className="tq-kv">
                 <dt>Scenario ground truth</dt><dd>{!hasSim ? '—' : !sc.fault ? 'no fault scheduled' : injected ? <Pill tone="info">{`${title(sc.fault)} injected`}</Pill> : `${title(sc.fault)} scheduled at t = ${sc.inject_after_s} s`}</dd>
-                <dt>Condition</dt><dd>{head} — {detail}</dd>
+                <dt>{embedded ? 'Latest window' : 'Condition'}</dt><dd>{embedded ? (detail || head) : `${head} — ${detail}`}</dd>
                 <dt>Bin status</dt><dd>{c1 ? SCORE_STATUS[c1.status] || title(c1.status) : '—'}</dd>
+                {c1?.score_over_threshold != null && (
+                  <><dt>Window ratio</dt><dd className="tq-num">{fmt(c1.score_over_threshold, 2)} × learned threshold</dd></>
+                )}
               </dl>
             </Card>
             <Card title="Evidence sufficiency" id="c-unknown" right={suff ? <SufficiencyBadge s={suff} /> : null}>
@@ -138,7 +150,7 @@ export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer' }) {
         <TabPanel tab="explain" idBase="c1-tab">
           <Card title="Features furthest from baseline" id="c-how" icon={Workflow} right={<ProvBadge kind="DERIVED" />}>
             {!plan?.top_features?.length ? <Empty>{hasSim ? 'No anomalous evidence windows yet.' : 'No simulation running.'}</Empty> : (
-              <div className="tq-table-wrap"><table className="tq-table tq-small"><thead><tr><th scope="col">Feature</th><th scope="col" className="tq-th-num">Deviation</th></tr></thead>
+              <div className="tq-table-wrap"><table className="tq-table tq-small"><thead><tr><th scope="col">Feature</th><th scope="col" className="tq-th-num">Mean deviation (σ)</th></tr></thead>
                 <tbody>{plan.top_features.map((f) => <tr key={f.feature}><th scope="row">{FEATURE_LABEL[f.feature] || f.feature}</th><td className="tq-num">{z(f.mean_z)}</td></tr>)}</tbody></table></div>)}
           </Card>
           <div className="tq-mt"><C1TimelineCard d={d} /></div>
@@ -147,5 +159,6 @@ export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer' }) {
     </div>
   );
 
-  return <AnomalyDetectionPage mode="SIMULATION" d={d} go={go} stale={stale} role={role} extraSection={simExtra} />;
+  if (embedded) return simExtra;
+  return <AnomalyDetectionPage mode="SIMULATION" d={d} go={go} stale={stale} role={role} setWb={setWb} extraSection={simExtra} />;
 }

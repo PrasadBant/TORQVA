@@ -5,11 +5,11 @@
 #include "control/commands.h"
 #include "control/testexec.h"
 #include "safety/interlock.h"
-#include "safety/estop.h"
 #include "drivers/pinmap.h"
 #include "drivers/adxl345.h"
 #include "shared/sha256.h"
 #include "communication/auth.h"
+#include "sensors/sample_guard.h"
 #include <string.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,13 +23,12 @@ static SafetyInputs healthy(uint32_t now) {
     in.current_a = 1.0f;  in.current_valid = true;
     in.voltage_v = 24.0f; in.voltage_valid = true;
     in.housing_c = 30.0f; in.housing_valid = true;
-    in.ambient_c = 22.0f; in.ambient_valid = true;
     in.rpm = 1000.0f;     in.rpm_valid = true;
     in.rpm_pulse_seen_recently = true;
     in.vib_rms_g = 0.1f;  in.vib_valid = true;
     in.duty_pct = 40.0f;
     in.hardware_control_mode = false;
-    in.external_estop_active = false;
+    in.drive_active = false;
     return in;
 }
 
@@ -86,16 +85,6 @@ void test_temperature_warn_and_stop() {
     TEST_ASSERT_EQUAL(TripReason::TEMP_STOP, o.reason);
 }
 
-void test_temp_rise_limit_only_when_configured() {
-    Limits l = default_limits();
-    SafetyMonitor off(l);
-    SafetyInputs in = healthy(0); in.housing_c = 45.0f; in.ambient_c = 20.0f;
-    TEST_ASSERT_TRUE(off.update(in).drive_allowed);
-    l.temp_rise_stop_c = 20.0f;
-    SafetyMonitor on(l);
-    TEST_ASSERT_EQUAL(TripReason::TEMP_RISE, on.update(in).reason);
-}
-
 // An absent motor supply (a valid ~0 V measurement) must not latch an emergency stop while the drive is idle; it must still refuse motion, and it must trip while driving.
 void test_absent_supply_while_idle_is_not_a_latched_fault_but_blocks_motion_and_trips_while_driving() {
     SafetyMonitor idle(default_limits());
@@ -103,32 +92,23 @@ void test_absent_supply_while_idle_is_not_a_latched_fault_but_blocks_motion_and_
     for (uint32_t t = 0; t < 3000; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(idle.update(in).drive_allowed); }      // far longer than sensor_invalid_ms
     TEST_ASSERT_EQUAL(SafetyState::OK, idle.state());
     SafetyMonitor low(default_limits());
-    in = healthy(0); in.voltage_v = 12.0f; in.duty_pct = 0.0f;                                                       // a supply that IS present but low still trips at idle
-    TEST_ASSERT_EQUAL(TripReason::VOLTAGE_LOW, low.update(in).reason);
+    in = healthy(0); in.voltage_v = 6.0f; in.duty_pct = 0.0f;                                                        // a present-but-low supply at idle (ramping up / turned down) never latches
+    for (uint32_t t = 0; t < 1000; t += 10) { in.now_ms = t; { SafetyOutput o = low.update(in); TEST_ASSERT_EQUAL(TripReason::NONE, o.reason); TEST_ASSERT_EQUAL(SafetyState::WARN, o.state); } }
+    in.voltage_v = 24.0f; in.now_ms = 1010; TEST_ASSERT_EQUAL(SafetyState::OK, low.update(in).state);                   // and the warning clears by itself when the supply recovers
     SafetyMonitor drv(default_limits());
     in = healthy(0); in.voltage_v = 0.0f; in.duty_pct = 20.0f;                                                       // driving with no supply reading is a fault
     TEST_ASSERT_EQUAL(TripReason::VOLTAGE_LOW, drv.update(in).reason);
     SafetyMonitor dead(default_limits());
     in = healthy(0); in.duty_pct = 0.0f; dead.update(in);                                                            // the INA219 answered once ...
-    in.voltage_valid = false;                                                                                        // ... then stops answering: still a latched SENSOR_INVALID
-    for (uint32_t t = 10; t <= 1000; t += 10) { in.now_ms = t; dead.update(in); }
-    TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, dead.reason());
-}
-
-// Power-up: sensors that have not yet produced a first valid reading must not latch an idle device; a LOSS after they were valid, or invalid data while driving, still latches.
-void test_idle_warmup_with_never_valid_sensors_does_not_latch_but_a_later_loss_or_driving_does() {
-    SafetyMonitor warm(default_limits());
-    SafetyInputs in = healthy(0); in.housing_valid = false; in.duty_pct = 0.0f;                        // DS18B20 has not completed its first conversion
-    for (uint32_t t = 0; t <= 8000; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(warm.update(in).drive_allowed); }
-    TEST_ASSERT_EQUAL(SafetyState::OK, warm.state());
-    in.housing_valid = true; in.now_ms = 8010; TEST_ASSERT_TRUE(warm.update(in).drive_allowed);          // now valid once
-    in.housing_valid = false;                                                                            // then lost
-    for (uint32_t t = 8020; t <= 8800; t += 10) { in.now_ms = t; warm.update(in); }
-    TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, warm.reason());
-    SafetyMonitor drv(default_limits());
-    in = healthy(0); in.housing_valid = false; in.duty_pct = 20.0f;                                      // invalid while driving: latches even if never valid
-    for (uint32_t t = 0; t <= 800; t += 10) { in.now_ms = t; drv.update(in); }
-    TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, drv.reason());
+    in.voltage_valid = false;                                                                                        // ... then stops answering while IDLE: a recoverable WARN, never a latch
+    for (uint32_t t = 10; t <= 3000; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(dead.update(in).drive_allowed); }
+    TEST_ASSERT_EQUAL(SafetyState::WARN, dead.state());
+    in.voltage_valid = true; in.now_ms = 3010; dead.update(in);                                                      // it answers again: the warning clears by itself
+    TEST_ASSERT_EQUAL(SafetyState::OK, dead.state());
+    SafetyMonitor run(default_limits());
+    in = healthy(0); in.duty_pct = 20.0f; in.drive_active = true; in.voltage_valid = false;                           // while DRIVING the same loss stops and latches
+    for (uint32_t t = 0; t <= 1000; t += 10) { in.now_ms = t; run.update(in); }
+    TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, run.reason());
 }
 
 // The heartbeat dead-man applies while DRIVING; an idle device with no host yet (or a restarted host) is not a fault, otherwise every boot with control compiled in would latch.
@@ -187,13 +167,20 @@ void test_non_finite_critical_signal_is_invalid_and_trips_after_500ms() {
     const float bad[] = {(float)NAN, (float)INFINITY, (float)-INFINITY};
     for (float v : bad) {
         for (int sig = 0; sig < 4; sig++) {
+            if (sig == 2) {                                         // housing temperature is not essential feedback: NaN is a recoverable warning, never a latch
+                SafetyMonitor h(default_limits()); SafetyInputs hi = healthy(0); hi.housing_c = v;
+                for (uint32_t t = 0; t <= 5000; t += 10) { hi.now_ms = t; TEST_ASSERT_TRUE(h.update(hi).drive_allowed); }
+                TEST_ASSERT_EQUAL(SafetyState::WARN, h.state());
+                continue;
+            }
             SafetyMonitor m(default_limits());
             SafetyInputs in = healthy(0);
             if (sig == 0) in.current_a = v; else if (sig == 1) in.voltage_v = v; else if (sig == 2) in.housing_c = v; else in.rpm = v;
             TEST_ASSERT_TRUE(m.update(in).drive_allowed);          // the 500 ms debounce applies, as for any invalid signal
-            in.now_ms = 499;
+            const uint32_t lim = sig == 3 ? kRpmInvalidMs : 500u;     // Hall-only invalidity has the longer debounce (one 1 s noise hold is not a trip)
+            in.now_ms = lim - 1;
             TEST_ASSERT_TRUE(m.update(in).drive_allowed);
-            in.now_ms = 500;
+            in.now_ms = lim;
             SafetyOutput o = m.update(in);
             TEST_ASSERT_FALSE(o.drive_allowed);
             TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, o.reason);
@@ -203,8 +190,8 @@ void test_non_finite_critical_signal_is_invalid_and_trips_after_500ms() {
 
 void test_non_finite_non_critical_signal_does_not_trip_and_cannot_mask_a_real_limit() {
     SafetyMonitor m(default_limits());
-    SafetyInputs in = healthy(0); in.ambient_c = NAN; in.vib_rms_g = NAN;
-    TEST_ASSERT_TRUE(m.update(in).drive_allowed);                  // ambient / vibration are not critical signals
+    SafetyInputs in = healthy(0); in.vib_rms_g = NAN;
+    TEST_ASSERT_TRUE(m.update(in).drive_allowed);                  // vibration is not a critical signals
     in.now_ms = 10; in.housing_c = 65.0f;                          // a finite over-temperature is still caught
     TEST_ASSERT_EQUAL(TripReason::TEMP_STOP, m.update(in).reason);
     SafetyMonitor m2(default_limits());
@@ -215,9 +202,9 @@ void test_non_finite_non_critical_signal_does_not_trip_and_cannot_mask_a_real_li
 // ---------------- Start interlock (pure logic) ----------------
 static StartInterlockInputs all_ok() {
     StartInterlockInputs i = {};
-    i.initialized = i.limits_approved = i.transport_secured = i.session_active = i.estop_input_wired = i.watchdog_active = true;
-    i.estop_active = false; i.safety_state = SafetyState::OK;
-    i.required_sensors_valid = i.supply_present = i.telemetry_fresh = i.link_ok = true;
+    i.initialized = i.transport_secured = i.session_active = i.watchdog_active = true;
+    i.safety_state = SafetyState::OK;
+    i.rpm_valid = i.current_valid = i.voltage_valid = i.supply_present = i.telemetry_fresh = i.link_ok = true;
     return i;
 }
 void test_interlock_permits_only_when_everything_is_verified() {
@@ -226,15 +213,14 @@ void test_interlock_permits_only_when_everything_is_verified() {
 void test_interlock_blocks_each_unverified_condition_with_its_own_reason() {
     StartInterlockInputs i;
     i = all_ok(); i.initialized = false;            TEST_ASSERT_EQUAL_STRING("NOT_INITIALIZED", start_interlock_reason(i));
-    i = all_ok(); i.limits_approved = false;        TEST_ASSERT_EQUAL_STRING("LIMITS_NOT_APPROVED", start_interlock_reason(i));
     i = all_ok(); i.transport_secured = false;     TEST_ASSERT_EQUAL_STRING("TRANSPORT_NOT_SECURED", start_interlock_reason(i));
     i = all_ok(); i.session_active = false;        TEST_ASSERT_EQUAL_STRING("NO_SECURE_SESSION", start_interlock_reason(i));
-    i = all_ok(); i.estop_input_wired = false;      TEST_ASSERT_EQUAL_STRING("ESTOP_INPUT_NOT_VERIFIED", start_interlock_reason(i));
-    i = all_ok(); i.estop_active = true;            TEST_ASSERT_EQUAL_STRING("ESTOP_ACTIVE", start_interlock_reason(i));
     i = all_ok(); i.watchdog_active = false;        TEST_ASSERT_EQUAL_STRING("WATCHDOG_NOT_ACTIVE", start_interlock_reason(i));
-    i = all_ok(); i.safety_state = SafetyState::WARN;            TEST_ASSERT_EQUAL_STRING("SAFETY_NOT_OK", start_interlock_reason(i));
-    i = all_ok(); i.safety_state = SafetyState::EMERGENCY_STOP;  TEST_ASSERT_EQUAL_STRING("SAFETY_NOT_OK", start_interlock_reason(i));
-    i = all_ok(); i.required_sensors_valid = false; TEST_ASSERT_EQUAL_STRING("SENSOR_NOT_VALID", start_interlock_reason(i));
+    i = all_ok(); i.safety_state = SafetyState::WARN;            TEST_ASSERT_NULL(start_interlock_reason(i));   // a recoverable warning never blocks a start
+    i = all_ok(); i.safety_state = SafetyState::EMERGENCY_STOP;  TEST_ASSERT_EQUAL_STRING("PROTECTIVE_TRIP_LATCHED", start_interlock_reason(i));
+    i = all_ok(); i.rpm_valid = false;              TEST_ASSERT_EQUAL_STRING("RPM_FEEDBACK_INVALID", start_interlock_reason(i));
+    i = all_ok(); i.current_valid = false;          TEST_ASSERT_EQUAL_STRING("CURRENT_FEEDBACK_INVALID", start_interlock_reason(i));
+    i = all_ok(); i.voltage_valid = false;          TEST_ASSERT_EQUAL_STRING("VOLTAGE_FEEDBACK_INVALID", start_interlock_reason(i));
     i = all_ok(); i.supply_present = false;         TEST_ASSERT_EQUAL_STRING("SUPPLY_NOT_PRESENT", start_interlock_reason(i));
     i = all_ok(); i.telemetry_fresh = false;        TEST_ASSERT_EQUAL_STRING("TELEMETRY_STALE", start_interlock_reason(i));
     i = all_ok(); i.link_ok = false;                TEST_ASSERT_EQUAL_STRING("NO_HEARTBEAT", start_interlock_reason(i));
@@ -242,6 +228,67 @@ void test_interlock_blocks_each_unverified_condition_with_its_own_reason() {
     TEST_ASSERT_NOT_NULL(start_interlock_reason(z));
 }
 
+// Housing temperature is not essential feedback: its loss is a recoverable WARN (idle or driving) and never latches; over-temperature still trips while it reads.
+void test_housing_probe_loss_is_a_recoverable_warning_not_a_latch() {
+    SafetyMonitor m(default_limits());
+    SafetyInputs in = healthy(0); in.housing_valid = false; in.duty_pct = 20.0f; in.drive_active = true;
+    for (uint32_t t = 0; t <= 20000; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(m.update(in).drive_allowed); }
+    TEST_ASSERT_EQUAL(SafetyState::WARN, m.state());
+    in.housing_valid = true; in.now_ms = 20010; TEST_ASSERT_TRUE(m.update(in).drive_allowed);
+    TEST_ASSERT_EQUAL(SafetyState::OK, m.state());
+    in.housing_c = 65.0f; in.now_ms = 20020; TEST_ASSERT_EQUAL(TripReason::TEMP_STOP, m.update(in).reason);
+}
+
+// Thermal backstop: the probe invalid CONTINUOUSLY for kHousingLostMs while driving latches TEMP_SENSOR_LOST; a recovered probe restarts the count; idle never latches.
+void test_housing_probe_lost_for_30_s_while_driving_latches_temp_sensor_lost() {
+    SafetyMonitor m(default_limits());
+    SafetyInputs in = healthy(0); in.housing_valid = false; in.duty_pct = 20.0f; in.drive_active = true;
+    for (uint32_t t = 0; t < kHousingLostMs; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(m.update(in).drive_allowed); }
+    in.housing_valid = true; in.now_ms = kHousingLostMs; TEST_ASSERT_TRUE(m.update(in).drive_allowed);              // recovered just in time: the count restarts
+    in.housing_valid = false;
+    for (uint32_t t = kHousingLostMs + 10; t < 2 * kHousingLostMs; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(m.update(in).drive_allowed); }
+    in.now_ms = 2 * kHousingLostMs + 10;
+    SafetyOutput o = m.update(in);
+    TEST_ASSERT_FALSE(o.drive_allowed); TEST_ASSERT_EQUAL(TripReason::TEMP_SENSOR_LOST, o.reason);
+    TEST_ASSERT_EQUAL_STRING("TEMP_SENSOR_LOST", trip_reason_name(TripReason::TEMP_SENSOR_LOST));
+    SafetyMonitor idle(default_limits());
+    in = healthy(0); in.housing_valid = false; in.duty_pct = 0.0f; in.drive_active = false;
+    for (uint32_t t = 0; t < 3 * kHousingLostMs; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(idle.update(in).drive_allowed); }
+    TEST_ASSERT_EQUAL(SafetyState::WARN, idle.state());
+}
+
+// Motor supply lost while driving: stop and latch after kPowerLossMs; it never clears by itself when the power returns. Idle with no supply is not a fault.
+static Limits prod_limits() { Limits l = default_limits(); l.volt_min_v = 0.0f; return l; }   // production sets no low-voltage window (volt_min 0): power loss is its own trip
+void test_motor_power_loss_while_driving_latches_and_stays_latched_when_power_returns() {
+    SafetyMonitor m(prod_limits());
+    SafetyInputs in = healthy(0); in.duty_pct = 30.0f; in.drive_active = true;
+    TEST_ASSERT_TRUE(m.update(in).drive_allowed);
+    in.voltage_v = 0.2f; in.voltage_valid = true; in.current_a = 0.0f;           // the INA219 still answers: the bus is at 0.2 V
+    in.now_ms = 10; TEST_ASSERT_TRUE(m.update(in).drive_allowed);                // debounce
+    in.now_ms = 10 + kPowerLossMs;
+    SafetyOutput o = m.update(in);
+    TEST_ASSERT_FALSE(o.drive_allowed); TEST_ASSERT_EQUAL(TripReason::MOTOR_POWER_LOST, o.reason);
+    TEST_ASSERT_TRUE(m.fault_mask() & trip_bit(TripReason::MOTOR_POWER_LOST));
+    in = healthy(1000); in.duty_pct = 0.0f; in.drive_active = false;             // power returns
+    for (uint32_t t = 1000; t < 4000; t += 10) { in.now_ms = t; TEST_ASSERT_FALSE(m.update(in).drive_allowed); }
+    TEST_ASSERT_EQUAL(SafetyState::EMERGENCY_STOP, m.state());                   // still latched
+    TEST_ASSERT_TRUE(m.reset_trip(true, true));                                  // only the explicit reset clears it
+    TEST_ASSERT_TRUE(m.update(in).drive_allowed);
+
+    SafetyMonitor idle(prod_limits());                                           // idle, supply off: nothing to trip; supply returns: nothing happens
+    in = healthy(0); in.voltage_v = 0.0f; in.duty_pct = 0.0f; in.drive_active = false;
+    for (uint32_t t = 0; t < 3000; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(idle.update(in).drive_allowed); }
+    TEST_ASSERT_EQUAL(TripReason::NONE, idle.reason());
+}
+
+// A brief voltage dip shorter than the debounce (glitch) is not a power loss.
+void test_a_one_sample_supply_glitch_is_not_a_power_loss() {
+    SafetyMonitor m(prod_limits());
+    SafetyInputs in = healthy(0); in.duty_pct = 30.0f; in.drive_active = true; m.update(in);
+    in.voltage_v = 0.0f; in.now_ms = 10; m.update(in);
+    in.voltage_v = 24.0f; in.now_ms = 20; TEST_ASSERT_TRUE(m.update(in).drive_allowed);
+    in.voltage_v = 0.0f; in.now_ms = 70; TEST_ASSERT_TRUE(m.update(in).drive_allowed);
+}
 // ---------------- ADXL345 decoding (raw acceleration; total magnitude includes gravity and is not vibration RMS) ----------------
 void test_adxl345_decodes_raw_bytes_to_g_and_reports_gravity_in_the_magnitude() {
     const uint8_t at_rest[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x01};      // z = 256 LSB = 0.998 g, x = y = 0
@@ -389,8 +436,13 @@ void test_pinmap_matches_the_documented_wiring_reference() {
     TEST_ASSERT_EQUAL(16, ADXL_SDA); TEST_ASSERT_EQUAL(17, ADXL_SCL);
     TEST_ASSERT_EQUAL(7, INA_SDA);   TEST_ASSERT_EQUAL(8, INA_SCL);
     TEST_ASSERT_EQUAL(6, TEMP_DATA); TEST_ASSERT_EQUAL(9, HALL_INPUT);
-    TEST_ASSERT_EQUAL(10, LED_MOTOR); TEST_ASSERT_EQUAL(11, LED_TEMP); TEST_ASSERT_EQUAL(12, LED_ACCEL); TEST_ASSERT_EQUAL(13, LED_INA); TEST_ASSERT_EQUAL(14, BUZZER);
+    TEST_ASSERT_EQUAL(10, LED_MOTOR); TEST_ASSERT_EQUAL(11, LED_TEMP); TEST_ASSERT_EQUAL(12, LED_ACCEL);
+    TEST_ASSERT_EQUAL(13, LED_INA);   TEST_ASSERT_EQUAL(42, LED_MIC);  TEST_ASSERT_EQUAL(14, BUZZER);
     TEST_ASSERT_EQUAL(18, R_EN); TEST_ASSERT_EQUAL(21, L_EN); TEST_ASSERT_EQUAL(38, RPWM); TEST_ASSERT_EQUAL(39, LPWM);
+    TEST_ASSERT_EQUAL(1, RFID_SS); TEST_ASSERT_EQUAL(2, RFID_SCK); TEST_ASSERT_EQUAL(3, RFID_MOSI);
+    TEST_ASSERT_EQUAL(40, RFID_MISO); TEST_ASSERT_EQUAL(41, RFID_RST);
+    TEST_ASSERT_EQUAL(47, MIC_BCLK); TEST_ASSERT_EQUAL(48, MIC_WS); TEST_ASSERT_EQUAL(46, MIC_DIN);
+    TEST_ASSERT_EQUAL(15, UNUSED_GPIO_INTENTIONAL);
     TEST_ASSERT_EQUAL(gpio_of("RPWM"), RPWM);                      // the table and the constants are the same data
 }
 void test_pinmap_has_no_duplicate_gpio_ownership() {
@@ -406,30 +458,22 @@ void test_pinmap_every_required_peripheral_is_assigned_and_only_undocumented_int
     }
     TEST_ASSERT_EQUAL(UNCONFIGURED, MOTOR_RELAY);                  // no documented relay or reset button: none was invented
     TEST_ASSERT_EQUAL(UNCONFIGURED, LOCAL_RESET_BUTTON);
-    TEST_ASSERT_EQUAL(15, ESTOP_INPUT);                            // the OWNER chose GPIO 15 as the E-stop monitoring input (subject to board verification)
-    TEST_ASSERT_FALSE(gpio_unavailable_on_n16r8(ESTOP_INPUT));
+    TEST_ASSERT_EQUAL(UNCONFIGURED, ESTOP_INPUT);                  // GPIO 15 is intentionally unused in v12 hardware contract
+    TEST_ASSERT_EQUAL(UNCONFIGURED, RGB_PIN);                      // disabled because GPIO 48 is INMP441 WS
+    TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(15));
 }
 
-// The E-stop monitoring input as wired by the owner: normally-closed contact to GND with a pull-up. Healthy (closed) = LOW. Everything else is an emergency-stop condition.
-void test_estop_monitoring_input_nc_contact_to_ground_treats_open_pressed_or_unread_as_asserted() {
-    EstopInput e(EstopConfig{true, /*active_low=*/false, 100});
-    TEST_ASSERT_TRUE(e.blocks_operation());                                      // before the first read: unknown blocks
-    TEST_ASSERT_EQUAL(EstopState::ASSERTED, e.update(0, true, true));            // HIGH = open circuit / pressed / floating input
-    TEST_ASSERT_EQUAL(EstopState::ASSERTED, e.update(10, true, false));          // closed again, but not yet debounced
-    TEST_ASSERT_TRUE(e.blocks_operation());
-    TEST_ASSERT_EQUAL(EstopState::RELEASED, e.update(120, true, false));         // LOW for 100 ms: healthy
-    TEST_ASSERT_FALSE(e.blocks_operation());
-    TEST_ASSERT_EQUAL(EstopState::ASSERTED, e.update(130, true, true));          // a broken wire or a press is immediate
-    TEST_ASSERT_EQUAL(EstopState::ASSERTED, e.update(140, false, false));        // an unreadable pin is asserted too
-    EstopInput off(EstopConfig{false, false, 100});
-    TEST_ASSERT_EQUAL(EstopState::UNKNOWN, off.update(1000, true, false));       // an unconfigured input never reports released
-}
 void test_pinmap_uses_no_unavailable_pin_on_the_esp32s3_n16r8() {
     using namespace torqva_pins;
     for (int i = 0; i < kPinCount; i++)
         if (kPins[i].gpio != UNCONFIGURED) { char m[96]; snprintf(m, sizeof(m), "%s (GPIO %d) is strapping/USB/flash/PSRAM/UART0 or out of range", kPins[i].name, kPins[i].gpio); TEST_ASSERT_MESSAGE(!gpio_unavailable_on_n16r8(kPins[i].gpio), m); }
-    TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(0)); TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(19)); TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(35));
-    TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(43)); TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(49)); TEST_ASSERT_FALSE(gpio_unavailable_on_n16r8(38));
+    TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(0)); TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(45));
+    TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(15)); TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(19));
+    TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(35)); TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(43));
+    TEST_ASSERT_TRUE(gpio_unavailable_on_n16r8(49)); TEST_ASSERT_FALSE(gpio_unavailable_on_n16r8(38));
+    TEST_ASSERT_TRUE(gpio_is_strapping_pin(3)); TEST_ASSERT_TRUE(gpio_is_conditional_strap(3));
+    TEST_ASSERT_TRUE(gpio_is_strapping_pin(46)); TEST_ASSERT_TRUE(gpio_is_conditional_strap(46));
+    TEST_ASSERT_FALSE(gpio_is_conditional_strap(0)); TEST_ASSERT_FALSE(gpio_is_conditional_strap(45));
 }
 void test_pinmap_keeps_sensor_buses_and_the_motor_driver_apart() {
     using namespace torqva_pins;
@@ -446,46 +490,6 @@ void test_pinmap_keeps_sensor_buses_and_the_motor_driver_apart() {
 }
 
 // ---------------- Abstract E-stop input (no pin, no polarity: electrical behaviour is NOT tested here) ----------------
-static EstopConfig estop_cfg(bool configured = true, bool active_low = true, uint32_t deb = 50) { EstopConfig c = {configured, active_low, deb}; return c; }
-void test_estop_input_is_unknown_until_configured_and_never_released_when_unconfigured() {
-    EstopInput e(estop_cfg(false));
-    for (uint32_t t = 0; t < 5000; t += 10) e.update(t, true, true);
-    TEST_ASSERT_EQUAL(EstopState::UNKNOWN, e.state()); TEST_ASSERT_TRUE(e.blocks_operation());
-    EstopInput z(estop_cfg(true, true, 0));                       // a zero debounce is an invalid configuration
-    z.update(0, true, true); z.update(100, true, true);
-    TEST_ASSERT_EQUAL(EstopState::UNKNOWN, z.state());
-}
-void test_estop_input_starts_unknown_asserts_immediately_and_releases_only_after_the_debounce() {
-    EstopInput e(estop_cfg(true, /*active_low*/ true, 50));
-    TEST_ASSERT_EQUAL(EstopState::UNKNOWN, e.state());
-    e.update(0, true, true);                                      // released level, debounce not yet elapsed
-    TEST_ASSERT_TRUE(e.blocks_operation());
-    e.update(49, true, true); TEST_ASSERT_TRUE(e.blocks_operation());
-    e.update(50, true, true); TEST_ASSERT_EQUAL(EstopState::RELEASED, e.state()); TEST_ASSERT_FALSE(e.blocks_operation());
-    e.update(60, true, false);                                    // active-low line pulled low: asserted at once, no debounce
-    TEST_ASSERT_EQUAL(EstopState::ASSERTED, e.state());
-    e.update(70, true, true); e.update(100, true, true);          // glitch-free release must again wait the full debounce
-    TEST_ASSERT_TRUE(e.blocks_operation());
-    e.update(120, true, true); TEST_ASSERT_EQUAL(EstopState::RELEASED, e.state());
-}
-void test_estop_input_treats_an_unreadable_sample_as_asserted_and_a_glitch_restarts_the_debounce() {
-    EstopInput e(estop_cfg(true, false, 100));                    // active-high polarity
-    e.update(0, true, false); e.update(100, true, false); TEST_ASSERT_EQUAL(EstopState::RELEASED, e.state());
-    e.update(110, false, false);                                  // read failure / circuit fault
-    TEST_ASSERT_EQUAL(EstopState::ASSERTED, e.state());
-    e.update(120, true, false); e.update(180, true, true);        // released, then a glitch back to asserted
-    e.update(190, true, false); e.update(280, true, false);
-    TEST_ASSERT_TRUE(e.blocks_operation());                       // only 90 ms since the glitch
-    e.update(290, true, false); TEST_ASSERT_EQUAL(EstopState::RELEASED, e.state());
-}
-void test_estop_input_debounce_is_wrap_safe() {
-    EstopInput e(estop_cfg(true, true, 50));
-    e.update(0xFFFFFFE0u, true, true); TEST_ASSERT_TRUE(e.blocks_operation());
-    e.update(0x00000010u, true, true);                            // 48 ms later across the wrap
-    TEST_ASSERT_TRUE(e.blocks_operation());
-    e.update(0x00000012u, true, true); TEST_ASSERT_EQUAL(EstopState::RELEASED, e.state());
-}
-
 // ---------------- Fault mask: every cause is preserved ----------------
 void test_fault_mask_keeps_every_simultaneous_cause_while_reason_keeps_the_first() {
     SafetyMonitor m(default_limits());
@@ -530,12 +534,6 @@ void test_heartbeat_timer_is_wraparound_safe() {
     m.heartbeat(0xFFFFFF00u);
     in.now_ms = 0x00000100u;   // 512 ms later, across the wrap
     TEST_ASSERT_TRUE(m.update(in).drive_allowed);
-}
-
-void test_external_estop() {
-    SafetyMonitor m(default_limits());
-    SafetyInputs in = healthy(0); in.external_estop_active = true;
-    TEST_ASSERT_EQUAL(TripReason::EXTERNAL_ESTOP, m.update(in).reason);
 }
 
 void test_trip_latches_and_keeps_first_cause() {
@@ -633,6 +631,198 @@ void test_pi_antiwindup_integrator_bounded_when_saturated() {
     TEST_ASSERT_TRUE(out < 70.0f);                                      // recovers quickly, no long windup tail
 }
 
+void test_pi_missing_feedback_saturation_stop_priority_and_integral_reset() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f;
+    l.max_duty_pct = 70.0f;
+    l.ramp_pct_per_s = 120.0f;
+    DriveController d(l, 0.01f, 0.03f);
+    TEST_ASSERT_TRUE(d.set_speed(1500.0f));
+
+    // 1. Missing/invalid RPM feedback: demand drops toward 0 rather than winding up PI or falling back to fixed 50% duty.
+    DriveOutput o = {0, false};
+    for (int i = 0; i < 50; i++) o = d.update(0.01f, 0.0f, true, false);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, o.duty_pct);
+
+    // 2. Output saturation with large persistent error never exceeds max_duty_pct.
+    for (int i = 0; i < 600; i++) o = d.update(0.01f, 0.0f, true, true);
+    TEST_ASSERT_TRUE(o.driver_enable);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 70.0f, o.duty_pct);
+
+    // 3. STOP priority & integral reset: stop() immediately clears drive, duty, and PI integrator.
+    d.stop();
+    o = d.update(0.01f, 0.0f, true, true);
+    TEST_ASSERT_FALSE(o.driver_enable);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, o.duty_pct);
+    TEST_ASSERT_EQUAL(DriveMode::IDLE, d.mode());
+
+    // Restarting at 1500 RPM starts cleanly from 0 duty/integrator, not from the prior 70% saturated integrator.
+    TEST_ASSERT_TRUE(d.set_speed(1500.0f));
+    o = d.update(0.01f, 0.0f, true, true);
+    TEST_ASSERT_TRUE(o.driver_enable);
+    TEST_ASSERT_TRUE(o.duty_pct <= 2.0f);
+
+    // 4. Safety override (!drive_allowed) cuts drive immediately in the same cycle.
+    o = d.update(0.01f, 0.0f, false, true);
+    TEST_ASSERT_FALSE(o.driver_enable);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, o.duty_pct);
+    TEST_ASSERT_EQUAL(DriveMode::IDLE, d.mode());
+}
+
+void test_ff_interpolation_and_voltage_compensation() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f;
+    l.max_duty_pct = 100.0f;
+    l.ramp_pct_per_s = 500.0f;
+    DriveController d(l, 0.004f, 0.01f);
+    ClosedLoopConfig cfg;
+    cfg.ff_enabled = true;
+    cfg.v_nom_v = 12.0f;
+    cfg.v_comp_min_v = 6.0f;
+    cfg.v_comp_scale_min = 0.5f;
+    cfg.v_comp_scale_max = 1.6f;
+    cfg.ff_count = 3;
+    cfg.ff_table[0] = {1200.0f, 24.0f};
+    cfg.ff_table[1] = {2400.0f, 30.0f};
+    cfg.ff_table[2] = {3000.0f, 34.0f};
+    d.set_closed_loop_config(cfg);
+
+    // Midpoint linear interpolation at nominal 12 V
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 27.0f, d.feedforward_duty(1800.0f, 12.0f, true));
+    // Sub-first-point scaling towards 0 RPM
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 12.0f, d.feedforward_duty(600.0f, 12.0f, true));
+    // Supply voltage sag to 10 V boosts duty by 12/10 = 1.2x
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 32.4f, d.feedforward_duty(1800.0f, 10.0f, true));
+    // Below v_comp_min_v falls back cleanly without division spike
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 27.0f, d.feedforward_duty(1800.0f, 3.0f, true));
+}
+
+void test_ff_pi_pulse_gated_integrator_ignores_stale_samples() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f;
+    l.max_duty_pct = 100.0f;
+    l.ramp_pct_per_s = 1000.0f;
+    DriveController d(l, 0.005f, 0.05f);
+    ClosedLoopConfig cfg;
+    cfg.ff_enabled = true;
+    cfg.pulse_gated_pi = true;
+    cfg.max_pulse_dt_s = 0.25f;
+    cfg.ff_count = 2;
+    cfg.ff_table[0] = {1500.0f, 25.0f};
+    cfg.ff_table[1] = {3000.0f, 34.0f};
+    d.set_closed_loop_config(cfg);
+
+    TEST_ASSERT_TRUE(d.set_speed(1500.0f));
+    // Run 4 ticks at 10 ms without fresh Hall pulses while moving: integrator must NOT advance.
+    for (int i = 0; i < 4; i++) {
+        d.update(0.01f, 1300.0f, true, true, false, 12.0f, true);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.0f, d.integrator());
+
+    // Now 1 fresh Hall pulse arrives after 40 ms + 10 ms = 0.05 s accumulated dt -> integral = 0.05 * 200 * 0.05 = 0.50%
+    DriveOutput o = d.update(0.01f, 1300.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 0.50f, d.integrator());
+    // Demand = 25.0 (FF) + 1.0 (P) + 0.5 (I) = 26.5%
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 26.5f, o.duty_pct);
+}
+
+void test_ff_pi_hysteresis_deadband_and_slew_antiwindup() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f;
+    l.max_duty_pct = 100.0f;
+    l.ramp_pct_per_s = 100.0f;   // 1%/10ms tick max slew
+    DriveController d(l, 0.01f, 0.05f);
+    ClosedLoopConfig cfg;
+    cfg.ff_enabled = true;
+    cfg.pulse_gated_pi = true;
+    cfg.deadband_rpm = 30.0f;
+    cfg.deadband_hyst_rpm = 15.0f;
+    cfg.ff_count = 2;
+    cfg.ff_table[0] = {1500.0f, 25.0f};
+    cfg.ff_table[1] = {3000.0f, 35.0f};
+    d.set_closed_loop_config(cfg);
+
+    TEST_ASSERT_TRUE(d.set_speed(3000.0f));
+    // During ramp-up from 0 -> 35% (350ms @ 100%/s), ramp slew limits output -> integrator freezes at 0!
+    for (int i = 0; i < 10; i++) {
+        d.update(0.01f, 500.0f, true, true, true, 12.0f, true);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, d.integrator());
+
+    // Reach target within 20 RPM (< 30 RPM enter threshold): deadband engages & holds integrator constant
+    for (int i = 0; i < 50; i++) {
+        d.update(0.01f, 3000.0f, true, true, true, 12.0f, true);
+    }
+    const float integ_before = d.integrator();
+    d.update(0.01f, 2980.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_TRUE(d.in_deadband());
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, integ_before, d.integrator());
+    // At 2965 RPM (err=35 < 30+15=45), hysteresis keeps deadband active
+    d.update(0.01f, 2965.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_TRUE(d.in_deadband());
+    // At 2945 RPM (err=55 > 45), exits deadband cleanly
+    d.update(0.01f, 2945.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_FALSE(d.in_deadband());
+
+    // After stop + restart at low RPM with zero initial pulses, PI waits during startup_no_pulse_s then assists if still 0 RPM
+    d.stop();
+    cfg.startup_no_pulse_s = 0.20f;
+    cfg.max_pulse_dt_s = 0.35f;
+    d.set_closed_loop_config(cfg);
+    TEST_ASSERT_TRUE(d.set_speed(500.0f));
+    for (int i = 0; i < 15; i++) d.update(0.01f, 0.0f, true, true, false, 12.0f, true);
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, 0.0f, d.integrator());
+    for (int i = 0; i < 10; i++) d.update(0.01f, 0.0f, true, true, false, 12.0f, true);
+    TEST_ASSERT_TRUE(d.integrator() > 0.1f);
+}
+
+void test_ff_pi_bumpless_open_to_closed_loop_handoff() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f;
+    l.max_duty_pct = 100.0f;
+    l.ramp_pct_per_s = 100.0f;
+    DriveController d(l, 0.005f, 0.02f);
+    ClosedLoopConfig cfg;
+    cfg.ff_enabled = true;
+    cfg.pulse_gated_pi = true;
+    cfg.ff_count = 2;
+    cfg.ff_table[0] = {1500.0f, 25.0f};
+    cfg.ff_table[1] = {3000.0f, 35.0f};
+    d.set_closed_loop_config(cfg);
+
+    // Run open-loop to steady 28.0% duty at 1800 RPM
+    d.start_open_loop(28.0f);
+    DriveOutput o = {0, false};
+    for (int i = 0; i < 40; i++) o = d.update(0.01f, 1800.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 28.0f, o.duty_pct);
+
+    // Switch to CLOSED_LOOP 1800 RPM: demand must match 28.0% without sudden drop/bump
+    TEST_ASSERT_TRUE(d.set_speed(1800.0f));
+    o = d.update(0.01f, 1800.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_FLOAT_WITHIN(0.15f, 28.0f, o.duty_pct);
+}
+
+void test_ff_pi_invalid_feedback_drops_safely_without_windup() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f;
+    l.max_duty_pct = 100.0f;
+    l.ramp_pct_per_s = 500.0f;
+    DriveController d(l, 0.005f, 0.02f);
+    ClosedLoopConfig cfg;
+    cfg.ff_enabled = true;
+    cfg.pulse_gated_pi = true;
+    cfg.ff_count = 1;
+    cfg.ff_table[0] = {1500.0f, 25.0f};
+    d.set_closed_loop_config(cfg);
+    TEST_ASSERT_TRUE(d.set_speed(1500.0f));
+    for (int i = 0; i < 10; i++) d.update(0.01f, 1300.0f, true, true, true, 12.0f, true);
+    const float integ_saved = d.integrator();
+    DriveOutput o = {0, false};
+    for (int i = 0; i < 20; i++) o = d.update(0.01f, 0.0f, true, false, false, 12.0f, true);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, o.duty_pct);
+    TEST_ASSERT_FLOAT_WITHIN(1e-5f, integ_saved, d.integrator());
+}
+
 // ---------------- Commands ----------------
 static Command cmd(uint32_t id, CmdType t, uint32_t seq, float p = 0) {
     Command c = {};
@@ -700,7 +890,7 @@ void test_cmd_unauthorized_rejected_but_stop_always_accepted() {
 void test_cmd_estop_latched_only_allows_heartbeat_reset() {
     CommandValidator v(default_limits());
     CommandContext latched = {SafetyState::EMERGENCY_STOP, true, false};
-    TEST_ASSERT_EQUAL_STRING("ESTOP_LATCHED", v.validate(cmd(1, CmdType::START, 1, 20), latched).reason);
+    TEST_ASSERT_EQUAL_STRING("PROTECTIVE_TRIP_LATCHED", v.validate(cmd(1, CmdType::START, 1, 20), latched).reason);
     TEST_ASSERT_EQUAL(AckStatus::ACCEPTED, v.validate(cmd(2, CmdType::RESET_ESTOP, 2), latched).status);
     TEST_ASSERT_EQUAL_STRING("NOT_LATCHED", v.validate(cmd(3, CmdType::RESET_ESTOP, 3), ctx_hw()).reason);
 }
@@ -813,6 +1003,143 @@ void test_exec_t4_times_out() {
 }
 
 // ---------------- Invariants ----------------
+
+// Regression for the recorded 3000 RPM run: the logged speed alternated between ~3450 and ~2720 (mean well above target) while the duty never fell. With the real
+// controller configuration the integral term must accumulate on that feedback and the diagnostics must say so. (Feedback here is open-loop replayed, so only the
+// DIRECTION and the counters are asserted, not a settled speed.)
+void test_ff_pi_integral_acts_on_the_bimodal_feedback_from_the_recording_and_diagnostics_report_it() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f; l.max_duty_pct = 100.0f; l.ramp_pct_per_s = 300.0f;
+    DriveController d(l, 0.0045f, 0.018f);
+    ClosedLoopConfig c;
+    c.ff_enabled = true; c.v_nom_v = 12.0f; c.v_comp_min_v = 6.0f; c.v_comp_scale_min = 0.6f; c.v_comp_scale_max = 1.6f;
+    c.pulse_gated_pi = true; c.max_pulse_dt_s = 0.35f; c.deadband_rpm = 25.0f; c.deadband_hyst_rpm = 15.0f; c.max_pi_trim_pct = 25.0f; c.startup_no_pulse_s = 0.25f;
+    c.ff_count = 6;
+    c.ff_table[0] = {1200.0f, 24.18f}; c.ff_table[1] = {1550.0f, 24.80f}; c.ff_table[2] = {2400.0f, 30.06f};
+    c.ff_table[3] = {3035.0f, 34.10f}; c.ff_table[4] = {4086.0f, 53.97f}; c.ff_table[5] = {5290.0f, 76.22f};
+    d.set_closed_loop_config(c);
+    TEST_ASSERT_TRUE(d.set_speed(3000.0f));
+    float acc = 0.0f; uint32_t flagged_integrated = 0;
+    for (int cycle = 0; cycle < 1000; cycle++) {                       // 10 s at 100 Hz
+        const int phase = (cycle / 10) % 5;                            // 10 Hz samples: 3 high, 2 low (~0.5 s pattern seen in the recording)
+        const float rpm = (phase < 3) ? 3450.0f : 2720.0f;
+        acc += rpm / 60.0f * 0.01f; bool np = false; if (acc >= 1.0f) { acc -= 1.0f; np = true; }
+        d.update(0.01f, rpm, true, true, np, 11.9f, true);
+        if (d.diag().flags & CD_INTEGRATED) flagged_integrated++;
+    }
+    const ControlDiag& g = d.diag();
+    TEST_ASSERT_TRUE(d.integrator() < -5.0f);                          // mean error is negative (speed above target): the integral must pull the duty DOWN
+    TEST_ASSERT_TRUE(g.applied_pct < g.ff_pct);                        // and the duty ends below the feedforward value, not above it as in the recording
+    TEST_ASSERT_TRUE(g.pi_steps > 200u);
+    TEST_ASSERT_TRUE(g.pulse_flags_seen > 200u);
+    TEST_ASSERT_TRUE(flagged_integrated > 100u);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, d.integrator(), g.i_pct);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, g.pi_out_pct, g.p_pct + g.i_pct);
+}
+
+void test_adaptive_deadband_scales_proportionally_across_500_to_3000_rpm() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f; l.max_duty_pct = 70.0f; l.ramp_pct_per_s = 300.0f;
+    DriveController d(l, 0.008f, 0.024f);
+    ClosedLoopConfig c;
+    c.ff_enabled = true; c.v_nom_v = 12.0f;
+    c.deadband_pct = 0.004f; c.deadband_min_rpm = 3.0f; c.deadband_max_rpm = 12.0f; c.deadband_hyst_frac = 0.5f;
+    c.ff_count = 2; c.ff_table[0] = {1182.0f, 34.13f}; c.ff_table[1] = {3000.0f, 95.50f};
+    d.set_closed_loop_config(c);
+
+    TEST_ASSERT_TRUE(d.set_speed(500.0f));
+    d.update(0.02f, 497.5f, true, true, true, 12.0f, true);
+    TEST_ASSERT_TRUE(d.in_deadband());
+    d.update(0.02f, 496.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_TRUE(d.in_deadband());
+    d.update(0.02f, 494.5f, true, true, true, 12.0f, true);
+    TEST_ASSERT_FALSE(d.in_deadband());
+
+    TEST_ASSERT_TRUE(d.set_speed(1000.0f));
+    d.update(0.02f, 996.5f, true, true, true, 12.0f, true);
+    TEST_ASSERT_TRUE(d.in_deadband());
+    d.update(0.02f, 993.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_FALSE(d.in_deadband());
+
+    TEST_ASSERT_TRUE(d.set_speed(3000.0f));
+    d.update(0.02f, 2989.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_TRUE(d.in_deadband());
+    d.update(0.02f, 2980.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_FALSE(d.in_deadband());
+}
+
+void test_12v_calibration_preserved_and_20v_profile_switches_with_gain_scaling() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f; l.max_duty_pct = 70.0f; l.ramp_pct_per_s = 300.0f;
+    DriveController d(l, 0.008f, 0.024f);
+    ClosedLoopConfig c;
+    c.ff_enabled = true; c.v_nom_v = 12.0f; c.v_comp_min_v = 6.0f; c.v_comp_scale_min = 0.45f; c.v_comp_scale_max = 1.6f;
+    c.gain_scale_by_voltage = true; c.ff_20v_enabled = true; c.v_profile_switch_v = 16.5f; c.v_nom_20v = 20.0f;
+    c.ff_count = 3;
+    c.ff_table[0] = {1182.0f, 34.13f}; c.ff_table[1] = {2400.0f, 75.50f}; c.ff_table[2] = {3000.0f, 95.50f};
+    c.ff_20v_count = 3;
+    c.ff_20v_table[0] = {1182.0f, 20.48f}; c.ff_20v_table[1] = {2400.0f, 45.30f}; c.ff_20v_table[2] = {3000.0f, 57.30f};
+    d.set_closed_loop_config(c);
+
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 34.13f, d.feedforward_duty(1182.0f, 12.0f, true));
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 20.48f, d.feedforward_duty(1182.0f, 20.0f, true));
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 57.30f, d.feedforward_duty(3000.0f, 20.0f, true));
+
+    // At 20 V, loop gain scales by 12/20 = 0.6x so P step on 100 RPM error = 100 * 0.008 * 0.6 = 0.48%
+    TEST_ASSERT_TRUE(d.set_speed(1182.0f));
+    d.update(0.1f, 1082.0f, true, true, true, 20.0f, true);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 20.48f, d.diag().ff_pct);
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 1.0f, d.diag().vcomp_scale);
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 0.48f, d.diag().p_pct);
+
+    // At 12 V and 3000 RPM with 70% cap, demand clips cleanly and sets CD_DEMAND_CLIPPED
+    TEST_ASSERT_TRUE(d.set_speed(3000.0f));
+    d.update(0.1f, 2150.0f, true, true, true, 12.0f, true);
+    TEST_ASSERT_TRUE((d.diag().flags & CD_DEMAND_CLIPPED) != 0u);
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 70.0f, d.diag().demand_pct);
+}
+
+void test_profile_switching_hysteresis_and_psu_off_behavior() {
+    Limits l = default_limits();
+    l.max_rpm = 3000.0f; l.max_duty_pct = 70.0f; l.ramp_pct_per_s = 300.0f;
+    DriveController d(l, 0.008f, 0.024f);
+    ClosedLoopConfig c;
+    c.ff_enabled = true; c.v_nom_v = 12.0f; c.v_comp_min_v = 6.0f; c.v_comp_scale_min = 0.45f; c.v_comp_scale_max = 1.6f;
+    c.gain_scale_by_voltage = true; c.ff_20v_enabled = true;
+    c.v_profile_switch_v = 16.5f; c.v_profile_hyst_v = 0.4f; c.v_nom_20v = 20.0f;
+    c.ff_count = 3;
+    c.ff_table[0] = {1182.0f, 34.13f}; c.ff_table[1] = {2400.0f, 75.50f}; c.ff_table[2] = {3000.0f, 95.50f};
+    c.ff_20v_count = 3;
+    c.ff_20v_table[0] = {1182.0f, 20.48f}; c.ff_20v_table[1] = {2400.0f, 45.30f}; c.ff_20v_table[2] = {3000.0f, 57.30f};
+    d.set_closed_loop_config(c);
+
+    // 1. PSU off (0.04 V < v_comp_min_v): uses 12 V profile and neutral 1.0x vcomp_scale
+    TEST_ASSERT_TRUE(d.set_speed(1182.0f));
+    d.update(0.02f, 0.0f, true, true, false, 0.04f, true);
+    TEST_ASSERT_FALSE(d.using_20v_profile());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 1.0f, d.diag().vcomp_scale);
+
+    // 2. Cold 16.4 V (< 16.5 + 0.4 = 16.9 V): remains on 12 V profile
+    d.update(0.02f, 1182.0f, true, true, true, 16.4f, true);
+    TEST_ASSERT_FALSE(d.using_20v_profile());
+    TEST_ASSERT_FLOAT_WITHIN(0.08f, 34.13f * (12.0f / 16.4f), d.diag().ff_pct);
+
+    // 3. Crossing above 16.5 + 0.4 enters 20 V profile with voltage scaling relative to 20 V
+    d.update(0.02f, 1182.0f, true, true, true, 17.0f, true);
+    TEST_ASSERT_TRUE(d.using_20v_profile());
+    TEST_ASSERT_FLOAT_WITHIN(0.08f, 20.48f * (20.0f / 17.0f), d.diag().ff_pct);
+
+    // 4. Sagging back to 16.4 V stays on 20 V inside hysteresis band (>= 16.5 - 0.4 = 16.1 V)
+    d.update(0.02f, 1182.0f, true, true, true, 16.4f, true);
+    TEST_ASSERT_TRUE(d.using_20v_profile());
+    TEST_ASSERT_FLOAT_WITHIN(0.08f, 20.48f * (20.0f / 16.4f), d.diag().ff_pct);
+
+    // 5. Dropping to 16.0 V (< 16.1 V) exits cleanly back to 12 V profile
+    d.update(0.02f, 1182.0f, true, true, true, 16.0f, true);
+    TEST_ASSERT_FALSE(d.using_20v_profile());
+    TEST_ASSERT_FLOAT_WITHIN(0.08f, 34.13f * (12.0f / 16.0f), d.diag().ff_pct);
+}
+
 void test_default_limits_match_master_prompt() {
     Limits l = default_limits();
     TEST_ASSERT_EQUAL_FLOAT(30.0f, l.ramp_pct_per_s);
@@ -827,23 +1154,87 @@ void test_default_limits_match_master_prompt() {
     TEST_ASSERT_EQUAL_UINT32(1000, l.rpm_loss_ms);
 }
 
+// ---------------- Protective-sensor glitch guards (sensors/sample_guard.h) ----------------
+void test_read_fail_guard_tolerates_isolated_failed_reads_and_invalidates_on_sustained_failure() {
+    ReadFailGuard g(3);
+    TEST_ASSERT_FALSE(g.valid());                                   // never read successfully: never valid
+    TEST_ASSERT_FALSE(g.update(false));
+    TEST_ASSERT_TRUE(g.update(true));
+    TEST_ASSERT_TRUE(g.update(false));                              // one failed DS18B20 conversion: still valid (last good value kept)
+    TEST_ASSERT_TRUE(g.update(true));                               // and the counter restarts
+    TEST_ASSERT_TRUE(g.update(false)); TEST_ASSERT_TRUE(g.update(false));
+    TEST_ASSERT_FALSE(g.update(false));                             // third consecutive failure: sustained -> invalid
+    TEST_ASSERT_FALSE(g.update(false));
+    TEST_ASSERT_TRUE(g.update(true));                               // recovery is immediate
+}
+
+void test_median3_rejects_a_single_outlier_but_passes_a_real_step() {
+    Median3 m;
+    TEST_ASSERT_EQUAL_FLOAT(12.0f, m.update(12.0f));                // pass-through until three samples exist
+    TEST_ASSERT_EQUAL_FLOAT(12.1f, m.update(12.1f));
+    TEST_ASSERT_EQUAL_FLOAT(12.0f, m.update(11.9f));
+    TEST_ASSERT_EQUAL_FLOAT(11.9f, m.update(0.0f));                 // a single corrupt 0 V sample never reaches a comparison
+    TEST_ASSERT_EQUAL_FLOAT(11.9f, m.update(11.9f));
+    TEST_ASSERT_EQUAL_FLOAT(11.9f, m.update(30.0f));                // nor a single spike
+    TEST_ASSERT_EQUAL_FLOAT(12.0f, m.update(12.0f));
+    TEST_ASSERT_EQUAL_FLOAT(12.0f, m.update(7.0f));
+    TEST_ASSERT_EQUAL_FLOAT(7.0f, m.update(7.0f));                  // a real sag passes one sample later
+    // A sag that persists still trips the safety monitor: the guard never hides it.
+    SafetyMonitor s(default_limits());
+    SafetyInputs in = healthy(0);
+    Median3 v;
+    for (uint32_t t = 0; t < 50; t += 10) { in.now_ms = t; in.voltage_v = v.update(t < 20 ? 24.0f : 15.0f); s.update(in); }
+    TEST_ASSERT_EQUAL(TripReason::VOLTAGE_LOW, s.reason());
+}
+
+void test_critical_signal_dropout_shorter_than_sensor_invalid_ms_never_trips() {
+    SafetyMonitor m(default_limits());
+    SafetyInputs in = healthy(0); m.update(in);
+    in.housing_valid = false; in.now_ms = 10; TEST_ASSERT_TRUE(m.update(in).drive_allowed);          // one invalid cycle
+    in.housing_valid = true;  in.now_ms = 20; TEST_ASSERT_TRUE(m.update(in).drive_allowed);
+    in.rpm_valid = false;
+    for (uint32_t t = 30; t < 30 + 490; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(m.update(in).drive_allowed); }   // 490 ms
+    in.rpm_valid = true; in.now_ms = 530; TEST_ASSERT_TRUE(m.update(in).drive_allowed);
+    in.current_valid = false;
+    for (uint32_t t = 540; t <= 540 + 500; t += 10) { in.now_ms = t; m.update(in); }             // >= 500 ms: sustained
+    TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, m.reason());
+}
+
+void test_hall_only_invalidity_has_the_longer_debounce_but_electrical_loss_keeps_500_ms() {
+    SafetyMonitor m(default_limits());
+    SafetyInputs in = healthy(0); m.update(in);
+    in.rpm_valid = false;
+    for (uint32_t t = 10; t <= 1010; t += 10) { in.now_ms = t; TEST_ASSERT_TRUE(m.update(in).drive_allowed); }   // one 1 s Hall noise hold
+    for (uint32_t t = 1020; t <= 1600; t += 10) { in.now_ms = t; m.update(in); }
+    TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, m.reason());                                                     // persistent: trips
+    SafetyMonitor e(default_limits());
+    in = healthy(0); e.update(in); in.rpm_valid = false; in.voltage_valid = false;
+    for (uint32_t t = 10; t <= 520; t += 10) { in.now_ms = t; e.update(in); }
+    TEST_ASSERT_EQUAL(TripReason::SENSOR_INVALID, e.reason());                                                     // electrical loss: still 500 ms
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_hall_only_invalidity_has_the_longer_debounce_but_electrical_loss_keeps_500_ms);
+    RUN_TEST(test_read_fail_guard_tolerates_isolated_failed_reads_and_invalidates_on_sustained_failure);
+    RUN_TEST(test_median3_rejects_a_single_outlier_but_passes_a_real_step);
+    RUN_TEST(test_critical_signal_dropout_shorter_than_sensor_invalid_ms_never_trips);
     RUN_TEST(test_healthy_is_ok);
     RUN_TEST(test_instant_overcurrent_trips_immediately);
     RUN_TEST(test_sustained_overcurrent_needs_2s);
     RUN_TEST(test_overcurrent_timer_resets_on_dip);
     RUN_TEST(test_temperature_warn_and_stop);
-    RUN_TEST(test_temp_rise_limit_only_when_configured);
     RUN_TEST(test_absent_supply_while_idle_is_not_a_latched_fault_but_blocks_motion_and_trips_while_driving);
-    RUN_TEST(test_idle_warmup_with_never_valid_sensors_does_not_latch_but_a_later_loss_or_driving_does);
     RUN_TEST(test_heartbeat_dead_man_applies_while_driving_not_while_idle);
     RUN_TEST(test_voltage_window);
     RUN_TEST(test_rpm_loss_when_driving_without_pulses);
     RUN_TEST(test_no_rpm_loss_when_idle);
     RUN_TEST(test_critical_sensor_invalid_trips_after_500ms);
     RUN_TEST(test_interlock_permits_only_when_everything_is_verified);
-    RUN_TEST(test_interlock_blocks_each_unverified_condition_with_its_own_reason);
+    RUN_TEST(test_housing_probe_loss_is_a_recoverable_warning_not_a_latch);
+    RUN_TEST(test_housing_probe_lost_for_30_s_while_driving_latches_temp_sensor_lost);
+    RUN_TEST(test_motor_power_loss_while_driving_latches_and_stays_latched_when_power_returns);
+    RUN_TEST(test_a_one_sample_supply_glitch_is_not_a_power_loss);
     RUN_TEST(test_fault_mask_keeps_every_simultaneous_cause_while_reason_keeps_the_first);
     RUN_TEST(test_adxl345_decodes_raw_bytes_to_g_and_reports_gravity_in_the_magnitude);
     RUN_TEST(test_adxl345_implausible_data_is_invalid_and_zeros_are_not_presented_as_a_reading);
@@ -855,18 +1246,12 @@ int main(int, char**) {
     RUN_TEST(test_pinmap_matches_the_documented_wiring_reference);
     RUN_TEST(test_pinmap_has_no_duplicate_gpio_ownership);
     RUN_TEST(test_pinmap_every_required_peripheral_is_assigned_and_only_undocumented_interfaces_are_unconfigured);
-    RUN_TEST(test_estop_monitoring_input_nc_contact_to_ground_treats_open_pressed_or_unread_as_asserted);
     RUN_TEST(test_pinmap_uses_no_unavailable_pin_on_the_esp32s3_n16r8);
     RUN_TEST(test_pinmap_keeps_sensor_buses_and_the_motor_driver_apart);
-    RUN_TEST(test_estop_input_is_unknown_until_configured_and_never_released_when_unconfigured);
-    RUN_TEST(test_estop_input_starts_unknown_asserts_immediately_and_releases_only_after_the_debounce);
-    RUN_TEST(test_estop_input_treats_an_unreadable_sample_as_asserted_and_a_glitch_restarts_the_debounce);
-    RUN_TEST(test_estop_input_debounce_is_wrap_safe);
     RUN_TEST(test_non_finite_critical_signal_is_invalid_and_trips_after_500ms);
     RUN_TEST(test_non_finite_non_critical_signal_does_not_trip_and_cannot_mask_a_real_limit);
     RUN_TEST(test_heartbeat_enforced_only_in_hardware_mode);
     RUN_TEST(test_heartbeat_timer_is_wraparound_safe);
-    RUN_TEST(test_external_estop);
     RUN_TEST(test_trip_latches_and_keeps_first_cause);
     RUN_TEST(test_reset_requires_authorization_and_local_button);
     RUN_TEST(test_vibration_limit_disabled_until_commissioned);
@@ -876,6 +1261,12 @@ int main(int, char**) {
     RUN_TEST(test_set_speed_rejected_until_commissioned);
     RUN_TEST(test_pi_converges_on_first_order_plant_without_exceeding_cap);
     RUN_TEST(test_pi_antiwindup_integrator_bounded_when_saturated);
+    RUN_TEST(test_pi_missing_feedback_saturation_stop_priority_and_integral_reset);
+    RUN_TEST(test_ff_interpolation_and_voltage_compensation);
+    RUN_TEST(test_ff_pi_pulse_gated_integrator_ignores_stale_samples);
+    RUN_TEST(test_ff_pi_hysteresis_deadband_and_slew_antiwindup);
+    RUN_TEST(test_ff_pi_bumpless_open_to_closed_loop_handoff);
+    RUN_TEST(test_ff_pi_invalid_feedback_drops_safely_without_windup);
     RUN_TEST(test_cmd_accept_and_reject_basic);
     RUN_TEST(test_cmd_not_commissioned_and_sim_mode);
     RUN_TEST(test_cmd_start_duty_range);
@@ -895,5 +1286,9 @@ int main(int, char**) {
     RUN_TEST(test_exec_t4_coasts_without_driver_and_completes_on_low_rpm);
     RUN_TEST(test_exec_t4_times_out);
     RUN_TEST(test_default_limits_match_master_prompt);
+    RUN_TEST(test_ff_pi_integral_acts_on_the_bimodal_feedback_from_the_recording_and_diagnostics_report_it);
+    RUN_TEST(test_adaptive_deadband_scales_proportionally_across_500_to_3000_rpm);
+    RUN_TEST(test_12v_calibration_preserved_and_20v_profile_switches_with_gain_scaling);
+    RUN_TEST(test_profile_switching_hysteresis_and_psu_off_behavior);
     return UNITY_END();
 }

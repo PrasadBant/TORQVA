@@ -41,11 +41,11 @@ function sampleRecState(overrides = {}) {
         ranking_score: 0.84,
         category: 'thermal_management',
         title: 'Inspect cooling airflow, heatsink & sustained thermal rise',
-        explanation: 'Check fan airflow, heatsink seating, and ambient ventilation.',
+        explanation: 'Check fan airflow, heatsink seating, and ventilation.',
         rationale: 'Reversible inspection under sustained thermal trend.',
         supporting_evidence: ['Housing temp 51.8 C (warn 50 C)', 'Heating rate +1.8 C/min'],
         contradicting_evidence: [],
-        missing_evidence: ['Measured ambient sensor channel'],
+        missing_evidence: [],
         limitations: ['Weak thermal interval calibration (9.1% coverage).'],
         verification_criteria: ['Heating rate stabilizes below 50 C.'],
         model_applicability: 'SUPPORTED_INSPECTION',
@@ -231,14 +231,24 @@ describe('Page 4 — ActionRecommendationsPage', () => {
 
     expect(await screen.findByTestId('rc4-tile-calib')).toHaveTextContent(/Insufficient/i);
     expect(screen.getByTestId('rc4-tile-calib')).toHaveTextContent(/9.1%/);
+
+    // Browsing/selecting an option is strictly read-only (zero POST /decide calls)
+    fireEvent.click(screen.getByTestId('rc4-opt-hypothetical_reduce_demand'));
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/decide'))).toBe(false);
+    fireEvent.click(screen.getByTestId('rc4-opt-inspect_cooling_thermal'));
+
+    // Switch to Evidence & Trade-Offs tab to inspect counterfactuals, signed direction & matrix cells
+    fireEvent.click(screen.getByRole('tab', { name: /Evidence & Trade-Offs/i }));
     expect(screen.getByTestId('rc4-whatif-table')).toHaveTextContent('-6.40 °C');
+    expect(screen.getByTestId('rc4-tradeoff-viz')).toHaveTextContent('Cooling');
 
     // Click decision comparison matrix cell (unavailable benefit cell)
     const cells = screen.getByTestId('rc4-matrix-wrap').querySelectorAll('[role="gridcell"]');
     fireEvent.click(cells[1]);
     await waitFor(() => expect(screen.getByTestId('rc4-matrix-cell-detail')).toHaveTextContent(/Unavailable \(neutral/i));
 
-    // Accept top recommendation -> must issue zero physical motor commands
+    // Switch back to Recommended Actions & Log tab and accept top recommendation
+    fireEvent.click(screen.getByRole('tab', { name: /Recommended Actions & Log/i }));
     fireEvent.click(screen.getByTestId('rc4-btn-accept'));
     expect(await screen.findByTestId('rc4-dec-banner')).toHaveTextContent('DEC-PHY-0001');
 

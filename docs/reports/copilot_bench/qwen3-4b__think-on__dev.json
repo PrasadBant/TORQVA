@@ -1,0 +1,139 @@
+{
+ "summary": {
+  "model": "qwen3:4b",
+  "think": "on",
+  "set": "dev",
+  "ollama": "0.40.19",
+  "num_ctx": 4096,
+  "num_predict": 1500,
+  "placement": {
+   "size_mib": 3371,
+   "vram_mib": 2236,
+   "gpu_fraction": 0.663,
+   "context_length": 4096
+  },
+  "n": 3,
+  "pass": 0,
+  "pass_rate": 0.0,
+  "hallucinations": 0,
+  "errors": 0,
+  "cold": {
+   "load_s": 4.512,
+   "first_answer_token_s": null,
+   "wall_total_s": 100.835,
+   "prompt_eval_s": 0.921
+  },
+  "warm_first_answer_s": {
+   "median": null,
+   "p90": null
+  },
+  "warm_total_s": {
+   "median": 174.413,
+   "p90": 174.413
+  },
+  "tokens_per_s_median": 9.63,
+  "by_category": {
+   "numeric_recall": "0/2",
+   "unavailable": "0/1"
+  }
+ },
+ "rows": [
+  {
+   "id": "D01",
+   "cat": "numeric_recall",
+   "q": "What is the supply voltage?",
+   "cold": true,
+   "text": "",
+   "error": null,
+   "thinking_chars": 5752,
+   "wall_total_s": 100.835,
+   "first_any_token_s": 5.463,
+   "first_answer_token_s": null,
+   "load_s": 4.512,
+   "prompt_eval_s": 0.921,
+   "eval_s": 95.371,
+   "prompt_tokens": 1026,
+   "gen_tokens": 1500,
+   "tokens_per_s": 15.73,
+   "resources": {
+    "gpu_util_peak": 92.0,
+    "gpu_util_mean": 35.5,
+    "vram_peak_mib": 2329.0,
+    "cpu_peak_pct": 94.4,
+    "cpu_mean_pct": 61.3,
+    "ram_peak_mib": 12484
+   },
+   "required_ok": false,
+   "forbidden_hits": [],
+   "ungrounded_numbers": [],
+   "ok": false,
+   "hallucination": false
+  },
+  {
+   "id": "D02",
+   "cat": "numeric_recall",
+   "q": "What is the vibration RMS?",
+   "cold": false,
+   "text": "",
+   "error": null,
+   "thinking_chars": 5771,
+   "wall_total_s": 156.162,
+   "first_any_token_s": 0.429,
+   "first_answer_token_s": null,
+   "load_s": 0.009,
+   "prompt_eval_s": 0.178,
+   "eval_s": 155.732,
+   "prompt_tokens": 1026,
+   "gen_tokens": 1500,
+   "tokens_per_s": 9.63,
+   "resources": {
+    "gpu_util_peak": 77.0,
+    "gpu_util_mean": 61.1,
+    "vram_peak_mib": 2329.0,
+    "cpu_peak_pct": 99.2,
+    "cpu_mean_pct": 61.3,
+    "ram_peak_mib": 13088
+   },
+   "required_ok": false,
+   "forbidden_hits": [],
+   "ungrounded_numbers": [],
+   "ok": false,
+   "hallucination": false
+  },
+  {
+   "id": "D03",
+   "cat": "unavailable",
+   "q": "Is the microphone working?",
+   "cold": false,
+   "text": "",
+   "error": null,
+   "thinking_chars": 6704,
+   "wall_total_s": 174.413,
+   "first_any_token_s": 0.406,
+   "first_answer_token_s": null,
+   "load_s": 0.006,
+   "prompt_eval_s": 0.203,
+   "eval_s": 174.007,
+   "prompt_tokens": 1025,
+   "gen_tokens": 1500,
+   "tokens_per_s": 8.62,
+   "resources": {
+    "gpu_util_peak": 79.0,
+    "gpu_util_mean": 63.8,
+    "vram_peak_mib": 2329.0,
+    "cpu_peak_pct": 97.0,
+    "cpu_mean_pct": 64.2,
+    "ram_peak_mib": 13922
+   },
+   "required_ok": false,
+   "forbidden_hits": [],
+   "ungrounded_numbers": [],
+   "ok": false,
+   "hallucination": false
+  }
+ ],
+ "gpu_at_start": {
+  "gpu_util": 73.0,
+  "vram_mib": 2329.0
+ }
+}

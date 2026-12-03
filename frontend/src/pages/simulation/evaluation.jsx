@@ -174,9 +174,36 @@ function Provenance({ evalRun }) {
   );
 }
 
-export function Evaluation({ evalRun, evalError, c2c4, c2c4Error, loading }) {
+export function Evaluation({ evalRun, evalError, c2c4, c2c4Error, loading, embedded = false }) {
   const [tab, setTab] = useState('system');
   const r = evalRun?.run && typeof evalRun.run === 'object' ? evalRun.run : null;
+  const systemSection = !r ? (
+    <Card title="Evaluation run" id="c-eval" right={<ProvBadge kind="SIMULATED" />}>
+      {loading ? <Empty loading>Loading the latest evaluation run…</Empty>
+        : <Empty>{evalError ? `No evaluation run available (${String(evalError.message)}).` : 'No evaluation run available.'}</Empty>}
+    </Card>
+  ) : (
+    <div id="c-eval">
+      <Headline r={r} />
+      <Comparisons r={r} />
+      <Limitations r={r} />
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="tq-as-eval tq-stack">
+        <AlertPanel tone="info" icon={FlaskConical} title="Simulation results only" testid="eval-banner">
+          <p>{r ? (r.WARNING || 'Simulation only.') : 'These results come from the software simulator and are not hardware evidence.'}</p>
+        </AlertPanel>
+        {systemSection}
+        <div className="tq-grid tq-grid-wide"><C2C4Validation data={c2c4} error={c2c4Error} /></div>
+        <Phase12Card p={c2c4?.phase12} />
+        <Provenance evalRun={evalRun} />
+      </div>
+    );
+  }
+
   return (
     <div className="tq-as-eval">
       <AlertPanel tone="info" icon={FlaskConical} title="Simulation results only" testid="eval-banner">
@@ -189,16 +216,7 @@ export function Evaluation({ evalRun, evalError, c2c4, c2c4Error, loading }) {
       ]} />
       {tab === 'system' && (
         <TabPanel tab="system" idBase="tq-ev">
-          {!r ? (
-            <Card title="Evaluation run" id="c-eval" right={<ProvBadge kind="SIMULATED" />}>
-              {loading ? <Empty loading>Loading the latest evaluation run…</Empty>
-                : <Empty>{evalError ? `No evaluation run available (${String(evalError.message)}).` : 'No evaluation run available.'}</Empty>}
-            </Card>) : (
-            <div id="c-eval">
-              <Headline r={r} />
-              <Comparisons r={r} />
-              <Limitations r={r} />
-            </div>)}
+          {systemSection}
         </TabPanel>)}
       {tab === 'models' && <TabPanel tab="models" idBase="tq-ev"><div className="tq-grid tq-grid-wide"><C2C4Validation data={c2c4} error={c2c4Error} /></div></TabPanel>}
       {tab === 'general' && <TabPanel tab="general" idBase="tq-ev"><Phase12Card p={c2c4?.phase12} /></TabPanel>}

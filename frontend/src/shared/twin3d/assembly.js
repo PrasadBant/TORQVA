@@ -6,12 +6,17 @@
 // merged per (scene node, component, material), which keeps the scene to a few dozen draw calls.
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, CylinderGeometry, Euler, ExtrudeGeometry, Group, Matrix4, Mesh, MeshBasicMaterial,
-  MeshPhysicalMaterial, Path, Quaternion, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, BackSide,
+  MeshPhysicalMaterial, Path, PlaneGeometry, Quaternion, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector3, BackSide,
 } from 'three';
-import { brushedTexture, grainTexture, motorLabelTexture, pcbTexture } from './look.js';
+import { brushedTexture, grainTexture, motorLabelTexture, pcbTexture, silkTexture } from './look.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AXIS, EXPLODE } from '../twinParts.js';
+
+/** Material names of the five status LEDs, LED1..LED5 (the engine lights them individually). */
+export const LED_MATS = ['ledHall', 'ledTemp', 'ledAccel', 'ledIna', 'ledMic'];
+/** Colour of each LED when lit (representative: the real LED colours are not documented). */
+export const LED_LIT = { ledHall: '#34d27a', ledTemp: '#f0a82c', ledAccel: '#3b82f6', ledIna: '#ef4444', ledMic: '#e5e7eb' };
 
 const D2R = Math.PI / 180;
 
@@ -48,12 +53,15 @@ export const MATERIALS = {
   glass: { color: '#050608', metalness: 0, roughness: 0.07 },
   ledRed: { color: '#7a1d1d', metalness: 0, roughness: 0.25 }, ledGreen: { color: '#1d5a33', metalness: 0, roughness: 0.25 },
   ledAmber: { color: '#7a5418', metalness: 0, roughness: 0.25 }, ledBlue: { color: '#1d3a7a', metalness: 0, roughness: 0.25 },
+  ledHall: { color: '#1d5a33', metalness: 0, roughness: 0.25 }, ledTemp: { color: '#7a5418', metalness: 0, roughness: 0.25 }, ledAccel: { color: '#1d3a7a', metalness: 0, roughness: 0.25 },
+  ledIna: { color: '#7a1d1d', metalness: 0, roughness: 0.25 }, ledMic: { color: '#6d7078', metalness: 0, roughness: 0.25 },
+  keyBlue: { color: '#1b4aa8', metalness: 0.05, roughness: 0.4 }, silkRC522: { color: '#f4f4f0', metalness: 0, roughness: 0.6 }, silkINMP441: { color: '#f4f4f0', metalness: 0, roughness: 0.6 },
   psu: { color: '#c8cdd3', metalness: 0.7, roughness: 0.5 },
   stainless: { color: '#c9ced4', metalness: 0.9, roughness: 0.3 },
   fr4: { color: '#8f8a5a', metalness: 0, roughness: 0.62 },        // glass-epoxy core, seen on the milled board edges
   wireRed: { color: '#b3261e', metalness: 0, roughness: 0.55 }, wireBlack: { color: '#1d1f22', metalness: 0, roughness: 0.6 },
   wireGrey: { color: '#7e848d', metalness: 0, roughness: 0.6 }, wirePurple: { color: '#6b5fa8', metalness: 0, roughness: 0.6 },
-  wireBlue: { color: '#2f6db5', metalness: 0, roughness: 0.6 }, wireOrange: { color: '#cf7a2d', metalness: 0, roughness: 0.6 },
+  wireBlue: { color: '#2f6db5', metalness: 0, roughness: 0.6 }, wireGreen: { color: '#2f8f5a', metalness: 0, roughness: 0.6 }, wireOrange: { color: '#cf7a2d', metalness: 0, roughness: 0.6 },
   usb: { color: '#2b2e33', metalness: 0, roughness: 0.65 },
 };
 export const SECTION_COLOR = '#c8553d';
@@ -71,6 +79,8 @@ const PHYSICAL = {
   pcbBlue: { clearcoat: 0.7, clearcoatRoughness: 0.28 }, pcbPurple: { clearcoat: 0.7, clearcoatRoughness: 0.28 }, pcbGreen: { clearcoat: 0.7, clearcoatRoughness: 0.28 },
   chip: { clearcoat: 0.35, clearcoatRoughness: 0.5, roughness: 0.55 },
   glass: { clearcoat: 1, clearcoatRoughness: 0.03 },
+  ledHall: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledTemp: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledAccel: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledIna: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledMic: { clearcoat: 1, clearcoatRoughness: 0.05 },
+  keyBlue: { clearcoat: 0.8, clearcoatRoughness: 0.2 },
   ledRed: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledGreen: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledAmber: { clearcoat: 1, clearcoatRoughness: 0.05 }, ledBlue: { clearcoat: 1, clearcoatRoughness: 0.05 },
   terminal: { clearcoat: 0.3, clearcoatRoughness: 0.4 },
   basePlate: { color: '#3a414b', roughness: 0.62, clearcoat: 0.12, clearcoatRoughness: 0.7 },
@@ -85,9 +95,12 @@ function seeded(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 10
 // ---------------------------------------------------------------- geometry helpers
 
 const tmpQ = new Quaternion();
+const tmpPos = new Vector3();
+const tmpScl = new Vector3(1, 1, 1);
+const tmpEul = new Euler();
 /** Translation + rotation (degrees, XYZ) as a matrix. */
 export function T(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-  return new Matrix4().compose(new Vector3(x, y, z), tmpQ.setFromEuler(new Euler(rx * D2R, ry * D2R, rz * D2R)).clone(), new Vector3(1, 1, 1));
+  return new Matrix4().compose(tmpPos.set(x, y, z), tmpQ.setFromEuler(tmpEul.set(rx * D2R, ry * D2R, rz * D2R)), tmpScl);
 }
 
 /**
@@ -220,8 +233,8 @@ function buildMotor(c) {
 }
 
 function buildBaseAndBracket(c) {
-  c.add(box(300, 12, 220, 3), 'base', 'base', 'basePlate', T(-20, -6, 0));
-  for (const [x, z] of [[-160, -100], [-160, 100], [120, -100], [120, 100]]) {
+  c.add(box(380, 12, 220, 3), 'base', 'base', 'basePlate', T(20, -6, 0));      // 380 mm: the plate was extended on the +x side to carry the RC522 reader, the key and the microphone (layout representative)
+  for (const [x, z] of [[-160, -100], [-160, 100], [200, -100], [200, 100]]) {
     c.add(post(10, 4, 28), 'base', 'base', 'rubber', T(x, -16, z));
     c.add(new CylinderGeometry(3.6, 3.6, 1.6, 24), 'base', 'base', 'fastener', T(x + (x < 0 ? 8 : -8), 0.8, z + (z < 0 ? 8 : -8)));     // countersunk foot screw
     c.add(new CylinderGeometry(1.4, 1.4, 1.7, 6), 'base', 'base', 'dark', T(x + (x < 0 ? 8 : -8), 0.9, z + (z < 0 ? 8 : -8)));          // its hex socket
@@ -347,20 +360,24 @@ function buildElectronics(c) {
   for (const z of [-92.5, -71.5]) { c.add(box(4, 1.6, 3, 0.3), 'controller', 'controller', 'shield', T(61, yc + 0.8, z)); c.add(post(0.9, 2.2, 10), 'controller', 'controller', 'dark', T(61, yc + 0.5, z)); }
   c.add(box(1.6, 0.9, 1.6), 'controller', 'controller', 'nickel', T(66, yc + 0.45, -72));
   for (const z of [-93.7, -70.3]) header(c, 'controller', 'controller', 84, yc - 1.6, z, 22, 'x', true);
-  // status LEDs and buzzer on a strip board (annunciators only; drawn unlit because their state is not reported)
-  const ys = board(c, 'controller', 'controller', 'pcbGreen', 66, -58, 36, 10, 4);
-  ['ledGreen', 'ledAmber', 'ledBlue', 'ledRed'].forEach((m, k) => {
-    c.add(post(2.5, 4.6, 20), 'controller', 'controller', m, T(53 + k * 6.5, ys, -58));
-    c.add(new SphereGeometry(2.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 'controller', 'controller', m, T(53 + k * 6.5, ys + 4.6, -58));
+  // five sensor-status LEDs (LED1..LED5, GPIO 10, 11, 12, 13, 42) and the buzzer (GPIO 14) on a strip board. Each LED is its own material so the engine can light
+  // it individually from the firmware-reported state; unlit unless that state says so. The LED colours are representative (the real ones are not documented).
+  const ys = board(c, 'leds', 'leds', 'pcbGreen', 74, -58, 54, 10, 4);
+  LED_MATS.forEach((m, k) => {
+    c.add(post(2.5, 4.6, 20), 'leds', 'leds', m, T(52 + k * 6.5, ys, -58));
+    c.add(new SphereGeometry(2.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), 'leds', 'leds', m, T(52 + k * 6.5, ys + 4.6, -58));
+    c.add(box(1.4, 0.2, 0.7), 'leds', 'leds', 'chip', T(52 + k * 6.5, ys + 0.1, -54.4));                                  // its series resistor
   });
-  c.add(post(5.8, 7.5, 32), 'controller', 'controller', 'dark', T(79.5, ys, -58));
-  // SH1106 OLED on a small stand, tilted back and facing the front (screen drawn dark: its content is not reported)
-  c.add(box(36, 3, 14, 0.6), 'oled', 'controller', 'bracket', T(108, 1.5, -46));
-  c.add(box(36, 26, 3, 0.6), 'oled', 'controller', 'bracket', T(108, 14, -40, 18));
-  const tilt = T(108, 20, -43.4, 18);
-  c.add(box(35.4, 33.5, 1.6, 0.4).applyMatrix4(tilt), 'oled', 'controller', 'pcbBlue');
-  c.add(box(33, 20, 1.4, 0.3).applyMatrix4(T(0, 2, -1.5)).applyMatrix4(tilt), 'oled', 'controller', 'glass');
-  for (let k = 0; k < 4; k++) c.add(box(0.64, 0.64, 5).applyMatrix4(T(-3.81 + k * 2.54, 14.5, 1.8)).applyMatrix4(tilt), 'oled', 'controller', 'gold');
+  c.add(post(5.8, 7.5, 32), 'buzzer', 'buzzer', 'dark', T(92, ys, -58));
+  c.add(new CylinderGeometry(1.1, 1.1, 0.3, 14), 'buzzer', 'buzzer', 'chip', T(92, ys + 7.55, -58));                          // its sound port
+  // SH1106 OLED on a small stand, tilted back and facing the front. The screen is drawn dark: the firmware does not send what the screen shows.
+  const ox = 122;
+  c.add(box(36, 3, 14, 0.6), 'oled', 'oled', 'bracket', T(ox, 1.5, -46));
+  c.add(box(36, 26, 3, 0.6), 'oled', 'oled', 'bracket', T(ox, 14, -40, 18));
+  const tilt = T(ox, 20, -43.4, 18);
+  c.add(box(35.4, 33.5, 1.6, 0.4).applyMatrix4(tilt), 'oled', 'oled', 'pcbBlue');
+  c.add(box(33, 20, 1.4, 0.3).applyMatrix4(T(0, 2, -1.5)).applyMatrix4(tilt), 'oled', 'oled', 'glass');
+  for (let k = 0; k < 4; k++) c.add(box(0.64, 0.64, 5).applyMatrix4(T(-3.81 + k * 2.54, 14.5, 1.8)).applyMatrix4(tilt), 'oled', 'oled', 'gold');
 
   // 24 V supply: perforated enclosure, terminal strip
   c.add(box(80, 36, 50, 1.6), 'psu', 'psu', 'psu', T(-120, 18, -75));
@@ -368,6 +385,49 @@ function buildElectronics(c) {
   c.add(box(3, 12, 42, 0.6), 'psu', 'psu', 'dark', T(-78.5, 12, -75));
   for (let k = 0; k < 5; k++) c.add(new CylinderGeometry(1.7, 1.7, 1, 16).rotateZ(Math.PI / 2), 'psu', 'psu', 'nickel', T(-76.6, 14, -91 + k * 8));
   c.add(box(40, 12, 0.3), 'psu', 'psu', 'label', T(-120, 20, -100.2));
+}
+
+/** RC522 RFID reader, the RFID key (own node: the engine slides it to the reader for a reported event) and the INMP441 microphone. Layout representative. */
+const RFID_C = [172, -75], MIC_C = [172, 25];
+function buildRfidAndMic(c) {
+  // RC522: blue 40 x 60 mm board on four stand-offs, MFRC522 chip, printed antenna loops, crystal, 8-pin header, silkscreen
+  const [rx, rz] = RFID_C;
+  const yr = board(c, 'rfid', 'rfid', 'pcbBlue', rx, rz, 40, 60, 5, 1.6, 8);
+  c.add(box(5.2, 0.9, 5.2, 0.3), 'rfid', 'rfid', 'chip', T(rx + 4, yr + 0.45, rz + 14));
+  for (let k = 0; k < 8; k++) for (const s of [-1, 1]) {                                          // QFN pads (illustrative count)
+    c.add(box(0.3, 0.2, 0.7), 'rfid', 'rfid', 'nickel', T(rx + 4 - 2.45 + k * 0.7, yr + 0.1, rz + 14 + s * 2.7));
+  }
+  [[30, 44], [26, 40], [22, 36]].forEach(([w, d]) => {                                              // antenna: three concentric printed loops (copper under the mask)
+    const t = 0.7, cx = rx - 3, cz = rz - 4;
+    for (const s of [-1, 1]) {
+      c.add(box(w, 0.12, t), 'rfid', 'rfid', 'copper', T(cx, yr + 0.07, cz + s * (d / 2)));
+      c.add(box(t, 0.12, d), 'rfid', 'rfid', 'copper', T(cx + s * (w / 2), yr + 0.07, cz));
+    }
+  });
+  c.add(box(3.4, 1.3, 1.8, 0.3), 'rfid', 'rfid', 'shield', T(rx + 10, yr + 0.65, rz + 22));        // 27.12 MHz crystal
+  header(c, 'rfid', 'rfid', rx - 17.5, yr, rz, 8, 'z');                                             // 8-pin header on the west short edge, towards the controller
+  c.add(new PlaneGeometry(13, 3.25).rotateX(-Math.PI / 2).rotateY(Math.PI), 'rfid', 'rfid', 'silkRC522', T(rx + 6, yr + 0.15, rz + 4.5));
+
+  // RFID key: a blue fob with a metal ring, lying on the plate at rest. Its node is moved by the engine; the geometry is built around the node origin.
+  const kz = -20;
+  c.add(box(30, 5, 44, 2.2), 'rfidKey', 'rfidKey', 'keyBlue', T(rx, 2.5, kz));
+  c.add(box(14, 5, 10, 2.2), 'rfidKey', 'rfidKey', 'keyBlue', T(rx, 2.5, kz - 25));                           // the tab the ring passes through
+  c.add(new CylinderGeometry(2.4, 2.4, 5.2, 18), 'rfidKey', 'rfidKey', 'dark', T(rx, 2.5, kz - 26));          // its hole
+  c.add(new TorusGeometry(6.5, 0.9, 10, 32).rotateX(Math.PI / 2), 'rfidKey', 'rfidKey', 'nickel', T(rx, 4.4, kz - 31));   // key ring
+  c.add(new CylinderGeometry(9.5, 9.5, 0.5, 40), 'rfidKey', 'rfidKey', 'shield', T(rx, 5.15, kz + 4));          // moulded label disc over the tag antenna
+  c.add(new CylinderGeometry(6.2, 6.2, 0.6, 40), 'rfidKey', 'rfidKey', 'keyBlue', T(rx, 5.2, kz + 4));
+
+  // INMP441: small board on an aluminium post, facing the motor (-x): MEMS microphone package with its acoustic port, 6-pin header along the top edge
+  const [mx, mz] = MIC_C;
+  c.add(box(26, 2.5, 22, 0.8), 'mic', 'mic', 'bracket', T(mx, 1.25, mz));                           // foot plate
+  c.add(post(2, 26, 18), 'mic', 'mic', 'alu', T(mx, 2.5, mz));
+  const yb = 36;                                                                                    // board centre height
+  c.add(box(1.6, 13.5, 14, 0.3), 'mic', 'mic', 'pcbPurple', T(mx, yb, mz));                          // vertical board, faces -x
+  c.add(box(1.0, 3.8, 4.7, 0.3), 'mic', 'mic', 'shield', T(mx - 1.3, yb + 1, mz));                   // microphone package
+  c.add(new CylinderGeometry(0.55, 0.55, 0.3, 14).rotateZ(Math.PI / 2), 'mic', 'mic', 'glass', T(mx - 1.9, yb + 1, mz));   // acoustic port
+  for (let k = 0; k < 6; k++) c.add(box(0.64, 3, 0.64), 'mic', 'mic', 'gold', T(mx, yb + 6.75 + 1.5 - 0.2, mz - 6.35 + k * 2.54));
+  c.add(box(2.5, 1.6, 15.2), 'mic', 'mic', 'dark', T(mx, yb + 6.55, mz));                           // header body
+  c.add(new PlaneGeometry(10, 2.5).rotateY(-Math.PI / 2), 'mic', 'mic', 'silkINMP441', T(mx - 0.85, yb - 3.2, mz));
 }
 
 function buildHarness(c) {
@@ -384,6 +444,12 @@ function buildHarness(c) {
   W([[-31, AXIS.y + 17, AXIS.z - 17], [-40, 60, AXIS.z - 26], [-46, 3, -16], [-22, 2.5, -40], [54, 2.5, -63], [60, 8.6, -69.6]], 1.2, 'wireBlack');
   W([[-36.2, 9, -76.5], [-32, 2.5, -62], [44, 2.5, -63], [72, 8.6, -69.6]], 0.9, 'wireBlue');
   W([[30.4, 9, -84], [38, 2.5, -66], [48, 3, -67], [90, 8.6, -69.6]], 1.0, 'wireOrange');
+  // RC522 on the SPI bus (GPIO 1 SS, 2 SCK, 3 MOSI, 40 MISO, 41 RST + 3V3, GND) and INMP441 on the I2S bus (GPIO 47 BCLK, 48 WS, 46 SD + 3V3, GND, L/R): one
+  // sheathed bundle per bus. Representative routing, kept off the parts: the real cable paths and colours are not documented.
+  W([[106, 8.6, -69.6], [112, 4, -72], [140, 3, -74], [150, 3.5, -75], [153.6, 8.4, -75]], 1.7, 'wireOrange');
+  W([[110, 8.6, -69.6], [114, 3.5, -66], [143, 3, -62], [146, 3, -30], [158, 3, 6], [160, 40, 14], [170, 44.5, 22], [172, 44.2, 24.4]], 1.5, 'wireGreen');
+  // LED and buzzer signals to the strip board: short, in front of the controller
+  W([[60, 8.6, -70.5], [60, 6, -64.5], [62, 5.5, -60.5]], 0.8, 'wireGrey');
   // USB to the backend computer, leaving the base
   W([[49.4, 9.4, -88], [38, 8, -99], [20, 2, -108], [4, -3, -114], [-6, -40, -118]], 1.9, 'usb');
 }
@@ -397,7 +463,7 @@ export function buildRig({ clipping = null, clippingPlane = null } = {}) {
   // must not cut) and the whole-assembly section plane, so cut and uncut parts share their shader programs. `clippingPlane` alone: the motor section only.
   const planes = clipping || (clippingPlane ? { motor: clippingPlane, section: null, none: null } : null);
   const c = new Collector();
-  buildMotor(c); buildBaseAndBracket(c); buildSensors(c); buildElectronics(c); buildHarness(c);
+  buildMotor(c); buildBaseAndBracket(c); buildSensors(c); buildElectronics(c); buildRfidAndMic(c); buildHarness(c);
   const marks = { tGeometry: performance.now() };
 
   const root = new Group(); root.name = 'torqva-rig';
@@ -413,12 +479,14 @@ export function buildRig({ clipping = null, clippingPlane = null } = {}) {
   const textures = {};
   const pcbTex = {};
   for (const [k, seed] of Object.entries(PCB_SEED)) pcbTex[k] = pcbTexture(MATERIALS[k].color, seed);
+  textures.silkRC522 = silkTexture('RC522'); textures.silkINMP441 = silkTexture('INMP441');
   textures.label = motorLabelTexture(); textures.grain = grainTexture(); textures.brushed = brushedTexture();
   const ownTextures = [...Object.values(pcbTex), ...Object.values(textures)].filter(Boolean);
   marks.tTextures = performance.now();
   const makeMaterial = (mat) => {
     const m = new MeshPhysicalMaterial({ ...MATERIALS[mat], ...(PHYSICAL[mat] || {}), envMapIntensity: 1 });
     if (pcbTex[mat]) { m.map = pcbTex[mat]; m.color.set('#ffffff'); }
+    if (mat.startsWith('silk') && textures[mat]) { m.map = textures[mat]; m.color.set('#ffffff'); m.transparent = true; m.alphaTest = 0.4; m.polygonOffset = true; m.polygonOffsetFactor = -2; }
     if (mat === 'label' && textures.label) { m.map = textures.label; m.color.set('#ffffff'); }
     if (mat === 'basePlate' && textures.grain) { m.roughnessMap = textures.grain; }
     if (['can', 'face'].includes(mat) && textures.brushed) { m.roughnessMap = textures.brushed; }
@@ -449,6 +517,7 @@ export function buildRig({ clipping = null, clippingPlane = null } = {}) {
       nodes[node].add(cap); caps.push(cap); materials.push(cm);
     }
   }
+  c.groups.clear();
   return {
     root, nodes, meshes, caps, materials, marks,
     dispose() { geometries.forEach((g) => g.dispose()); materials.forEach((m) => m.dispose()); ownTextures.forEach((t) => t.dispose()); },

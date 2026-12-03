@@ -35,4 +35,25 @@ describe('api client', () => {
     expect(e.status).toBe(403);
     expect(e.message).toBe('role operator required');
   });
+
+  it('identical reads in flight share one request, and a new one starts after it settles', async () => {
+    let n = 0;
+    vi.stubGlobal('fetch', vi.fn(() => { n += 1; return Promise.resolve({ ok: true, json: () => Promise.resolve({ n }) }); }));
+    const [a, b] = await Promise.all([api.status(), api.status()]);
+    expect(n).toBe(1);
+    expect(a).toEqual(b);
+    await api.status();
+    expect(n).toBe(2);
+  });
+
+  it('a slow read remains single-flight until its timeout releases all callers', async () => {
+    vi.useFakeTimers();
+    const f = hangingFetch(); vi.stubGlobal('fetch', f);
+    const first = api.status(); first.catch(() => {});
+    await vi.advanceTimersByTimeAsync(2500);
+    const second = api.status(); second.catch(() => {});
+    expect(f.mock.calls.length).toBe(1);
+    expect(second).toBe(first);
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS + 1);
+  });
 });

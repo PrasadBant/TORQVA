@@ -191,25 +191,29 @@ describe('Page 6 — RecoveryVerificationPage', () => {
     await waitFor(() => expect(screen.getByTestId('rec6-tile-verdict')).toBeInTheDocument());
     expect(screen.getAllByText(/RECOVERED/i).length).toBeGreaterThan(0);
 
-    // Trigger manual verify
+    // Selecting an intervention never triggers POST /recovery/verify automatically
+    const recGetSpy = vi.spyOn(api, 'recoveryRecord').mockResolvedValue(MOCK_RECOVERED_STATE.current_record);
+    fireEvent.change(screen.getByTestId('rec6-int-select'), { target: { value: 'INT-PHY-0001' } });
+    expect(verifySpy).not.toHaveBeenCalled();
+
+    // Trigger manual verify explicitly
     fireEvent.click(screen.getByTestId('rec6-verify-now'));
     await waitFor(() => expect(verifySpy).toHaveBeenCalledTimes(1));
 
-    // Switch detail level to Engineer to inspect n_eff & statistical summary table
-    fireEvent.click(screen.getByRole('button', { name: 'Engineer' }));
+    // Open AdvancedDisclosure to inspect n_eff & statistical summary table + custom window
+    fireEvent.click(screen.getByText(/Advanced stability diagnostics, custom window/i));
     await waitFor(() => expect(screen.getByTestId('rec6-engineer-stats')).toBeInTheDocument());
     expect(screen.getAllByText(/n_eff/i).length).toBeGreaterThan(0);
 
     globalThis.URL.createObjectURL = vi.fn(() => 'blob:mock');
     globalThis.URL.revokeObjectURL = vi.fn();
 
-    // Switch bottom tabs: Auditable Recovery Report & Page 7 Learning Evidence Handover
-    fireEvent.click(screen.getByRole('tab', { name: /Auditable Recovery Report/i }));
-    await waitFor(() => expect(screen.getByTestId('rec6-report-pre')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /Load \/ Download JSON/i }));
+    // Header JSON export button calls recoveryReport
+    fireEvent.click(screen.getByTestId('rec6-export-json'));
     await waitFor(() => expect(reportSpy).toHaveBeenCalledWith('PHYSICAL', { recovery_id: 'REC-PHY-0001', format: 'json' }));
 
-    fireEvent.click(screen.getByRole('tab', { name: /Page 7 Learning Evidence Handover/i }));
+    // Open Page 7 handover disclosure
+    fireEvent.click(screen.getByText(/Continuous intelligence learning handover & provenance metadata/i));
     await waitFor(() => expect(screen.getByTestId('rec6-p7-handover')).toBeInTheDocument());
     expect(screen.getAllByText(/caution_operator_reported_only/i).length).toBeGreaterThan(0);
 
@@ -218,6 +222,7 @@ describe('Page 6 — RecoveryVerificationPage', () => {
     fireEvent.change(screen.getByTestId('rec6-win-end'), { target: { value: '1800000095' } });
     fireEvent.click(screen.getByTestId('rec6-win-apply'));
     await waitFor(() => expect(verifySpy).toHaveBeenLastCalledWith('PHYSICAL', expect.objectContaining({ window_start_t: 1800000040, window_end_t: 1800000095 })));
+    recGetSpy.mockRestore();
   });
 
   it('never uses green verdict or duration badges for insufficient or interrupted recovery', async () => {
@@ -244,5 +249,52 @@ describe('Page 6 — RecoveryVerificationPage', () => {
     await waitFor(() => expect(screen.getByTestId('rec6-tile-verdict')).toBeInTheDocument());
     expect(screen.getAllByText(/SIMULATED/i).length).toBeGreaterThan(0);
     expect(screen.getByTestId('legacy-c5-sim')).toBeInTheDocument();
+  });
+
+  it('displays Edge Neural acoustic comparison alongside EdgeEvidence and marks stopped/invalid inputs not assessable', async () => {
+    vi.spyOn(api, 'recoveryState').mockResolvedValue({
+      ...MOCK_RECOVERED_STATE,
+      edge_comparison: {
+        available: true,
+        advisory: true,
+        verdict: 'lower',
+        before: 2.4,
+        after: 0.72,
+        before_state: 'ANOMALY',
+        after_state: 'NORMAL',
+        same_regime: true,
+        pre_samples: 16,
+        post_samples: 45,
+        delta: -1.68,
+        note: 'Supporting acoustic neural context only; never alters the recovery verdict.',
+      },
+    });
+    render(<RecoveryVerificationPage mode="PHYSICAL" stream={{ status: { connection: 'CONNECTED', handshake: true } }} role="operator" />);
+    const cmpBox = await screen.findByTestId('rec6-edge-comparison');
+    expect(cmpBox).toHaveTextContent('2.40');
+    expect(cmpBox).toHaveTextContent('0.72');
+    expect(cmpBox).toHaveTextContent(/Supporting acoustic neural context/i);
+    expect(screen.getByTestId('edge-evidence')).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+    vi.spyOn(api, 'recoveryState').mockResolvedValue({
+      ...MOCK_RECOVERED_STATE,
+      overall: { verdict: 'NOT_COMPARABLE', label: 'Stopped motor', tone: 'warn', criteria_passed: 0, criteria_evaluated: 1 },
+      current_record: { ...MOCK_RECOVERED_STATE.current_record, verdict: 'NOT_COMPARABLE' },
+      edge_comparison: {
+        available: true,
+        advisory: true,
+        verdict: 'not_assessable',
+        reason: 'the after-action result is a stopped motor or an unusable input; that is not recovery',
+        before: 2.4,
+        after: null,
+        after_state: 'NOT_RUNNING',
+      },
+    });
+    const { container } = render(<RecoveryVerificationPage mode="PHYSICAL" stream={{ status: { connection: 'CONNECTED', handshake: true } }} role="operator" />);
+    const naBox = await screen.findByTestId('rec6-edge-not-assessable');
+    expect(naBox).toHaveTextContent(/Not assessable/i);
+    expect(naBox).toHaveTextContent(/stopped motor or an unusable input/i);
+    expect(container.querySelectorAll('.tq-pill-ok')).toHaveLength(0);
   });
 });

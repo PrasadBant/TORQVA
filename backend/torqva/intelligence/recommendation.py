@@ -25,7 +25,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
+from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
 
 CONTRACT_WHATIF = "page4-whatif-contract-v1"
 CONTRACT_PAGE6 = "page6-intervention-contract-v1"
@@ -205,6 +207,15 @@ class RecommendationEngine:
             st.decisions = list(md.get("decisions") or [])[-MAX_DECISIONS_PER_MODE:]
             st.interventions = list(md.get("interventions") or [])[-MAX_INTERVENTIONS_PER_MODE:]
             st.events = list(md.get("events") or [])[-MAX_EVENTS_PER_MODE:]
+            seen, nxt = set(), 0
+            for e in st.events:                                    # stores written before the counter fix hold repeated ids: give each repeat a fresh one
+                tail = str(e.get("id", "")).rsplit("-", 1)[-1]
+                nxt = max(nxt, int(tail) if tail.isdigit() else 0)
+            for e in st.events:
+                if e.get("id") in seen:
+                    nxt += 1
+                    e["id"] = f"REC-EV-{mode[:3]}-{nxt:04d}"
+                seen.add(e.get("id"))
             st.selected_id = md.get("selected_id")
             st.last_digest = md.get("last_digest")
             st.last_session_id = md.get("last_session_id")
@@ -236,11 +247,7 @@ class RecommendationEngine:
             },
         }
         try:
-            self.store_path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix=self.store_path.name + ".", dir=str(self.store_path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, separators=(",", ":"), default=str)
-            os.replace(tmp, self.store_path)
+            write_json_atomic(self.store_path, data, prefix="torqva_rec4_")
         except OSError:
             pass
 
@@ -271,8 +278,15 @@ class RecommendationEngine:
         incident_id: Optional[str] = None,
         actor: Optional[str] = None,
     ) -> Dict[str, Any]:
+        # The id comes from a counter that never goes back: the old `len(events) + 1` repeated one id for every new event once the list was capped (a 40-row timeline
+        # then carried 40 identical ids, which also made the page render duplicate keys). The counter starts above every id already stored.
+        seq = getattr(st, "ev_seq", None)
+        if seq is None:
+            seq = max([int(str(e.get("id", "")).rsplit("-", 1)[-1]) for e in st.events if str(e.get("id", "")).rsplit("-", 1)[-1].isdigit()] or [0])
+        seq += 1
+        st.ev_seq = seq
         ev = {
-            "id": f"REC-EV-{mode[:3]}-{len(st.events) + 1:04d}",
+            "id": f"REC-EV-{mode[:3]}-{seq:04d}",
             "at": self.wall(),
             "kind": kind,
             "summary": summary,
@@ -287,11 +301,37 @@ class RecommendationEngine:
 
     # ------------------------------------------------------------------ Upstream state inspection
     def _limits(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
         try:
-            from torqva.safety.limits_manager import limits_manager
-            return limits_manager.get_limits()
+            from torqva.safety.limits_manager import limits_mgr
+            raw = limits_mgr.get_limits().get("limits", {})
+            if isinstance(raw, dict):
+                out.update(raw)
         except Exception:  # noqa: BLE001
-            return {}
+            pass
+        try:
+            snap = self.diag.snapshot() if hasattr(self.diag, "snapshot") else {}
+            cfg_lim = (snap.get("config") or {}).get("limits") or {}
+            if isinstance(cfg_lim, dict) and cfg_lim:
+                out["_device_config_limits"] = cfg_lim
+        except Exception:  # noqa: BLE001
+            pass
+        return out
+
+    @staticmethod
+    def _limit_val(limits: Dict[str, Any], key: str, default: float, *aliases: str) -> float:
+        for k in (key, *aliases):
+            entry = limits.get(k)
+            if isinstance(entry, dict):
+                if entry.get("enabled", True) and _fin(entry.get("value")):
+                    return float(entry["value"])
+            elif _fin(entry):
+                return float(entry)
+        cfg_lim = limits.get("_device_config_limits") or {}
+        for k in (key, *aliases):
+            if _fin(cfg_lim.get(k)):
+                return float(cfg_lim[k])
+        return default
 
     def _calibration_assessment(self, mode: str, pred: Dict[str, Any]) -> Dict[str, Any]:
         """Strictly assess Page 3 uncertainty calibration without conflating MAE with valid interval coverage."""
@@ -343,6 +383,55 @@ class RecommendationEngine:
             "verified_forecast_count": verified_total,
             "reasons": reasons,
             "summary_note": note,
+        }
+
+    def _calibration_readiness(self, mode: str, calib: Dict[str, Any]) -> Dict[str, Any]:
+        """Expose Page 7 recommendation-outcome calibration readiness without circular Recovery/Continuous calls."""
+        required_outcomes = 10
+        qualified_outcomes = 0
+        rec_store = (getattr(getattr(self.diag, "recovery", None), "_modes", None) or {}).get("PHYSICAL")
+        if rec_store is not None:
+            seen_fp = set()
+            for ho in (getattr(rec_store, "handovers_p7", None) or {}).values():
+                if not isinstance(ho, dict) or ho.get("mode") != "PHYSICAL":
+                    continue
+                fp = ho.get("content_fingerprint")
+                if ho.get("duplicate_of") or (fp and fp in seen_fp):
+                    continue
+                if fp:
+                    seen_fp.add(fp)
+                if ho.get("execution_provenance") not in ("OPERATOR_REPORTED", "UNCONFIRMED", None):
+                    qualified_outcomes += 1
+        cont = getattr(self.diag, "continuous", None)
+        verified_physical_sessions = 0
+        active_outcome_model = False
+        if cont is not None:
+            q_hit = (getattr(cont, "_qual_cache", None) or {}).get("PHYSICAL")
+            if q_hit and isinstance(q_hit[1], dict):
+                verified_physical_sessions = int(((q_hit[1].get("class_counts") or {}).get("VERIFIED_PHYSICAL")) or 0)
+            c_st = (getattr(cont, "_modes", None) or {}).get("PHYSICAL")
+            if c_st is not None:
+                active_outcome_model = any(
+                    m.get("family") == "recommendation_outcomes" and m.get("state") == "ACTIVE"
+                    for m in (getattr(c_st, "models", None) or [])
+                )
+        outcomes_ready = bool(verified_physical_sessions > 0 and qualified_outcomes >= required_outcomes and active_outcome_model)
+        return {
+            "page7_family": "recommendation_outcomes",
+            "ready": outcomes_ready,
+            "expected_benefit_hypothetical_only": True,
+            "expected_benefit_calibrated": outcomes_ready,
+            "qualified_outcomes": qualified_outcomes,
+            "required_outcomes": required_outcomes,
+            "verified_physical_sessions": verified_physical_sessions,
+            "required_provenance": "VERIFIED_PHYSICAL",
+            "forecast_calibration_level": calib.get("level"),
+            "mode": mode,
+            "reason": (
+                "Calibrated against VERIFIED_PHYSICAL Page 7 recommendation outcomes."
+                if outcomes_ready
+                else "expected_benefit remains hypothetical_only=True, calibrated=False until VERIFIED_PHYSICAL recommendation outcomes (>=10 confirmed physical interventions) exist in Page 7 (recommendation_outcomes)."
+            ),
         }
 
     def _sim_workbench_context(self) -> Dict[str, Any]:
@@ -442,7 +531,7 @@ class RecommendationEngine:
         vals = meas.get("values") or {}
         rpm_now = (vals.get("rpm") or {}).get("value")
         t_now = (vals.get("housing") or {}).get("value")
-        stamp = meas.get("last_rx_unix") if mode == "PHYSICAL" else meas.get("sim_t")
+        stamp = meas.get("analysis_stamp", meas.get("last_rx_unix")) if mode == "PHYSICAL" else meas.get("sim_t")
         key = (mode, stamp, int(horizon_s), _r(target_rpm, 1) if _fin(target_rpm) else None)
         if st.last_whatif is not None and st.last_whatif_key == key:
             # Verify initial operating assumptions have not drifted materially from cached snapshot
@@ -478,6 +567,7 @@ class RecommendationEngine:
         open_incs: List[Dict[str, Any]],
         sim_wb: Dict[str, Any],
         whatif: Dict[str, Any],
+        calib_readiness: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         now = self.wall()
         vals = meas.get("values") or {}
@@ -504,14 +594,29 @@ class RecommendationEngine:
         hr_val = (vals.get("heating_rate") or {}).get("value") if (vals.get("heating_rate") or {}).get("source") == M.DERIVED else None
 
         limits = self._limits()
-        t_warn = float(limits.get("temp_warn", 50.0))
-        t_stop = float(limits.get("temp", 60.0))
-        v_min = float(limits.get("voltage_min", 20.0))
-        v_max = float(limits.get("voltage_max", 25.5))
-        i_stop = float(limits.get("current", 4.0))
+        t_stop = self._limit_val(limits, "temp", 60.0, "max_temp_c", "temp_trip_c")
+        t_warn = self._limit_val(limits, "temp_warn", max(45.0, min(50.0, t_stop - 10.0)), "temp_warn_c")
+        i_stop = self._limit_val(limits, "current", 4.0, "max_current_a", "current_trip_a")
+        hist_rows: List[Dict[str, Any]] = []
+        try:
+            if mode == "PHYSICAL" and hasattr(self.diag, "_history"):
+                hist_rows, _ = self.diag._history()
+        except Exception:  # noqa: BLE001
+            hist_rows = []
+        ref_sig = ((ref.get("active") or {}).get("signals") if isinstance(ref.get("active"), dict) else None)
+        v_min, v_max, v_nom = M.resolve_voltage_bounds(limits=limits, meas=meas, history=hist_rows, ref_summary=ref_sig)
+        duty_m = vals.get("duty") or {}
+        cmd_st = meas.get("command_status") or {}
+        pwm_saturated = bool(duty_m.get("pwm_saturated") or cmd_st.get("pwm_saturated"))
+        max_duty_pct = duty_m.get("max_duty_pct") if _fin(duty_m.get("max_duty_pct")) else (cmd_st.get("max_duty_pct") if _fin(cmd_st.get("max_duty_pct")) else None)
+        supply_profile = (vals.get("voltage") or {}).get("supply_profile") or f"{int(round(v_nom))}V"
 
         # Common signal provenance & missingness ledger
-        prov_map = {k: (vals.get(k) or {}).get("source", M.UNAVAILABLE) for k in ("rpm", "current", "voltage", "housing", "power", "heating_rate", "speed_stability", "accel_variability")}
+        mot_k = M.motion_key(mode, vals)
+        prov_map = {
+            k: (vals.get(k) or {}).get("source", M.UNAVAILABLE)
+            for k in ("rpm", "current", "voltage", "housing", "power", "heating_rate", "speed_stability", "vib_rms", "accel_variability", "vib_o1", "vib_o2", "vib_o3", "sound_dbfs", "sound_dom_freq")
+        }
         cov_pct = sq.get("coverage_pct", sq.get("completeness_pct", 100.0 if online else 0.0))
         dq_score = _clamp(float(cov_pct) / 100.0)
         if not online:
@@ -616,7 +721,11 @@ class RecommendationEngine:
                 "effort": effort,
                 "reversibility": reversibility,
                 "disruption": disruption,
-                "signal_provenance": {k: prov_map[k] for k in ("rpm", "current", "voltage", "housing") if k in prov_map},
+                "signal_provenance": {
+                    k: prov_map[k]
+                    for k in ("rpm", "current", "voltage", "housing", mot_k, *(("sound_dbfs",) if prov_map.get("sound_dbfs") in (M.MEASURED, M.DERIVED) else ()))
+                    if k in prov_map
+                },
                 "investigation_handoff": {
                     "suspected_only": True,
                     "incident_id": top_inc_id,
@@ -697,7 +806,15 @@ class RecommendationEngine:
         stat_sigs = (anom or {}).get("signals") or {}
         cur_stat_z = (stat_sigs.get("current") or {}).get("robust_z")
         rpm_stat_z = (stat_sigs.get("rpm") or {}).get("robust_z")
-        vib_stat_z = (stat_sigs.get("vib_rms") or stat_sigs.get("accel_variability") or {}).get("robust_z")
+        vib_stat_z = (stat_sigs.get(mot_k) or stat_sigs.get("vib_rms") or stat_sigs.get("accel_variability") or {}).get("robust_z")
+        sound_stat_z = (stat_sigs.get("sound_dbfs") or {}).get("robust_z")
+        sound_freq_z = (stat_sigs.get("sound_dom_freq") or {}).get("robust_z")
+        has_acoustic_anom = bool(
+            "sound_dbfs" in anom_sigs
+            or "sound_dom_freq" in anom_sigs
+            or (_fin(sound_stat_z) and abs(float(sound_stat_z)) >= 4.0)
+            or (_fin(sound_freq_z) and abs(float(sound_freq_z)) >= 4.0)
+        )
 
         has_elec_anom = any(
             k in anom_sigs or a.get("signature", "").startswith(("R4", "ANOMALY_ELECTR", "CURRENT", "VOLTAGE", "SUPPLY"))
@@ -720,11 +837,20 @@ class RecommendationEngine:
             or (_fin(rpm_stat_z) and float(rpm_stat_z) <= -2.2)
             or any("NO_SHAFT_RESPONSE" in str(a.get("signature", "")) for a in active_anoms)
         )
+        live_orders = [
+            (ok, _r((vals.get(ok) or {}).get("value"), 4))
+            for ok in ("vib_o1", "vib_o2", "vib_o3")
+            if (vals.get(ok) or {}).get("source") in (M.MEASURED, M.DERIVED) and _fin((vals.get(ok) or {}).get("value"))
+        ]
         has_vib_anom = (
-            any(k in anom_sigs for k in ("vib_rms", "accel_variability", "v1x", "v2x", "v3x", "vhf"))
+            any(k in anom_sigs for k in ("vib_rms", "accel_variability", "vib_o1", "vib_o2", "vib_o3", "v1x", "v2x", "v3x", "vhf"))
             or (_fin(vib_stat_z) and abs(float(vib_stat_z)) >= 2.2)
+            or any(_fin((stat_sigs.get(ok) or {}).get("robust_z")) and abs(float(stat_sigs[ok]["robust_z"])) >= 2.2 for ok in ("vib_o1", "vib_o2", "vib_o3"))
         )
-        has_temp_anom = "housing" in anom_sigs or "heating_rate" in anom_sigs or any(w.get("signal") == "housing" for w in warns)
+        has_temp_anom = bool(
+            (temp_val is None or float(temp_val) >= 40.0)
+            and ("housing" in anom_sigs or "heating_rate" in anom_sigs or any(w.get("signal") == "housing" for w in warns))
+        )
         rec_info = (anom or {}).get("recurrence") or {}
         has_recurring = int(rec_info.get("total_recurring") or 0) > 0 or any(int(a.get("episodes") or 1) >= 2 for a in active_anoms)
         has_contradiction = bool(
@@ -735,6 +861,14 @@ class RecommendationEngine:
         high_curr_low_rpm = bool(
             any("ELECTRO_MECH_COUPLE" in str(a.get("signature", "")) for a in active_anoms)
             or (has_curr_high and has_rpm_drop and not has_volt_issue)
+        )
+        # When controller PWM is saturated at its permitted max_duty_pct ceiling without high current or vibration,
+        # speed shortfall reflects the active PWM/supply ceiling rather than mechanical drag.
+        saturated_ceiling_only = bool(
+            pwm_saturated
+            and not has_vib_anom
+            and not (_fin(cur_val) and float(cur_val) >= 2.5)
+            and not any(a.get("signature") == "NO_SHAFT_RESPONSE" for a in active_anoms)
         )
         missing_rpm = "rpm" in unavailable_sigs
         missing_any_primary = [s for s in ("rpm", "current", "voltage", "housing", "acceleration") if s in unavailable_sigs]
@@ -775,7 +909,7 @@ class RecommendationEngine:
             )
 
         # ---------------------------------------------------------------- Category 2: Mechanical Inspection (Coupled Current+Speed or Vibration)
-        if high_curr_low_rpm or has_vib_anom or any(a.get("signature") == "NO_SHAFT_RESPONSE" for a in active_anoms):
+        if (high_curr_low_rpm and not saturated_ceiling_only) or has_vib_anom or any(a.get("signature") == "NO_SHAFT_RESPONSE" for a in active_anoms):
             supp = []
             if has_curr_high:
                 supp.append(f"Current elevation observed ({_r(cur_val, 2)} A, anomaly active)")
@@ -784,19 +918,57 @@ class RecommendationEngine:
             if _fin(volt_val) and not has_volt_issue:
                 supp.append(f"Bus voltage remains within nominal window ({_r(volt_val, 2)} V)")
             if has_vib_anom:
-                supp.append("Vibration / acceleration variability exceeds expected baseline")
+                if mode == "PHYSICAL" and mot_k == "vib_rms":
+                    v_rms = _r((vals.get("vib_rms") or {}).get("value"), 4)
+                    supp.append(
+                        f"400 Hz ADXL345 FIFO vibration RMS exceeds baseline ({v_rms} g; 2–180 Hz dynamic band, gravity removed)"
+                        if v_rms is not None
+                        else "400 Hz ADXL345 FIFO dynamic vibration RMS exceeds expected baseline"
+                    )
+                    if live_orders:
+                        ord_txt = ", ".join(f"{ok.replace('vib_o', '')}x={ov} g" for ok, ov in live_orders)
+                        supp.append(f"400 Hz FIFO shaft-order RMS context: {ord_txt}")
+                elif mode == "PHYSICAL":
+                    av_v = _r((vals.get("accel_variability") or {}).get("value"), 4)
+                    supp.append(
+                        f"Total ADXL345 acceleration variability exceeds baseline ({av_v} g; coarse std-dev proxy, 400 Hz vibration RMS unavailable)"
+                        if av_v is not None
+                        else "Total ADXL345 acceleration variability exceeds expected baseline (coarse std-dev proxy, not 400 Hz vibration RMS)"
+                    )
+                else:
+                    v_rms = _r((vals.get("vib_rms") or {}).get("value"), 4)
+                    supp.append(f"Simulated vibration RMS exceeds expected baseline ({v_rms} g)" if v_rms is not None else "Simulated vibration RMS exceeds expected baseline")
+            sound_db_val = (vals.get("sound_dbfs") or {}).get("value") if (vals.get("sound_dbfs") or {}).get("source") in (M.MEASURED, M.DERIVED) else None
+            sound_f0_val = (vals.get("sound_dom_freq") or {}).get("value") if (vals.get("sound_dom_freq") or {}).get("source") in (M.MEASURED, M.DERIVED) else None
+            if has_acoustic_anom and _fin(sound_db_val):
+                f0_note = f", dominant {_r(sound_f0_val, 0)} Hz" if _fin(sound_f0_val) else ""
+                supp.append(
+                    f"Supporting acoustic context (INMP441, uncalibrated): {_r(sound_db_val, 1)} dBFS{f0_note} — diagnostic context only, not a standalone action trigger"
+                )
             contra = []
-            if mode == "PHYSICAL" and "vib_rms" not in vals:
-                contra.append("Physical hardware reports total ADXL345 acceleration variability only (no bearing-order FFT harmonics)")
+            if pwm_saturated:
+                duty_cap_str = f"{max_duty_pct:.1f}%" if max_duty_pct is not None else "configured max"
+                contra.append(
+                    f"Controller PWM is saturated at {duty_cap_str} duty under {supply_profile} supply — speed deficit may reflect the active PWM/supply ceiling rather than mechanical drag"
+                )
+            if mode == "PHYSICAL" and mot_k != "vib_rms":
+                contra.append("Physical hardware currently reports total ADXL345 acceleration variability only (400 Hz FIFO vibration RMS & shaft-order FFT unavailable)")
+            if mode == "PHYSICAL" and mot_k == "vib_rms":
+                mot_phrase = "400 Hz FIFO dynamic vibration RMS" + (" and 1x/2x/3x shaft-order amplitudes" if live_orders else "")
+            elif mode == "PHYSICAL":
+                mot_phrase = "coarse total acceleration variability"
+            else:
+                mot_phrase = "simulated vibration"
             add_candidate(
                 key="inspect_mechanical_resistance",
                 category="mechanical_inspection",
                 title="Inspect mechanical resistance, coupling alignment & mounting",
                 explanation=(
-                    "Observed current demand and speed/vibration behavior suggest possible mechanical drag, rotor resistance, shaft coupling misalignment, or loose mounting. This is a suspected physical cause, not a confirmed bearing failure."
+                    f"Observed current demand and speed / {mot_phrase} behavior suggest possible mechanical drag, rotor resistance, shaft coupling misalignment, or loose mounting. This is a suspected physical cause, not a confirmed bearing failure."
+                    + (f" Note: controller PWM is saturated at {max_duty_pct:.1f}% duty ({supply_profile} supply), so verify whether setpoint exceeds the active PWM/supply ceiling." if pwm_saturated and max_duty_pct is not None else "")
                 ),
                 action_type="mechanical_inspection",
-                rationale="Simultaneous electrical load rise with speed drop or elevated vibration under normal bus voltage commonly indicates mechanical resistance or looseness; physical confirmation is needed.",
+                rationale=f"Simultaneous electrical load rise with speed drop or elevated {mot_phrase} under normal bus voltage commonly indicates mechanical resistance or looseness; physical confirmation is needed.",
                 supporting=supp or ["Mechanical or coupled electro-mechanical anomaly flagged"],
                 contradicting=contra,
                 missing=["Direct mechanical inspection of shaft freedom, coupling set-screws, and mount fasteners"]
@@ -804,13 +976,16 @@ class RecommendationEngine:
                 prerequisites=["De-energize motor / verify duty 0% before touching mechanical coupling"],
                 limitations=[
                     "Cannot distinguish bearing wear, coupling bind, or looseness from scalar sensors alone without investigation.",
+                    *(["Active PWM/supply ceiling (pwm_saturated=True) can limit top speed even without mechanical drag."] if pwm_saturated else []),
+                    *(["400 Hz FIFO vibration RMS covers 2–180 Hz dynamic acceleration (distinct from coarse total acceleration variability); higher-frequency bearing race faults still require physical inspection."] if mode == "PHYSICAL" and mot_k == "vib_rms" else []),
+                    *(["INMP441 acoustic dBFS / FFT is uncalibrated relative audio context only and never serves as a standalone motor action trigger or physical effectiveness metric."] if has_acoustic_anom and _fin(sound_db_val) else []),
                     *(["Physical anomaly detector awaits motor-specific healthy reference."] if mode == "PHYSICAL" and not ref.get("comparable") else []),
                 ],
                 verification_criteria=["Mechanical inspection recorded; post-inspection current/speed ratio returns within reference bounds during steady run."],
                 applicability_status="SUPPORTED_INSPECTION",
                 safety_eligibility="PASSIVE_SAFE",
                 dims={
-                    "evidence_relevance": 0.90 if high_curr_low_rpm else 0.79,
+                    "evidence_relevance": (0.76 if pwm_saturated else 0.90) if high_curr_low_rpm else 0.79,
                     "expected_improvement": None,
                     "forecast_reliability": None,
                     "practical_feasibility": 0.72,
@@ -820,8 +995,42 @@ class RecommendationEngine:
                 disruption="Requires brief motor stop",
             )
 
+        if pwm_saturated:
+            duty_cap_str = f"{max_duty_pct:.1f}%" if max_duty_pct is not None else "configured max"
+            add_candidate(
+                key="adjust_setpoint_pwm_ceiling",
+                category="hypothetical_adjustment",
+                title=f"Target speed exceeds {duty_cap_str} PWM / {supply_profile} supply ceiling",
+                explanation=(
+                    f"Controller output is saturated at {duty_cap_str} max permitted PWM under the active {supply_profile} bus ({_r(volt_val, 2) or '—'} V); requested speed cannot be reached without raising permitted max duty or supply headroom."
+                ),
+                action_type="setpoint_ceiling_review",
+                rationale="PWM saturation caps terminal voltage delivered to the motor, producing a speed deficit without requiring mechanical drag.",
+                supporting=[
+                    f"Controller pwm_saturated=True at {duty_cap_str} max duty",
+                    f"Active supply profile {supply_profile} (voltage {_r(volt_val, 2) or '—'} V, band [{v_min:.1f}, {v_max:.1f}] V)",
+                ],
+                contradicting=(["Motor current is also elevated" if (_fin(cur_val) and float(cur_val) >= 2.5) else ""]),
+                missing=[],
+                prerequisites=["Review Hardware Manager max_duty_pct and bench PSU voltage setting before requesting higher RPM"],
+                limitations=["Passive advisory only; does not alter firmware limits or motor setpoint."],
+                verification_criteria=["Requested setpoint stays within achievable RPM under active max_duty_pct and supply voltage without sustained PWM saturation."],
+                applicability_status="SUPPORTED_INSPECTION",
+                safety_eligibility="PASSIVE_SAFE",
+                dims={
+                    "evidence_relevance": 0.88 if saturated_ceiling_only else 0.78,
+                    "expected_improvement": None,
+                    "forecast_reliability": None,
+                    "practical_feasibility": 0.90,
+                },
+                effort="Low",
+                reversibility="Fully reversible",
+                disruption="None",
+            )
+
         # ---------------------------------------------------------------- Category 1: Electrical Inspection
-        if has_volt_issue or has_elec_anom or has_curr_high:
+        # Emit for voltage-rail excursions, idle/wiring faults, or overcurrent without coupled mechanical speed drop.
+        if has_volt_issue or ((has_elec_anom or has_curr_high) and not high_curr_low_rpm):
             supp_e = []
             if has_volt_issue and _fin(volt_val):
                 supp_e.append(f"Bus voltage {_r(volt_val, 2)} V is outside [{v_min:.1f}, {v_max:.1f}] V protection window")
@@ -843,7 +1052,7 @@ class RecommendationEngine:
                 missing=["Multimeter supply check under loaded vs unloaded step"],
                 prerequisites=["Verify power supply voltage & polarity safely"],
                 limitations=["Electrical inspection alone does not isolate internal brush wear or mechanical friction."],
-                verification_criteria=["Supply voltage holds inside [20.0, 25.5] V under load with reduced electrical deviation."],
+                verification_criteria=[f"Supply voltage holds inside [{v_min:.1f}, {v_max:.1f}] V under load with reduced electrical deviation."],
                 applicability_status="SUPPORTED_INSPECTION",
                 safety_eligibility="PASSIVE_SAFE",
                 dims={
@@ -858,7 +1067,7 @@ class RecommendationEngine:
             )
 
         # ---------------------------------------------------------------- Category 3: Thermal Management
-        if has_temp_anom or (_fin(temp_val) and float(temp_val) >= t_warn - 3.0) or (_fin(hr_val) and float(hr_val) >= 0.6):
+        if has_temp_anom or (_fin(temp_val) and float(temp_val) >= t_warn - 4.0) or (_fin(hr_val) and float(hr_val) >= 2.0 and _fin(temp_val) and float(temp_val) >= 40.0):
             th_fc = forecasts.get("housing") or {}
             th_tc = th_fc.get("threshold_check") or {}
             th_supp = []
@@ -880,17 +1089,16 @@ class RecommendationEngine:
                 category="thermal_management",
                 title="Inspect cooling airflow, heatsink & sustained thermal rise",
                 explanation=(
-                    "Check fan airflow, heatsink seating, ambient ventilation, and DS18B20 probe mounting. Sustained housing temperature rise may cross thermal limits even before mechanical faults stabilize."
+                    "Check fan airflow, heatsink seating, ventilation, and DS18B20 probe mounting. Sustained housing temperature rise may cross thermal limits even before mechanical faults stabilize."
                 ),
                 action_type="cooling_inspection",
                 rationale="Thermal protection at 50 °C warn / 60 °C stop activates on hardware regardless of prediction calibration; physical airflow inspection is reversible and safe.",
                 supporting=th_supp or ["Elevated housing thermal trend detected"],
                 contradicting=[],
-                missing=["Measured ambient air temperature sensor channel" if (vals.get("ambient") or {}).get("source") not in (M.MEASURED, M.SIMULATED) else ""],
+                missing=[],
                 prerequisites=["Avoid touching hot housing (>50 °C) directly; confirm surface safety first"],
                 limitations=[
                     calib["summary_note"],
-                    *(["Missing ambient temperature limits absolute thermal equilibrium accuracy."] if (vals.get("ambient") or {}).get("source") not in (M.MEASURED, M.SIMULATED) else []),
                 ],
                 verification_criteria=["Heating rate flattens and housing stabilizes below 50 °C diagnostic warning band."],
                 applicability_status="SUPPORTED_INSPECTION",
@@ -1016,7 +1224,7 @@ class RecommendationEngine:
                     safety_eligibility=exec_elig,
                     expected_benefit={
                         "hypothetical_only": True,
-                        "calibrated": not calib["calibration_insufficient"],
+                        "calibrated": bool((calib_readiness or {}).get("expected_benefit_calibrated")),
                         "delta_housing_c": dT,
                         "delta_current_a": dI,
                         "delta_rpm": diffs.get("delta_rpm"),
@@ -1041,14 +1249,18 @@ class RecommendationEngine:
                 )
 
         # ---------------------------------------------------------------- Category 5: Additional Diagnostic Evidence
+        healthy_now = (not active_anoms and not warns and not open_incs and not missing_any_primary)
         need_evidence = bool(
-            open_incs
-            or active_anoms
-            or has_recurring
-            or has_contradiction
-            or (mode == "PHYSICAL" and not ref.get("comparable"))
-            or calib["calibration_insufficient"]
-            or (sim_wb.get("gate") or {}).get("verdict") in ("RUN_DIAGNOSTIC_TEST", "REQUEST_MORE_DATA", "ESCALATE_HUMAN")
+            (not healthy_now)
+            and (
+                open_incs
+                or active_anoms
+                or has_recurring
+                or has_contradiction
+                or (mode == "PHYSICAL" and not ref.get("comparable"))
+                or calib["calibration_insufficient"]
+                or (sim_wb.get("gate") or {}).get("verdict") in ("RUN_DIAGNOSTIC_TEST", "REQUEST_MORE_DATA", "ESCALATE_HUMAN")
+            )
         )
         if need_evidence:
             ev_supp = []
@@ -1187,13 +1399,22 @@ class RecommendationEngine:
             scored.append((final_score, c))
 
         scored.sort(key=lambda item: (-item[0], item[1]["key"]))
+        # Keep only the top-ranked representative per distinct category to eliminate duplicate category noise
+        deduped_scored: List[Tuple[float, Dict[str, Any]]] = []
+        seen_cats: set = set()
+        for sc, c in scored:
+            cat = str(c.get("category") or c["key"])
+            if cat in seen_cats:
+                continue
+            seen_cats.add(cat)
+            deduped_scored.append((sc, c))
 
         ranked_out: List[Dict[str, Any]] = []
-        for idx, (sc, c) in enumerate(scored):
+        for idx, (sc, c) in enumerate(deduped_scored):
             c["rank"] = idx + 1
             peers = [
                 other["key"]
-                for other_sc, other in scored
+                for other_sc, other in deduped_scored
                 if other["key"] != c["key"] and abs(other_sc - sc) <= TIE_EPS
             ]
             c["comparable_with"] = peers
@@ -1399,9 +1620,12 @@ class RecommendationEngine:
     @staticmethod
     def _evidence_support_heatmap(meas: Dict[str, Any], anom: Dict[str, Any], pred: Dict[str, Any]) -> Dict[str, Any]:
         """Multi-signal support & provenance matrix (Measurement, Deviation, Forecast Coverage, Data Availability)."""
-        signals = ("rpm", "current", "voltage", "housing")
-        cols = ["Data", "Anomaly z", "Horizon", "Warning"]
         vals_m = meas.get("values") or {}
+        mot_k = M.motion_key(meas.get("mode", "PHYSICAL"), vals_m)
+        signals: List[str] = ["rpm", "current", "voltage", "housing", mot_k]
+        if (vals_m.get("sound_dbfs") or {}).get("source") in (M.MEASURED, M.DERIVED):
+            signals.append("sound_dbfs")
+        cols = ["Data", "Anomaly z", "Horizon", "Warning"]
         anom_s = (anom or {}).get("signals") or {}
         fcs = (pred or {}).get("forecasts") or {}
         warns_by_sig = {w.get("signal"): w for w in ((pred or {}).get("warnings") or []) if w.get("signal")}
@@ -1429,6 +1653,37 @@ class RecommendationEngine:
             "scale_note": "Normalized support index (0–1+); '—' indicates unavailable telemetry/forecast channel.",
         }
 
+    @staticmethod
+    def _slim_history_rec(r: Dict[str, Any]) -> Dict[str, Any]:
+        """Compact historical recommendation summary for state() without repeating heavy nested breakdowns."""
+        return {
+            "recommendation_id": r.get("recommendation_id"),
+            "version": r.get("version"),
+            "supersedes": r.get("supersedes"),
+            "key": r.get("key"),
+            "mode": r.get("mode"),
+            "incident_id": r.get("incident_id"),
+            "device_id": r.get("device_id"),
+            "session_id": r.get("session_id"),
+            "category": r.get("category"),
+            "title": r.get("title"),
+            "proposed_action_type": r.get("proposed_action_type"),
+            "status": r.get("status"),
+            "status_reason": r.get("status_reason"),
+            "rank": r.get("rank"),
+            "ranking_score": r.get("ranking_score"),
+            "ranking_rationale": r.get("ranking_rationale"),
+            "model_applicability": r.get("model_applicability"),
+            "execution_eligibility": r.get("execution_eligibility"),
+            "evidence_quality": r.get("evidence_quality"),
+            "effort": r.get("effort"),
+            "reversibility": r.get("reversibility"),
+            "disruption": r.get("disruption"),
+            "operator_decision": r.get("operator_decision"),
+            "created_at": r.get("created_at"),
+            "updated_at": r.get("updated_at"),
+        }
+
     # ------------------------------------------------------------------ Public Evaluation & State
     def state(self, mode: str, incident_id: Optional[str] = None) -> Dict[str, Any]:
         return self.evaluate(mode, incident_id=incident_id, force=False)
@@ -1444,14 +1699,22 @@ class RecommendationEngine:
         force: bool = False,
     ) -> Dict[str, Any]:
         mode = self._mode(mode)
+        # Upstream reads happen BEFORE the engine lock (each upstream caches per analysis stamp) so concurrent requests do not serialise on them.
+        meas = self.diag.measurements(mode)
+        anom = self.diag.anomaly.state(mode) if hasattr(self.diag, "anomaly") else {}
+        pred = self.diag.prediction.state(mode, horizon_s=60) if hasattr(self.diag, "prediction") else {}
+        dev_op_class = None
+        if mode == "PHYSICAL":
+            try:
+                oc = (self.diag.snapshot() or {}).get("operating_classification")
+                dev_op_class = dict(oc) if isinstance(oc, dict) and oc.get("tier") else None
+            except Exception:
+                dev_op_class = None
         with self._mu:
             st = self._modes[mode]
             now = self.wall()
-            meas = self.diag.measurements(mode)
-            anom = self.diag.anomaly.state(mode) if hasattr(self.diag, "anomaly") else {}
-            pred = self.diag.prediction.state(mode, horizon_s=60) if hasattr(self.diag, "prediction") else {}
             online = bool(meas.get("handshake") and meas.get("telemetry_fresh") and meas.get("values")) if mode == "PHYSICAL" else bool(meas.get("running") and meas.get("sim_t") is not None)
-            stamp = meas.get("last_rx_unix") if mode == "PHYSICAL" else meas.get("sim_t")
+            stamp = meas.get("analysis_stamp", meas.get("last_rx_unix")) if mode == "PHYSICAL" else meas.get("sim_t")
             sess_now = self._session_id(mode)
 
             # Isolate simulation session switches cleanly
@@ -1466,7 +1729,7 @@ class RecommendationEngine:
 
             cache_key = (mode, online, stamp, sess_now, incident_id, len(st.interventions), len(st.decisions), st.selected_id)
             if not force and st.cache_key == cache_key and st.cache_value is not None:
-                return copy.deepcopy(st.cache_value)
+                return clone(st.cache_value)
 
             # Throttle passive background ticks unless forced or offline transition / zero recs yet
             open_incs = self.diag.registry.list(mode, open_only=True) if hasattr(self.diag, "registry") else []
@@ -1474,6 +1737,7 @@ class RecommendationEngine:
                 open_incs = [i for i in open_incs if i["id"] == incident_id] or open_incs
             sim_wb = self._sim_workbench_context() if mode == "SIMULATION" else {"active": False}
             calib = self._calibration_assessment(mode, pred)
+            calib_readiness = self._calibration_readiness(mode, calib)
             whatif = self._get_whatif(st, mode, meas, horizon_s=60)
 
             sq_now = (anom.get("sensor_quality") or {})
@@ -1491,6 +1755,8 @@ class RecommendationEngine:
                 "stale": stale_norm,
                 "gate": (sim_wb.get("gate") or {}).get("verdict") if mode == "SIMULATION" else None,
                 "calib": calib["level"],
+                "pwm_sat": bool(((meas.get("values") or {}).get("duty") or {}).get("pwm_saturated") or (meas.get("command_status") or {}).get("pwm_saturated")),
+                "vprof": ((meas.get("values") or {}).get("voltage") or {}).get("supply_profile"),
             }
             digest = _sig_digest(digest_obj)
 
@@ -1502,7 +1768,7 @@ class RecommendationEngine:
             )
             if need_recompute:
                 prev_digest = st.last_digest
-                cands = self._build_candidates(mode, st, meas, anom, pred, calib, open_incs, sim_wb, whatif)
+                cands = self._build_candidates(mode, st, meas, anom, pred, calib, open_incs, sim_wb, whatif, calib_readiness=calib_readiness)
                 ranked = self._rank_candidates(cands, calib, st, mode)
                 recs = self._sync_active_versions(st, mode, ranked, digest, meas)
                 st.last_eval_wall = now
@@ -1525,8 +1791,15 @@ class RecommendationEngine:
             top = recs_out[0] if recs_out else None
 
             # Concise summary for Page 1 & overview
+            vals_now = meas.get("values") or {}
+            op_class = dev_op_class or (anom or {}).get("operating_classification") or classify_operating_severity(
+                rpm=(vals_now.get("rpm") or {}).get("value"),
+                requested_rpm=(meas.get("command_status") or {}).get("requested_rpm"),
+                pwm_saturated=bool((meas.get("command_status") or {}).get("pwm_saturated")),
+                online=online,
+            )
             situation = self._situation_summary(mode, online, meas, open_incs, top, calib, recs_out, latest_int)
-            overall = self._overall_status(mode, online, open_incs, recs_out, latest_int, calib)
+            overall = self._overall_status(mode, online, open_incs, recs_out, latest_int, calib, op_class)
 
             # What-if outcome comparison summary for expected outcomes chart
             whatif_summary = self._whatif_comparison_view(whatif, calib)
@@ -1537,9 +1810,12 @@ class RecommendationEngine:
                 "online": online,
                 "device_id": meas.get("device_id") if mode == "PHYSICAL" else "SIMULATOR",
                 "session_id": sess_now,
+                "operating_envelope": operating_envelope_dict(),
+                "operating_classification": op_class,
                 "overall": overall,
                 "situation": situation,
                 "calibration": calib,
+                "calibration_readiness": calib_readiness,
                 "recommendations": recs_out,
                 "selected_recommendation_id": selected["recommendation_id"] if selected else None,
                 "selected_recommendation": selected,
@@ -1564,8 +1840,8 @@ class RecommendationEngine:
                 },
                 "interventions": list(reversed(st.interventions[-20:])),
                 "decision_history": list(reversed(st.decisions[-30:])),
-                "recommendation_history": list(reversed(st.history_recs[-40:])),
-                "timeline": st.events[-40:],
+                "recommendation_history": [self._slim_history_rec(r) for r in reversed(st.history_recs[-20:])],
+                "timeline": st.events[-30:],
                 "physical_commands": self._phys_commands_readonly() if mode == "PHYSICAL" else [],
                 "simulation_workbench": sim_wb if mode == "SIMULATION" else None,
                 "investigation_context": {
@@ -1598,15 +1874,16 @@ class RecommendationEngine:
                     "tie_band": TIE_EPS,
                     "score_meaning": "Deterministic decision priority index [0-1] (not a probability of recovery)",
                     "physical_autonomy_enabled": False,
+                    "calibration_readiness": calib_readiness,
                 },
             }
             st.cache_key = cache_key
-            st.cache_value = copy.deepcopy(payload)
+            st.cache_value = clone(payload)
             return payload
 
     def _attach_latest_recovery_state(self, st: _ModeStore, mode: str, recs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Read authoritative recovery verdicts from Page 6 / IncidentRegistry (never computed by Page 4)."""
-        out = copy.deepcopy(recs)
+        out = clone(recs)
         inc_map = {i["id"]: i for i in (self.diag.registry.list(mode, limit=50) if hasattr(self.diag, "registry") else [])}
         rec6_by_iv: Dict[str, Dict[str, Any]] = {}
         try:
@@ -1644,17 +1921,33 @@ class RecommendationEngine:
         return out
 
     @staticmethod
-    def _overall_status(mode: str, online: bool, open_incs: List[Dict[str, Any]], recs: List[Dict[str, Any]], latest_int: Optional[Dict[str, Any]], calib: Dict[str, Any]) -> Dict[str, Any]:
+    def _overall_status(
+        mode: str,
+        online: bool,
+        open_incs: List[Dict[str, Any]],
+        recs: List[Dict[str, Any]],
+        latest_int: Optional[Dict[str, Any]],
+        calib: Dict[str, Any],
+        op_class: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        tier = (op_class or {}).get("tier")
         if not online:
-            return {"state": "WAITING_FOR_TELEMETRY", "label": "Waiting for telemetry — communication check available", "tone": "off"}
+            return {"state": "WAITING_FOR_TELEMETRY", "label": "Waiting for telemetry — communication check available", "tone": "off", "severity_tier": "UNAVAILABLE"}
+        if tier == "CRITICAL":
+            return {"state": "RECOMMENDATIONS_AVAILABLE", "label": "Critical protection condition — corrective options ranked", "tone": "crit", "severity_tier": "CRITICAL"}
         if latest_int and latest_int.get("verification_status") in ("pending_recovery_verification", "recovery_monitoring"):
-            return {"state": "RECOVERY_VERIFICATION_PENDING", "label": "Intervention recorded — awaiting recovery verification", "tone": "info"}
+            return {"state": "RECOVERY_VERIFICATION_PENDING", "label": "Intervention recorded — awaiting recovery verification", "tone": "info", "severity_tier": tier or "WARNING"}
         if any(r.get("status") == "accepted" for r in recs):
-            return {"state": "OPERATOR_DECISION_RECORDED", "label": "Recommendation accepted — ready to record intervention", "tone": "ok"}
+            return {"state": "OPERATOR_DECISION_RECORDED", "label": "Recommendation accepted — ready to record intervention", "tone": "ok", "severity_tier": tier or "NORMAL"}
         if open_incs or any(r["category"] != "diagnostic_evidence" and r["key"] != "continue_monitoring" for r in recs):
-            tone = "warn" if (open_incs or calib["calibration_insufficient"]) else "info"
-            return {"state": "RECOMMENDATIONS_AVAILABLE", "label": f"{len(recs)} corrective / investigative option(s) ranked", "tone": tone}
-        return {"state": "MONITORING_RECOMMENDED", "label": "Continue passive monitoring", "tone": "ok"}
+            tone = "warn" if (open_incs or calib["calibration_insufficient"] or tier == "WARNING") else "info"
+            return {"state": "RECOMMENDATIONS_AVAILABLE", "label": f"{len(recs)} corrective / investigative option(s) ranked", "tone": tone, "severity_tier": tier or "WARNING"}
+        return {
+            "state": "MONITORING_RECOMMENDED",
+            "label": "Continue passive monitoring",
+            "tone": "warn" if tier == "WARNING" else "ok",
+            "severity_tier": tier or "NORMAL",
+        }
 
     @staticmethod
     def _situation_summary(mode: str, online: bool, meas: Dict[str, Any], open_incs: List[Dict[str, Any]], top: Optional[Dict[str, Any]], calib: Dict[str, Any], recs: List[Dict[str, Any]], latest_int: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1856,8 +2149,8 @@ class RecommendationEngine:
         if not rows:
             vals = meas.get("values") or {}
             snapshot_vals = {
-                k: _r((vals.get(k) or {}).get("value"), 3)
-                for k in ("rpm", "current", "voltage", "housing", "power")
+                k: _r((vals.get(k) or {}).get("value"), 4 if k in ("vib_rms", "accel_variability", "vib_o1") else 3)
+                for k in ("rpm", "current", "voltage", "housing", "power", "vib_rms", "accel_variability", "vib_o1", "sound_dbfs")
                 if (vals.get(k) or {}).get("source") in (M.MEASURED, M.DERIVED, M.SIMULATED)
             }
             return {
@@ -1871,9 +2164,10 @@ class RecommendationEngine:
             }
 
         means: Dict[str, Optional[float]] = {}
-        for k in ("rpm", "current", "voltage", "housing", "power"):
+        for k in ("rpm", "current", "voltage", "housing", "power", "vib_rms", "accel_variability", "vib_o1", "sound_dbfs"):
             xs = [float(r[k]) for r in rows if _fin(r.get(k))]
-            means[k] = round(sum(xs) / len(xs), 3) if xs else None
+            if xs or k in ("rpm", "current", "voltage", "housing", "power"):
+                means[k] = round(sum(xs) / len(xs), 4 if k in ("vib_rms", "accel_variability", "vib_o1") else 3) if xs else None
         span = float(rows[-1]["t"]) - float(rows[0]["t"])
         return {
             "available": True,

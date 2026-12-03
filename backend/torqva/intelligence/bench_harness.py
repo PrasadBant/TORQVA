@@ -62,7 +62,7 @@ class Bridge:
 
 class Svc:
     def __init__(self, clock: Clock, tmp: Path):
-        self.bridge, self.orch, self.running = Bridge(clock), None, False
+        self.bridge, self.orch, self.running, self.recorder = Bridge(clock), None, False, None
         self.references = ReferenceRegistry(tmp / "references.json", wall=clock,
                                             gates={"min_measured_fraction": 0.9, "min_duration_s": 15.0, "min_samples": 16, "max_rpm_cv_pct": 10.0, "holdout_sigma": 4.0})
 

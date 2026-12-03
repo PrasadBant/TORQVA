@@ -15,7 +15,7 @@ vi.mock('../shared/twin3d/engine.js', () => {
       if (globalThis.__failEngine) throw new Error('no context');
       this.opts = opts; this.calls = []; engines.push(this);
       const log = (name) => (...a) => this.calls.push([name, ...a]);
-      for (const m of ['setSelection', 'setMotion', 'setStates', 'setOptions', 'setTheme', 'invalidate', 'requestProjection', 'view', 'fit', 'focus', 'nudge', 'settle', 'snapshot']) this[m] = log(m);
+      for (const m of ['setSelection', 'setMotion', 'setIndicators', 'setStates', 'setOptions', 'setTheme', 'invalidate', 'requestProjection', 'view', 'fit', 'focus', 'nudge', 'settle', 'snapshot']) this[m] = log(m);
       this.sectionDefault = (axis) => ({ x: 0.5, y: 0.4, z: 0.6 }[axis] ?? null);
       this.snapshot = (...a) => { this.calls.push(['snapshot', ...a]); return null; };   // no image in the test DOM: nothing is downloaded
       this.cameraState = () => ({ snapshot: engines.indexOf(this) });
@@ -108,7 +108,7 @@ describe('procedural geometry', () => {
     expect(rig.caps).toHaveLength(cut.length);
     for (const name of SPIN_NODES) expect(rig.nodes[name].children.length).toBeGreaterThan(0);
     expect(rig.meshes.filter((m) => SPIN_NODES.includes(m.userData.node)).every((m) => ['shaft', 'motor'].includes(m.userData.part))).toBe(true);
-    expect(rig.meshes.length).toBeLessThan(96);                                               // merged per node, part and material (V3: + board-edge core, socket-head detail)
+    expect(rig.meshes.length).toBeLessThan(130);                                              // merged per node, part and material (V3: 96 budget; raised for the RC522, key, INMP441, five LED materials and buzzer added for the current hardware)
     const spy = vi.spyOn(rig.meshes[0].geometry, 'dispose');
     rig.dispose();
     expect(spy).toHaveBeenCalled();
@@ -182,10 +182,10 @@ describe('3D viewport (engine mocked)', () => {
     const { rerender, unmount } = render(<TwinViewport {...base} selected={null} onSelect={onSelect} />);
     expect(engines).toHaveLength(1);
     const e = engines[0];
-    expect(e.calls).toContainEqual(['setMotion', true, 1500]);
+    expect(e.calls).toContainEqual(['setMotion', true, 1500, true]);
     rerender(<TwinViewport {...base} selected="hall" onSelect={onSelect} motion={{ spinning: false, rpm: null }} />);
     expect(e.calls).toContainEqual(['setSelection', 'hall']);
-    expect(e.calls).toContainEqual(['setMotion', false, null]);
+    expect(e.calls).toContainEqual(['setMotion', false, null, true]);
     fireEvent.click(screen.getByTestId('t3-explode'));
     fireEvent.click(screen.getByTestId('t3-cutaway'));
     fireEvent.click(screen.getByTestId('t3-ortho'));

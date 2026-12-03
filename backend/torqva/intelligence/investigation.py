@@ -30,7 +30,15 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+import torqva.safety.operating_policy as _operating_policy
+from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
+from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
+
+REGULAR_RPM_MAX = float(getattr(_operating_policy, "REGULAR_RPM_MAX", 2400.0))
+NOMINAL_RPM_MAX = float(getattr(_operating_policy, "NOMINAL_RPM_MAX", 3000.0))
+OVERSPEED_WARN_RPM = float(getattr(_operating_policy, "OVERSPEED_WARN_RPM", 3150.0))
+OVERSPEED_PROTECT_RPM = float(getattr(_operating_policy, "OVERSPEED_PROTECT_RPM", 3600.0))
 
 ENGINE_VERSION = "page5-inv-v2"
 CONTRACT_PAGE4_IN = "page5-investigation-evidence-v1"
@@ -260,10 +268,7 @@ class InvestigationEngine:
         try:
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             data = {"schema_version": ENGINE_VERSION, "saved_at": self.wall(), "modes": {m: s.to_dict() for m, s in self._modes.items()}}
-            fd, tmp = tempfile.mkstemp(prefix="torqva_inv_", suffix=".tmp", dir=str(self.store_path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2, default=str)
-            os.replace(tmp, self.store_path)
+            write_json_atomic(self.store_path, data, prefix="torqva_inv_")
         except OSError:
             pass
 
@@ -330,7 +335,10 @@ class InvestigationEngine:
                 rec = {}
         open_incs = self.diag.registry.list(mode, open_only=True) if hasattr(self.diag, "registry") else []
         all_incs = self.diag.registry.list(mode, open_only=False, limit=50) if hasattr(self.diag, "registry") else []
-        return {"meas": meas, "anom": anom, "pred": pred, "rec": rec, "open_incs": open_incs, "all_incs": all_incs}
+        snap = self.diag.snapshot() if (mode == "PHYSICAL" and hasattr(self.diag, "snapshot")) else {}
+        audio_meta = (snap.get("audio") or {}) if isinstance(snap, dict) else {}
+        return {"meas": meas, "anom": anom, "pred": pred, "rec": rec, "open_incs": open_incs, "all_incs": all_incs, "audio_meta": audio_meta,
+                "op_class": (snap.get("operating_classification") if isinstance(snap, dict) else None) or None}
 
     def _window_rows(self, mode: str, meas: Dict[str, Any]) -> List[Dict[str, Any]]:
         if mode == "PHYSICAL":
@@ -415,9 +423,19 @@ class InvestigationEngine:
         }
 
     # ------------------------------------------------------------------ Layer D: Temporal Precedence
-    def _temporal_analysis(self, rows: List[Dict[str, Any]], mode: str) -> Dict[str, Any]:
+    def _temporal_analysis(
+        self,
+        rows: List[Dict[str, Any]],
+        mode: str,
+        *,
+        v_min: Optional[float] = None,
+        v_max: Optional[float] = None,
+    ) -> Dict[str, Any]:
         if len(rows) < 6:
             return {"available": False, "events": [], "cues": [], "note": "Insufficient time-series history (< 6 samples) to establish temporal sequence."}
+
+        if v_min is None or v_max is None:
+            v_min, v_max, _ = M.resolve_voltage_bounds(history=rows)
 
         def _first_cross(key: str, pred_fn) -> Optional[float]:
             for r in rows:
@@ -437,9 +455,9 @@ class InvestigationEngine:
         m_tmp = (sum(tmp0) / len(tmp0)) if tmp0 else None
 
         onsets: List[Tuple[str, float, str]] = []
-        t_volt = _first_cross("voltage", lambda v: v < 20.0 or v > 25.5)
+        t_volt = _first_cross("voltage", lambda v: v < v_min or v > v_max)
         if t_volt is not None:
-            onsets.append(("voltage_deviation", t_volt, "Supply voltage exited [20.0, 25.5] V"))
+            onsets.append(("voltage_deviation", t_volt, f"Supply voltage exited [{v_min:.1f}, {v_max:.1f}] V"))
         if m_cur is not None:
             t_cur = _first_cross("current", lambda v: v >= max(m_cur + 0.6, m_cur * 1.35))
             if t_cur is not None:
@@ -488,6 +506,14 @@ class InvestigationEngine:
             return None, {}
         # Find directory matching folder name or session_id inside session.json
         sdir = base / sid
+        if not sdir.is_dir() and getattr(self.diag, "sessions_dir", None) is None:
+            try:
+                from torqva.telemetry.recording import recorder
+                cand = recorder.resolve_session_dir(sid)
+                if cand is not None:
+                    sdir = cand
+            except Exception:  # noqa: BLE001
+                pass
         meta: Dict[str, Any] = {}
         if sdir.is_dir() and (sdir / "session.json").is_file():
             try:
@@ -511,16 +537,33 @@ class InvestigationEngine:
         if not summ and sdir.is_dir() and (sdir / "readings.csv").is_file():
             try:
                 import csv
-                acc = {k: [] for k in ("rpm", "current", "voltage", "housing", "duty", "vib_rms", "vibration")}
+                col_specs = {
+                    "rpm": (("rpm[rpm]", "rpm"), "rpm_valid"),
+                    "current": (("current[A]", "current"), "current_valid"),
+                    "voltage": (("voltage[V]", "voltage"), "voltage_valid"),
+                    "housing": (("housing_temp[C]", "housing_temp", "housing"), "housing_temp_valid"),
+                    "duty": (("duty[%]", "duty"), "duty_valid"),
+                    "vib_rms": (("vib_rms[g]", "vib_rms"), "vib_rms_valid"),
+                    "vibration": (("vibration", "accel_mag[g]"), "accel_valid"),
+                }
+                acc: Dict[str, List[float]] = {k: [] for k in col_specs}
                 with (sdir / "readings.csv").open("r", encoding="utf-8", errors="replace") as fh:
                     reader = csv.DictReader(fh)
+                    fieldnames = set(reader.fieldnames or ())
+                    active_cols: Dict[str, Tuple[str, Optional[str]]] = {}
+                    for k, (cands, vflag) in col_specs.items():
+                        cname = next((c for c in cands if c in fieldnames), None)
+                        if cname:
+                            active_cols[k] = (cname, vflag if vflag in fieldnames else None)
                     for idx, row in enumerate(reader):
                         if idx > 600:
                             break
                         if idx % 3 != 0:
                             continue
-                        for k in acc:
-                            v = row.get(k)
+                        for k, (cname, vflag) in active_cols.items():
+                            if vflag is not None and row.get(vflag) not in ("1", "True", "true"):
+                                continue
+                            v = row.get(cname)
                             if v not in (None, "", "nan", "None"):
                                 try:
                                     fv = float(v)
@@ -557,11 +600,12 @@ class InvestigationEngine:
             for k in ("rpm", "current", "voltage", "housing", "duty")
             if _fin((vals.get(k) or {}).get("value"))
         }
-        motion_k = "accel_variability" if mode == "PHYSICAL" else "vib_rms"
+        motion_k = M.motion_key(mode, vals)
         if _fin((vals.get(motion_k) or {}).get("value")):
             now_vals["motion"] = float(vals[motion_k]["value"])
 
-        scales = {"rpm": 1800.0, "current": 2.0, "voltage": 24.0, "housing": 40.0, "duty": 50.0, "motion": 0.25}
+        _, _, v_nom_sim = M.resolve_voltage_bounds(meas=meas)
+        scales = {"rpm": 1800.0, "current": 2.0, "voltage": v_nom_sim, "housing": 40.0, "duty": 50.0, "motion": 0.25}
         now_t = self.wall()
         st = self._modes[mode]
 
@@ -602,7 +646,7 @@ class InvestigationEngine:
         # Separate operating-regime context channels from fault-discriminative channels so 3 nominal setpoint values never look like a High fault match
         CONTEXT_CHANNELS = {"rpm", "voltage", "duty"}
         DISCRIMINATIVE_CHANNELS = {"current", "housing", "motion"}
-        HEALTHY_NOMINAL = {"rpm": 1800.0, "current": 1.0, "voltage": 24.0, "housing": 32.0, "duty": 50.0, "motion": 0.03}
+        HEALTHY_NOMINAL = {"rpm": 1800.0, "current": 1.0, "voltage": v_nom_sim, "housing": 32.0, "duty": 50.0, "motion": 0.03}
 
         candidates: List[Dict[str, Any]] = []
         for s in sessions[-30:]:
@@ -788,8 +832,20 @@ class InvestigationEngine:
         spstab_v, _ = _val("speed_stability")
         duty_v, _ = _val("duty")
         setp_v, _ = _val("setpoint")
-        mot_key = "accel_variability" if mode == "PHYSICAL" else "vib_rms"
+        mot_key = M.motion_key(mode, vals)
         mot_v, mot_src = _val(mot_key)
+        vib_rms_v, vib_rms_src = _val("vib_rms")
+        vib_pk_v, vib_pk_src = _val("vib_peak")
+        vib_f0_v, vib_f0_src = _val("vib_dom_freq")
+        vib_o1_v, vib_o1_src = _val("vib_o1")
+        vib_o2_v, vib_o2_src = _val("vib_o2")
+        vib_o3_v, vib_o3_src = _val("vib_o3")
+        has_400hz_vib = vib_rms_v is not None and vib_rms_src in (M.MEASURED, M.DERIVED, M.SIMULATED)
+        snd_v, snd_src = _val("sound_dbfs")
+        sdf_v, sdf_src = _val("sound_dom_freq")
+        scent_v, scent_src = _val("sound_centroid")
+        audio_meta = up.get("audio_meta") or {}
+        audio_clipping = bool(audio_meta.get("clipping"))
 
         miss_sigs = {x["signal"] if isinstance(x, dict) else str(x) for x in (sq.get("unavailable") or sq.get("missing_signals") or [])}
         stale_sigs = {x["signal"] if isinstance(x, dict) else str(x) for x in (sq.get("stale") or sq.get("stale_signals") or [])}
@@ -797,20 +853,72 @@ class InvestigationEngine:
         warns = [w for w in ((pred or {}).get("warnings") or []) if w.get("state") in ("newly_generated", "active", "increasing_concern", "decreasing_concern")]
         fw = self.diag.firmware_status() if (mode == "PHYSICAL" and hasattr(self.diag, "firmware_status")) else {}
 
-        sig_text = " ".join(f"{a.get('signature', '')} {a.get('title', '')} {a.get('summary', '')}" for a in anoms).lower()
+        non_sensor_anoms = [a for a in anoms if not str(a.get("signature", "")).startswith("SENSOR_")]
+        sig_text = " ".join(f"{a.get('signature', '')} {a.get('title', '')} {a.get('summary', '')}" for a in non_sensor_anoms).lower()
         warn_sigs = {str(w.get("signal", "")).lower() for w in warns}
 
-        # Evidence flags (clean physical + simulation thresholds)
-        high_cur = cur_v is not None and (cur_v >= 2.2 or "overcurrent" in sig_text or "current" in warn_sigs)
-        low_rpm = (rpm_v is not None and (
-            (setp_v is not None and setp_v > 300.0 and rpm_v < setp_v * 0.80)
+        # Evidence flags (clean physical + simulation thresholds; distinguish speed increases/healthy regimes from deficits)
+        stat_sigs = (anom or {}).get("signals") or {}
+        cur_z = (stat_sigs.get("current") or {}).get("robust_z")
+        rpm_z = (stat_sigs.get("rpm") or {}).get("robust_z")
+        v_min, v_max, v_nom = M.resolve_voltage_bounds(
+            meas=meas,
+            history=self._window_rows(mode, meas),
+            ref_summary=(ref.get("active") or {}).get("signals") if isinstance(ref.get("active"), dict) else None,
+        )
+        duty_m = vals.get("duty") or {}
+        cmd_st = meas.get("command_status") or {}
+        pwm_saturated = bool(duty_m.get("pwm_saturated") or cmd_st.get("pwm_saturated"))
+        max_duty_pct = duty_m.get("max_duty_pct") if _fin(duty_m.get("max_duty_pct")) else (cmd_st.get("max_duty_pct") if _fin(cmd_st.get("max_duty_pct")) else None)
+        high_speed_regime = bool(
+            rpm_v is not None and 1950.0 <= rpm_v <= NOMINAL_RPM_MAX
+            and not pwm_saturated
+            and (volt_v is None or v_min <= volt_v <= v_max)
+            and (temp_v is None or temp_v < 50.0)
+            and (cur_v is None or cur_v < 2.5)
+        )
+        cur_up_anom = any(
+            a.get("signature") in ("ANOMALY_OVERCURRENT", "ANOMALY_IDLE_CURRENT", "ANOMALY_ELECTRO_MECH_COUPLE")
+            or (a.get("signature") == "ANOMALY_STAT_CURRENT" and _fin(cur_z) and float(cur_z) >= 2.5 and cur_v is not None and cur_v >= 1.8)
+            for a in non_sensor_anoms
+        )
+        high_cur = cur_v is not None and not high_speed_regime and (cur_v >= 2.5 or "overcurrent" in sig_text or "current" in warn_sigs or cur_up_anom)
+        low_rpm_raw = (rpm_v is not None and not high_speed_regime and (
+            (setp_v is not None and setp_v > 300.0 and rpm_v < setp_v * 0.80 and (cur_v is None or cur_v >= 1.5))
             or (duty_v is not None and duty_v >= 20.0 and rpm_v < 250.0)
-            or "rpm" in sig_text or "speed" in sig_text or "stall" in sig_text or "no shaft response" in sig_text
+            or "no shaft response" in sig_text or "stall" in sig_text
+            or (_fin(rpm_z) and float(rpm_z) <= -2.5 and (cur_v is None or cur_v >= 1.5))
+            or any(a.get("signature") == "ANOMALY_ELECTRO_MECH_COUPLE" for a in non_sensor_anoms)
         ))
-        volt_anom = volt_v is not None and (volt_v < 20.0 or volt_v > 25.5 or "volt" in sig_text or "voltage" in warn_sigs)
-        volt_droop = volt_v is not None and volt_v < 20.0
-        temp_high = (temp_v is not None and temp_v >= 46.0) or (hr_v is not None and hr_v >= 1.5) or "temp" in sig_text or "housing" in warn_sigs or "thermal" in sig_text
-        mot_high = mot_v is not None and ((mode == "PHYSICAL" and mot_v >= 0.14) or (mode == "SIMULATION" and mot_v >= 0.25) or "vib" in sig_text or "imbalance" in sig_text or "looseness" in sig_text or "accel" in sig_text)
+        volt_anom = volt_v is not None and (volt_v < v_min or volt_v > v_max or "volt" in sig_text or "voltage" in warn_sigs)
+        volt_droop = volt_v is not None and volt_v < v_min
+        temp_high = temp_v is not None and (
+            temp_v >= 46.0
+            or (hr_v is not None and hr_v >= 1.5 and temp_v >= 40.0)
+            or "housing" in warn_sigs
+            or any("THERMAL" in str(a.get("signature", "")) or "TEMP" in str(a.get("signature", "")) for a in non_sensor_anoms)
+        )
+        snd_anom = any("SOUND" in str(a.get("signature", "")) for a in non_sensor_anoms) or (
+            _fin((stat_sigs.get("sound_dbfs") or {}).get("robust_z")) and abs(float(stat_sigs["sound_dbfs"]["robust_z"])) >= 4.0
+        )
+        vib_order_peak = max(
+            (v for v, s in ((vib_o1_v, vib_o1_src), (vib_o2_v, vib_o2_src), (vib_o3_v, vib_o3_src)) if v is not None and s in (M.MEASURED, M.DERIVED, M.SIMULATED)),
+            default=0.0,
+        )
+        mot_high = (
+            (mot_v is not None and ((mode == "PHYSICAL" and mot_v >= 0.14) or (mode == "SIMULATION" and mot_v >= 0.25)))
+            or (mode == "PHYSICAL" and has_400hz_vib and vib_order_peak >= 0.10)
+            or "vib" in sig_text or "imbalance" in sig_text or "looseness" in sig_text or "accel" in sig_text
+        )
+        # When PWM is saturated without high current/vibration/stall, speed deficit reflects the active PWM/supply ceiling
+        pwm_ceiling_only = bool(
+            pwm_saturated
+            and not high_cur
+            and not mot_high
+            and not ("no shaft response" in sig_text or "stall" in sig_text)
+            and not any(a.get("signature") == "ANOMALY_ELECTRO_MECH_COUPLE" for a in non_sensor_anoms)
+        )
+        low_rpm = bool(low_rpm_raw and not pwm_ceiling_only)
         unfamiliar = op_ctx.get("operating_state") == "UNFAMILIAR_OPERATING_CONDITION" or "unfamiliar" in sig_text or bool(bayes.get("ood"))
         driven = bool((duty_v is not None and duty_v >= 15.0) or (setp_v is not None and setp_v >= 300.0))
 
@@ -981,6 +1089,8 @@ class InvestigationEngine:
                 status = "CONFIRMED"
             elif not online and category != "communication_telemetry_issue":
                 status = "INSUFFICIENT_EVIDENCE"
+            elif is_unknown and not any(e.get("relation") == "SUPPORTS" for e in supporting):
+                status = "INSUFFICIENT_EVIDENCE" if supporting else "UNRESOLVED"
             elif is_unknown and (not supporting or len(cands) == 0):
                 status = "UNRESOLVED"
             elif len(grp_con) >= len(grp_sup) and contradicting:
@@ -1002,6 +1112,12 @@ class InvestigationEngine:
             for sk in ("rpm", "current", "voltage", "housing", "power", "heating_rate", "speed_stability", mot_key):
                 sv, ssrc = _val(sk)
                 if sv is not None or ssrc == M.UNAVAILABLE:
+                    rel_signals[sk] = {"value": _r(sv, 3), "source": ssrc, "unit": M.UNITS_OK.get(sk, "")}
+            for sk in ("vib_rms", "vib_peak", "vib_dom_freq", "vib_o1", "vib_o2", "vib_o3", "sound_dbfs", "sound_dom_freq", "sound_centroid"):
+                if sk in rel_signals:
+                    continue
+                sv, ssrc = _val(sk)
+                if sv is not None and ssrc in (M.MEASURED, M.DERIVED, M.SIMULATED):
                     rel_signals[sk] = {"value": _r(sv, 3), "source": ssrc, "unit": M.UNITS_OK.get(sk, "")}
 
             st.hyp_seq += 1
@@ -1112,50 +1228,75 @@ class InvestigationEngine:
                 sim_key="sensor_fault",
             )
 
-        # 10 / 11 / 12 Individual sensor issues when INA219 / DS18B20 / ADXL345 missing
-        if "current" in miss_sigs or "voltage" in miss_sigs:
-            ev = [ev_item(f"Electrical sensor unavailable/invalid: {', '.join(sorted(miss_sigs & {'current', 'voltage'}))}", "SUPPORTS", "sensor_health", signal="ina219", prov=M.UNAVAILABLE, weight_mult=1.1)]
+        # 10 / 11 / 12 Individual sensor issues when INA219 / DS18B20 / ADXL345 missing or stale
+        if "current" in miss_sigs or "voltage" in miss_sigs or "current" in stale_sigs or "voltage" in stale_sigs:
+            affected_elec = sorted((miss_sigs | stale_sigs) & {"current", "voltage"})
+            is_stale_only = not (miss_sigs & {"current", "voltage"})
+            ev = [ev_item(
+                f"Electrical sensor {'stale' if is_stale_only else 'unavailable/invalid'}: {', '.join(affected_elec)}",
+                "SUPPORTS",
+                "sensor_health",
+                signal="ina219",
+                prov=M.STALE if is_stale_only else M.UNAVAILABLE,
+                weight_mult=1.05 if is_stale_only else 1.1,
+            )]
             if rpm_v is not None:
                 ev.append(ev_item(f"Shaft speed remains measured ({_r(rpm_v, 0)} rpm), isolating gap to INA219 I2C measurement", "SUPPORTS", "mechanical_speed", signal="rpm", val_str=f"{_r(rpm_v, 0)} rpm", weight_mult=0.7))
             add_hyp(
                 category="electrical_sensor_issue",
                 title="Current or voltage sensing fault (INA219 I2C path)",
-                explanation="Missing electrical readings while other channels remain live points to INA219 wiring/I2C dropout rather than motor load fault.",
+                explanation="Missing or stale electrical readings while other channels remain live points to INA219 wiring/I2C dropout rather than motor load fault.",
                 rationale="I2C pull-ups or shunt continuity issues affect voltage/current frames while Hall speed and DS18B20 temperature remain independent.",
                 ev_items=ev,
                 missing_list=["Valid INA219 voltage/current frames"],
                 next_evidence=["Inspect INA219 SDA/SCL wires and 24 V shunt terminal", "Check bench PSU voltage/current meters independently"],
-                limitations=["Electrical load abnormalities are unobservable while current/voltage readings are absent."],
+                limitations=["Electrical load abnormalities are unobservable while current/voltage readings are absent or stale."],
             )
-        if "housing" in miss_sigs:
-            ev = [ev_item("DS18B20 housing temperature channel is unavailable or stale", "SUPPORTS", "sensor_health", signal="housing", prov=M.UNAVAILABLE, weight_mult=1.1)]
+        if "housing" in miss_sigs or "housing" in stale_sigs:
+            h_stale = "housing" not in miss_sigs
+            ev = [ev_item(
+                f"DS18B20 housing temperature channel is {'stale' if h_stale else 'unavailable or invalid'}",
+                "SUPPORTS",
+                "sensor_health",
+                signal="housing",
+                prov=M.STALE if h_stale else M.UNAVAILABLE,
+                weight_mult=1.05 if h_stale else 1.1,
+            )]
             add_hyp(
                 category="temperature_sensor_issue",
                 title="Housing temperature probe (DS18B20) dropout or wiring fault",
-                explanation="Housing temperature probe is missing/invalid; thermal state cannot be fabricated or monitored.",
+                explanation="Housing temperature probe is missing/stale; thermal state cannot be fabricated or monitored.",
                 rationale="1-Wire probe disconnect leaves mechanical/electrical channels intact while removing thermal visibility.",
                 ev_items=ev,
                 missing_list=["Valid DS18B20 housing temperature frames"],
                 next_evidence=["Inspect DS18B20 1-Wire probe contact and pull-up resistor", "Verify motor housing temperature with external IR thermometer"],
                 limitations=["Thermal safety margins cannot be assessed electronically until DS18B20 recovers."],
             )
-        if ("acceleration" in miss_sigs or "vib_rms" in miss_sigs) and mode == "PHYSICAL":
-            ev = [ev_item("ADXL345 motion telemetry is unavailable", "SUPPORTS", "sensor_health", signal="acceleration", prov=M.UNAVAILABLE, weight_mult=1.0)]
+        if ("acceleration" in miss_sigs or "vib_rms" in miss_sigs or "acceleration" in stale_sigs or "vib_rms" in stale_sigs) and mode == "PHYSICAL":
+            m_stale = not ("acceleration" in miss_sigs or "vib_rms" in miss_sigs)
+            ev = [ev_item(
+                f"ADXL345 motion telemetry is {'stale' if m_stale else 'unavailable'}",
+                "SUPPORTS",
+                "sensor_health",
+                signal="acceleration",
+                prov=M.STALE if m_stale else M.UNAVAILABLE,
+                weight_mult=0.95 if m_stale else 1.0,
+            )]
             add_hyp(
                 category="accelerometer_issue",
                 title="Accelerometer (ADXL345) communication or mounting gap",
-                explanation="Motion channel unavailable; mechanical vibration/looseness discrimination is withheld.",
+                explanation="Motion channel unavailable or stale; mechanical vibration/looseness discrimination is withheld.",
                 rationale="Loss of ADXL345 readings disables motion-related checks without interrupting electrical or thermal telemetry.",
                 ev_items=ev,
                 missing_list=["ADXL345 3-axis acceleration samples"],
                 next_evidence=["Check ADXL345 I2C/SPI wiring and chassis adhesive mount"],
-                limitations=["Motion anomalies cannot be detected while ADXL345 is offline."],
+                limitations=["Motion anomalies cannot be detected while ADXL345 is offline or stale."],
             )
 
         # 6 / 7 Supply voltage instability / electrical connection
         if volt_anom or ("supply" in sig_text) or (low_rpm and not ("rpm" in miss_sigs)):
             if volt_anom:
-                ev = [ev_item(f"Bus voltage {_r(volt_v, 2)} V outside nominal [20.0, 25.5] V", "SUPPORTS", "electrical_bus", signal="voltage", val_str=f"{_r(volt_v, 2)} V", weight_mult=1.15)]
+                ev = [ev_item(f"Bus voltage {_r(volt_v, 2)} V outside nominal [{v_min:.1f}, {v_max:.1f}] V", "SUPPORTS", "electrical_bus", signal="voltage", val_str=f"{_r(volt_v, 2)} V", weight_mult=1.15)]
                 if low_rpm:
                     ev.append(ev_item(f"Concurrent speed droop ({_r(rpm_v, 0)} rpm) aligns physically with reduced back-EMF headroom", "SUPPORTS", "mechanical_speed", signal="rpm", val_str=f"{_r(rpm_v, 0)} rpm", weight_mult=0.95))
                 if cur_v is not None and cur_v < 2.2:
@@ -1188,6 +1329,28 @@ class InvestigationEngine:
                         limitations=["Requires voltmeter comparison between PSU terminals and INA219 sense resistor."],
                     )
 
+        if pwm_saturated and (pwm_ceiling_only or low_rpm_raw):
+            duty_cap_str = f"{max_duty_pct:.1f}%" if max_duty_pct is not None else "configured max"
+            ev_sat = [
+                ev_item(f"Controller PWM saturated at {duty_cap_str} duty ceiling", "SUPPORTS", "electrical_bus", signal="duty", val_str=f"{_r(duty_v, 1) or duty_cap_str}%", weight_mult=1.05),
+            ]
+            if rpm_v is not None and setp_v is not None and setp_v > 0:
+                ev_sat.append(ev_item(f"Measured speed {_r(rpm_v, 0)} rpm below requested {_r(setp_v, 0)} rpm while at PWM ceiling", "SUPPORTS", "mechanical_speed", signal="rpm", val_str=f"{_r(rpm_v, 0)} rpm", weight_mult=0.9))
+            if cur_v is not None and not high_cur:
+                ev_sat.append(ev_item(f"Current remains non-excessive ({_r(cur_v, 2)} A), consistent with PWM/supply ceiling rather than mechanical drag", "SUPPORTS", "electrical_demand", signal="current", val_str=f"{_r(cur_v, 2)} A", weight_mult=0.85))
+            add_hyp(
+                category="pwm_supply_ceiling",
+                title=f"Active PWM / supply ceiling reached ({duty_cap_str} max duty)",
+                explanation=(
+                    f"Controller output is saturated at {duty_cap_str} max permitted PWM on the {int(round(v_nom))} V supply, capping shaft speed below the requested setpoint without requiring mechanical drag."
+                ),
+                rationale="At max permitted duty, back-EMF plus IR drop cannot reach higher speed unless permitted duty or supply voltage increases.",
+                ev_items=ev_sat,
+                missing_list=[],
+                next_evidence=["Compare requested setpoint against achievable free-run RPM at active max_duty_pct and supply voltage"],
+                limitations=["PWM saturation does not independently rule out mild load if current is near the regime ceiling."],
+            )
+
         # 1 / 5 Mechanical resistance / overload vs abnormal electrical demand
         if high_cur or (low_rpm and not volt_droop and "rpm" not in miss_sigs) or bay_probs.get("overload", 0.0) >= 0.25:
             ev = []
@@ -1198,12 +1361,28 @@ class InvestigationEngine:
                 ev.append(ev_item(f"Derived input power {_r(pow_v, 1)} W tracks elevated current (V × I; grouped with current, not independent)", "NEUTRAL", "electrical_demand", signal="power", val_str=f"{_r(pow_v, 1)} W", prov=pow_src, weight_mult=0.5))
             if low_rpm and rpm_v is not None:
                 ev.append(ev_item(f"Measured speed {_r(rpm_v, 0)} rpm depressed under drive — classic torque-loading signature", "SUPPORTS", "mechanical_speed", signal="rpm", val_str=f"{_r(rpm_v, 0)} rpm", weight_mult=1.1))
+            if pwm_saturated:
+                duty_cap_str = f"{max_duty_pct:.1f}%" if max_duty_pct is not None else "max"
+                ev.append(ev_item(f"Controller PWM saturated at {duty_cap_str} — speed deficit may reflect active PWM/supply ceiling", "CONTRADICTS", "electrical_bus", signal="duty", val_str=f"{duty_cap_str}", weight_mult=0.80))
             if volt_v is not None and not volt_anom:
                 ev.append(ev_item(f"Bus voltage steady ({_r(volt_v, 1)} V) — contradicts external supply sag", "CONTEXT_DEPENDENT", "electrical_bus", signal="voltage", val_str=f"{_r(volt_v, 1)} V", weight_mult=0.75))
             elif volt_droop:
                 ev.append(ev_item(f"Low bus voltage ({_r(volt_v, 1)} V) could partially explain reduced speed cleanly", "CONTRADICTS", "electrical_bus", signal="voltage", val_str=f"{_r(volt_v, 1)} V", weight_mult=0.85))
             if mot_high and mot_v is not None:
-                ev.append(ev_item(f"Motion signal elevated ({_r(mot_v, 3)} g)", "SUPPORTS", "vibration_motion", signal=mot_key, val_str=f"{_r(mot_v, 3)} g", weight_mult=0.85))
+                if has_400hz_vib:
+                    order_bits = [f"{lbl}={_r(val, 3)}g" for lbl, val, src in (("1x", vib_o1_v, vib_o1_src), ("2x", vib_o2_v, vib_o2_src), ("3x", vib_o3_v, vib_o3_src)) if val is not None and src in (M.MEASURED, M.DERIVED, M.SIMULATED)]
+                    vib_detail = f"400 Hz dynamic vibration RMS {_r(vib_rms_v, 3)} g" + (f" (peak {_r(vib_pk_v, 3)} g)" if vib_pk_v is not None else "") + (f" @ {_r(vib_f0_v, 1)} Hz" if vib_f0_v is not None else "") + (f" [{', '.join(order_bits)}]" if order_bits else "")
+                    ev.append(ev_item(vib_detail, "SUPPORTS", "vibration_motion", signal="vib_rms", val_str=f"{_r(vib_rms_v, 3)} g", prov=vib_rms_src, weight_mult=0.90))
+                else:
+                    ev.append(ev_item(f"Motion signal elevated ({_r(mot_v, 3)} g)", "SUPPORTS", "vibration_motion", signal=mot_key, val_str=f"{_r(mot_v, 3)} g", prov=mot_src, weight_mult=0.85))
+            if (snd_anom or audio_clipping) and snd_v is not None and snd_src in (M.MEASURED, M.DERIVED):
+                # Strictly contextual & grouped with vibration_motion so uncalibrated INMP441 audio never self-confirms
+                aud_note = (
+                    f"INMP441 acoustic context: {_r(snd_v, 1)} dBFS (uncalibrated"
+                    + ("; CLIPPING DETECTED — saturated frame, low trust" if audio_clipping else "")
+                    + f"; peak {_r(sdf_v, 0) or '—'} Hz, centroid {_r(scent_v, 0) or '—'} Hz)"
+                )
+                ev.append(ev_item(aud_note, "CONTEXT_DEPENDENT", "vibration_motion", signal="sound_dbfs", val_str=f"{_r(snd_v, 1)} dBFS", prov="LOW_QUALITY" if audio_clipping else snd_src, weight_mult=0.35 if audio_clipping else 0.60))
             miss = [] if online else ["Live current and RPM telemetry"]
             if mode == "PHYSICAL":
                 miss.append("Shaft torque sensor or free-spin manual drag inspection (unmeasured on bench rig)")
@@ -1219,29 +1398,52 @@ class InvestigationEngine:
                 sim_key="overload",
             )
 
-            # Competing electrical demand explanation (driver / armature short / PWM mismatch)
-            ev_el = [
-                ev_item(f"Elevated current ({_r(cur_v, 2) or 'flagged'} A) without mechanical drag inspection", "SUPPORTS", "electrical_demand", signal="current", val_str=f"{_r(cur_v, 2) or '—'} A", weight_mult=0.9),
-            ]
-            if not low_rpm and rpm_v is not None and setp_v is not None and rpm_v >= setp_v * 0.9:
-                ev_el.append(ev_item(f"Speed remains near target ({_r(rpm_v, 0)} rpm) despite elevated current", "SUPPORTS", "mechanical_speed", signal="rpm", val_str=f"{_r(rpm_v, 0)} rpm", weight_mult=0.85))
-            add_hyp(
-                category="abnormal_electrical_demand",
-                title="Abnormal electrical demand (BTS7960 / winding draw)",
-                explanation="Sustained excess electrical draw could stem from BTS7960 driver heating, switching distortion, or commutator/winding anomaly rather than pure external shaft friction.",
-                rationale="Electrical drive inefficiencies raise INA219 bus current even under modest mechanical load.",
-                ev_items=ev_el,
-                missing_list=["No-load decoupled motor current baseline & BTS7960 IS current-sense pin comparison"],
-                next_evidence=["Measure motor current with mechanical load decoupled if safe", "Inspect motor brushes & BTS7960 heat sink"],
-                limitations=["Decoupled no-load current measurement is required to isolate electrical draw from mechanical load."],
-            )
+            # Competing electrical demand explanation only when speed is NOT depressed by mechanical drag
+            if (not low_rpm and high_cur) or mode == "SIMULATION":
+                ev_el = [
+                    ev_item(f"Elevated current ({_r(cur_v, 2) or 'flagged'} A) without mechanical drag speed deficit", "SUPPORTS", "electrical_demand", signal="current", val_str=f"{_r(cur_v, 2) or '—'} A", weight_mult=0.9),
+                ]
+                if not low_rpm and rpm_v is not None and setp_v is not None and rpm_v >= setp_v * 0.9:
+                    ev_el.append(ev_item(f"Speed remains near target ({_r(rpm_v, 0)} rpm) despite elevated current", "SUPPORTS", "mechanical_speed", signal="rpm", val_str=f"{_r(rpm_v, 0)} rpm", weight_mult=0.85))
+                add_hyp(
+                    category="abnormal_electrical_demand",
+                    title="Abnormal electrical demand (BTS7960 / winding draw)",
+                    explanation="Sustained excess electrical draw could stem from BTS7960 driver heating, switching distortion, or commutator/winding anomaly rather than pure external shaft friction.",
+                    rationale="Electrical drive inefficiencies raise INA219 bus current even under modest mechanical load.",
+                    ev_items=ev_el,
+                    missing_list=["No-load decoupled motor current baseline & BTS7960 IS current-sense pin comparison"],
+                    next_evidence=["Measure motor current with mechanical load decoupled if safe", "Inspect motor brushes & BTS7960 heat sink"],
+                    limitations=["Decoupled no-load current measurement is required to isolate electrical draw from mechanical load."],
+                )
 
         # 2 / 3 / 4 Motion / Imbalance / Looseness / Alignment (explicitly honest on PHYSICAL!)
         if mot_high or bay_probs.get("imbalance", 0.0) >= 0.22 or bay_probs.get("looseness", 0.0) >= 0.22:
-            ev_imb = [ev_item(f"Elevated motion ({mot_key}: {_r(mot_v, 4) or 'flagged'} g)", "SUPPORTS", "vibration_motion", signal=mot_key, val_str=f"{_r(mot_v, 4) or '—'} g", weight_mult=0.9)]
-            ev_loos = [ev_item(f"Elevated motion variability ({mot_key}: {_r(mot_v, 4) or 'flagged'} g)", "SUPPORTS", "vibration_motion", signal=mot_key, val_str=f"{_r(mot_v, 4) or '—'} g", weight_mult=0.9)]
+            o1_ok = vib_o1_v is not None and vib_o1_src in (M.MEASURED, M.DERIVED, M.SIMULATED)
+            o2_val = vib_o2_v if (vib_o2_v is not None and vib_o2_src in (M.MEASURED, M.DERIVED, M.SIMULATED)) else 0.0
+            o3_val = vib_o3_v if (vib_o3_v is not None and vib_o3_src in (M.MEASURED, M.DERIVED, M.SIMULATED)) else 0.0
+            harm_sum = o2_val + o3_val
+            o1_dom = bool(has_400hz_vib and o1_ok and vib_o1_v >= 0.08 and vib_o1_v > 1.2 * harm_sum)
+            harm_dom = bool(has_400hz_vib and harm_sum >= 0.08 and (not o1_ok or harm_sum > 1.2 * vib_o1_v))
+
+            if has_400hz_vib:
+                ev_imb = [ev_item(f"400 Hz vibration RMS {_r(vib_rms_v, 4)} g" + (f" (peak {_r(vib_pk_v, 3)} g)" if vib_pk_v is not None else "") + (f" @ {_r(vib_f0_v, 1)} Hz" if vib_f0_v is not None else ""), "SUPPORTS", "vibration_motion", signal="vib_rms", val_str=f"{_r(vib_rms_v, 4)} g", prov=vib_rms_src, weight_mult=1.0 if o1_dom else (0.75 if harm_dom else 0.9))]
+                if o1_ok:
+                    ev_imb.append(ev_item(f"1x shaft-order vibration vib_o1 = {_r(vib_o1_v, 4)} g" + (" (dominant vs 2x+3x)" if o1_dom else ""), "SUPPORTS", "vibration_motion", signal="vib_o1", val_str=f"{_r(vib_o1_v, 4)} g", prov=vib_o1_src, weight_mult=1.0 if o1_dom else 0.80))
+                ev_loos = [ev_item(f"400 Hz vibration RMS {_r(vib_rms_v, 4)} g" + (f" @ {_r(vib_f0_v, 1)} Hz" if vib_f0_v is not None else ""), "SUPPORTS", "vibration_motion", signal="vib_rms", val_str=f"{_r(vib_rms_v, 4)} g", prov=vib_rms_src, weight_mult=1.0 if harm_dom else (0.75 if o1_dom else 0.9))]
+                if vib_o2_v is not None and vib_o2_src in (M.MEASURED, M.DERIVED, M.SIMULATED):
+                    ev_loos.append(ev_item(f"2x shaft-order vibration vib_o2 = {_r(vib_o2_v, 4)} g" + (f", 3x vib_o3 = {_r(vib_o3_v, 4)} g" if vib_o3_v is not None else ""), "SUPPORTS", "vibration_motion", signal="vib_o2", val_str=f"{_r(vib_o2_v, 4)} g", prov=vib_o2_src, weight_mult=1.0 if harm_dom else 0.80))
+                elif vib_o3_v is not None and vib_o3_src in (M.MEASURED, M.DERIVED, M.SIMULATED):
+                    ev_loos.append(ev_item(f"3x shaft-order vibration vib_o3 = {_r(vib_o3_v, 4)} g", "SUPPORTS", "vibration_motion", signal="vib_o3", val_str=f"{_r(vib_o3_v, 4)} g", prov=vib_o3_src, weight_mult=1.0 if harm_dom else 0.80))
+            else:
+                ev_imb = [ev_item(f"Elevated motion ({mot_key}: {_r(mot_v, 4) or 'flagged'} g)", "SUPPORTS", "vibration_motion", signal=mot_key, val_str=f"{_r(mot_v, 4) or '—'} g", weight_mult=0.9)]
+                ev_loos = [ev_item(f"Elevated motion variability ({mot_key}: {_r(mot_v, 4) or 'flagged'} g)", "SUPPORTS", "vibration_motion", signal=mot_key, val_str=f"{_r(mot_v, 4) or '—'} g", weight_mult=0.9)]
+
             phys_lim = (
-                "Physical ADXL345 telemetry supplies total acceleration variability only (no FFT 1x/2x/3x vibration harmonics or shaft phase), so imbalance, mounting looseness, and coupling misalignment cannot be discriminated electronically."
+                (
+                    "Physical 400 Hz ADXL345 FIFO vibration spectrum (2–180 Hz) supplies dynamic RMS and 1x/2x/3x orders without shaft phase or bearing-fault ground truth; physical vibration thresholds remain uncalibrated."
+                    if has_400hz_vib
+                    else "Physical ADXL345 telemetry supplies total acceleration variability only (no FFT 1x/2x/3x vibration harmonics or shaft phase), so imbalance, mounting looseness, and coupling misalignment cannot be discriminated electronically."
+                )
                 if mode == "PHYSICAL"
                 else "Simulator separates 1x vs 2x+3x speed scaling in T1 speed-step tests; real-motor discrimination requires real harmonic data."
             )
@@ -1251,8 +1453,11 @@ class InvestigationEngine:
                 explanation="Excess oscillatory motion at running speed may indicate rotor/hub mass imbalance.",
                 rationale="Centrifugal imbalance force scales approximately with speed squared (ω²).",
                 ev_items=ev_imb,
-                missing_list=(["Speed-step 1x vs harmonic vibration spectrum (unavailable on physical rig)"] if mode == "PHYSICAL" else ["T1 speed-step scaling check if not yet run"]),
-                next_evidence=["Inspect rotor disc/propeller/coupling symmetry visually", "Run simulated T1 speed-step test (Simulation only)" if mode == "SIMULATION" else "Observe motion across multiple stationary speeds"],
+                missing_list=(
+                    (["Cross-speed 1x scaling check & rotor physical balance inspection"] if has_400hz_vib else ["Speed-step 1x vs harmonic vibration spectrum (unavailable on physical rig)"])
+                    if mode == "PHYSICAL" else ["T1 speed-step scaling check if not yet run"]
+                ),
+                next_evidence=["Inspect rotor disc/propeller/coupling symmetry visually", "Run simulated T1 speed-step test (Simulation only)" if mode == "SIMULATION" else "Observe 1x order vs RPM across stationary speeds"],
                 limitations=[phys_lim],
                 sim_key="imbalance",
             )
@@ -1268,14 +1473,15 @@ class InvestigationEngine:
                 sim_key="looseness",
             )
             if cur_v is not None and cur_v >= 2.0 and mot_high:
+                ev_align = [ev_item(f"Coincident motion ({mot_key}: {_r(mot_v, 3)} g) and current ({_r(cur_v, 2)} A)", "SUPPORTS", "vibration_motion", signal=mot_key, val_str=f"{_r(mot_v, 3)} g", weight_mult=0.9)]
+                if has_400hz_vib and vib_o2_v is not None and vib_o2_src in (M.MEASURED, M.DERIVED, M.SIMULATED):
+                    ev_align.append(ev_item(f"2x harmonic component vib_o2 = {_r(vib_o2_v, 4)} g", "SUPPORTS", "vibration_motion", signal="vib_o2", val_str=f"{_r(vib_o2_v, 4)} g", prov=vib_o2_src, weight_mult=0.9))
                 add_hyp(
                     category="coupling_alignment",
                     title="Shaft coupling or alignment mismatch",
                     explanation="Combined motion variability and elevated current can point to shaft/hub binding or angular misalignment.",
                     rationale="Misalignment adds cyclic radial reaction load, raising both frame vibration and average torque current.",
-                    ev_items=[
-                        ev_item(f"Coincident motion ({_r(mot_v, 3)} g) and current ({_r(cur_v, 2)} A)", "SUPPORTS", "vibration_motion", signal=mot_key, weight_mult=0.9),
-                    ],
+                    ev_items=ev_align,
                     missing_list=["Shaft concentricity / coupling inspection"],
                     next_evidence=["Inspect shaft collar alignment and free rotation by hand"],
                     limitations=[phys_lim],
@@ -1301,10 +1507,10 @@ class InvestigationEngine:
                 category="insufficient_cooling_thermal",
                 title="Insufficient cooling or blocked airflow (thermal buildup)",
                 explanation="Sustained housing temperature rise without proportionate electrical overcurrent supports reduced thermal dissipation/airflow.",
-                rationale="Thermal steady state T_ss = T_amb + I²R · R_th depends directly on thermal resistance R_th (cooling effectiveness).",
+                rationale="Thermal steady state T_ss = T_base + I²R · R_th depends directly on thermal resistance R_th (cooling effectiveness).",
                 ev_items=ev_t,
-                missing_list=["Ambient temperature measurement & physical fan/airflow inspection"],
-                next_evidence=["Verify fan/ventilation obstruction manually", "Compare housing vs ambient gradient" + (" or run T3 thermal hold (Simulation)" if mode == "SIMULATION" else "")],
+                missing_list=["Physical fan/airflow inspection"],
+                next_evidence=["Verify fan/ventilation obstruction manually", "Watch the housing heating rate at constant load" + (" or run T3 thermal hold (Simulation)" if mode == "SIMULATION" else "")],
                 limitations=[calib_note],
                 sim_key="cooling_failure",
             )
@@ -1353,12 +1559,25 @@ class InvestigationEngine:
             )
 
         # 16. Unknown / insufficient evidence (retained honestly whenever open ambiguity exists or nothing is active)
-        if not cands or active_domains >= 1 or bool(open_incs) or not ref.get("comparable") or bool(bayes.get("ood")) or bool(bayes.get("conflict")):
+        uncorroborated_sound = bool((snd_anom or audio_clipping) and not (high_cur or low_rpm or volt_anom or temp_high or mot_high))
+        if not cands or active_domains >= 1 or bool(open_incs) or not ref.get("comparable") or bool(bayes.get("ood")) or bool(bayes.get("conflict")) or uncorroborated_sound:
             ev_unk = []
-            if not has_any_issue:
+            if not has_any_issue and not uncorroborated_sound:
                 ev_unk.append(ev_item("All monitored primary channels sit within active checks; no confirmed fault trigger", "NEUTRAL", "sensor_health"))
             else:
-                if mode == "PHYSICAL" and not ref.get("comparable"):
+                if uncorroborated_sound and snd_v is not None:
+                    ev_unk.append(ev_item(
+                        f"Uncorroborated INMP441 acoustic shift ({_r(snd_v, 1)} dBFS uncalibrated"
+                        + ("; CLIPPING DETECTED" if audio_clipping else "")
+                        + f", peak {_r(sdf_v, 0) or '—'} Hz, centroid {_r(scent_v, 0) or '—'} Hz) — insufficient without electrical/speed/vibration confirmation",
+                        "CONTEXT_DEPENDENT",
+                        "vibration_motion",
+                        signal="sound_dbfs",
+                        val_str=f"{_r(snd_v, 1)} dBFS",
+                        prov="LOW_QUALITY" if audio_clipping else snd_src,
+                        weight_mult=0.35 if audio_clipping else 0.45,
+                    ))
+                if mode == "PHYSICAL" and not ref.get("comparable") and has_any_issue:
                     ev_unk.append(ev_item("No calibrated physical healthy baseline exists for statistical attribution", "SUPPORTS", "sensor_health", signal="reference", weight_mult=0.9))
                 if bayes.get("ood"):
                     ev_unk.append(ev_item("Simulation evidence flagged out-of-distribution (unlike any learned fault signature)", "SUPPORTS", "simulation_bayes", signal="ood", weight_mult=1.1))
@@ -1366,13 +1585,17 @@ class InvestigationEngine:
                     ev_unk.append(ev_item("Simulation test evidence conflicted with prior anomaly-driven top hypothesis", "SUPPORTS", "simulation_bayes", signal="conflict", weight_mult=1.1))
             add_hyp(
                 category="unknown_insufficient_evidence",
-                title="Normal / No fault observed" if not has_any_issue else "Unknown or insufficient discriminating evidence",
+                title="Normal / No fault observed" if (not has_any_issue and not uncorroborated_sound) else "Unknown or insufficient discriminating evidence",
                 explanation=(
                     "Live telemetry shows no active fault signature or incident; retain baseline passive monitoring."
-                    if not has_any_issue
-                    else "Available telemetry does not uniquely confirm a single fault mechanism; retain unresolved uncertainty until separating evidence is gathered."
+                    if (not has_any_issue and not uncorroborated_sound)
+                    else (
+                        "Uncorroborated INMP441 acoustic level changes (uncalibrated dBFS) without electrical, speed, thermal, or vibration confirmation cannot identify a motor fault; retain passive monitoring."
+                        if uncorroborated_sound and not cands
+                        else "Available telemetry does not uniquely confirm a single fault mechanism; retain unresolved uncertainty until separating evidence is gathered."
+                    )
                 ),
-                rationale="Honest diagnostic abstention prevents forcing unsubstantiated fault labels onto incomplete or out-of-distribution observations.",
+                rationale="Honest diagnostic abstention prevents forcing unsubstantiated fault labels onto incomplete, ambient-noise, or out-of-distribution observations.",
                 ev_items=ev_unk,
                 missing_list=(["Independent physical baseline & physical fault validation dataset"] if mode == "PHYSICAL" else ["Separating test/observation beyond current signature"]),
                 next_evidence=["Continue passive evidence collection or record operator inspection observations"],
@@ -1450,15 +1673,20 @@ class InvestigationEngine:
             add_node("obs:status", "col0", "observed_anomaly", "Telemetry check (normal/offline)", meas.get("reason") or "No active anomaly")
 
         # Col 1: Core sensor measurements & derived feature
-        mot_k = "accel_variability" if mode == "PHYSICAL" else "vib_rms"
-        for sk in ("current", "rpm", "voltage", "housing", mot_k, "power"):
+        mot_k = M.motion_key(mode, vals)
+        col1_sigs = ["current", "rpm", "voltage", "housing", mot_k, "power"]
+        if (vals.get("sound_dbfs") or {}).get("value") is not None and (
+            any("SOUND" in str(a.get("signature", "")) for a in anoms) or bool((up.get("audio_meta") or {}).get("clipping"))
+        ):
+            col1_sigs.append("sound_dbfs")
+        for sk in col1_sigs:
             m = vals.get(sk) or {}
             if not m and sk != "rpm":
                 continue
             v = m.get("value")
             src = str(m.get("source") or M.UNAVAILABLE)
             lbl = f"{M.LABELS.get(sk, (sk, ''))[0]}: {M.num(v) if _fin(v) else src} {M.UNITS_OK.get(sk, '')}".strip()
-            ntype = "derived_feature" if sk == "power" else ("missing_evidence" if src == M.UNAVAILABLE else "sensor_measurement")
+            ntype = "derived_feature" if sk in ("power", "vib_rms") else ("missing_evidence" if src == M.UNAVAILABLE else "sensor_measurement")
             add_node(f"sig:{sk}", "col1", ntype, lbl, f"source={src}", {"signal": sk, "provenance": src})
         if "sig:current" in seen_n and "sig:power" in seen_n:
             add_edge("sig:current", "sig:power", "derived_from", "V × I input (non-independent)")
@@ -1551,7 +1779,7 @@ class InvestigationEngine:
             "RPM": "rpm",
             "Voltage": "voltage",
             "Temp": "housing",
-            "Motion": "accel_variability" if mode == "PHYSICAL" else "vib_rms",
+            "Motion": M.motion_key(mode, vals),
         }
 
         for h in hyps[:7]:
@@ -1780,6 +2008,21 @@ class InvestigationEngine:
             },
         ]
 
+    @staticmethod
+    def _slim_revision(r: Dict[str, Any]) -> Dict[str, Any]:
+        """Keep revision metadata & changes for state() without repeating full hypothesis snapshots."""
+        return {
+            "revision_id": r.get("revision_id"),
+            "investigation_id": r.get("investigation_id"),
+            "incident_id": r.get("incident_id"),
+            "at": r.get("at"),
+            "trigger": r.get("trigger"),
+            "changes": r.get("changes") or [],
+            "initial_leading": r.get("initial_leading"),
+            "current_leading": r.get("current_leading"),
+            "current_status": r.get("current_status"),
+        }
+
     # ------------------------------------------------------------------ Public Evaluation & Passive Observe
     def state(self, mode: str, *, incident_id: Optional[str] = None) -> Dict[str, Any]:
         return self.evaluate(mode, incident_id=incident_id, force=False)
@@ -1808,10 +2051,10 @@ class InvestigationEngine:
         objective: str = "",
     ) -> Dict[str, Any]:
         mode = self._mode(mode)
+        up = self._read_upstream(mode)  # slow upstream reads happen before the engine lock so concurrent requests do not queue behind them
         with self._mu:
             st = self._modes[mode]
             now = self.wall()
-            up = self._read_upstream(mode)
             meas = up["meas"]
             anom = up["anom"]
             pred = up["pred"]
@@ -1819,7 +2062,7 @@ class InvestigationEngine:
             open_incs = up["open_incs"]
             vals = meas.get("values") or {}
             online = bool(meas.get("handshake") and meas.get("telemetry_fresh") and vals) if mode == "PHYSICAL" else bool(meas.get("running") and meas.get("sim_t") is not None)
-            stamp = meas.get("last_rx_unix") if mode == "PHYSICAL" else meas.get("sim_t")
+            stamp = meas.get("analysis_stamp", meas.get("last_rx_unix")) if mode == "PHYSICAL" else meas.get("sim_t")
             sess_now = self._session_id(mode)
 
             # Isolate simulation session switches cleanly
@@ -1833,7 +2076,7 @@ class InvestigationEngine:
             inc_target = incident_id or (open_incs[0]["id"] if open_incs else (rec.get("investigation_context") or {}).get("incident_id"))
             cache_key = (mode, online, stamp, sess_now, inc_target, len(st.observations), len(st.experiments), st.selected_hypothesis_id)
             if not force and st.cache_key == cache_key and st.cache_value is not None:
-                return copy.deepcopy(st.cache_value)
+                return clone(st.cache_value)
 
             sq = (anom or {}).get("sensor_quality") or {}
             miss_norm = sorted(x["signal"] if isinstance(x, dict) else str(x) for x in (sq.get("unavailable") or sq.get("missing_signals") or []))
@@ -1844,7 +2087,16 @@ class InvestigationEngine:
             volt_v = (vals.get("voltage") or {}).get("value")
             temp_v = (vals.get("housing") or {}).get("value")
             rpm_v = (vals.get("rpm") or {}).get("value")
+            mot_k_dig = M.motion_key(mode, vals)
+            mot_v_dig = (vals.get(mot_k_dig) or {}).get("value")
+            audio_meta = up.get("audio_meta") or {}
+            audio_clip = bool(audio_meta.get("clipping"))
             bayes = self._sim_bayesian_snapshot(mode)
+
+            rows = self._window_rows(mode, meas)
+            v_min_ev, v_max_ev, _ = M.resolve_voltage_bounds(meas=meas, history=rows)
+            pwm_sat_ev = bool((vals.get("duty") or {}).get("pwm_saturated") or (meas.get("command_status") or {}).get("pwm_saturated"))
+            vprof_ev = (vals.get("voltage") or {}).get("supply_profile")
 
             digest_obj = {
                 "online": online,
@@ -1858,9 +2110,13 @@ class InvestigationEngine:
                 "exp_n": len(st.experiments),
                 "bayes_top": bayes.get("top") if bayes.get("available") else None,
                 "cur_band": round(float(cur_v) * 2) / 2 if _fin(cur_v) else None,
-                "volt_bad": bool(_fin(volt_v) and (volt_v < 20.0 or volt_v > 25.5)),
+                "volt_bad": bool(_fin(volt_v) and (volt_v < v_min_ev or volt_v > v_max_ev)),
                 "temp_band": round(float(temp_v) / 2) * 2 if _fin(temp_v) else None,
                 "rpm_zero": bool(_fin(rpm_v) and rpm_v < 80.0),
+                "mot_band": (mot_k_dig, round(float(mot_v_dig) * 10) / 10 if _fin(mot_v_dig) else None),
+                "audio_clip": audio_clip,
+                "pwm_sat": pwm_sat_ev,
+                "vprof": vprof_ev,
             }
             digest = _sig_digest(digest_obj)
 
@@ -1871,13 +2127,13 @@ class InvestigationEngine:
                 or (now - st.last_eval_wall) >= MIN_REFRESH_GAP_S
             )
 
-            rows = self._window_rows(mode, meas)
-            temporal = self._temporal_analysis(rows, mode)
+            temporal = self._temporal_analysis(rows, mode, v_min=v_min_ev, v_max=v_max_ev)
             if need_recompute or st._last_similar_cache is None:
                 sim_cases = self.similar_cases(mode, target_incident_id=inc_target)
             else:
                 sim_cases = copy.deepcopy(st._last_similar_cache[2])
 
+            state_dirty = False
             if need_recompute:
                 prev_digest = st.last_digest
                 prev_map = {h["category"]: copy.deepcopy(h) for h in st.active_hyps}
@@ -1951,7 +2207,8 @@ class InvestigationEngine:
 
                 st.active_hyps = hyps
                 st.last_digest = digest
-                if force or prev_digest != digest:
+                state_dirty = bool(is_new_inv or changed_msgs or prev_digest != digest)
+                if state_dirty:
                     if st.active_inv:
                         self._upsert_inv_history(st, st.active_inv)
                     self._flush()
@@ -1997,12 +2254,18 @@ class InvestigationEngine:
 
             # Plain-language situation summary (ground-truth anchored, no C-ids)
             competing_count = len([h for h in hyps if h["category"] != "unknown_insufficient_evidence"])
-            overall = self._overall_status(mode, online, hyps, lead, bayes, miss_norm)
+            op_class = up.get("op_class") or (anom or {}).get("operating_classification") or classify_operating_severity(
+                rpm=(vals.get("rpm") or {}).get("value"),
+                requested_rpm=(meas.get("command_status") or {}).get("requested_rpm"),
+                pwm_saturated=bool((meas.get("command_status") or {}).get("pwm_saturated")),
+                online=online,
+            )
+            overall = self._overall_status(mode, online, hyps, lead, bayes, miss_norm, op_class, stale_norm=stale_norm)
             summary = self._plain_summary(mode, online, lead, hyps, disc, miss_norm, rec)
 
             handover_snap = self.page6_handover(
                 mode,
-                freeze=bool(need_recompute or not st.handover_snapshots),
+                freeze=bool(state_dirty or not st.handover_snapshots),
                 _internal_precomputed=(st.active_inv, lead, inc_target, rec),
             )
 
@@ -2014,6 +2277,8 @@ class InvestigationEngine:
                 "session_id": sess_now,
                 "investigation_id": (st.active_inv or {}).get("investigation_id"),
                 "incident_id": inc_target,
+                "operating_envelope": operating_envelope_dict(),
+                "operating_classification": op_class,
                 "overall": overall,
                 "summary": summary,
                 "selected_hypothesis_id": sel["hypothesis_id"] if sel else None,
@@ -2028,7 +2293,7 @@ class InvestigationEngine:
                 "next_evidence_plan": disc,
                 "methods": methods,
                 "similar_cases": sim_cases,
-                "revisions": list(reversed(st.revisions[-25:])),
+                "revisions": [self._slim_revision(r) for r in reversed(st.revisions[-15:])],
                 "initial_vs_current": (
                     {
                         "initial_leading": (st.active_inv or {}).get("initial_leading_title"),
@@ -2040,15 +2305,23 @@ class InvestigationEngine:
                     if st.active_inv
                     else None
                 ),
-                "observations": list(reversed(st.observations[-25:])),
-                "experiments": list(reversed(st.experiments[-15:])),
-                "timeline": st.events[-50:],
-                "history_investigations": list(reversed(st.history_invs[-20:])),
+                "observations": list(reversed(st.observations[-20:])),
+                "experiments": list(reversed(st.experiments[-12:])),
+                "timeline": st.events[-30:],
+                "history_investigations": list(reversed(st.history_invs[-12:])),
                 "sensor_quality": {
                     **sq,
                     "missing_signals": miss_norm,
                     "stale_signals": stale_norm,
+                    "degraded": list(sq.get("degraded") or []),
+                    "vib_overruns": int(sq.get("vib_overruns") or ((meas.get("vib") or {}).get("overruns") or 0)),
+                    "essential_ok": bool(sq.get("essential_ok", True)),
+                    "motion_signal": mot_k_dig,
+                    "audio_clipping": audio_clip,
+                    "audio_calibration": "UNCALIBRATED_DBFS" if (vals.get("sound_dbfs") or {}).get("value") is not None else None,
                 },
+                "edge_digest": self._edge_digest(mode),
+                "calibration_readiness": self._calibration_readiness(mode, bayes),
                 "page4_handover": rec.get("investigation_context") or {},
                 "page6_handover": handover_snap,
                 "engine_meta": {
@@ -2058,11 +2331,41 @@ class InvestigationEngine:
                     "probability_calibrated": bool(mode == "SIMULATION" and bayes.get("available") and bayes.get("probability_calibrated")),
                     "physical_autonomy_enabled": False,
                     "overall_confidence_fabricated": False,
+                    "calibration_readiness": self._calibration_readiness(mode, bayes),
                 },
             }
             st.cache_key = cache_key
-            st.cache_value = copy.deepcopy(payload)
+            st.cache_value = clone(payload)
             return payload
+
+    def _calibration_readiness(self, mode: str, bayes: Dict[str, Any]) -> Dict[str, Any]:
+        verified_phys = 0
+        cont = getattr(self.diag, "continuous", None)
+        if cont is not None:
+            try:
+                if hasattr(cont, "verified_physical_count"):
+                    verified_phys = int(cont.verified_physical_count() or 0)
+                elif hasattr(cont, "summary"):
+                    verified_phys = int((cont.summary("PHYSICAL") or {}).get("verified_physical_sessions") or 0)
+                elif hasattr(cont, "qualify"):
+                    verified_phys = int(((cont.qualify("PHYSICAL") or {}).get("class_counts") or {}).get("VERIFIED_PHYSICAL") or 0)
+            except Exception:  # noqa: BLE001
+                verified_phys = 0
+        return {
+            "probability_calibrated": bool(mode == "SIMULATION" and bayes.get("available") and bayes.get("probability_calibrated")),
+            "physical_probability_calibrated": False,
+            "verified_physical_sessions": verified_phys,
+            "regular_rpm_range": [0.0, float(REGULAR_RPM_MAX)],
+            "extended_rpm_range": [float(REGULAR_RPM_MAX), float(NOMINAL_RPM_MAX)],
+            "nominal_rpm_range": [0.0, float(NOMINAL_RPM_MAX)],
+            "overspeed_warn_rpm": float(OVERSPEED_WARN_RPM),
+            "overspeed_protect_rpm": float(OVERSPEED_PROTECT_RPM),
+            "future_physical_learning_requirements": [
+                "Collect >= 20 VERIFIED_PHYSICAL recordings with independently confirmed fault labels (workshop-induced faults or confirmed repairs) to calibrate physical fault priors and likelihoods.",
+                "Capture steady-speed 400 Hz ADXL345 FIFO harmonics (vib_o1/vib_o2/vib_o3) and comparable-regime baselines across 0–3000 RPM.",
+                "Keep INMP441 acoustic features (sound_dbfs, sound_dom_freq, sound_centroid) contextual until physical microphone SPL calibration and fault-label datasets exist.",
+            ],
+        }
 
     def _upsert_inv_history(self, st: _ModeInvStore, inv: Dict[str, Any]) -> None:
         iid = inv.get("investigation_id")
@@ -2070,19 +2373,56 @@ class InvestigationEngine:
         st.history_invs.append(copy.deepcopy(inv))
         del st.history_invs[:-MAX_HISTORY_INVS]
 
+    def _edge_digest(self, mode: str) -> Optional[Dict[str, Any]]:
+        """Fail-soft Edge Neural AI + L1-L5 acoustic digest for advisory context; never auto-confirms a cause."""
+        edge = getattr(getattr(getattr(self, "diag", None), "service", None), "edge_ai", None)
+        if edge is None:
+            return None
+        try:
+            from torqva.edge_ai import evidence as edge_ev
+
+            ev = edge_ev.summary(edge, mode)
+            ac = edge.acoustic_summary(mode) if hasattr(edge, "acoustic_summary") else None
+            return {"evidence": ev, "acoustic": ac}
+        except Exception:                                      # noqa: BLE001
+            return None
+
     @staticmethod
-    def _overall_status(mode: str, online: bool, hyps: List[Dict[str, Any]], lead: Optional[Dict[str, Any]], bayes: Dict[str, Any], miss_norm: List[str]) -> Dict[str, Any]:
+    def _overall_status(
+        mode: str,
+        online: bool,
+        hyps: List[Dict[str, Any]],
+        lead: Optional[Dict[str, Any]],
+        bayes: Dict[str, Any],
+        miss_norm: List[str],
+        op_class: Optional[Dict[str, Any]] = None,
+        stale_norm: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        tier = (op_class or {}).get("tier")
         if not online:
-            return {"state": "WAITING_FOR_TELEMETRY", "label": "Waiting for telemetry — communication check leading", "tone": "off"}
+            return {"state": "WAITING_FOR_TELEMETRY", "label": "Waiting for telemetry — communication check leading", "tone": "off", "severity_tier": "UNAVAILABLE"}
+        if tier == "CRITICAL":
+            return {"state": "INVESTIGATION_ACTIVE", "label": f"Critical operating condition — {(lead or {}).get('title', 'protection review')}", "tone": "crit", "severity_tier": "CRITICAL"}
         if lead and lead["status"] == "CONFIRMED":
-            return {"state": "ROOT_CAUSE_CONFIRMED", "label": f"Confirmed (documented verification): {lead['title']}", "tone": "ok"}
-        if lead and lead["category"] == "unknown_insufficient_evidence" and lead["status"] in ("UNRESOLVED", "INSUFFICIENT_EVIDENCE") and len(hyps) <= 1:
-            return {"state": "MONITORING_BASELINE", "label": "No abnormality requiring fault isolation", "tone": "ok"}
-        if miss_norm:
-            return {"state": "LIMITED_BY_MISSING_SENSORS", "label": f"{len(hyps)} hypotheses ranked (limited by missing: {', '.join(miss_norm)})", "tone": "warn"}
+            return {"state": "ROOT_CAUSE_CONFIRMED", "label": f"Confirmed (documented verification): {lead['title']}", "tone": "ok", "severity_tier": tier or "WARNING"}
+        if lead and lead["category"] == "unknown_insufficient_evidence" and lead["status"] in ("UNRESOLVED", "INSUFFICIENT_EVIDENCE") and len(hyps) <= 1 and not miss_norm and not stale_norm:
+            return {
+                "state": "MONITORING_BASELINE",
+                "label": "No abnormality requiring fault isolation",
+                "tone": "warn" if tier == "WARNING" else "ok",
+                "severity_tier": tier or "NORMAL",
+            }
+        degraded_list = list(miss_norm or []) + [f"{s} (stale)" for s in (stale_norm or []) if s not in (miss_norm or [])]
+        if degraded_list:
+            return {"state": "LIMITED_BY_MISSING_SENSORS", "label": f"{len(hyps)} hypotheses ranked (limited by degraded/missing: {', '.join(degraded_list)})", "tone": "warn", "severity_tier": "WARNING"}
         if lead and lead["status"] in ("STRONGLY_SUPPORTED", "SUPPORTED"):
-            return {"state": "INVESTIGATION_ACTIVE", "label": f"Leading hypothesis: {lead['title']} ({lead['qualitative_support']})", "tone": "warn"}
-        return {"state": "AMBIGUOUS_COMPETING", "label": f"{len(hyps)} competing explanations — additional evidence advised", "tone": "info"}
+            return {"state": "INVESTIGATION_ACTIVE", "label": f"Leading hypothesis: {lead['title']} ({lead['qualitative_support']})", "tone": "warn", "severity_tier": "WARNING"}
+        return {
+            "state": "AMBIGUOUS_COMPETING",
+            "label": f"{len(hyps)} competing explanations — additional evidence advised",
+            "tone": "warn" if tier == "WARNING" else "info",
+            "severity_tier": tier or "WARNING",
+        }
 
     @staticmethod
     def _plain_summary(mode: str, online: bool, lead: Optional[Dict[str, Any]], hyps: List[Dict[str, Any]], disc: List[Dict[str, Any]], miss_norm: List[str], rec: Dict[str, Any]) -> Dict[str, Any]:
@@ -2154,7 +2494,7 @@ class InvestigationEngine:
                 "at": now,
                 "provenance": "OPERATOR_REPORTED",
                 "limitation": (
-                    "Operator-reported acoustic observation; hardware does not contain a microphone sensor and never promotes subjective notes into telemetry or confirmed root causes."
+                    "Operator-reported acoustic observation preserved separately from measured INMP441 microphone I2S telemetry; never promotes subjective notes into sensor readings or confirmed bearing faults."
                     if cat == "sound_reported"
                     else "Operator observation preserved separately from measured sensors; does not automatically confirm root cause."
                 ),
@@ -2342,9 +2682,10 @@ class InvestigationEngine:
         iv_ids = [iv["intervention_id"] for iv in ivs if iv.get("intervention_id")]
         conf = (lead or {}).get("confirmation_record")
         cat = (lead or {}).get("category")
+        v_min, v_max, _ = M.resolve_voltage_bounds()
         criteria_map = {
             "mechanical_resistance_demand": ["Current returns toward speed-regime nominal band", "Steady RPM tracks setpoint without excess PWM saturation"],
-            "power_supply_instability": ["Bus voltage stabilizes inside [20.0, 25.5] V under load", "Speed recovers smoothly without bus droop"],
+            "power_supply_instability": [f"Bus voltage stabilizes inside [{v_min:.1f}, {v_max:.1f}] V under load", "Speed recovers smoothly without bus droop"],
             "insufficient_cooling_thermal": ["Housing temperature stops rising (dT/dt <= 0 °C/min) below 50 °C", "Thermal steady state stabilizes"],
             "mechanical_imbalance": ["Speed-synchronous motion RMS drops below baseline threshold"],
             "mechanical_mounting_looseness": ["Chassis acceleration variability drops across normal operating speeds"],

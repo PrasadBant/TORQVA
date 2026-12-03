@@ -1,0 +1,71 @@
+{
+  "phase": "before",
+  "routes": {
+    "sim_light_01_workflow": {
+      "ms": 928,
+      "h2": "Diagnostic Workflow",
+      "overflow": false,
+      "cards": 14,
+      "bodyHeight": 4263
+    },
+    "sim_light_02_anomaly": {
+      "ms": 915,
+      "h2": "Anomaly Detection",
+      "overflow": false,
+      "cards": 10,
+      "bodyHeight": 3876
+    },
+    "sim_light_03_prediction": {
+      "ms": 872,
+      "h2": "Failure Prediction",
+      "overflow": false,
+      "cards": 11,
+      "bodyHeight": 3155
+    },
+    "sim_light_04_recommendations": {
+      "ms": 1077,
+      "h2": "Action Recommendations",
+      "overflow": false,
+      "cards": 10,
+      "bodyHeight": 4647
+    },
+    "sim_light_05_investigation": {
+      "ms": 795,
+      "h2": "Diagnostic Investigation",
+      "overflow": false,
+      "cards": 8,
+      "bodyHeight": 4901
+    },
+    "sim_light_06_recovery": {
+      "ms": 964,
+      "h2": "Recovery Verification",
+      "overflow": false,
+      "cards": 17,
+      "bodyHeight": 4068
+    },
+    "sim_light_07_continuous": {
+      "ms": 840,
+      "h2": "Continuous Intelligence",
+      "overflow": false,
+      "cards": 3,
+      "bodyHeight": 1926
+    },
+    "sim_light_08_evaluation": {
+      "ms": 821,
+      "h2": "Performance Evaluation",
+      "overflow": false,
+      "cards": 6,
+      "bodyHeight": 2890
+    },
+    "sim_light_09_edge_ai": {
+      "ms": 793,
+      "h2": "Edge Neural AI",
+      "overflow": false,
+      "cards": 3,
+      "bodyHeight": 900
+    }
+  },
+  "consoleErrors": [],
+  "failedApis": [],
+  "overflowIssues": []
+}

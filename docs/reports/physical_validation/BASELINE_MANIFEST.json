@@ -1,0 +1,355 @@
+{
+ "created": "2026-12-02T02:41:46",
+ "head": "48e0db6f0d942b81e866ec3950f2c9af7af0ec10",
+ "files": {
+  "backend/data/device_config.json": {
+   "sha256": "feed043668b54d125201074b5d6228767deb2b6dba3c537293bba42628a6faee",
+   "bytes": 247
+  },
+  "backend/data/firmware/current_deployment.json": {
+   "sha256": "0f47e4c83e33b3b2cf6e0301a0a0223d8266cf7f68159a786ed0c9ed368b1cfa",
+   "bytes": 1135
+  },
+  "backend/data/firmware/releases.json": {
+   "sha256": "50aa50b79e9f9f38d1d477afbea74c004c682ed5b99af8fbbd6408f4cb245e9e",
+   "bytes": 32879
+  },
+  "backend/torqva/control/__init__.py": {
+   "sha256": "a81e601b7d9e55136861f3eba21ae7d1ed30b8edcc34d44136c93b125f00dde5",
+   "bytes": 39
+  },
+  "backend/torqva/control/commands.py": {
+   "sha256": "55dba1f2844e898450920491b913db7663b4bf7816e0ad3e7d08c72e239ecce9",
+   "bytes": 2747
+  },
+  "backend/torqva/control/manual.py": {
+   "sha256": "471c4c1b0166a31654757d7a2351abc9cd80e632312cc2bda15494e999d69d1f",
+   "bytes": 2386
+  },
+  "backend/torqva/device/readiness.py": {
+   "sha256": "4a548c617a38677480407f435cf1f32d7a8f45fe3c9b0e0227a310daf9ee51b9",
+   "bytes": 8465
+  },
+  "backend/torqva/device/wire_protocol.py": {
+   "sha256": "4f376449f19a1be1774864125a0f9423119df2bad43c8852e55626a99d076917",
+   "bytes": 20083
+  },
+  "config/control/README.md": {
+   "sha256": "39e9ec1429a0cddf19a92e5b7d01a681e6d3cd7dd3c969677a8d49680e91879c",
+   "bytes": 384
+  },
+  "config/copilot_models.json": {
+   "sha256": "45c0e50b65130c9c700f12dc203b6ef2af465d87cab18ecbc02c6ae781e8114c",
+   "bytes": 791
+  },
+  "config/defaults/device_config.json": {
+   "sha256": "398abfd0da8a26bec875ae720d94eeb2f9c2858c8fa6f7c0f60c9c40c73eb6f0",
+   "bytes": 247
+  },
+  "config/devices/README.md": {
+   "sha256": "df4588d8070ba8dc9396f278ec8bbc89207f61d179c099f40a91b6d7cafa3ad2",
+   "bytes": 400
+  },
+  "config/README.md": {
+   "sha256": "77fa27661a05f716cc870f9deb6bad324c9d49c9c0ddbebb739912c8240a1ab1",
+   "bytes": 549
+  },
+  "config/safety/README.md": {
+   "sha256": "8c5c1fc9fd82ab25e88d0cc4c014f50a6cd2902b2900ba813d56b31e91142f72",
+   "bytes": 398
+  },
+  "firmware/lib/torqva_core/communication/auth.cpp": {
+   "sha256": "4bade903a2a80afbf1ed2fc18d8fb8a8166e41bfd7662860dc6be96383d869d4",
+   "bytes": 7646
+  },
+  "firmware/lib/torqva_core/communication/auth.h": {
+   "sha256": "de7ac9608942570490d4e69dd8e517f4d009593b8c502165119ece0424252644",
+   "bytes": 3540
+  },
+  "firmware/lib/torqva_core/communication/line_out.h": {
+   "sha256": "69eaf40980c2599689b65c0a70d7dfb8716df7cfd7a8bb5145db1e3e3bfc59c6",
+   "bytes": 2851
+  },
+  "firmware/lib/torqva_core/communication/link_classify.h": {
+   "sha256": "4efb3f7951416be22609fd5af08f624cdc07591c8020dee715e624920a4bfeb6",
+   "bytes": 1664
+  },
+  "firmware/lib/torqva_core/communication/ota.cpp": {
+   "sha256": "3a7d8eeb0c2866f63551f087a6ffa087cb7109e1d7a1d62293cd658cbb09fda2",
+   "bytes": 14201
+  },
+  "firmware/lib/torqva_core/communication/ota.h": {
+   "sha256": "9bbb9c77d56976cbb7ab8bddf66a88fc5c6ba092bd217877766ba31cdba3fee6",
+   "bytes": 9031
+  },
+  "firmware/lib/torqva_core/communication/protocol.cpp": {
+   "sha256": "6369d0f3ab0716a5834e5873597b6aff4b3026398b430fc62a2e667eba8b11f5",
+   "bytes": 16353
+  },
+  "firmware/lib/torqva_core/communication/protocol.h": {
+   "sha256": "98e0cd647252e8c77ec9efa44f7e75c6e31121a27e952715aa7adb1aa882bf9a",
+   "bytes": 9126
+  },
+  "firmware/lib/torqva_core/communication/wifi_trial.cpp": {
+   "sha256": "9e6668bf02561bc6a89bdb9a743966bdc89e203af5507a3716faed58444d9f85",
+   "bytes": 1906
+  },
+  "firmware/lib/torqva_core/communication/wifi_trial.h": {
+   "sha256": "69886aeec86736c1075416eb8ca5f26f3898e6436e003373213f8fa368e60632",
+   "bytes": 3150
+  },
+  "firmware/lib/torqva_core/control/commands.cpp": {
+   "sha256": "a6fc6be6394f9e2af208ed37aa69f998b00949c91226c6eb766395824aee166c",
+   "bytes": 4062
+  },
+  "firmware/lib/torqva_core/control/commands.h": {
+   "sha256": "b8d2b3d11cf4e27997e0bb6c6df08eac2a7896e860398fe39c4bef1ec50866db",
+   "bytes": 2258
+  },
+  "firmware/lib/torqva_core/control/control.cpp": {
+   "sha256": "fabbee9f59d510b685ca64f547f112352d420240f457b02d6d59def8dc3d084b",
+   "bytes": 12905
+  },
+  "firmware/lib/torqva_core/control/control.h": {
+   "sha256": "163f0905576bd887e91d36b3e6d6f767131c8408587f362089f4f39bafdcc417",
+   "bytes": 6646
+  },
+  "firmware/lib/torqva_core/control/testexec.cpp": {
+   "sha256": "61476d0fcfdc85d367b4adf8553a67d191d73a4659ec9274ebbee759492f3a82",
+   "bytes": 3631
+  },
+  "firmware/lib/torqva_core/control/testexec.h": {
+   "sha256": "08531f204ae4d2016e4febbd5a3e47866599bc688806e4d44c13421d6ee09fdd",
+   "bytes": 2189
+  },
+  "firmware/lib/torqva_core/drivers/adxl345.cpp": {
+   "sha256": "376a2e98c0a04289abeefa1a24e50611aedd7b08a4fcc2cbf3d29d74310376af",
+   "bytes": 844
+  },
+  "firmware/lib/torqva_core/drivers/adxl345.h": {
+   "sha256": "afd7c48524440db6ae7fc4f8fc8ba9375223ae5fcf5fd8da667835575a7c610f",
+   "bytes": 1551
+  },
+  "firmware/lib/torqva_core/drivers/pinmap.h": {
+   "sha256": "3b5f0b65e6575c0ab4310fa8b2016fbf2939febdf877f78f002a2ad835be889b",
+   "bytes": 5998
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_ai.cpp": {
+   "sha256": "f2ba8020052c034905d538add249dd2f338285a93abbe1224c3a50a34a8b4a60",
+   "bytes": 4086
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_ai.h": {
+   "sha256": "8ac012defd8dbf327692f5aa39d74f92280d1f5a30ca87053d901e4dc2afd16d",
+   "bytes": 1753
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_capture.cpp": {
+   "sha256": "1e9b44140170493e255cc697c2391fce208ff647bf7ce7d5942a3670795ad944",
+   "bytes": 6057
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_capture.h": {
+   "sha256": "a6d046d8008938dc0a0ff635781679d7bb8981666516e789358bfc2bad923377",
+   "bytes": 3367
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_features.cpp": {
+   "sha256": "51562a053022bf6c0b7ac6263cdf95930fa54103046b60f12c441c3c92a01951",
+   "bytes": 5465
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_features.h": {
+   "sha256": "a0d04549940f4754ca69e082dbf20d151f60370fb23e1ae71309e959a759ea08",
+   "bytes": 1090
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_model.cpp": {
+   "sha256": "641a4ca36da4b7419cf0129764c31fe236ef2edb48f87c53180b7ff882811ce3",
+   "bytes": 2371
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_model.h": {
+   "sha256": "1f21e5865530b47907afae963877895c548104b41e565388790377e5dce83914",
+   "bytes": 1173
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_model_data.h": {
+   "sha256": "dac787e887afb2ab2cfc7f2746666cdaedc775e24877c67f7d98699e2a61e84d",
+   "bytes": 4899
+  },
+  "firmware/lib/torqva_core/edge_ai/edge_types.h": {
+   "sha256": "1c8acdf740a62a2ff998cc8b7b2fc7a9cdc691e33324969276ed90419f0fce9f",
+   "bytes": 2033
+  },
+  "firmware/lib/torqva_core/safety/estop.cpp": {
+   "sha256": "870621e2b52d19130ba974809baaff5f246a74f1069678d26374e612b2cfa124",
+   "bytes": 829
+  },
+  "firmware/lib/torqva_core/safety/estop.h": {
+   "sha256": "d1a205c904c20c4831f415f97971b82e1ab59818c6fa23140fb699cdf3751286",
+   "bytes": 1660
+  },
+  "firmware/lib/torqva_core/safety/interlock.cpp": {
+   "sha256": "3f8d48eb8dc142a7698bafe61d588e772777cab05db631883a8a9553b8b2329a",
+   "bytes": 855
+  },
+  "firmware/lib/torqva_core/safety/interlock.h": {
+   "sha256": "c4ebca6bb700be6d0de395e3935cc75a1bf5ffaebdcf272cc8995ecc721ac0e8",
+   "bytes": 1932
+  },
+  "firmware/lib/torqva_core/safety/runtime_config.cpp": {
+   "sha256": "f058f6d7accf2c907d3e6cecd2044677537714ddc80e3ed6161fab1db11ed6ac",
+   "bytes": 4678
+  },
+  "firmware/lib/torqva_core/safety/runtime_config.h": {
+   "sha256": "3477624cbce31ce376e8530810a802c6188411b0ebb013910b5b9a39745b69fb",
+   "bytes": 2900
+  },
+  "firmware/lib/torqva_core/safety/safety.cpp": {
+   "sha256": "3ab8d30c4f50a635c06056d4213b0106ae663b979e936df39984c4502f161edf",
+   "bytes": 7480
+  },
+  "firmware/lib/torqva_core/safety/safety.h": {
+   "sha256": "1d3a6c41cdf6b990b8c5c3a6ecbeaad00601c639cfe698f4c72a9dd572d428ed",
+   "bytes": 4789
+  },
+  "firmware/lib/torqva_core/safety/torqva_limits.h": {
+   "sha256": "d367399761008c7b4245cceabde8837c2107872a745802327b91ae96258a94c9",
+   "bytes": 1749
+  },
+  "firmware/lib/torqva_core/sensors/acoustic.cpp": {
+   "sha256": "f62ae1eb5e80f89be8aa5e4f0fc63a6124c3f4dc31d64b9e5eb9ea5636a4846a",
+   "bytes": 5904
+  },
+  "firmware/lib/torqva_core/sensors/acoustic.h": {
+   "sha256": "988c9b19483fc8cdf57dc68257914f37131363a9cdc2f5b5010e424aa40733ee",
+   "bytes": 1580
+  },
+  "firmware/lib/torqva_core/sensors/hall_qualifier.h": {
+   "sha256": "9a9d4d5d1e1c07a5591de8b0a67ab0cd1f7231e9a866d7b87ceef41d44d73c1b",
+   "bytes": 3626
+  },
+  "firmware/lib/torqva_core/sensors/rfid_auth.cpp": {
+   "sha256": "b38eadb872dab71095f29c7df8df7cd6076ae446b1d328bb3830bb5ca557f6e2",
+   "bytes": 6841
+  },
+  "firmware/lib/torqva_core/sensors/rfid_auth.h": {
+   "sha256": "c3121651ccc8a27313467d2dd51a0ee7d35fd66ede11fb20b8a344670d2c22c8",
+   "bytes": 5190
+  },
+  "firmware/lib/torqva_core/sensors/vibration.cpp": {
+   "sha256": "5763fb269d7bfc29197704686fc0a7a5189354236b5027914a1f1ca343a11999",
+   "bytes": 6866
+  },
+  "firmware/lib/torqva_core/sensors/vibration.h": {
+   "sha256": "683d2a750854dce13921d2e1b60faabec7515ea4bafe43810ca295900c6805e7",
+   "bytes": 3366
+  },
+  "firmware/lib/torqva_core/shared/device.cpp": {
+   "sha256": "476eea3c787405aea42a3cfb41cc339aee6944ddd2e0a92c93f42b61bcef0c15",
+   "bytes": 38152
+  },
+  "firmware/lib/torqva_core/shared/device.h": {
+   "sha256": "0d5d3dd68109a53ab4bb5d82a12d0a50acb3f802038599080b88797d52a8bba3",
+   "bytes": 17951
+  },
+  "firmware/lib/torqva_core/shared/sha256.cpp": {
+   "sha256": "987eeb002cd04a6ca61ca030f012d6810560d5603b944d5897031a7e1ed83ff3",
+   "bytes": 4612
+  },
+  "firmware/lib/torqva_core/shared/sha256.h": {
+   "sha256": "3eeb0fa80048335cf5317087ea7ca4b2556c4c6bede55e34f3929fa1157ebc76",
+   "bytes": 998
+  },
+  "firmware/lib/torqva_core/telemetry/device_telemetry.cpp": {
+   "sha256": "d590336d3cc0ebbb8828e525019451620d5c288dfd4a07eb013230e5c8ba9642",
+   "bytes": 13410
+  },
+  "firmware/lib/torqva_core/testing/simplant.cpp": {
+   "sha256": "486f855caf775ac702893930c600052f37a5d164adcedc3df4e990be4bc7162d",
+   "bytes": 1571
+  },
+  "firmware/lib/torqva_core/testing/simplant.h": {
+   "sha256": "e7d10852963a59db48595409727a12451d36fd6279e0a91f8d86bf632b2f73be",
+   "bytes": 1836
+  },
+  "firmware/platformio.ini": {
+   "sha256": "d77823666ea84295c4b87e1a8f8ac6c560cfe74566e108f97c45f2d963305d5e",
+   "bytes": 7046
+  },
+  "firmware/src/communication/ota_esp32.cpp": {
+   "sha256": "cf31e0b505df999463de36434c82bf46a232934d03a2b4cb2d44d6ae769a81eb",
+   "bytes": 22511
+  },
+  "firmware/src/communication/ota_esp32.h": {
+   "sha256": "2cdf80bd8e813062fc5264eb72c6e5fe859644bd66742d266ffcdfd5db53166d",
+   "bytes": 2319
+  },
+  "firmware/src/communication/usb_out.cpp": {
+   "sha256": "5f05b54b14957cbd43ef1a539e09a2a9575c3c28511bb684a12590ffc63d74d2",
+   "bytes": 4050
+  },
+  "firmware/src/communication/usb_out.h": {
+   "sha256": "be3162ccc200e1fdb8268bb780b16066fa927176821b1fdbf5dc3dee5e46d8ef",
+   "bytes": 1109
+  },
+  "firmware/src/communication/wifi_link.cpp": {
+   "sha256": "2d69480ecf0e513e2b5fb9af7bcaaae978af6682050005ad8224ae54228a954d",
+   "bytes": 36926
+  },
+  "firmware/src/communication/wifi_link.h": {
+   "sha256": "91ff89c48cb52f0cfd050eec4775afa584c269c7738101ad16f4e0f6c2e02c7e",
+   "bytes": 2013
+  },
+  "firmware/src/drivers/config_pins.h": {
+   "sha256": "ba4d55d8a7bcb1e9d0b70d483e303f715e32ac54a09274b4820e70c4c41bc4c4",
+   "bytes": 1396
+  },
+  "firmware/src/main.cpp": {
+   "sha256": "caffd84e4bc22d6cfbf36d30e5c3ecd30429871c20114679f1bcbf275246d1cd",
+   "bytes": 55440
+  },
+  "firmware/src/ota_pubkey.h": {
+   "sha256": "c103d86e74411e7f45426150ccc9cb13d002ff28740b0d2fb7b102ac600dba64",
+   "bytes": 384
+  },
+  "firmware/src/sensors/adxl345_vib.cpp": {
+   "sha256": "7dec69aa026844cb4970466075b900dc4ae47f799c9068677ba0e30c5cadbecf",
+   "bytes": 7558
+  },
+  "firmware/src/sensors/adxl345_vib.h": {
+   "sha256": "35b06aa972e4890557eb5c09005c9046ae46d2c6f516aad238e267cd1602a31f",
+   "bytes": 828
+  },
+  "firmware/src/sensors/edge_ai_glue.cpp": {
+   "sha256": "629da0a6d6745ebbd0c3a43f1bd6f44f8571a5d64b339666a673270d973a29be",
+   "bytes": 3015
+  },
+  "firmware/src/sensors/edge_ai_glue.h": {
+   "sha256": "ab1678bd3353eee0e4888f7a236489834816af7c572bb8e95a4cbf65a4ddcce0",
+   "bytes": 1616
+  },
+  "firmware/src/sensors/inmp441_mic.cpp": {
+   "sha256": "f0a242cbd790dace55ad65a23a12c720b9391bb883caed90549bb7afdf457bca",
+   "bytes": 5409
+  },
+  "firmware/src/sensors/inmp441_mic.h": {
+   "sha256": "ed31f8e6319b38f2ba9e6c2a4446f2fec732a924fd0c90fd50f80035ab909caa",
+   "bytes": 530
+  },
+  "firmware/src/sensors/rc522_driver.cpp": {
+   "sha256": "f3b011117535e99ec599f7f38e193df9b88a6894f0d9206d250046f370b63ee2",
+   "bytes": 7758
+  },
+  "firmware/src/sensors/rc522_driver.h": {
+   "sha256": "5277b8452d10175d3df156f635a782a2c9c0951df65e5cb5723764a396a48335",
+   "bytes": 1017
+  }
+ },
+ "device_config": {
+  "ds18b20_mapping": {},
+  "enabled": true,
+  "limits": {
+   "max_current_a": 3.2,
+   "max_duty_pct": 70.0,
+   "max_rpm": 3000.0,
+   "max_temp_c": 60.0,
+   "max_voltage_v": 25.5,
+   "min_voltage_v": 1.0,
+   "version": 11
+  }
+ }
+}

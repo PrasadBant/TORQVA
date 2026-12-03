@@ -152,98 +152,86 @@ export function SimInterventionsPage({ d, role, actions, error, go, wb, setWb, s
     { key: 'fresh', label: 'Prediction freshness', state: chk.stale.length ? 'warn' : 'ok', status: chk.stale.length ? 'stale' : 'current',
       detail: chk.stale.length ? chk.stale.join('; ') : chk.prediction_now ? `now: housing +120 s ${fmt(chk.prediction_now.mean?.housing?.[2], 1)} °C, risk ${pct(chk.prediction_now.risk, 0)}` : undefined },
   ] : [];
-  const simExtra = (
-    <Disclosure
-      summary="Simulation corrective action executor & decision receipts (simulated)"
-      meta={sel ? `${sel.action} · ${fmtRpm(sel.target_rpm)} rpm` : 'simulation pipeline gate & approvals'}
-      open={Boolean(sel || s.pending_approval || last || refused)}
-      testid="c3-sim-executor-disclosure"
-    >
+  const simActionSlot = (
+    <div data-testid="c3-sim-executor-disclosure">
       <DecisionTiles d={d} go={go} />
-      <Tabs label="Action Recommendations views" idBase="tq-c3" value={tab} onChange={setTab} tabs={[
-        { key: 'decision', label: 'Current decision', icon: ShieldCheck },
-        { key: 'history', label: 'Action history', icon: ListChecks, count: nCmd },
-        { key: 'trace', label: 'Investigation history', icon: Route },
-        { key: 'receipts', label: 'Decision summaries', icon: FileCheck2 },
-      ]} />
+      <p className="tq-as-lede" role="note">A prediction never authorises an action, and nothing on this page reaches a physical motor: actions go to the simulated device only after the backend's checks.</p>
+      <ApprovalCard d={d} role={role} actions={actions} error={error} busy={shellBusy} />
+      <div className="tq-split tq-mt">
+        <Card title="Your selected action" id="c-selrev" icon={Crosshair} sub="Chosen on Failure Prediction" right={<ProvBadge kind="PREDICTED" />}>
+          {!sel ? <Empty action={go ? <LinkButton onClick={() => go('predictions')}>Compare on Failure Prediction</LinkButton> : null}>No action selected. Compare candidates on Failure Prediction and select one.</Empty> : (
+            <>
+              <dl className="tq-kv" data-testid="sel-review">
+                <dt>Action</dt><dd><strong>{sel.action === 'STOP' ? 'STOP (coast)' : `Action ${sel.label}: reduce speed`}</strong> <span className="tq-muted tq-num">{sel.candidate_id}</span></dd>
+                <dt>Requested target</dt><dd className="tq-num">{sel.action === 'STOP' ? '0 rpm (coast)' : `${fmtRpm(sel.target_rpm)} rpm`}</dd>
+                <dt>Current operating point</dt><dd className="tq-num">{fmtRpm(cur)} rpm at setpoint {fmtRpm(s.device?.setpoint_rpm)} rpm</dd>
+                {sel.action === 'REDUCE_SPEED' && <><dt>Speed reduction</dt><dd className="tq-num">{Number.isFinite(cur) ? `${fmtRpm(cur - sel.target_rpm)} rpm (${pct((cur - sel.target_rpm) / cur, 0)})` : '—'}</dd></>}
+                <dt>Predicted housing +30 / +60 / +120 s</dt><dd className="tq-num">{p?.mean?.housing?.map((v) => fmt(v, 1)).join(' / ') || '—'} °C</dd>
+                <dt>90 % interval at +120 s</dt><dd className="tq-num">{p?.lo?.housing ? `${fmt(p.lo.housing[2], 1)}–${fmt(p.hi.housing[2], 1)} °C` : '—'}</dd>
+                <dt>Predicted risk (120 s)</dt><dd className="tq-num">{pct(p?.risk, 0)}</dd>
+                <dt>Predicted at</dt><dd className="tq-num">t = {fmt(sel.basis.t, 0)} s ({age !== null ? `${fmt(age, 0)} s ago` : '—'})</dd>
+              </dl>
+              <div className="tq-row tq-mt">
+                <button type="button" className="tq-btn" onClick={() => go('predictions')}><ArrowLeft size={14} aria-hidden="true" /> Change on Failure Prediction</button>
+                <button type="button" className="tq-btn tq-ghost" onClick={() => setWb((x) => ({ ...x, selection: null }))}><X size={14} aria-hidden="true" /> Clear selection</button>
+              </div>
+            </>)}
+        </Card>
 
-      {tab === 'decision' && (
-        <TabPanel tab="decision" idBase="tq-c3">
-          <div>
-          <p className="tq-as-lede" role="note">A prediction never authorises an action, and nothing on this page reaches a physical motor: actions go to the simulated device only after the backend's checks.</p>
-          <ApprovalCard d={d} role={role} actions={actions} error={error} busy={shellBusy} />
-          <div className="tq-split tq-mt">
-            <Card title="Your selected action" id="c-selrev" icon={Crosshair} sub="Chosen on Failure Prediction" right={<ProvBadge kind="PREDICTED" />}>
-              {!sel ? <Empty action={go ? <LinkButton onClick={() => go('predictions')}>Compare on Failure Prediction</LinkButton> : null}>No action selected. Compare candidates on Failure Prediction and select one.</Empty> : (
-                <>
-                  <dl className="tq-kv" data-testid="sel-review">
-                    <dt>Action</dt><dd><strong>{sel.action === 'STOP' ? 'STOP (coast)' : `Action ${sel.label}: reduce speed`}</strong> <span className="tq-muted tq-num">{sel.candidate_id}</span></dd>
-                    <dt>Requested target</dt><dd className="tq-num">{sel.action === 'STOP' ? '0 rpm (coast)' : `${fmtRpm(sel.target_rpm)} rpm`}</dd>
-                    <dt>Current operating point</dt><dd className="tq-num">{fmtRpm(cur)} rpm at setpoint {fmtRpm(s.device?.setpoint_rpm)} rpm</dd>
-                    {sel.action === 'REDUCE_SPEED' && <><dt>Speed reduction</dt><dd className="tq-num">{Number.isFinite(cur) ? `${fmtRpm(cur - sel.target_rpm)} rpm (${pct((cur - sel.target_rpm) / cur, 0)})` : '—'}</dd></>}
-                    <dt>Predicted housing +30 / +60 / +120 s</dt><dd className="tq-num">{p?.mean?.housing?.map((v) => fmt(v, 1)).join(' / ') || '—'} °C</dd>
-                    <dt>90 % interval at +120 s</dt><dd className="tq-num">{p?.lo?.housing ? `${fmt(p.lo.housing[2], 1)}–${fmt(p.hi.housing[2], 1)} °C` : '—'}</dd>
-                    <dt>Predicted risk (120 s)</dt><dd className="tq-num">{pct(p?.risk, 0)}</dd>
-                    <dt>Predicted at</dt><dd className="tq-num">t = {fmt(sel.basis.t, 0)} s ({age !== null ? `${fmt(age, 0)} s ago` : '—'})</dd>
-                  </dl>
-                  <div className="tq-row tq-mt">
-                    <button type="button" className="tq-btn" onClick={() => go('predictions')}><ArrowLeft size={14} aria-hidden="true" /> Change on Failure Prediction</button>
-                    <button type="button" className="tq-btn tq-ghost" onClick={() => setWb((x) => ({ ...x, selection: null }))}><X size={14} aria-hidden="true" /> Clear selection</button>
-                  </div>
-                </>)}
-            </Card>
-
-            <Card title="Decision check" id="c-dcheck" icon={ClipboardCheck} sub="Decision gate and Safety Supervisor (no side effects)"
-              right={chk ? <Pill tone={chk.executable ? 'ok' : 'warn'}>{chk.executable ? 'allowed' : 'not allowed now'}</Pill> : null}>
-              {!sel ? <Empty>Select an action to check it.</Empty> : !chk ? <Empty loading>Checking with the gate and the Safety Supervisor…</Empty> : (
-                <div data-testid="dcheck">
-                  <CheckList dense label="Decision check" items={checks} />
-                  <div className="tq-row tq-mt">
-                    <button type="button" className="tq-btn" onClick={check}><RefreshCw size={14} aria-hidden="true" /> Check again</button>
-                    {!confirm ? (
-                      <button type="button" className="tq-btn tq-primary" disabled={!ctl || busy || stale} onClick={() => setConfirm(true)} data-testid="req-start">
-                        <ShieldCheck size={14} aria-hidden="true" /> Request this action in the simulator</button>
-                    ) : (
-                      <>
-                        <button type="button" className="tq-btn tq-primary" disabled={!ctl || busy || stale} onClick={request} data-testid="req-confirm">
-                          <Send size={14} aria-hidden="true" /> {busy ? 'Sending…' : `Confirm: ${sel.action === 'STOP' ? 'STOP (coast)' : `reduce to ${fmtRpm(sel.target_rpm)} rpm`}`}</button>
-                        <button type="button" className="tq-btn" onClick={() => setConfirm(false)}>Cancel</button>
-                      </>)}
-                  </div>
-                  {!ctl && <p className="tq-muted">Requesting requires role operator or admin.</p>}
-                </div>)}
-              <ErrorBox error={err} />
-              {refused && <p className="tq-small"><button type="button" className="tq-linkbtn" onClick={openReceipt}>Open decision summary {refused}</button> <span className="tq-muted">(the refusal and the evidence it was decided on)</span></p>}
-            </Card>
-          </div>
-
-          {last && (
-            <div className="tq-callout info tq-mt" role="status" data-testid="req-result">
-              <strong>Requested: {title(last.requested.action)}{last.requested.target_rpm ? ` to ${fmtRpm(last.requested.target_rpm)} rpm` : ''}</strong>
-              <p>{last.command ? `Command #${last.command.id} is ${last.command.status} on the simulated device.` : 'No command was dispatched.'} {last.note}</p>
-              {last.receipt_id && <p className="tq-small"><button type="button" className="tq-linkbtn" onClick={openReceipt}>Open decision summary {last.receipt_id}</button></p>}
+        <Card title="Decision check" id="c-dcheck" icon={ClipboardCheck} sub="Decision gate and Safety Supervisor (no side effects)"
+          right={chk ? <Pill tone={chk.executable ? 'ok' : 'warn'}>{chk.executable ? 'allowed' : 'not allowed now'}</Pill> : null}>
+          {!sel ? <Empty>Select an action to check it.</Empty> : !chk ? <Empty loading>Checking with the gate and the Safety Supervisor…</Empty> : (
+            <div data-testid="dcheck">
+              <CheckList dense label="Decision check" items={checks} />
+              <div className="tq-row tq-mt">
+                <button type="button" className="tq-btn" onClick={check}><RefreshCw size={14} aria-hidden="true" /> Check again</button>
+                {!confirm ? (
+                  <button type="button" className="tq-btn tq-primary" disabled={!ctl || busy || stale} onClick={() => setConfirm(true)} data-testid="req-start">
+                    <ShieldCheck size={14} aria-hidden="true" /> Request this action in the simulator</button>
+                ) : (
+                  <>
+                    <button type="button" className="tq-btn tq-primary" disabled={!ctl || busy || stale} onClick={request} data-testid="req-confirm">
+                      <Send size={14} aria-hidden="true" /> {busy ? 'Sending…' : `Confirm: ${sel.action === 'STOP' ? 'STOP (coast)' : `reduce to ${fmtRpm(sel.target_rpm)} rpm`}`}</button>
+                    <button type="button" className="tq-btn" onClick={() => setConfirm(false)}>Cancel</button>
+                  </>)}
+              </div>
+              {!ctl && <p className="tq-muted">Requesting requires role operator or admin.</p>}
             </div>)}
+          <ErrorBox error={err} />
+          {refused && <p className="tq-small"><button type="button" className="tq-linkbtn" onClick={openReceipt}>Open decision summary {refused}</button> <span className="tq-muted">(the refusal and the evidence it was decided on)</span></p>}
+        </Card>
+      </div>
 
-          <div className="tq-mt"><ActionLifecycle d={d} /></div>
-          </div>
-        </TabPanel>)}
+      {last && (
+        <div className="tq-callout info tq-mt" role="status" data-testid="req-result">
+          <strong>Requested: {title(last.requested.action)}{last.requested.target_rpm ? ` to ${fmtRpm(last.requested.target_rpm)} rpm` : ''}</strong>
+          <p>{last.command ? `Command #${last.command.id} is ${last.command.status} on the simulated device.` : 'No command was dispatched.'} {last.note}</p>
+          {last.receipt_id && <p className="tq-small"><button type="button" className="tq-linkbtn" onClick={openReceipt}>Open decision summary {last.receipt_id}</button></p>}
+        </div>)}
 
-      {tab === 'history' && (
-        <TabPanel tab="history" idBase="tq-c3">
-          <div data-testid="c3-records"><InterventionsPage d={d} role={role} actions={actions} error={error} head={false} /></div>
-        </TabPanel>)}
-
-      {tab === 'trace' && (
-        <TabPanel tab="trace" idBase="tq-c3">
-          <div data-testid="c3-trace"><InvestigationTrace d={d} focus={wb?.traceFocus?.length ? wb.traceFocus : ['decision', 'outcome']} /></div>
-        </TabPanel>)}
-
-      {tab === 'receipts' && (
-        <TabPanel tab="receipts" idBase="tq-c3">
-          <div data-testid="c3-receipts"><ReceiptsPanel d={d} focusId={receiptFocus} /></div>
-        </TabPanel>)}
-    </Disclosure>
+      <div className="tq-mt"><ActionLifecycle d={d} /></div>
+    </div>
   );
 
-  return <ActionRecommendationsPage mode="SIMULATION" d={d} go={go} stale={stale} role={role} extraSection={simExtra} />;
+  const simHistorySlot = (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div data-testid="c3-records"><InterventionsPage d={d} role={role} actions={actions} error={error} head={false} /></div>
+      <div data-testid="c3-trace"><InvestigationTrace d={d} focus={wb?.traceFocus?.length ? wb.traceFocus : ['decision', 'outcome']} /></div>
+      <div data-testid="c3-receipts"><ReceiptsPanel d={d} focusId={receiptFocus} /></div>
+    </div>
+  );
+
+  return (
+    <ActionRecommendationsPage
+      mode="SIMULATION"
+      d={d}
+      go={go}
+      stale={stale}
+      role={role}
+      activeTab={tab === 'decision' ? 'sim' : tab === 'history' || tab === 'trace' || tab === 'receipts' ? 'history' : undefined}
+      onTabChange={(next) => setTab(next === 'sim' ? 'decision' : next)}
+      simActionSlot={simActionSlot}
+      simHistorySlot={simHistorySlot}
+    />
+  );
 }

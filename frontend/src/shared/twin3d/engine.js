@@ -15,10 +15,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildRig } from './assembly.js';
+import { buildRig, LED_LIT } from './assembly.js';
 import { canvas2d, studioEnvironment } from './look.js';
 import { QualityGovernor } from './quality.js';
-import { AXIS, COMPONENT, EXPLODE, advanceAngle } from '../twinParts.js';
+import { AXIS, COMPONENT, EXPLODE, KEY_PRESENT, advanceAngle } from '../twinParts.js';
 
 const D2R = Math.PI / 180;
 export const TARGET = new Vector3(-12, 34, -8);           // centre of the rig the camera orbits by default
@@ -35,6 +35,8 @@ const LIMITS = { minDistance: 60, maxDistance: 1500, minZoom: 0.35, maxZoom: 8 }
 const PAN_BOX = new Box3(new Vector3(-190, -20, -140), new Vector3(150, 140, 130));   // the orbit target never leaves the rig
 const ORTHO_H = 160;                                                                   // half-height of the orthographic frustum at zoom 1
 const ZERO3 = [0, 0, 0];
+/** Largest change of the drawn shaft speed (rpm per second): a 0 -> 1500 rpm step takes about one second, a stop about as long. */
+const ROTOR_ACCEL = 1500;
 const COMPONENT_INDEX = Object.fromEntries(Object.keys(COMPONENT).map((id, i) => [id, i]));
 const clamp01 = (v) => Math.min(1, Math.max(0, +v || 0));
 const planeOff = (pl) => { pl.normal.set(0, -1, 0); pl.constant = 1e6; };        // a clipping plane that removes nothing
@@ -162,11 +164,15 @@ export class TwinEngine {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: this.reduced ? 0.35 : 0.12, rotateSpeed: 0.8, panSpeed: 0.9, zoomSpeed: 0.9, screenSpacePanning: true,
       zoomToCursor: true, maxPolarAngle: Math.PI / 2, ...LIMITS });
     this.controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
-    this.controls.addEventListener('change', () => { this.clampTarget(); this.invalidate(); });
-    this.controls.addEventListener('start', () => { this.tween = null; this.userMoved = true; this.moveSeq = (this.moveSeq || 0) + 1; });
+    this._onCtrlChange = () => { this.clampTarget(); this.invalidate(); };
+    this._onCtrlStart = () => { this.tween = null; this.userMoved = true; this.moveSeq = (this.moveSeq || 0) + 1; };
+    this.controls.addEventListener('change', this._onCtrlChange);
+    this.controls.addEventListener('start', this._onCtrlStart);
 
     this.state = { selected: null, hover: null, tones: {}, alerts: {}, spinning: false, rpm: null, explode: 0, explodeTarget: 0, exploded: false, explodeAmount: 1,
-      isolate: false, cutaway: false, section: 'axis', sectionPos: null, sectionFlip: false, layer: false, edges: false, ortho: false, theme: null };
+      isolate: false, cutaway: false, section: 'axis', sectionPos: null, sectionFlip: false, layer: false, edges: false, ortho: false, theme: null,
+      wiring: true, leds: {}, keyTone: null, keyTarget: 0, keyPos: 0, motionKnown: true };
+    this.shownRpm = 0;                                        // the speed the shaft is drawn at: eased towards the reported speed, never jumps
     this.angle = 0; this.frames = 0; this.raf = 0; this.dirty = true; this.visible = true; this.lost = false;
     this.tick = (t) => { this.raf = 0; this.frame(t); };
     this.projKey = new Float64Array(22); this.reproject = true; this.lastReport = 0; this.rect = null;
@@ -208,11 +214,16 @@ export class TwinEngine {
         const { ao } = this.post, quad = new PlaneGeometry(2, 2);
         const warm = new Scene();
         for (const m of [ao.gtaoMaterial, ao.pdMaterial, ao.blendMaterial, ao.normalMaterial]) if (m) warm.add(new Mesh(quad, m));
-        jobs.push(start(warm, this.persp).finally(() => quad.dispose()));
+        jobs.push(start(warm, this.persp).finally(() => { warm.clear(); quad.dispose(); }));
       }
       this.aoWarm = !!this.post;
       // never wait forever: a driver that does not report completion (or a context lost mid-compile) falls back to compiling on the first frame
-      await Promise.race([Promise.all(jobs), new Promise((r) => { setTimeout(r, 8000); })]);
+      this.compileJobs = Promise.all(jobs).catch(() => {});            // dispose() waits for this: freeing programs that are still compiling makes the driver log GL errors
+      let waitTimer = 0;
+      await Promise.race([
+        this.compileJobs,
+        new Promise((r) => { waitTimer = setTimeout(r, 8000); }),
+      ]).finally(() => clearTimeout(waitTimer));
     } catch { if (!this.env && !this.disposed) this.makeEnvironment(); /* compiling ahead is only an optimisation */ }
     if (rt !== this.post?.target) rt.dispose();
     if (!this.disposed) ready();
@@ -331,7 +342,10 @@ export class TwinEngine {
     const ao = !moving && (this.frames > 0 || this.aoWarm) && this.aoAllowed();
     this.render(ao);
     this.drewAO = ao;
-    if (!this.timing.tFirst) { this.timing.tFirst = performance.now(); setTimeout(() => this.compileDirect(), 0); }   // after the first frame is on screen
+    if (!this.timing.tFirst) {
+      this.timing.tFirst = performance.now();
+      this.directWarmTimer = setTimeout(() => { this.directWarmTimer = 0; this.compileDirect(); }, 0);
+    }   // after the first frame is on screen
     if (ao && !this.timing.tAo) this.timing.tAo = performance.now();
     if (this.canvas.dataset) this.canvas.dataset.ao = this.post ? (ao ? 'on' : 'off') : 'unavailable';   // inspectable: was the last frame drawn with ambient occlusion
   }
@@ -402,8 +416,12 @@ export class TwinEngine {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.raf = 0;
     clearTimeout(this.pendingTimer);
-    if (this.idleId && typeof cancelIdleCallback === 'function') cancelIdleCallback(this.idleId);
+    clearTimeout(this.directWarmTimer);
+    this.pendingTimer = 0;
+    this.directWarmTimer = 0;
+    if (this.idleId && typeof cancelIdleCallback === 'function') { cancelIdleCallback(this.idleId); this.idleId = 0; }
     const c = this.canvas;
     c.removeEventListener('webglcontextlost', this.onLost); c.removeEventListener('webglcontextrestored', this.onRestored);
     c.removeEventListener('pointermove', this.onMove); c.removeEventListener('pointerleave', this.onLeave);
@@ -411,24 +429,55 @@ export class TwinEngine {
     document.removeEventListener('visibilitychange', this.onVis);
     window.removeEventListener('scroll', this.onScroll, { capture: true });
     this.ro?.disconnect(); this.io?.disconnect();
+    this.ro = null; this.io = null;
     // OrbitControls removes its document key listeners from canvas.getRootNode(); once the canvas is detached that is no longer the document, and the
     // forgotten listener would keep the controls, the canvas and the viewport DOM alive. Remove them from the document they were added to.
     for (const [type, fn] of [['keydown', this.controls._interceptControlDown], ['keyup', this.controls._interceptControlUp]]) if (fn) this.doc?.removeEventListener?.(type, fn, { capture: true });
+    this.controls.removeEventListener('change', this._onCtrlChange);
+    this.controls.removeEventListener('start', this._onCtrlStart);
     this.controls.dispose();
+    this.cb = {};
     if (this.wasLost) {                                   // its GPU objects died with the old context: deleting them would only raise WebGL errors
+      this.host = null;
       returnRenderer(this.lease, true);
       return;
     }
+    // GPU teardown. While programs are still compiling in the background it waits (bounded) for that to settle; deleting a program the driver is still
+    // compiling raises GL_INVALID_VALUE warnings. The renderer lease is returned only after the teardown.
+    const teardown = () => this.freeGpu();
+    if (this.compiling && this.compileJobs) {
+      let tWait = 0;
+      Promise.race([
+        this.compileJobs,
+        new Promise((r) => { tWait = setTimeout(r, 8000); }),
+      ]).finally(() => clearTimeout(tWait)).then(teardown, teardown);
+      return;
+    }
+    teardown();
+  }
+
+  freeGpu() {
     this.rig.dispose();
     for (const l of this.edgeCache.values()) { l.geometry.dispose(); l.material.dispose(); }
+    this.edgeCache.clear();
+    this.byPart = {};
     this.shadowPlane.geometry.dispose(); this.shadowPlane.material.dispose();
     for (const g of [this.gridMinor, this.gridMajor]) g.dispose();
-    if (this.post) { const p = this.post; p.ao.dispose(); p.out.dispose(); p.composer.dispose(); p.target.dispose(); }
+    if (this.post) { const p = this.post; p.ao.dispose(); p.out.dispose(); p.composer.dispose(); p.target.dispose(); this.post = null; }
     // the reflection map belongs to the renderer lease (kept for the next mount, disposed with the renderer: see returnRenderer); only the
     // generator and the studio scene, if still held (disposed while compiling), are this engine's
     this.pmrem?.dispose();
+    this.pmrem = null;
     this.envScene?.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+    this.envScene = null;
     for (const l of this.lights) { if (l.shadow?.dispose) l.shadow.dispose(); else l.shadow?.map?.dispose(); }
+    this.lights.length = 0;
+    this.scene.environment = null;
+    this.scene.clear();
+    this.env = null;
+    this.envTarget = null;
+    this.host = null;
+    this.doc = null;
     this.renderer.renderLists.dispose();
     this.renderer.info.reset();
     returnRenderer(this.lease, false);                                // the renderer is kept for the next mount; everything this engine made is freed
@@ -466,10 +515,21 @@ export class TwinEngine {
   setSelection(id) { if (this.state.selected === id) return; this.state.selected = id; this.applyHighlight(); if (this.state.isolate) this.applyIsolation(true); this.requestProjection(); }
   setStates(tones, alerts) { this.state.tones = tones || {}; this.state.alerts = alerts || {}; this.applyHighlight(); this.invalidate(); }
   /** Telemetry: only a change of motion needs a frame; a new speed while already turning is picked up by the running loop. */
-  setMotion(spinning, rpm) {
-    const was = this.state.spinning;
-    this.state.spinning = !!spinning; this.state.rpm = spinning ? rpm : null;
-    if (was !== this.state.spinning) this.invalidate();
+  setMotion(spinning, rpm, known = true) {
+    const was = this.state.spinning, wasKnown = this.state.motionKnown;
+    this.state.spinning = !!spinning; this.state.rpm = spinning ? rpm : null; this.state.motionKnown = known !== false;
+    if (was !== this.state.spinning || wasKnown !== this.state.motionKnown) this.invalidate();
+  }
+  /**
+   * Indicators, from the reported state only. leds: { ledHall: 'on' | 'off' | 'unknown', ... } (anything but 'on' is drawn unlit); key: null (at rest) or a tone
+   * ('ok' | 'crit' | 'info' | 'sim') when an RFID event is being shown, which also slides the key to the reader. Sets state; creates no geometry or material.
+   */
+  setIndicators(leds, key) {
+    const s = this.state;
+    s.leds = leds || {};
+    s.keyTone = key || null; s.keyTarget = key ? 1 : 0;
+    if (this.reduced) { s.keyPos = s.keyTarget; this.applyExplode(s.explode); }
+    this.applyHighlight(); this.invalidate();
   }
   setTheme(theme) {
     this.state.theme = theme;
@@ -486,8 +546,9 @@ export class TwinEngine {
    * sectionPos, 0..1 of the assembly's extent, sectionFlip keeps the other side); layer: tint the sensor parts by the status of their readings
    * (from setStates); lowPower / ultra: quality profile; inset: room kept free for the callout columns.
    */
-  setOptions({ explode, explodeAmount, isolate, cutaway, section, sectionPos, sectionFlip, layer, edges, ortho, inset, lowPower, ultra }) {
+  setOptions({ explode, explodeAmount, isolate, cutaway, section, sectionPos, sectionFlip, layer, edges, ortho, inset, lowPower, ultra, wiring }) {
     const s = this.state;
+    if (wiring !== undefined && !!wiring !== s.wiring) { s.wiring = !!wiring; this.applyExplode(s.explode); this.applyIsolation(false); }
     if (lowPower !== undefined && lowPower !== s.lowPower) { s.lowPower = !!lowPower; this.lowPower = !!lowPower; this.invalidate(); }
     if (lowPower !== undefined || ultra !== undefined) this.setQuality(s.lowPower ? 'low' : ultra ? 'ultra' : 'balanced');
     if (inset !== undefined && inset !== this.inset) { this.inset = inset; if (!this.userMoved) this.view(this.preset || 'iso', { instant: this.frames === 0 }); }
@@ -715,6 +776,9 @@ export class TwinEngine {
       else if (alert) { col = this.colors[alert] || this.colors.crit; k = 0.07; }   // evidence-backed alert only: a faint steady tint plus an outline
       else if (status && LAYER[status]) { col = this.colors[LAYER[status][0]] || this.colors.accent; k = LAYER[status][1]; }
       if (col) mat.emissive.copy(col).multiplyScalar(k); else mat.emissive.setRGB(0, 0, 0);
+      const ledMat = m.userData.mat;
+      if (LED_LIT[ledMat] && this.state.leds[ledMat] === 'on') mat.emissive.set(LED_LIT[ledMat]).multiplyScalar(1.15);     // reported healthy: lit. Anything else stays dark
+      else if (part === 'rfidKey' && this.state.keyTone && this.colors[this.state.keyTone]) mat.emissive.copy(this.colors[this.state.keyTone]).multiplyScalar(0.3);
       mat.color.copy(mat.userData.baseColor);
       if (selected && part !== selected && !this.state.isolate) mat.color.multiplyScalar(theme.dark ? 0.62 : 0.78);   // the selection stays bright
       else if (layer && part !== selected && (status === undefined || status === 'none')) mat.color.multiplyScalar(theme.dark ? 0.6 : 0.72);   // no reading of its own: recedes
@@ -749,7 +813,7 @@ export class TwinEngine {
   applyIsolation(refit) {
     const { isolate, selected } = this.state;
     const show = (part) => !isolate || !selected || part === selected;
-    for (const m of this.rig.meshes) m.visible = show(m.userData.part) && !(m.userData.node === 'harness' && this.state.explode > 0.02);
+    for (const m of this.rig.meshes) m.visible = show(m.userData.part) && !(m.userData.node === 'harness' && (this.state.explode > 0.02 || !this.state.wiring));
     this.renderer.shadowMap.needsUpdate = true;
     this.applyCaps();
     if (refit) this.fit(isolate && selected ? selected : null);
@@ -760,9 +824,10 @@ export class TwinEngine {
     this.state.explode = f;
     for (const [name, g] of Object.entries(this.rig.nodes)) {
       const e = EXPLODE[name] || [0, 0, 0];
-      g.position.set(g.userData.base.x + e[0] * f, g.userData.base.y + e[1] * f, g.userData.base.z + e[2] * f);
+      const k = name === 'rfidKey' ? this.state.keyPos : 0;       // the key slides to the reader while an RFID event is shown
+      g.position.set(g.userData.base.x + e[0] * f + KEY_PRESENT[0] * k, g.userData.base.y + e[1] * f + KEY_PRESENT[1] * k, g.userData.base.z + e[2] * f + KEY_PRESENT[2] * k);
     }
-    const hideWires = f > 0.02;
+    const hideWires = f > 0.02 || !this.state.wiring;
     for (const m of this.byPart.harness || []) m.visible = !hideWires && (!this.state.isolate || this.state.selected === 'harness');
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -845,9 +910,22 @@ export class TwinEngine {
       // refit to the new layout, unless another camera move (a preset, the section view, a focus) was asked for while the parts were moving
       if (next === s.explodeTarget && this.moveSeq === this.explodeSeq && (s.isolate || !this.userMoved)) this.fit(s.isolate ? s.selected : null);
     }
-    const spin = s.spinning && !this.reduced && this.visible;          // the open-ended animation runs only while the viewport is on screen
+    if (s.keyPos !== s.keyTarget) {
+      const step = Math.min(1, dt / 0.7);
+      s.keyPos = s.keyTarget > s.keyPos ? Math.min(s.keyTarget, s.keyPos + step) : Math.max(s.keyTarget, s.keyPos - step);
+      this.applyExplode(s.explode); active = true; this.reproject = true;
+    }
+    // Drawn speed: follows the reported speed with a limited acceleration, so a step in the telemetry is not a visual jump. While the motion is UNKNOWN
+    // (stale or lost telemetry) the shaft is frozen where it is: it is neither kept turning nor slowed down, because neither would be a measurement.
+    const goal = s.spinning && s.rpm > 0 ? s.rpm : 0;
+    if (s.motionKnown && this.shownRpm !== goal) {
+      const step = ROTOR_ACCEL * Math.min(dt, 0.1);
+      this.shownRpm = goal > this.shownRpm ? Math.min(goal, this.shownRpm + step) : Math.max(goal, this.shownRpm - step);
+      if (this.shownRpm !== goal || goal > 0) active = true;                           // easing towards the reported speed: keep drawing
+    }
+    const spin = s.motionKnown && this.shownRpm > 0.5 && !this.reduced && this.visible;          // the open-ended animation runs only while the viewport is on screen
     if (spin) {
-      this.angle = advanceAngle(this.angle, s.rpm, dt);
+      this.angle = advanceAngle(this.angle, this.shownRpm, dt);
       this.rig.nodes.rotor.rotation.x = this.angle; this.rig.nodes.disc.rotation.x = this.angle;
     }
     const continuous = active || spin;
@@ -886,11 +964,11 @@ export class TwinEngine {
    * them in the middle of an interaction. They stay hidden (and are not uploaded to the GPU) until needed.
    */
   prewarmEdges() {
-    if (this.prewarmed || this.idleId || typeof requestIdleCallback !== 'function') return;
+    if (this.prewarmed || this.idleId || this.disposed || this.lost || (typeof document !== 'undefined' && document.hidden) || !this.visible || typeof requestIdleCallback !== 'function') return;
     const todo = this.rig.meshes.filter((m) => m.userData.node !== 'harness' && !this.edgeCache.has(m));
     const work = (deadline) => {
       this.idleId = 0;
-      if (this.disposed) return;
+      if (this.disposed || this.lost) return;
       while (todo.length && deadline.timeRemaining() > 3) { const l = this.edgesFor(todo.pop()); if (!l.userData.shown) l.visible = false; }
       if (todo.length) { this.idleId = requestIdleCallback(work, { timeout: 2000 }); return; }
       this.prewarmed = true;
@@ -899,11 +977,13 @@ export class TwinEngine {
       const plain = lines.find((l) => !l.material.clippingPlanes), clipped = lines.find((l) => l.material.clippingPlanes);
       const warm = new Scene();
       for (const l of [plain, clipped]) if (l) warm.add(new LineSegments(l.geometry, l.material));
+      if (!warm.children.length) return;
       const r = this.renderer;
       try {
         if (this.post) r.setRenderTarget(this.post.target);           // the variant the composer's frames use
-        if (typeof r.compileAsync === 'function') r.compileAsync(warm, this.camera).catch(() => {}); else r.compile(warm, this.camera);
-      } catch { /* compiling ahead is only an optimisation */ } finally { r.setRenderTarget(null); }
+        if (typeof r.compileAsync === 'function') r.compileAsync(warm, this.camera).catch(() => {}).finally(() => warm.clear());
+        else { r.compile(warm, this.camera); warm.clear(); }
+      } catch { warm.clear(); /* compiling ahead is only an optimisation */ } finally { r.setRenderTarget(null); }
     };
     this.idleId = requestIdleCallback(work, { timeout: 2000 });
   }
@@ -933,7 +1013,8 @@ export class TwinEngine {
     const camDir = this._c2.set(0, 0, 1).applyQuaternion(cam.quaternion);
     for (const pt of this.pts) {
       const c = COMPONENT[pt.id], e = EXPLODE[c.node] || ZERO3;
-      const p = this._v.set(c.anchor[0] + e[0] * f, c.anchor[1] + e[1] * f, c.anchor[2] + e[2] * f);
+      const kk = c.node === 'rfidKey' ? this.state.keyPos : 0;
+      const p = this._v.set(c.anchor[0] + e[0] * f + KEY_PRESENT[0] * kk, c.anchor[1] + e[1] * f + KEY_PRESENT[1] * kk, c.anchor[2] + e[2] * f + KEY_PRESENT[2] * kk);
       const view = cam === this.ortho ? camDir : this._c.copy(cam.position).sub(p).normalize();
       const facing = this._n.fromArray(c.normal).normalize().dot(view);
       p.project(cam);

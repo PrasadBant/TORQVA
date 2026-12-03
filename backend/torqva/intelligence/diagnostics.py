@@ -33,8 +33,15 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from torqva.intelligence import measurements as M
 from torqva.intelligence.incidents import IncidentError, IncidentRegistry
+from torqva.telemetry.device_state import (
+    NOMINAL_RPM_MAX,
+    OVERSPEED_PROTECT_RPM,
+    classify_operating_severity,
+    operating_envelope_dict,
+)
 
 RPM_LOSS_DUTY_PCT = 15.0        # firmware/lib/torqva_core/safety/torqva_limits.h: rpm_loss_duty_pct
+CONDITION_FRESH_S = 300.0      # an open incident's condition counts as currently observed only if it was observed within this window
 VOLT_MIN_V = 20.0               # firmware/lib/torqva_core/safety/torqva_limits.h: volt_min_v
 NO_RESPONSE_HOLD_S = 3.0        # debounce for R4 (stated in the rule text)
 PRIMARY = ("rpm", "current", "voltage", "housing")
@@ -76,6 +83,8 @@ class DiagnosticsService:
         self.sessions_dir = sessions_dir
         self.copilot_status = copilot_status
         self._mu = threading.RLock()
+        self._meas_mu = threading.Lock()
+        self._layers_cache: Dict[str, Any] = {}
         self._meas_cache: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
         self._last_conn_ok: Optional[bool] = None
         self._thread: Optional[threading.Thread] = None
@@ -131,7 +140,7 @@ class DiagnosticsService:
         if not st:
             return {"available": False, "reason": "no status frame received from the device"}
         return {"available": True, "state": st.get("state"), "reason": st.get("reason") or None, "drive": st.get("drive") or None,
-                "blocked": st.get("blk") or None, "estop_input": st.get("es"), "firmware": st.get("fw"), "device_id": st.get("dev")}
+                "firmware": st.get("fw"), "device_id": st.get("dev")}
 
     def _history(self) -> Tuple[List[Dict[str, Any]], List[Tuple[float, Optional[float]]]]:
         model = getattr(self._bridge(), "model", None)
@@ -142,22 +151,54 @@ class DiagnosticsService:
                 continue
         return [], []
 
+    @staticmethod
+    def _analysis_stamp(rx: Any) -> Optional[int]:
+        """Analysis freshness quantum: engines cache their results per whole second of device time, not per 10 Hz frame, so a burst of page
+        requests reuses one analysis instead of recomputing the whole specialist chain for every incoming frame."""
+        return int(rx) if isinstance(rx, (int, float)) and math.isfinite(rx) else None
+
     def measurements(self, mode: str) -> Dict[str, Any]:
         """Normalised measurements, cached per received frame (physical) or simulated second (simulation)."""
         mode = mode.upper()
         if mode == "PHYSICAL":
             snap = self.snapshot()
-            key = (snap.get("last_rx_unix"), snap.get("telemetry_fresh"), snap.get("stop_reason"), snap.get("handshake"), int(self.wall()))
+            cmd_st = snap.get("command_status") or {}
+            dev_bld = snap.get("device_build") or {}
+            key = (
+                snap.get("last_rx_unix"),
+                snap.get("telemetry_fresh"),
+                snap.get("stop_reason"),
+                snap.get("handshake"),
+                int(self.wall()),
+                bool(cmd_st.get("pwm_saturated")),
+                dev_bld.get("vprof"),
+                dev_bld.get("vnom"),
+            )
             hit = self._meas_cache.get(mode)
             if hit and hit[0] == key:
                 return {**hit[1], "firmware": self.firmware_status()}
+            with self._meas_mu:                                          # single flight: concurrent callers wait for one normalisation instead of repeating it
+                hit = self._meas_cache.get(mode)
+                if hit and hit[0] == key:
+                    return {**hit[1], "firmware": self.firmware_status()}
+                return self._measure_physical(snap, key, mode)
+        return self._measure_other(mode)
+
+    def _measure_physical(self, snap: Dict[str, Any], key: Any, mode: str) -> Dict[str, Any]:
+        if True:
             hist, acc = self._history()
             fresh = bool(snap.get("telemetry_fresh"))
             data = {"mode": "PHYSICAL", "connection": snap.get("connection"), "device_status": snap.get("device_status"), "state_label": snap.get("state_label"), "device_id": snap.get("device_id"),
                     "origin": snap.get("origin"), "handshake": bool(snap.get("handshake")), "telemetry_fresh": fresh, "telemetry_age_s": snap.get("telemetry_age_s"),
-                    "last_rx_unix": snap.get("last_rx_unix"), "transport": (snap.get("transport") or {}).get("kind"),
+                    "last_rx_unix": snap.get("last_rx_unix"), "analysis_stamp": self._analysis_stamp(snap.get("last_rx_unix")), "transport": (snap.get("transport") or {}).get("kind"),
                     "counters": {k: (snap.get("counters") or {}).get(k) for k in ("frames", "duplicates", "gaps", "missing", "malformed", "restarts")},
                     "values": M.normalize_physical(snap, hist, acc, self.wall()) if snap.get("handshake") else {},
+                    "command_status": snap.get("command_status"),
+                    "device_build": snap.get("device_build"),
+                    "config": snap.get("config"),
+                    "sensor_health": snap.get("sensor_health"),
+                    "audio": snap.get("audio"),
+                    "vib": snap.get("vib"),
                     "stop_reason": snap.get("stop_reason"), "firmware": self.firmware_status(), "history_rows": len(hist)}
             if not snap.get("handshake"):
                 data["reason"] = "no physical device has completed the TORQVA handshake"
@@ -167,6 +208,8 @@ class DiagnosticsService:
             data["availability"] = M.availability(data["values"]) if data["values"] else {}
             self._meas_cache[mode] = (key, data)
             return data
+
+    def _measure_other(self, mode: str) -> Dict[str, Any]:
         svc = self.service
         tel = []
         try:
@@ -226,7 +269,43 @@ class DiagnosticsService:
                 except Exception:                                        # noqa: BLE001
                     pass
             self.last_observed[mode] = self.wall()
+            if mode == "PHYSICAL":
+                try:
+                    self._layers_cache = self._engine_layers(self.measurements("PHYSICAL"))
+                except Exception:                                        # noqa: BLE001 - the status line must never break monitoring
+                    pass
             return out
+
+    # ------------------------------------------------------------------ physical analysis layers for the device status (replaces the legacy C1..C6 text)
+    _LAYER_SOURCE = {"C1": "detection", "HYPOTHESES": "investigation", "C2": "prediction", "C4": "investigation", "C5": "recovery", "C6": "learning"}
+    _STATE_WORD = {"ANALYSIS_AVAILABLE": "AVAILABLE", "REFERENCE_VALIDATED": "AVAILABLE", "LIMITED": "PARTIALLY AVAILABLE", "MODEL_VALIDATION_REQUIRED": "PARTIALLY AVAILABLE",
+                   "COLLECTING_DATA": "MONITORING", "LEARNING_CANDIDATE": "MONITORING", "REFERENCE_UNAVAILABLE": "AWAITING REFERENCE",
+                   "INSUFFICIENT_EVIDENCE": "INSUFFICIENT EVIDENCE", "WAITING_FOR_TELEMETRY": "AWAITING DATA"}
+
+    def _engine_layers(self, meas: Dict[str, Any]) -> Dict[str, Any]:
+        """What each analysis layer can honestly say about the CURRENT physical device, taken from the readiness the specialist pages use, so Hardware Manager,
+        the Digital Twin and the Diagnostic Workflow can never disagree. Needing a healthy reference, an intervention or more evidence is a state, not a failure."""
+        ready = {r["key"]: r for r in self.readiness("PHYSICAL", meas)}
+        layers: Dict[str, Any] = {}
+        for layer, key in self._LAYER_SOURCE.items():
+            r = ready.get(key) or {}
+            word = self._STATE_WORD.get(r.get("state"), "NOT AVAILABLE")
+            reason = r.get("detail") or "no readiness information"
+            if key == "recovery" and r.get("state") == "INSUFFICIENT_EVIDENCE":
+                word, reason = "AWAITING INTERVENTION", "no intervention has been recorded yet; recovery is verified only from comparable before-and-after evidence"
+            if layer == "C6" and word == "AWAITING REFERENCE":
+                reason = "no qualified healthy recording exists yet; Continuous Intelligence learns only from verified physical sessions and activates a model only after validation"
+            layers[layer] = {"basis": "physical_device", "status": word, "reason": reason, "page": r.get("page")}
+        layers["C3"] = {"basis": "physical_device", "status": "DIRECT CONTROL ACTIVE", "reason": "operator direct motor control is enabled"}
+        vals = meas.get("values") or {}
+        missing = [k for k in ("rpm", "voltage", "current", "housing") if (vals.get(k) or {}).get("source") not in (M.MEASURED, M.DERIVED)]
+        return {"basis": "physical_device", "state": "TELEMETRY VALID, ANALYSIS PARTIALLY AVAILABLE" if missing else "TELEMETRY VALID, ANALYSIS AVAILABLE",
+                "reason": "measured signals are analysed by the engineering rules and statistical monitors; reference-dependent and validated-model results appear as their evidence becomes available",
+                "missing_inputs": missing, "layers": layers, "source": "specialist engines"}
+
+    def physical_layers(self) -> Optional[Dict[str, Any]]:
+        """The latest physical layer summary (computed once a second by the monitor); None before the first observation."""
+        return self._layers_cache or None
 
     def _observe_physical(self) -> Dict[str, Any]:
         meas = self.measurements("PHYSICAL")
@@ -246,7 +325,7 @@ class DiagnosticsService:
         if fw.get("available") and fw.get("state") in ("WARN", "EMERGENCY_STOP"):
             sig = f"FIRMWARE_{fw['state']}"
             reg.signal("PHYSICAL", sig, device_id=dev, session=session, severity="crit" if fw["state"] == "EMERGENCY_STOP" else "warn",
-                       title="Firmware reports " + ("an emergency stop" if fw["state"] == "EMERGENCY_STOP" else "a warning"),
+                       title="Firmware reports " + ("a protective fault" if fw["state"] == "EMERGENCY_STOP" else "a warning"),
                        summary=f"The device status frame reports {fw['state']}" + (f" (reason {fw['reason']})" if fw.get("reason") else ""),
                        evidence={"kind": "firmware_status", "source": "MEASURED", "rule": "R1", "key": f"R1|{fw['state']}|{fw.get('reason')}", "summary": f"status.state = {fw['state']}, reason = {fw.get('reason') or 'none'}", "data": fw})
             fired.append(sig)
@@ -283,8 +362,9 @@ class DiagnosticsService:
         hold = self._no_response(hist, self.wall())
         if hold is not None:
             v = vals.get("voltage") or {}
-            low = v.get("source") == M.MEASURED and v["value"] < VOLT_MIN_V
-            why = (f"; measured bus voltage {v['value']:.2f} V is below the firmware's {VOLT_MIN_V:.1f} V low-voltage trip default, so the motor supply is probably off or disconnected"
+            v_min, _, _ = M.resolve_voltage_bounds(snapshot=self.snapshot(), meas=meas, history=hist)
+            low = v.get("source") == M.MEASURED and v["value"] < v_min
+            why = (f"; measured bus voltage {v['value']:.2f} V is below the active {v_min:.1f} V low-voltage trip threshold, so the motor supply is probably off or disconnected"
                    if low else "")
             reg.signal("PHYSICAL", "NO_SHAFT_RESPONSE", device_id=dev, session=session, severity="warn",
                        title="Drive commanded but the shaft is not turning",
@@ -299,6 +379,11 @@ class DiagnosticsService:
                 reg.cleared("PHYSICAL", "NO_SHAFT_RESPONSE", f"Measured speed is {rpm['value']:.0f} rpm: the shaft responds", device_id=dev)
             elif not driving:
                 reg.cleared("PHYSICAL", "NO_SHAFT_RESPONSE", "The drive is no longer commanded", device_id=dev)
+        try:                              # R9 (optional): a persistent anomaly reported by the on-device neural model opens an ADVISORY incident; any failure here is ignored
+            from torqva.edge_ai import evidence as _edge_evidence
+            fired += _edge_evidence.observe(reg, (self.service.bridge.snapshot() or {}).get("edge"), dev, session)
+        except Exception:
+            pass
         return {"fired": fired, "checked": True}
 
     @staticmethod
@@ -319,8 +404,13 @@ class DiagnosticsService:
 
     def _recording_session(self) -> Optional[str]:
         try:
-            from torqva.telemetry.recording import recorder
-            st = recorder.get_status()
+            if hasattr(self.service, "recorder"):
+                rec = getattr(self.service, "recorder", None)
+                if rec is None:
+                    return None
+            else:
+                from torqva.telemetry.recording import recorder as rec
+            st = rec.get_status()
             return st.get("session_id") if (st.get("active") and str(st.get("mode") or "").upper() == "PHYSICAL") else None
         except Exception:                                                # noqa: BLE001
             return None
@@ -403,7 +493,23 @@ class DiagnosticsService:
             return items + [cop_item]
         avail = M.availability(vals)
         missing = [vals[k]["label"] for k in PRIMARY if vals.get(k, {}).get("source") != M.MEASURED]
-        derived_ok = [vals[k]["label"] for k in ("power", "energy", "heating_rate", "speed_stability") if vals.get(k, {}).get("source") == M.DERIVED]
+        mic_val = vals.get("sound_dbfs") or {}
+        mic_note = (
+            f"; microphone live ({mic_val['value']:.1f} dBFS, uncalibrated)"
+            if mic_val.get("source") == M.MEASURED and mic_val.get("value") is not None
+            else "; microphone inactive/unconfigured"
+        )
+        vib_val = vals.get("vib_rms") or {}
+        vib_note = (
+            f"; 400 Hz FIFO vibration active ({vib_val['value']:.4f} g)"
+            if vib_val.get("source") in (M.MEASURED, M.DERIVED) and vib_val.get("value") is not None
+            else ""
+        )
+        derived_ok = [
+            vals[k]["label"]
+            for k in ("power", "energy", "heating_rate", "speed_stability", "vib_rms", "vib_dom_freq", "vib_o1")
+            if vals.get(k, {}).get("source") == M.DERIVED
+        ]
         rr = self._references()["readiness"]
         ref_state = {"ACTIVE": "REFERENCE_VALIDATED", "VALIDATED": "REFERENCE_VALIDATED", "UNDER_EVALUATION": "LEARNING_CANDIDATE",
                      "CANDIDATE_PREPARED": "LEARNING_CANDIDATE", "COLLECTING": "COLLECTING_DATA"}.get(rr["state"], "REFERENCE_UNAVAILABLE")
@@ -411,7 +517,7 @@ class DiagnosticsService:
         open_inc = [i for i in self.registry.list("PHYSICAL", open_only=True)]
         return [
             {"key": "telemetry", "label": "Physical telemetry", "page": "live", "state": "LIMITED" if missing else "ANALYSIS_AVAILABLE",
-             "detail": f"{len(avail.get(M.MEASURED, []))} measured signals fresh" + (f"; not available: {', '.join(missing)}" if missing else "")},
+             "detail": f"{len(avail.get(M.MEASURED, []))} measured signals fresh{vib_note}{mic_note}" + (f"; not available: {', '.join(missing)}" if missing else "")},
             {"key": "rules", "label": "Device rule checks", "page": None, "state": "ANALYSIS_AVAILABLE",
              "detail": "firmware state, stop reasons, sensor dropout and command response are checked about once a second"},
             {"key": "derived", "label": "Derived measurements", "page": "live", "state": "ANALYSIS_AVAILABLE" if derived_ok else "COLLECTING_DATA",
@@ -472,10 +578,13 @@ class DiagnosticsService:
         cond = self._condition(mode, meas, open_incs, incs, ready)
         sim = self._sim_findings() if mode == "SIMULATION" else {}
         runs = self._workflow_runs(mode)
+        op_class = self._operating_classification(mode, meas, open_incs, ready)
         return {
             "mode": mode, "generated_at": self.wall(), "last_observed_at": self.last_observed.get(mode),
             "condition": cond, "active_incidents": len(open_incs), "readiness": ready,
             "readiness_summary": self._readiness_summary(ready),
+            "operating_envelope": operating_envelope_dict(),
+            "operating_classification": op_class,
             "last_assessment": (self.registry.assessments(mode, 1) or [None])[0],
             "situation": self._situation(mode, meas, open_incs, cond, ready),
             "lifecycle": self._lifecycle(mode, meas, open_incs, ready, sim, runs),
@@ -483,8 +592,23 @@ class DiagnosticsService:
             "next_steps": self._next_steps(mode, meas, open_incs, ready),
             "incidents": incs[:20], "workflow_runs": runs,
             "measurements": meas,
+            "edge_digest": self._edge_digest(mode),
             "learning": self._safe(lambda: self.continuous.summary(mode)), "evaluation": self._safe(lambda: self.benchmark.summary(mode)),
         }
+
+    def _edge_digest(self, mode: str) -> Optional[Dict[str, Any]]:
+        """Fail-soft bounded Edge Neural AI + L1-L5 acoustic digest for coordinator views; never blocks or alters fault state."""
+        edge = getattr(self.service, "edge_ai", None)
+        if edge is None:
+            return None
+        try:
+            from torqva.edge_ai import evidence as edge_ev
+
+            ev = edge_ev.summary(edge, mode)
+            ac = edge.acoustic_summary(mode) if hasattr(edge, "acoustic_summary") else None
+            return {"evidence": ev, "acoustic": ac}
+        except Exception:                                      # noqa: BLE001
+            return None
 
     @staticmethod
     def _safe(fn: Callable[[], Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -501,45 +625,124 @@ class DiagnosticsService:
             out[r["state"]] = out.get(r["state"], 0) + 1
         return out
 
+    def _operating_classification(
+        self,
+        mode: str,
+        meas: Dict[str, Any],
+        open_incs: List[Dict[str, Any]],
+        ready: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        live = bool(meas.get("running") if mode == "SIMULATION" else (meas.get("handshake") and meas.get("telemetry_fresh") and meas.get("values")))
+        if not live:
+            return classify_operating_severity(online=False)
+        vals = meas.get("values") or {}
+        cmd_st = meas.get("command_status") or {}
+        fw = meas.get("firmware") or {}
+        rpm_m = vals.get("rpm") or {}
+        duty_m = vals.get("duty") or {}
+        sp_m = vals.get("setpoint") or {}
+        v_m = vals.get("voltage") or {}
+        i_m = vals.get("current") or {}
+        t_m = vals.get("housing") or {}
+        vib_m = vals.get("vib_rms") or vals.get("vibration") or {}
+        ref_r = next((r for r in ready if r.get("key") == "reference"), {})
+        qualified = True if mode == "SIMULATION" else (ref_r.get("state") == "REFERENCE_VALIDATED")
+        fault_evs = [i["title"] for i in open_incs if i.get("condition_active")]
+        return classify_operating_severity(
+            rpm=rpm_m.get("value") if rpm_m.get("source") in (M.MEASURED, M.SIMULATED) else None,
+            requested_rpm=cmd_st.get("requested_rpm") if _fnum(cmd_st.get("requested_rpm")) is not None else _fnum(sp_m.get("value")),
+            drive_on=(bool(_fnum(duty_m.get("value")) and float(duty_m["value"]) > 0.0)),
+            duty_pct=_fnum(duty_m.get("value")),
+            pwm_saturated=bool(cmd_st.get("pwm_saturated") or duty_m.get("pwm_saturated")),
+            voltage_v=_fnum(v_m.get("value")) if v_m.get("source") in (M.MEASURED, M.SIMULATED) else None,
+            current_a=_fnum(i_m.get("value")) if i_m.get("source") in (M.MEASURED, M.SIMULATED) else None,
+            temp_c=_fnum(t_m.get("value")) if t_m.get("source") in (M.MEASURED, M.SIMULATED) else None,
+            vib_rms_g=_fnum(vib_m.get("value")) if vib_m.get("source") in (M.MEASURED, M.SIMULATED) else None,
+            safety_state=fw.get("state") if fw.get("state") in ("EMERGENCY_STOP", "WARNING_LIMIT", "NORMAL") else None,
+            stop_reason=meas.get("stop_reason"),
+            fault_evidence=fault_evs,
+            qualified=qualified,
+            online=True,
+            rpm_valid=rpm_m.get("source") not in (M.UNAVAILABLE, M.STALE),
+        )
+
     def _condition(self, mode: str, meas: Dict[str, Any], open_incs: List[Dict[str, Any]], incs: List[Dict[str, Any]], ready: List[Dict[str, Any]]) -> Dict[str, Any]:
         live = (meas.get("running") if mode == "SIMULATION" else (meas.get("handshake") and meas.get("telemetry_fresh") and meas.get("values")))
-        active = [i for i in open_incs if i.get("condition_active")]
-        recovered = [i for i in incs if i["state"] == "RECOVERED" and self.wall() - i["updated_at"] < 3600]
+        now = self.wall()
+        op_class = self._operating_classification(mode, meas, open_incs, ready)
+        # "Currently observed" needs a recent observation: a condition last seen long ago (motor stopped, so a driven check is inconclusive, or the
+        # backend restarted and lost its clearing state) stays open for review but is not reported as present. Nothing is cleared or resolved here.
+        active = [i for i in open_incs if i.get("condition_active") and now - float(i.get("last_observed_at") or i.get("updated_at") or 0.0) <= CONDITION_FRESH_S]
+        unrechecked = [i for i in open_incs if i.get("condition_active") and i not in active]
+        recovered = [i for i in incs if i["state"] == "RECOVERED" and now - i["updated_at"] < 3600]
         if active:
-            worst = "crit" if any(i["severity"] == "crit" for i in active) else "warn"
+            worst = "crit" if (any(i["severity"] == "crit" for i in active) or op_class["tier"] == "CRITICAL") else "warn"
             return {"state": "ABNORMAL_BEHAVIOR_DETECTED", "label": "Abnormal behaviour detected", "tone": worst,
+                    "severity_tier": "CRITICAL" if worst == "crit" else "WARNING",
                     "explanation": f"{len(active)} condition(s) currently observed: " + "; ".join(i["title"] for i in active[:3])}
         if open_incs:
+            extra = (f"; {len(unrechecked)} were last observed more than {int(CONDITION_FRESH_S)} s ago and have not been re-checked since "
+                     "(for example the motor stopped), so they are neither present nor recovered") if unrechecked else ""
             return {"state": "INVESTIGATION_ONGOING", "label": "Investigation ongoing", "tone": "info",
-                    "explanation": f"{len(open_incs)} open incident(s); the condition is not currently observed, so they stay open for review"}
+                    "severity_tier": op_class["tier"] if op_class["tier"] in ("WARNING", "CRITICAL") else "NORMAL",
+                    "explanation": f"{len(open_incs)} open incident(s); the condition is not currently observed, so they stay open for review" + extra}
         if not live:
             return {"state": "TELEMETRY_UNAVAILABLE", "label": "Telemetry unavailable", "tone": "off",
+                    "severity_tier": "UNAVAILABLE",
                     "explanation": meas.get("reason") or "telemetry is not fresh"}
         if recovered:
-            return {"state": "IMPROVEMENT_OBSERVED", "label": "Improvement observed", "tone": "ok", "explanation": f"{recovered[0]['id']} has a recovery verdict"}
+            return {"state": "IMPROVEMENT_OBSERVED", "label": "Improvement observed", "tone": "ok",
+                    "severity_tier": op_class["tier"],
+                    "explanation": f"{recovered[0]['id']} has a recovery verdict"}
+        zone = op_class.get("zone")
+        if zone == "IDLE":
+            # A stopped drive proves nothing about driven behaviour: neither a fault nor demonstrated health.
+            return {"state": "IDLE_NOT_ASSESSED", "label": "Motor idle: driven behaviour not assessed", "tone": "info",
+                    "severity_tier": op_class["tier"],
+                    "explanation": "the drive is stopped, so no abnormality is evidenced but healthy behaviour under load cannot be confirmed until the motor runs"}
+        if op_class["tier"] in ("WARNING", "CRITICAL"):
+            why = "; ".join(op_class.get("reasons") or [])[:240]
+            band_only = zone in ("LOW", "HIGH")
+            return {"state": "OPERATING_RANGE_NOTICE", "label": ("Speed band notice (no fault evidenced)" if band_only else "Operating limit reached"),
+                    "tone": "info" if band_only else op_class["tone"], "severity_tier": op_class["tier"],
+                    "explanation": (why + "; this is the Live Monitor speed-band display tier, not an anomaly or incident" if band_only else why) or "operating classification outside the normal range"}
         if mode == "PHYSICAL" and not any(r["key"] == "reference" and r["state"] == "REFERENCE_VALIDATED" for r in ready):
             return {"state": "INSUFFICIENT_EVIDENCE", "label": "No abnormality in the available checks", "tone": "info",
+                    "severity_tier": op_class["tier"],
                     "explanation": "the device rule checks pass, but no validated healthy reference exists for this motor, so normal behaviour cannot be confirmed"}
-        return {"state": "NORMAL_OBSERVED", "label": "Normal observed behaviour", "tone": "ok",
+        return {"state": "NORMAL_OBSERVED", "label": "Normal observed behaviour", "tone": op_class["tone"] if op_class["tier"] != "NORMAL" else "ok",
+                "severity_tier": op_class["tier"],
                 "explanation": "no incident is open and the available checks pass" + (" (simulated data)" if mode == "SIMULATION" else "")}
 
     def _situation(self, mode: str, meas: Dict[str, Any], open_incs: List[Dict[str, Any]], cond: Dict[str, Any], ready: List[Dict[str, Any]]) -> Dict[str, Any]:
         vals = meas.get("values") or {}
         ev = [f"{m['label']}: {M.num(m['value'])} {m['unit']} ({m['source'].lower()})" for k, m in vals.items()
-              if k in ("rpm", "current", "voltage", "housing", "power", "duty") and m.get("value") is not None]
+              if k in ("rpm", "current", "voltage", "housing", "power", "duty", "vib_rms", "vib_dom_freq", "vib_o1", "sound_dbfs", "sound_dom_freq") and m.get("value") is not None]
         limited = [r for r in ready if r["state"] in ("MODEL_VALIDATION_REQUIRED", "REFERENCE_UNAVAILABLE", "LIMITED")]
+        sensor_lims: List[str] = []
+        if mode == "PHYSICAL":
+            sh = meas.get("sensor_health") or {}
+            for w in (sh.get("warnings") or []):
+                msg = w.get("message")
+                if msg and msg not in sensor_lims:
+                    sensor_lims.append(msg)
+            if (meas.get("audio") or {}).get("clipping") or (vals.get("sound_dbfs") or {}).get("clipping"):
+                sensor_lims.append("INMP441 acoustic signal clipped (saturation); relative dBFS amplitude is bounded.")
+            if ((meas.get("vib") or {}).get("overruns") or 0) > 0 or ((vals.get("vib_rms") or {}).get("overruns") or 0) > 0:
+                sensor_lims.append("ADXL345 FIFO sample overruns detected; vibration spectral accuracy may be degraded.")
+        lims = list(dict.fromkeys(sensor_lims + [r["detail"] for r in limited]))
         if open_incs:
             top = sorted(open_incs, key=lambda i: (i["severity"] != "crit", not i.get("condition_active"), -i["updated_at"]))[0]
             return {"what": top["title"], "why": top["summary"], "evidence": ev[:6], "incident": top["id"],
                     "next": "Open the incident below to review its evidence and history, then use the specialist page it points to.",
-                    "limitations": [r["detail"] for r in limited][:3]}
+                    "limitations": lims[:6]}
         if cond["state"] == "TELEMETRY_UNAVAILABLE":
             return {"what": "No live telemetry", "why": cond["explanation"], "evidence": [],
                     "next": "Connect the device in Hardware Manager, or review a recorded session in History." if mode == "PHYSICAL" else "Start a scenario in Scenario Studio.",
                     "limitations": []}
         return {"what": cond["label"], "why": cond["explanation"], "evidence": ev[:6],
                 "next": "Run Analyze Now for a timestamped assessment, or review recorded sessions in History." if mode == "PHYSICAL" else "Run Analyze Now, or inject a fault in Scenario Studio to exercise the pipeline.",
-                "limitations": [r["detail"] for r in limited][:3]}
+                "limitations": lims[:6]}
 
     def _lifecycle(self, mode, meas, open_incs, ready, sim, runs) -> List[Dict[str, Any]]:
         rs = {r["key"]: r for r in ready}
@@ -622,11 +825,11 @@ class DiagnosticsService:
                         "detail": f"{p.get('status')}; validated by intervention experiments: {'yes' if p.get('validated_by_experiments') else 'no'}"})
         elif pred_snap and pred_snap.get("online") and pred_snap.get("max_supported_horizon_s", 0) > 0:
             out.append({"key": "prediction", "label": "Prediction", "page": "predictions", "tone": "info", "source": "PREDICTED",
-                        "headline": (pred_snap.get("overall") or {}).get("label") or "Forecasting active",
+                        "status": "MONITORING", "headline": (pred_snap.get("overall") or {}).get("label") or "Forecasting active",
                         "detail": (pred_snap.get("summary") or {}).get("why")})
         else:
             out.append({"key": "prediction", "label": "Prediction", "page": "predictions", "tone": "off", "source": None,
-                        "headline": "No prediction available", "detail": rs.get("prediction", {}).get("detail")})
+                        "status": "AWAITING DATA", "headline": "Awaiting data", "detail": rs.get("prediction", {}).get("detail")})
         inv_snap = None
         if hasattr(self, "investigation"):
             try:
@@ -693,9 +896,10 @@ class DiagnosticsService:
                         "incident": (rec6_snap.get("current_record") or {}).get("incident_id")})
         else:
             out.append({"key": "recovery", "label": "Recovery", "page": "recovery",
-                        "tone": ("ok" if verdicts[0]["state"] == "RECOVERED" else "warn") if verdicts else "off",
+                        "tone": ("ok" if verdicts[0]["state"] == "RECOVERED" else "warn") if verdicts else "info",
+                        "status": "VERDICT RECORDED" if verdicts else ("AWAITING INTERVENTION" if rs.get("recovery", {}).get("state") != "WAITING_FOR_TELEMETRY" else "AWAITING DATA"),
                         "source": ("SIMULATED" if mode == "SIMULATION" else "MEASURED") if verdicts else None,
-                        "headline": f"{verdicts[0]['id']}: {verdicts[0]['state'].lower()}" if verdicts else "No recovery verdict yet",
+                        "headline": f"{verdicts[0]['id']}: {verdicts[0]['state'].lower()}" if verdicts else ("Awaiting intervention" if rs.get("recovery", {}).get("state") != "WAITING_FOR_TELEMETRY" else "Awaiting data"),
                         "detail": (str(o.get("verdict") or o.get("status") or "")[:160] if o else None) or rs.get("recovery", {}).get("detail")})
         return out
 
@@ -931,12 +1135,18 @@ def analyze_readings(readings: Path, events: Optional[Path] = None, simulated: b
         if not moving and all(r["rpm"] is not None for r in commanded):
             v = [r["voltage"] for r in commanded if r["voltage"] is not None]
             vmax = max(v) if v else None
-            why = (f"; measured bus voltage stayed at or below {vmax:.2f} V, under the firmware's {VOLT_MIN_V:.1f} V low-voltage trip default, so the motor supply was probably off"
-                   if vmax is not None and vmax < VOLT_MIN_V else "")
+            v_min_rec, _, _ = M.resolve_voltage_bounds(history=rows)
+            why = (f"; measured bus voltage stayed at or below {vmax:.2f} V, under the {v_min_rec:.1f} V low-voltage threshold, so the motor supply was probably off"
+                   if vmax is not None and vmax < v_min_rec else "")
             findings.append({"rule": "R4", "tone": "warn", "summary": f"duty up to {max(r['duty'] for r in commanded):.0f} % was commanded for {cmd_s:.0f} s but measured speed stayed 0 rpm{why}"})
         elif moving:
             rpms = [r["rpm"] for r in moving]
             findings.append({"rule": "drive", "tone": "info", "summary": f"the shaft turned for part of the recording: measured {min(rpms):.0f}–{max(rpms):.0f} rpm while commanded"})
+            max_rpm = max(rpms)
+            if max_rpm >= OVERSPEED_PROTECT_RPM:
+                findings.append({"rule": "overspeed", "tone": "crit", "summary": f"shaft speed reached {max_rpm:.0f} rpm (>= {OVERSPEED_PROTECT_RPM:.0f} rpm overspeed protection limit)"})
+            elif max_rpm > NOMINAL_RPM_MAX:
+                findings.append({"rule": "overspeed", "tone": "warn", "summary": f"shaft speed reached {max_rpm:.0f} rpm (> {NOMINAL_RPM_MAX:.0f} rpm nominal ceiling)"})
         for k in PRIMARY:
             miss = [r for r in commanded if r[k] is None]
             if miss:

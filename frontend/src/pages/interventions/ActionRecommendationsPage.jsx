@@ -2,22 +2,25 @@
 // uncertainty-calibration aware deterministic ranking, Page 3 What-If counterfactual integration,
 // operator decision lifecycle, actual intervention tracking & Page 6 Recovery Verification handover.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
 import {
   Activity, AlertTriangle, ArrowRight, Check, CheckCircle2, ClipboardList, Clock, Compass,
   Download, FileCheck2, GitCompare, History, Info, Layers, ListChecks, Loader2, RefreshCw,
   ShieldAlert, ShieldCheck, Sliders, Sparkles, WifiOff, Wrench, X,
 } from 'lucide-react';
-import { api, ApiError } from '../../shared/api.js';
+import { api } from '../../shared/api.js';
 import {
-  AlertPanel, Card, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, StatGrid, StatTile,
+  AlertPanel, Card, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, StatGrid, StatTile, Tabs,
   canControl, fmt, title,
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { DiagnosticTimeline, Heatmap } from '../../shared/viz/charts.jsx';
 import { SCALES } from '../../shared/viz/scale.js';
+import {
+  AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar, TermHelp, WorkspaceSection, useAnalysisContext,
+} from '../../shared/IntelligenceWorkspace.jsx';
 
 const MIN_GAP_MS = 2500;
-const LEVELS = [['beginner', 'Beginner'], ['operator', 'Operator'], ['engineer', 'Engineer']];
 
 const CAT_LABELS = {
   electrical_inspection: 'Electrical inspection',
@@ -107,27 +110,34 @@ export function ActionRecommendationsPage({
   stale = false,
   banner = null,
   extraSection = null,
+  simActionSlot = null,
+  simHistorySlot = null,
+  activeTab,
+  onTabChange,
+  embedded = false,
 }) {
   const physical = mode === 'PHYSICAL';
   const ctl = canControl(role);
   const cp = useCopilot();
+  const [ctx, setCtx] = useAnalysisContext(mode);
+  const ctxRef = useRef(ctx);
+  ctxRef.current = ctx;
 
   const [state, setState] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
-  const [level, setLevel] = useState(() => {
-    try { return window.localStorage.getItem('torqva.recommendations.level') || 'operator'; } catch { return 'operator'; }
-  });
+  const [localTab, setLocalTab] = useState('actions');
+  const tab = activeTab ?? localTab;
+  const setTab = onTabChange ?? setLocalTab;
 
   // Operator decision inputs (optional reason / observation — zero mandatory blockers)
   const [decReason, setDecReason] = useState('');
   const [decObs, setDecObs] = useState('');
   const [decBanner, setDecBanner] = useState(null);
 
-  // Selected visualization cells
+  // Selected matrix cell
   const [matrixCell, setMatrixCell] = useState(null);
-  const [evCell, setEvCell] = useState(null);
 
   // Page 3 What-If exploration parameters (passive comparison only)
   const [wfRpm, setWfRpm] = useState('1200');
@@ -154,11 +164,6 @@ export function ActionRecommendationsPage({
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const changeLevel = (lv) => {
-    setLevel(lv);
-    try { window.localStorage.setItem('torqva.recommendations.level', lv); } catch { /* ignore */ }
-  };
-
   const load = useCallback(async () => {
     try {
       const rs = await api.recState(mode);
@@ -166,8 +171,11 @@ export function ActionRecommendationsPage({
         setState(rs);
         setErr(null);
         setSelectedId((prev) => {
-          if (prev && (rs.recommendations || []).some((r) => r.recommendation_id === prev)) return prev;
-          return rs.selected_recommendation_id || rs.recommendations?.[0]?.recommendation_id || null;
+          const list = rs.recommendations || [];
+          if (prev && list.some((r) => r.recommendation_id === prev)) return prev;
+          const carriedRecId = ctxRef.current?.recommendationId;
+          if (carriedRecId && list.some((r) => r.recommendation_id === carriedRecId)) return carriedRecId;
+          return rs.selected_recommendation_id || list[0]?.recommendation_id || null;
         });
       }
     } catch (e) {
@@ -189,8 +197,18 @@ export function ActionRecommendationsPage({
   const tick = physical ? stream?.snap?.last_rx_unix ?? stream?.snap?.connection : d?.status?.t;
   useThrottledOn(tick, load);
   useEffect(() => {
-    const id = setInterval(load, 6000);
-    return () => clearInterval(id);
+    const id = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      load();
+    }, 6000);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) load();
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(id);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+    };
   }, [load]);
 
   const refreshNow = async () => {
@@ -211,11 +229,33 @@ export function ActionRecommendationsPage({
     [recs, selectedId, state?.selected_recommendation],
   );
 
+  // Sync selected recommendation and incident ID into per-mode shared analysis context (zero loops)
+  useEffect(() => {
+    const nextRecId = selectedRec?.recommendation_id || null;
+    const nextIncId = selectedRec?.incident_id || state?.active_incident_id || null;
+    const nextFocus = selectedRec?.title || null;
+    if (!nextRecId && !nextIncId) return;
+    if (
+      (nextRecId && ctx.recommendationId !== nextRecId) ||
+      (nextIncId && ctx.incidentId !== nextIncId)
+    ) {
+      setCtx({
+        ...(nextRecId ? { recommendationId: nextRecId } : {}),
+        ...(nextIncId ? { incidentId: nextIncId } : {}),
+        ...(nextFocus ? { focusLabel: nextFocus } : {}),
+        sourcePage: 'interventions',
+      });
+    }
+  }, [selectedRec?.recommendation_id, selectedRec?.incident_id, selectedRec?.title, state?.active_incident_id, ctx.recommendationId, ctx.incidentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const selectRec = (rec) => {
     setSelectedId(rec.recommendation_id);
-    if (ctl) {
-      api.recDecide(mode, rec.recommendation_id, { action: 'select' }).catch(() => {});
-    }
+    setCtx({
+      recommendationId: rec.recommendation_id,
+      ...(rec.incident_id ? { incidentId: rec.incident_id } : {}),
+      focusLabel: rec.title,
+      sourcePage: 'interventions',
+    });
   };
 
   const handleDecision = async (action) => {
@@ -304,6 +344,7 @@ export function ActionRecommendationsPage({
 
   const whatifData = wfCustom || state?.whatif_comparison;
   const calib = state?.calibration || {};
+  const calibReady = state?.calibration_readiness || state?.engine_meta?.calibration_readiness || null;
   const ds = state?.decision_summary || {};
   const mat = state?.comparison_matrix || { rows: [], columns: [], values: [] };
   const evHeat = state?.evidence_heatmap || { rows: [], columns: [], values: [] };
@@ -332,20 +373,79 @@ export function ActionRecommendationsPage({
     }));
   }, [state?.timeline]);
 
+  const channelEvidenceRows = useMemo(() => {
+    const physVals = stream?.snap?.values || {};
+    const simWin = d?.status?.last_window || {};
+    const sq = state?.sensor_quality || {};
+    const missing = new Set((sq.missing_signals || []).map((x) => String(x).toLowerCase()));
+    const staleSigs = new Set((sq.stale_signals || []).map((x) => String(x).toLowerCase()));
+    const defs = [
+      ['rpm', 'Shaft speed', 'RPM', 0, ['rpm', 'speed']],
+      ['housing', 'Housing temperature', '°C', 1, ['housing', 'temp']],
+      ['current', 'Motor current', 'A', 2, ['current']],
+      ['voltage', 'Bus voltage', 'V', 2, ['voltage']],
+      ['vib_rms', 'Vibration RMS', 'g', 3, ['vib_rms', 'vibration']],
+      ['accel_variability', 'Accel variability', 'g', 3, ['accel']],
+      ['sound_dbfs', 'Acoustic level', 'dBFS', 1, ['sound', 'acoustic']],
+    ];
+    const heatRows = evHeat.rows || [];
+    const heatVals = evHeat.values || [];
+    const rows = [];
+    defs.forEach(([k, lbl, unit, digits, aliases]) => {
+      const pv = physVals[k];
+      const sv = simWin[k];
+      const heatIdx = heatRows.findIndex((r) => aliases.some((a) => String(r).toLowerCase().includes(a)));
+      const hasLive = physical ? (pv && pv.value != null) : (sv != null);
+      if (!hasLive && heatIdx < 0 && !missing.has(k) && !staleSigs.has(k)) return;
+      const rawVal = physical ? pv?.value : sv;
+      const valStr = typeof rawVal === 'number' && Number.isFinite(rawVal)
+        ? `${k === 'rpm' ? Math.round(rawVal).toLocaleString('en-US') : numFmt(rawVal, digits)} ${pv?.unit || unit}`
+        : '—';
+      const dqNorm = heatIdx >= 0 ? heatVals[heatIdx]?.[0] : null;
+      const pctAvail = missing.has(k)
+        ? 0
+        : staleSigs.has(k)
+          ? 50
+          : typeof dqNorm === 'number' && Number.isFinite(dqNorm)
+            ? Math.round(Math.min(1, Math.max(0, dqNorm)) * 100)
+            : (sq.completeness_pct != null ? Math.round(sq.completeness_pct) : null);
+      const status = missing.has(k)
+        ? 'Missing'
+        : staleSigs.has(k) || pv?.stale
+          ? 'Stale'
+          : (pv?.source ? title(pv.source) : (physical ? (hasLive ? 'Measured' : 'Available') : 'Simulated'));
+      rows.push({
+        key: k,
+        label: (heatIdx >= 0 ? heatRows[heatIdx] : null) || pv?.label || lbl,
+        unit: pv?.unit || unit,
+        reading: valStr,
+        completeness: pctAvail != null ? `${pctAvail}%` : '—',
+        status,
+      });
+    });
+    return rows;
+  }, [stream?.snap?.values, d?.status?.last_window, state?.sensor_quality, evHeat, physical]);
+
   const tradeoffPoints = useMemo(() => {
     return recs.map((r) => {
       const eb = r.expected_benefit || {};
       const dt = eb.delta_housing_c;
-      const spread = (typeof eb.hi_housing_c === 'number' && typeof eb.lo_housing_c === 'number')
-        ? Math.max(0, eb.hi_housing_c - eb.lo_housing_c)
-        : null;
+      const lo = typeof eb.lo_housing_c === 'number' && Number.isFinite(eb.lo_housing_c) ? eb.lo_housing_c : null;
+      const hi = typeof eb.hi_housing_c === 'number' && Number.isFinite(eb.hi_housing_c) ? eb.hi_housing_c : null;
+      const spread = (hi != null && lo != null) ? Math.max(0, hi - lo) : null;
+      const dRpm = typeof eb.delta_rpm === 'number' && Number.isFinite(eb.delta_rpm) ? eb.delta_rpm : null;
+      const dI = typeof eb.delta_current_a === 'number' && Number.isFinite(eb.delta_current_a) ? eb.delta_current_a : null;
       return {
         id: r.recommendation_id,
         title: r.title,
         rank: r.rank,
         score: r.ranking_score,
         deltaHousing: typeof dt === 'number' && Number.isFinite(dt) ? dt : null,
+        loHousing: lo,
+        hiHousing: hi,
         intervalWidth: spread,
+        deltaRpm: dRpm,
+        deltaCurrent: dI,
         calibrated: !!eb.calibrated,
       };
     });
@@ -376,63 +476,61 @@ export function ActionRecommendationsPage({
     );
   };
 
+  const conclTone = STATE_TONE[state?.overall?.state] === 'warn'
+    ? 'warn'
+    : STATE_TONE[state?.overall?.state] === 'ok'
+      ? 'ok'
+      : STATE_TONE[state?.overall?.state] === 'off'
+        ? 'neutral'
+        : 'info';
+
+  const tabsList = [
+    { key: 'actions', label: 'Recommended Actions & Log', icon: ListChecks, count: recs.length },
+    { key: 'evidence', label: 'Evidence & Trade-Offs', icon: GitCompare },
+    ...(simActionSlot ? [{ key: 'sim', label: 'Simulation Gate & Approvals', icon: ShieldCheck }] : []),
+    ...(simHistorySlot || decisions.length > 0 || recHistory.length > 0
+      ? [{ key: 'history', label: 'History & Receipts', icon: History, count: interventions.length + decisions.length }]
+      : []),
+  ];
+
   return (
     <>
-      <PageHead
-        title="Action Recommendations"
-        sub="Dynamic evidence-based corrective decision intelligence, uncertainty-aware ranking, and intervention tracking"
-        right={(
-          <div className="tq-rc4-head-actions">
-            <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
-            <div className="tq-rc4-seg" role="group" aria-label="Explanation depth">
-              {LEVELS.map(([k, lb]) => (
-                <button
-                  key={k}
-                  type="button"
-                  data-testid={`rc4-level-${k}`}
-                  aria-pressed={level === k}
-                  onClick={() => changeLevel(k)}
-                >
-                  {lb}
-                </button>
-              ))}
+      {!embedded && (
+        <PageHead
+          title="Action Recommendations"
+          sub="Corrective decision options, safety eligibility, and maintenance tracking"
+          right={(
+            <div className="tq-rc4-head-actions">
+              <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
+              <button
+                type="button"
+                className="tq-btn tq-primary tq-btn-sm"
+                onClick={refreshNow}
+                disabled={busy === 'refresh'}
+                data-testid="rc4-refresh"
+              >
+                {busy === 'refresh' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
+                Refresh
+              </button>
+              <AskCopilot
+                label="Ask Copilot"
+                selection={selectedRec ? {
+                  kind: 'recommendation',
+                  recommendation_id: selectedRec.recommendation_id,
+                  label: selectedRec.title,
+                  rank: selectedRec.rank,
+                  ranking_score: selectedRec.ranking_score,
+                  calibration_level: calib.level,
+                } : null}
+                incident={state?.active_incident_id || undefined}
+                question="Why is the top corrective option ranked first, what evidence supports it, and what uncertainty limits apply?"
+              />
             </div>
-            <button
-              type="button"
-              className="tq-btn tq-primary tq-btn-sm"
-              onClick={refreshNow}
-              disabled={busy === 'refresh'}
-              data-testid="rc4-refresh"
-            >
-              {busy === 'refresh' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
-              Refresh recommendations
-            </button>
-            <button
-              type="button"
-              className="tq-btn tq-btn-sm"
-              onClick={() => historyRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
-            >
-              <History size={14} /> History
-            </button>
-            <AskCopilot
-              label="Ask Copilot"
-              selection={selectedRec ? {
-                kind: 'recommendation',
-                recommendation_id: selectedRec.recommendation_id,
-                label: selectedRec.title,
-                rank: selectedRec.rank,
-                ranking_score: selectedRec.ranking_score,
-                calibration_level: calib.level,
-              } : null}
-              incident={state?.active_incident_id || undefined}
-              question="Why is the top corrective option ranked first, what evidence supports it, and what uncertainty limits apply?"
-            />
-          </div>
-        )}
-      />
+          )}
+        />
+      )}
 
       <div className="tq-rc4" data-testid="recommendations-page">
-        {banner}
         {stale && (
           <AlertPanel tone="warn" icon={WifiOff} title="Stale polling view">
             Live backend updates were delayed; recommendation state reflects the latest available snapshot.
@@ -440,20 +538,46 @@ export function ActionRecommendationsPage({
         )}
         <ErrorBox error={err} />
 
-        {/* Physical safety / no auto actuation reassurance */}
-        <AlertPanel
-          tone={calib.calibration_insufficient ? 'warn' : 'info'}
-          icon={ShieldCheck}
-          title={physical ? 'Passive Physical Advisory · Manual Controls Remain Independent' : 'Simulation Decision Workspace · Never Commands Physical Hardware'}
-          testid="rc4-boundary-note"
-        >
-          <span>
-            Selecting, accepting, comparing scenarios, or recording maintenance here <strong>never sends commands to the physical motor</strong>.
-            {calib.reasons?.[0] ? ` ${calib.reasons[0]}` : ` ${calib.summary_note || ''}`}
-          </span>
-        </AlertPanel>
+        {/* Immediate Conclusion Summary */}
+        <ConclusionBanner
+          tone={conclTone}
+          headline={recs[0]?.title || state?.overall?.label || 'Evaluating corrective options'}
+          what={(
+            <span data-testid="rc4-sit-what">
+              {state?.situation?.what || (state ? 'Evaluating corrective options' : 'Evaluating shared measurements, anomaly detection, and failure prediction evidence…')}
+            </span>
+          )}
+          why={selectedRec?.ranking_rationale || state?.situation?.why}
+          reliability={(
+            <span data-testid="rc4-calib-note">
+              {calib.summary_note || state?.situation?.uncertain || 'Passive advisory only — manual controls remain independent.'}
+              {calibReady && (
+                <span data-testid="rc4-calib-readiness" style={{ display: 'block', marginTop: 2 }}>
+                  {calibReady.ready
+                    ? `Calibrated on ${calibReady.qualified_outcomes} VERIFIED_PHYSICAL outcome(s).`
+                    : `Future calibration readiness: ${calibReady.qualified_outcomes ?? 0}/${calibReady.required_outcomes ?? 10} confirmed outcomes (${calibReady.verified_physical_sessions ?? 0} VERIFIED_PHYSICAL session(s)); expected benefits stay hypothetical & uncalibrated until recovery outcomes are verified.`}
+                </span>
+              )}
+            </span>
+          )}
+          next={state?.situation?.next || (selectedRec ? `Review #${selectedRec.rank} (${selectedRec.title}) below and record an operator decision.` : 'Click Refresh recommendations to evaluate options.')}
+          actionLabel={go ? 'Open Recovery Verification' : undefined}
+          onAction={go ? () => go('recovery') : undefined}
+          testId="rc4-conclusion"
+          extra={(
+            <>
+              {state?.active_incident_id && <Pill tone="warn">Incident {state.active_incident_id}</Pill>}
+              {state && <Pill tone={state.online ? 'ok' : 'off'}>{state.online ? 'Live telemetry' : 'Offline'}</Pill>}
+              {state?.sensor_quality?.completeness_pct != null && (
+                <Pill tone={state.sensor_quality.completeness_pct >= 99 ? 'ok' : 'warn'}>
+                  Completeness {numFmt(state.sensor_quality.completeness_pct, 0)}%
+                </Pill>
+              )}
+            </>
+          )}
+        />
 
-        {/* Section B: Overview KPIs (zero fake confidence percentages) */}
+        {/* Section C: Overview KPIs */}
         <StatGrid label="Action recommendations overview" testid="rc4-overview-grid">
           <StatTile
             icon={ListChecks}
@@ -489,49 +613,27 @@ export function ActionRecommendationsPage({
           />
         </StatGrid>
 
-        {/* Section C: Current Situation */}
-        <Card
-          title="Current situation & recommended next step"
-          icon={Info}
-          right={state?.overall && <Pill tone={STATE_TONE[state.overall.state] || 'info'}>{title(state.overall.state)}</Pill>}
+        {/* Compact Safety / Actuation Boundary Note */}
+        <AlertPanel
+          tone={calib.calibration_insufficient ? 'warn' : 'info'}
+          icon={ShieldCheck}
+          title={physical ? 'Passive Physical Advisory · Manual Controls Remain Independent' : 'Simulation Decision Workspace · Never Commands Physical Hardware'}
+          testid="rc4-boundary-note"
         >
-          {!state ? (
-            <Empty loading>Evaluating shared measurements, anomaly detection, and failure prediction evidence…</Empty>
-          ) : (
-            <div className="tq-rc4-summary">
-              <div>
-                <p className="tq-rc4-what" data-testid="rc4-sit-what">{state.situation?.what}</p>
-                <p className="tq-rc4-why">{state.situation?.why}</p>
-                <div className="tq-rc4-meta-row">
-                  {state.active_incident_id && <Pill tone="warn">Incident {state.active_incident_id}</Pill>}
-                  <Pill tone={state.online ? 'ok' : 'off'}>{state.online ? 'Live telemetry' : 'Offline / Disconnected'}</Pill>
-                  {state.sensor_quality?.completeness_pct != null && (
-                    <Pill tone={state.sensor_quality.completeness_pct >= 99 ? 'ok' : 'warn'}>
-                      Completeness {numFmt(state.sensor_quality.completeness_pct, 0)}%
-                    </Pill>
-                  )}
-                </div>
-              </div>
-              <div className="tq-rc4-side">
-                <div className="tq-rc4-calib-box" data-testid="rc4-calib-note">
-                  <strong>Uncertainty & calibration limit:</strong> {calib.summary_note || state.situation?.uncertain}
-                </div>
-                {level === 'engineer' && (
-                  <p className="tq-small tq-muted" style={{ margin: 0 }}>
-                    Deterministic policy weights: relevance 0.28, attenuated improvement 0.20, calibration/reliability 0.14, data quality 0.14, feasibility 0.12, verified history 0.12 (tie band ±0.035).
-                  </p>
-                )}
-                <div className="tq-row">
-                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => go?.('diagnostics')}>Anomaly Detection</button>
-                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => go?.('predictions')}>Failure Prediction</button>
-                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => go?.('tests')}>Diagnostic Investigation</button>
-                </div>
-              </div>
-            </div>
-          )}
-        </Card>
+          <span>
+            Selecting, accepting, comparing scenarios, or recording maintenance here <strong>never sends commands to the physical motor</strong>.
+            {calib.reasons?.[0] ? ` ${calib.reasons[0]}` : ''}
+          </span>
+        </AlertPanel>
 
-        {/* Section D & E: Ranked Options + Selected Recommendation Detail */}
+        {/* Section D: Primary Decision Workspace (Ranked Options + Selected Detail & Decision controls above the fold) */}
+        <WorkspaceSection
+          id="rc4-sec-decision"
+          stepLabel="Primary Decision Workspace"
+          title="Ranked options & operator decision"
+          helpTerm="operating_regime"
+          summary="Two-stage ranking separates safety & operating-regime eligibility from expected benefit."
+        >
         <div className="tq-rc4-main">
           <Card
             title="Ranked corrective & investigative options"
@@ -614,30 +716,28 @@ export function ActionRecommendationsPage({
                   <strong>Why ranked #{selectedRec.rank}:</strong> {selectedRec.ranking_rationale}
                 </div>
 
-                {level !== 'beginner' && (
-                  <div className="tq-rc4-ev-grid">
-                    <div className="tq-rc4-ev-box">
-                      <h4>Supporting evidence</h4>
-                      {selectedRec.supporting_evidence?.length ? (
-                        <ul>{selectedRec.supporting_evidence.map((s, idx) => <li key={idx}>{s}</li>)}</ul>
-                      ) : <p className="tq-muted">None listed.</p>}
-                    </div>
-                    <div className="tq-rc4-ev-box">
-                      <h4>Missing & contradicting evidence</h4>
-                      <ul>
-                        {(selectedRec.missing_evidence || []).map((m, idx) => <li key={`m-${idx}`}>Missing: {m}</li>)}
-                        {(selectedRec.contradicting_evidence || []).map((c, idx) => <li key={`c-${idx}`}>Contradicts: {c}</li>)}
-                        {!selectedRec.missing_evidence?.length && !selectedRec.contradicting_evidence?.length && (
-                          <li className="tq-muted">No missing or contradicting signals noted.</li>
-                        )}
-                      </ul>
-                    </div>
+                <div className="tq-rc4-ev-grid">
+                  <div className="tq-rc4-ev-box">
+                    <h4>Supporting evidence</h4>
+                    {selectedRec.supporting_evidence?.length ? (
+                      <ul>{selectedRec.supporting_evidence.map((s, idx) => <li key={idx}>{s}</li>)}</ul>
+                    ) : <p className="tq-muted">None listed.</p>}
                   </div>
-                )}
+                  <div className="tq-rc4-ev-box">
+                    <h4>Missing &amp; contradicting evidence</h4>
+                    <ul>
+                      {(selectedRec.missing_evidence || []).map((m, idx) => <li key={`m-${idx}`}>Missing: {m}</li>)}
+                      {(selectedRec.contradicting_evidence || []).map((c, idx) => <li key={`c-${idx}`}>Contradicts: {c}</li>)}
+                      {!selectedRec.missing_evidence?.length && !selectedRec.contradicting_evidence?.length && (
+                        <li className="tq-muted">No missing or contradicting signals noted.</li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
 
                 {selectedRec.limitations?.length > 0 && (
                   <div className="tq-rc4-ev-box" style={{ marginTop: 10 }}>
-                    <h4>Limitations & verification criteria</h4>
+                    <h4>Limitations &amp; verification criteria</h4>
                     <ul>
                       {selectedRec.limitations.map((l, idx) => <li key={`l-${idx}`}>{l}</li>)}
                       {(selectedRec.verification_criteria || []).map((v, idx) => <li key={`v-${idx}`}><strong>Verify:</strong> {v}</li>)}
@@ -645,8 +745,8 @@ export function ActionRecommendationsPage({
                   </div>
                 )}
 
-                {level === 'engineer' && selectedRec.ranking_breakdown && (
-                  <Disclosure summary="Deterministic criteria breakdown & weights" meta={`Score ${numFmt(selectedRec.ranking_score, 3)}`} testid="rc4-eng-breakdown">
+                {selectedRec.ranking_breakdown && (
+                  <AdvancedDisclosure title="Criteria breakdown & deterministic weights" summary={`Score ${numFmt(selectedRec.ranking_score, 3)}`} testId="rc4-eng-breakdown">
                     <div className="tq-table-wrap">
                       <table className="tq-table tq-small">
                         <thead><tr><th scope="col">Criterion</th><th scope="col" className="tq-th-num">Normalized score</th><th scope="col" className="tq-th-num">Weight</th><th scope="col" className="tq-th-num">Contribution</th></tr></thead>
@@ -662,7 +762,7 @@ export function ActionRecommendationsPage({
                         </tbody>
                       </table>
                     </div>
-                  </Disclosure>
+                  </AdvancedDisclosure>
                 )}
 
                 {/* Operator Decisions (Accept / Reject / Defer) */}
@@ -687,9 +787,6 @@ export function ActionRecommendationsPage({
                     <button type="button" className="tq-btn tq-danger tq-btn-sm" disabled={!ctl || !!busy} onClick={() => handleDecision('reject')} data-testid="rc4-btn-reject">
                       <X size={14} /> Reject
                     </button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go?.('diagnostics')}>View anomaly</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go?.('predictions')}>View forecast</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go?.('tests')}>Investigate</button>
                     <button type="button" className="tq-btn tq-btn-sm" onClick={() => askForRec(selectedRec)} data-testid="rc4-ask-selected">
                       <Sparkles size={14} /> Ask Copilot
                     </button>
@@ -705,357 +802,444 @@ export function ActionRecommendationsPage({
             )}
           </Card>
         </div>
+        </WorkspaceSection>
 
-        {/* Section F & H: Interactive Comparison Matrix & Evidence-Support Heatmap */}
-        <div className="tq-rc4-grid2">
-          <div data-testid="rc4-matrix-wrap">
-            <Heatmap
-              title="Decision comparison matrix"
-              description={mat.scale_note || 'Normalized criteria [0–1]; — indicates unavailable value'}
-              rows={mat.rows || []}
-              columns={mat.columns || []}
-              values={mat.values || []}
-              unit=""
-              domain={[0, 1]}
-              scale={SCALES.viridis}
-              provenance={physical ? 'DERIVED' : 'SIMULATED'}
-              filename="torqva-decision-comparison"
-              onSelect={(cell) => {
-                const rIdx = (mat.rows || []).indexOf(cell.row);
-                const cIdx = (mat.columns || []).indexOf(cell.column);
-                const note = rIdx >= 0 && cIdx >= 0 ? mat.cell_notes?.[rIdx]?.[cIdx] : '';
-                setMatrixCell({ ...cell, note, recommendation_id: mat.row_ids?.[rIdx] });
-              }}
-              askCopilot={(cell) => cp.ask(
-                { selection: { kind: 'decision_matrix_cell', page: 'interventions', ...cell }, incident: state?.active_incident_id || undefined },
-                `Explain decision comparison matrix cell "${cell.row} / ${cell.column}" (value ${cell.value ?? 'unavailable'}).`,
+        <Tabs label="Action Recommendations views" idBase="tq-rc4" value={tab} onChange={setTab} tabs={tabsList} />
+
+        {tab === 'actions' && (
+          <WorkspaceSection
+            id="rc4-sec-interventions"
+            title="Log maintenance or field intervention"
+            summary="Record an inspection, physical adjustment, or planned intervention to capture the pre-action window for Recovery Verification."
+          >
+            <Card
+              title="Intervention & Recovery handover log"
+              icon={Wrench}
+              right={go && <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('recovery')}>Recovery Verification <ArrowRight size={13} /></button>}
+            >
+              <form onSubmit={submitIntervention} data-testid="rc4-intervention-form" style={{ display: 'grid', gap: 10 }}>
+                <div className="tq-rc4-form-grid">
+                  <label className="tq-rc4-field">
+                    <strong>Category</strong>
+                    <select className="tq-input" value={ivCat} onChange={(e) => setIvCat(e.target.value)} data-testid="rc4-iv-cat">
+                      {INT_CATEGORIES.map(([k, lb]) => <option key={k} value={k}>{lb}</option>)}
+                    </select>
+                  </label>
+                  <label className="tq-rc4-field">
+                    <strong>Linked option</strong>
+                    <input className="tq-input" readOnly value={selectedRec ? `${selectedRec.recommendation_id} — ${selectedRec.title}` : 'None selected'} />
+                  </label>
+                  <label className="tq-rc4-field">
+                    <strong>Intended outcome</strong>
+                    <input className="tq-input" value={ivIntended} onChange={(e) => setIvIntended(e.target.value)} placeholder="e.g. Restore airflow / check coupling" />
+                  </label>
+                </div>
+                <label className="tq-rc4-field">
+                  <strong>Action or inspection description</strong>
+                  <input className="tq-input" required minLength={3} value={ivDesc} onChange={(e) => setIvDesc(e.target.value)} placeholder="Describe inspection findings, wiring fix, cooling check, or manual adjustment" data-testid="rc4-iv-desc" />
+                </label>
+                <div className="tq-rc4-form-grid">
+                  <label className="tq-rc4-field">
+                    <strong>Field observations (optional)</strong>
+                    <input className="tq-input" value={ivObs} onChange={(e) => setIvObs(e.target.value)} placeholder="Optional field notes" />
+                  </label>
+                  <label className="tq-rc4-field" style={{ alignSelf: 'end' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <input type="checkbox" checked={ivPlanned} onChange={(e) => setIvPlanned(e.target.checked)} />
+                      <span>Record as planned (not yet executed)</span>
+                    </span>
+                  </label>
+                </div>
+                <div className="tq-row" style={{ flexWrap: 'wrap' }}>
+                  <button type="submit" className="tq-btn tq-primary" disabled={!ctl || ivBusy || ivDesc.trim().length < 3} data-testid="rc4-iv-submit">
+                    {ivBusy ? <Loader2 size={14} className="tq-spin" /> : <ClipboardList size={14} />}
+                    Record intervention &amp; prepare Recovery handover
+                  </button>
+                  {!ctl && <span className="tq-small tq-muted">Operator or admin role required to record interventions.</span>}
+                </div>
+              </form>
+
+              {ivResult && (
+                <div className="tq-callout ok tq-mt" role="status" data-testid="rc4-iv-recorded">
+                  Recorded <strong>{ivResult.intervention?.intervention_id}</strong> ({ivResult.intervention?.execution_state} · provenance {ivResult.intervention?.execution_provenance}). Handover status: <strong>{title(ivResult.intervention?.verification_status)}</strong>.
+                </div>
               )}
-            />
-            {matrixCell && (
-              <div className="tq-rc4-cell-info" data-testid="rc4-matrix-cell-detail">
-                <span>
-                  <strong>{matrixCell.row}</strong> · {matrixCell.column}:{' '}
-                  {matrixCell.value != null ? numFmt(matrixCell.value, 2) : 'Unavailable (neutral — excluded from benefit score)'}
-                  {matrixCell.note ? ` — ${matrixCell.note}` : ''}
-                </span>
-              </div>
-            )}
-          </div>
 
-          <div data-testid="rc4-evheat-wrap">
-            <Heatmap
-              title="Multi-signal evidence & data quality matrix"
-              description={evHeat.scale_note || 'Signal provenance, anomaly z-magnitude & horizon coverage'}
-              rows={evHeat.rows || []}
-              columns={evHeat.columns || []}
-              values={evHeat.values || []}
-              unit=""
-              domain={[0, 1.5]}
-              scale={SCALES.viridis}
-              provenance={physical ? 'MEASURED' : 'SIMULATED'}
-              filename="torqva-evidence-support"
-              onSelect={(cell) => setEvCell(cell)}
-              askCopilot={(cell) => cp.ask(
-                { selection: { kind: 'evidence_heatmap_cell', page: 'interventions', ...cell }, incident: state?.active_incident_id || undefined },
-                `Explain evidence support cell "${cell.row} / ${cell.column}" (${cell.value ?? 'unavailable'}).`,
+              {handoverView && (
+                <div className="tq-rc4-ev-box tq-mt" data-testid="rc4-handover-preview">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <h4>{handoverView.contract_version} · {handoverView.intervention_id}</h4>
+                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadJson(`${handoverView.intervention_id}-handover.json`, handoverView)}>
+                      <Download size={13} /> Export Handover JSON
+                    </button>
+                  </div>
+                  <p className="tq-small" style={{ margin: '4px 0 0' }}>
+                    Pre-intervention samples: <strong>{handoverView.pre_intervention_window?.sample_count ?? 0}</strong> ({numFmt(handoverView.pre_intervention_window?.window_span_s, 1)} s) · Status: <strong>{title(handoverView.verification_status)}</strong> · Learning eligible: <strong>{handoverView.learning_eligible ? 'yes' : 'no (requires verified recovery)'}</strong>
+                  </p>
+                </div>
               )}
-            />
-            {evCell && (
-              <div className="tq-rc4-cell-info" data-testid="rc4-ev-cell-detail">
-                <span>
-                  <strong>{evCell.row}</strong> · {evCell.column}: {evCell.value != null ? numFmt(evCell.value, 2) : 'Unavailable (no fabricated value)'}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
+            </Card>
+          </WorkspaceSection>
+        )}
 
-        {/* Section G: Page 3 What-If Outcome Comparison & Benefit-vs-Uncertainty */}
-        <Card
-          title="Expected outcome comparison (Page 3 What-If contract)"
-          icon={GitCompare}
-          sub="Reuses Failure Prediction counterfactuals against continue-current baseline; exploratory predictions only, never verified recovery"
-          right={(
-            <div className="tq-rc4-meta-row">
-              <ProvBadge kind="PREDICTED" />
-              <button type="button" className="tq-btn tq-btn-sm" onClick={() => go?.('predictions')}>Open Scenario Studio</button>
+        {tab === 'sim' && simActionSlot && (
+          <div className="tq-mt" data-testid="rc4-sim-tab">
+            {simActionSlot}
+          </div>
+        )}
+
+        {tab === 'evidence' && (
+          <WorkspaceSection
+            id="rc4-sec-evidence"
+            title="Decision criteria, channel health & predicted effects"
+            helpTerm="conformal_calibration"
+            summary="Normalized option scores, native-unit channel measurements, and signed counterfactual temperature shifts with uncertainty bounds."
+          >
+            {banner}
+
+            <div className="tq-rc4-grid2">
+              <div data-testid="rc4-matrix-wrap">
+                <Heatmap
+                  title="Decision comparison matrix"
+                  description={mat.scale_note || 'Normalized criteria [0–1]; — indicates unavailable value'}
+                  rows={mat.rows || []}
+                  columns={mat.columns || []}
+                  values={mat.values || []}
+                  unit=""
+                  domain={[0, 1]}
+                  scale={SCALES.viridis}
+                  provenance={physical ? 'DERIVED' : 'SIMULATED'}
+                  filename="torqva-decision-comparison"
+                  onSelect={(cell) => {
+                    const rIdx = (mat.rows || []).indexOf(cell.row);
+                    const cIdx = (mat.columns || []).indexOf(cell.column);
+                    const note = rIdx >= 0 && cIdx >= 0 ? mat.cell_notes?.[rIdx]?.[cIdx] : '';
+                    setMatrixCell({ ...cell, note, recommendation_id: mat.row_ids?.[rIdx] });
+                  }}
+                  askCopilot={(cell) => cp.ask(
+                    { selection: { kind: 'decision_matrix_cell', page: 'interventions', ...cell }, incident: state?.active_incident_id || undefined },
+                    `Explain decision comparison matrix cell "${cell.row} / ${cell.column}" (value ${cell.value ?? 'unavailable'}).`,
+                  )}
+                />
+                <ChartGuide
+                  title="How to read the decision matrix"
+                  shows="Normalized [0–1] scores across ranking criteria for every option."
+                  howToRead="Higher cells indicate stronger support on that criterion; dashes (—) are excluded from scoring."
+                  reading={matrixCell ? `${matrixCell.row} · ${matrixCell.column}: ${matrixCell.value != null ? numFmt(matrixCell.value, 2) : 'Unavailable'}` : 'Click any cell to inspect criterion notes'}
+                />
+                {matrixCell && (
+                  <div className="tq-rc4-cell-info" data-testid="rc4-matrix-cell-detail">
+                    <span>
+                      <strong>{matrixCell.row}</strong> · {matrixCell.column}:{' '}
+                      {matrixCell.value != null ? numFmt(matrixCell.value, 2) : 'Unavailable (excluded)'}
+                      {matrixCell.note ? ` — ${matrixCell.note}` : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <Card
+                title="Channel signal quality & native readings"
+                icon={Activity}
+                sub="Native units preserved separately per channel (no mixed-unit normalization)"
+                right={<ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />}
+              >
+                {physical && <AcousticLevelsNote mode={mode} context="recommendation" />}
+                {!channelEvidenceRows.length ? (
+                  <Empty>Channel measurements appear once telemetry is active.</Empty>
+                ) : (
+                  <div className="tq-table-wrap" data-testid="rc4-ev-table">
+                    <table className="tq-table tq-small">
+                      <thead>
+                        <tr>
+                          <th scope="col">Channel</th>
+                          <th scope="col" className="tq-th-num">Reading</th>
+                          <th scope="col" className="tq-th-num">Data completeness</th>
+                          <th scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {channelEvidenceRows.map((row) => (
+                          <tr key={row.key}>
+                            <th scope="row">{row.label}</th>
+                            <td className="tq-num">{row.reading}</td>
+                            <td className="tq-num">{row.completeness}</td>
+                            <td>
+                              <Pill tone={row.status === 'Missing' || row.status === 'Stale' ? 'warn' : 'ok'}>
+                                {row.status}
+                              </Pill>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
             </div>
-          )}
-        >
-          <div className="tq-rc4-filters">
-            <label className="tq-rc4-field">
-              <span>Target RPM (hypothetical)</span>
-              <input className="tq-input" type="number" min="0" max="3000" value={wfRpm} onChange={(e) => setWfRpm(e.target.value)} data-testid="rc4-wf-rpm" />
-            </label>
-            <label className="tq-rc4-field">
-              <span>Horizon</span>
-              <select className="tq-input" value={wfHorizon} onChange={(e) => setWfHorizon(Number(e.target.value))}>
-                <option value={30}>30 s</option>
-                <option value={60}>60 s</option>
-                <option value={120}>120 s</option>
-              </select>
-            </label>
-            <button type="button" className="tq-btn tq-btn-sm" onClick={runWhatIfCompare} disabled={wfBusy || !state?.online} data-testid="rc4-wf-run">
-              {wfBusy ? <Loader2 size={14} className="tq-spin" /> : <Sliders size={14} />}
-              Compare alternative RPM
-            </button>
-          </div>
 
-          {!whatifData?.available ? (
-            <Empty>{whatifData?.reason || 'Live telemetry is needed to compare hypothetical operating scenarios.'}</Empty>
-          ) : (
-            <div style={{ display: 'grid', gap: 14 }}>
-              <div className="tq-table-wrap" data-testid="rc4-whatif-table">
-                <table className="tq-table tq-small">
-                  <thead>
-                    <tr>
-                      <th scope="col">Scenario ({whatifData.horizon_s} s)</th>
-                      <th scope="col" className="tq-th-num">End temp</th>
-                      <th scope="col" className="tq-th-num">ΔTemp vs continue</th>
-                      <th scope="col" className="tq-th-num">Current Δ</th>
-                      <th scope="col">Uncertainty spread & eligibility</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(whatifData.scenarios || []).map((sc) => {
-                      const dT = sc.predicted_differences?.delta_housing_c;
-                      const dI = sc.predicted_differences?.delta_current_a;
-                      const lo = sc.uncertainty?.lo_housing?.slice(-1)[0];
-                      const hi = sc.uncertainty?.hi_housing?.slice(-1)[0];
-                      return (
-                        <tr key={sc.scenario_id}>
-                          <th scope="row">
-                            {sc.label}
-                            <div className="tq-muted" style={{ fontWeight: 400 }}>{sc.scenario_id}</div>
-                          </th>
-                          <td className="tq-num">{numFmt(sc.end_values?.housing, 2)} °C</td>
-                          <td className="tq-num">{typeof dT === 'number' ? `${dT > 0 ? '+' : ''}${numFmt(dT, 2)} °C` : 'Unknown'}</td>
-                          <td className="tq-num">{typeof dI === 'number' ? `${dI > 0 ? '+' : ''}${numFmt(dI, 3)} A` : 'Unknown'}</td>
-                          <td>
-                            <div className="tq-rc4-meta-row">
+            <Card
+              title="Signed thermal shift vs conformal uncertainty"
+              icon={GitCompare}
+              sub="Preserves cooling (− °C) vs heating (+ °C) direction alongside 90% interval bounds; exploratory only"
+              right={(
+                <div className="tq-rc4-meta-row">
+                  <TermHelp term="conformal_calibration" label="Calibration" />
+                  <ProvBadge kind="PREDICTED" />
+                  {go && <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('predictions')}>Explore What-If on Failure Prediction</button>}
+                </div>
+              )}
+            >
+              <div data-testid="rc4-tradeoff-viz">
+                {!tradeoffPoints.length ? (
+                  <Empty>Expected delta and uncertainty intervals appear once recommendation candidates are generated.</Empty>
+                ) : (
+                  <div className="tq-table-wrap">
+                    <table className="tq-table tq-small">
+                      <thead>
+                        <tr>
+                          <th scope="col">Option</th>
+                          <th scope="col">Direction &amp; thermal Δ</th>
+                          <th scope="col" className="tq-th-num">90% interval (low / high)</th>
+                          <th scope="col" className="tq-th-num">Speed Δ</th>
+                          <th scope="col">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tradeoffPoints.map((tp) => {
+                          const dir = tp.deltaHousing == null
+                            ? 'Unmodeled'
+                            : tp.deltaHousing < -0.05
+                              ? 'Cooling'
+                              : tp.deltaHousing > 0.05
+                                ? 'Heating'
+                                : 'Neutral';
+                          const tone = tp.deltaHousing == null ? 'off' : tp.deltaHousing < 0 ? 'ok' : tp.deltaHousing > 0 ? 'warn' : 'info';
+                          return (
+                            <tr key={tp.id}>
+                              <th scope="row"><strong>#{tp.rank}</strong> {tp.title}</th>
+                              <td className="tq-num">
+                                <Pill tone={tone}>{dir}</Pill>{' '}
+                                {tp.deltaHousing != null ? `${tp.deltaHousing > 0 ? '+' : ''}${numFmt(tp.deltaHousing, 2)} °C` : '—'}
+                              </td>
+                              <td className="tq-num">
+                                {tp.loHousing != null && tp.hiHousing != null
+                                  ? `${numFmt(tp.loHousing, 1)} to ${numFmt(tp.hiHousing, 1)} °C`
+                                  : tp.intervalWidth != null
+                                    ? `±${numFmt(tp.intervalWidth / 2, 1)} °C`
+                                    : '—'}
+                              </td>
+                              <td className="tq-num">
+                                {tp.deltaRpm != null ? `${tp.deltaRpm > 0 ? '+' : ''}${Math.round(tp.deltaRpm)} rpm` : '—'}
+                              </td>
+                              <td>
+                                <Pill tone={tp.calibrated ? 'ok' : 'warn'}>
+                                  {tp.calibrated ? 'Calibrated' : 'Exploratory'}
+                                </Pill>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {whatifData?.available && (
+                <div className="tq-table-wrap tq-mt" data-testid="rc4-whatif-table">
+                  <table className="tq-table tq-small">
+                    <thead>
+                      <tr>
+                        <th scope="col">Scenario ({whatifData.horizon_s} s)</th>
+                        <th scope="col" className="tq-th-num">End temp</th>
+                        <th scope="col" className="tq-th-num">ΔTemp vs continue</th>
+                        <th scope="col" className="tq-th-num">Current Δ</th>
+                        <th scope="col">Interval &amp; eligibility</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(whatifData.scenarios || []).map((sc) => {
+                        const dT = sc.predicted_differences?.delta_housing_c;
+                        const dI = sc.predicted_differences?.delta_current_a;
+                        const lo = sc.uncertainty?.lo_housing?.slice(-1)[0];
+                        const hi = sc.uncertainty?.hi_housing?.slice(-1)[0];
+                        return (
+                          <tr key={sc.scenario_id}>
+                            <th scope="row">{sc.label}</th>
+                            <td className="tq-num">{numFmt(sc.end_values?.housing, 2)} °C</td>
+                            <td className="tq-num">{typeof dT === 'number' ? `${dT > 0 ? '+' : ''}${numFmt(dT, 2)} °C` : 'Unknown'}</td>
+                            <td className="tq-num">{typeof dI === 'number' ? `${dI > 0 ? '+' : ''}${numFmt(dI, 3)} A` : 'Unknown'}</td>
+                            <td>
                               <Pill tone={sc.comparison_eligible && !whatifData.calibration_insufficient ? 'info' : 'warn'}>
                                 {sc.comparison_eligible ? (whatifData.calibration_insufficient ? 'Weakly calibrated' : 'Eligible (sim)') : 'Not validated physically'}
-                              </Pill>
+                              </Pill>{' '}
                               {typeof lo === 'number' && typeof hi === 'number' && (
                                 <span className="tq-small tq-num tq-muted">[{numFmt(lo, 1)}–{numFmt(hi, 1)} °C]</span>
                               )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Benefit vs Uncertainty Trade-Off Visual */}
-              <div data-testid="rc4-tradeoff-viz">
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <strong style={{ fontSize: 13 }}>Predicted thermal delta vs uncertainty width (no fabricated scores)</strong>
-                  {tradeoffPoints.map((tp) => {
-                    const widthPct = tp.deltaHousing != null ? Math.min(100, Math.abs(tp.deltaHousing) / 15 * 100) : 0;
-                    return (
-                      <div key={tp.id} className="tq-rc4-bar-row">
-                        <span className="tq-small"><strong>#{tp.rank}</strong> {tp.title}</span>
-                        <div className="tq-rc4-bar-track" aria-label={`${tp.title} delta`}>
-                          <div
-                            className="tq-rc4-bar-fill"
-                            style={{
-                              width: `${tp.deltaHousing == null ? 0 : Math.max(8, widthPct)}%`,
-                              background: tp.calibrated ? 'var(--tq-accent)' : 'var(--tq-warn)',
-                            }}
-                          />
-                        </div>
-                        <span className="tq-small tq-num">
-                          {tp.deltaHousing != null ? `${tp.deltaHousing > 0 ? '+' : ''}${numFmt(tp.deltaHousing, 2)} °C` : 'Benefit unmodeled'}
-                          {tp.intervalWidth != null ? ` (±${numFmt(tp.intervalWidth / 2, 1)} °C)` : ''}
-                        </span>
-                      </div>
-                    );
-                  })}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              </div>
-            </div>
-          )}
-        </Card>
+              )}
+            </Card>
 
-        {/* Timeline Visualization */}
-        {timelineEvents.length > 0 && (
-          <DiagnosticTimeline
-            title="Decision & intervention timeline"
-            description="Chronological log of recommendation generation, versioning, decisions & handover events"
-            events={timelineEvents}
-            filename="torqva-decision-timeline"
-            askCopilot={(ev) => cp.ask(
-              { selection: { kind: 'timeline_event', page: 'interventions', ...ev }, incident: state?.active_incident_id || undefined },
-              `Explain decision timeline event "${ev.label || ev.kind}".`,
-            )}
-          />
+            <AdvancedDisclosure
+              title="Custom hypothetical RPM check & deterministic weights"
+              summary={physical ? '400 Hz vibration vs coarse accel note · policy weights' : 'Hypothetical target check · policy weights'}
+              testId="rc4-advanced-details"
+            >
+              <div className="tq-rc4-filters">
+                <label className="tq-rc4-field">
+                  <span>Target RPM (hypothetical)</span>
+                  <input className="tq-input" type="number" min="0" max="3000" value={wfRpm} onChange={(e) => setWfRpm(e.target.value)} data-testid="rc4-wf-rpm" />
+                </label>
+                <label className="tq-rc4-field">
+                  <span>Horizon</span>
+                  <select className="tq-input" value={wfHorizon} onChange={(e) => setWfHorizon(Number(e.target.value))}>
+                    <option value={30}>30 s</option>
+                    <option value={60}>60 s</option>
+                    <option value={120}>120 s</option>
+                  </select>
+                </label>
+                <button type="button" className="tq-btn tq-btn-sm" onClick={runWhatIfCompare} disabled={wfBusy || !state?.online} data-testid="rc4-wf-run">
+                  {wfBusy ? <Loader2 size={14} className="tq-spin" /> : <Sliders size={14} />}
+                  Compare target RPM
+                </button>
+              </div>
+              {physical && (
+                <p className="tq-small tq-muted" style={{ margin: 0 }}>
+                  Motion &amp; audio checks: 400 Hz ADXL345 FIFO vibration RMS (when live) is distinguished from coarse acceleration variability; INMP441 dBFS audio is uncalibrated supporting context only.
+                </p>
+              )}
+              <p className="tq-small tq-muted" style={{ margin: 0 }}>
+                Deterministic policy weights: relevance 0.28, attenuated improvement 0.20, calibration/reliability 0.14, data quality 0.14, feasibility 0.12, verified history 0.12 (tie band ±0.035).
+              </p>
+            </AdvancedDisclosure>
+          </WorkspaceSection>
         )}
 
-        {/* Section I: Intervention Workspace & Page 6 Handover */}
-        <Card
-          title="Intervention workspace & Recovery Verification handover"
-          icon={Wrench}
-          sub="Record an operator inspection, maintenance step, or manual adjustment; preserves pre-intervention window without claiming verified recovery"
-          right={go && <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('recovery')}>Open Recovery Verification <ArrowRight size={13} /></button>}
-        >
-          <form onSubmit={submitIntervention} data-testid="rc4-intervention-form" style={{ display: 'grid', gap: 12 }}>
-            <div className="tq-rc4-form-grid">
-              <label className="tq-rc4-field">
-                <strong>Intervention category</strong>
-                <select className="tq-input" value={ivCat} onChange={(e) => setIvCat(e.target.value)} data-testid="rc4-iv-cat">
+        {tab === 'history' && (
+          <div ref={historyRef} className="tq-mt" style={{ display: 'grid', gap: 12 }}>
+            {timelineEvents.length > 0 && (
+              <DiagnosticTimeline
+                title="Decision & intervention timeline"
+                description="Chronological log of recommendation generation, versioning, decisions & handover events"
+                events={timelineEvents}
+                filename="torqva-decision-timeline"
+                askCopilot={(ev) => cp.ask(
+                  { selection: { kind: 'timeline_event', page: 'interventions', ...ev }, incident: state?.active_incident_id || undefined },
+                  `Explain decision timeline event "${ev.label || ev.kind}".`,
+                )}
+              />
+            )}
+
+            <Card
+              title="Decision & intervention history"
+              icon={History}
+              sub="Persistent operator decisions, versioned recommendations & recorded interventions"
+              right={(
+                <div className="tq-rc4-meta-row">
+                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadCsv(`torqva-${mode.toLowerCase()}-interventions.csv`, filteredInterventions)} disabled={!filteredInterventions.length} data-testid="rc4-export-csv">
+                    <Download size={13} /> Export CSV
+                  </button>
+                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadJson(`torqva-${mode.toLowerCase()}-decisions.json`, { decisions, interventions, recommendations: recHistory })}>
+                    <Download size={13} /> Export JSON
+                  </button>
+                </div>
+              )}
+            >
+              <div className="tq-rc4-filters">
+                <select className="tq-input" value={histCat} onChange={(e) => setHistCat(e.target.value)} aria-label="Filter by category" data-testid="rc4-hist-cat">
+                  <option value="">All categories</option>
                   {INT_CATEGORIES.map(([k, lb]) => <option key={k} value={k}>{lb}</option>)}
                 </select>
-              </label>
-              <label className="tq-rc4-field">
-                <strong>Linked recommendation</strong>
-                <input className="tq-input" readOnly value={selectedRec ? `${selectedRec.recommendation_id} — ${selectedRec.title}` : 'None selected'} />
-              </label>
-              <label className="tq-rc4-field">
-                <strong>Intended result</strong>
-                <input className="tq-input" value={ivIntended} onChange={(e) => setIvIntended(e.target.value)} placeholder="e.g. Restore airflow / check coupling" />
-              </label>
-            </div>
-            <label className="tq-rc4-field">
-              <strong>Actual / planned intervention description</strong>
-              <input className="tq-input" required minLength={3} value={ivDesc} onChange={(e) => setIvDesc(e.target.value)} placeholder="Describe inspection findings, wiring fix, cooling check, or manual change" data-testid="rc4-iv-desc" />
-            </label>
-            <div className="tq-rc4-form-grid">
-              <label className="tq-rc4-field">
-                <strong>Operator observations</strong>
-                <input className="tq-input" value={ivObs} onChange={(e) => setIvObs(e.target.value)} placeholder="Optional field notes" />
-              </label>
-              <label className="tq-rc4-field" style={{ alignSelf: 'end' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <input type="checkbox" checked={ivPlanned} onChange={(e) => setIvPlanned(e.target.checked)} />
-                  <span>Record as planned (not yet executed)</span>
-                </span>
-              </label>
-            </div>
-            <div className="tq-row" style={{ flexWrap: 'wrap' }}>
-              <button type="submit" className="tq-btn tq-primary" disabled={!ctl || ivBusy || ivDesc.trim().length < 3} data-testid="rc4-iv-submit">
-                {ivBusy ? <Loader2 size={14} className="tq-spin" /> : <ClipboardList size={14} />}
-                Record intervention & prepare Recovery handover
-              </button>
-              {!ctl && <span className="tq-small tq-muted">Operator or admin role required to record interventions.</span>}
-            </div>
-          </form>
-
-          {ivResult && (
-            <div className="tq-callout ok tq-mt" role="status" data-testid="rc4-iv-recorded">
-              Recorded <strong>{ivResult.intervention?.intervention_id}</strong> ({ivResult.intervention?.execution_state} · provenance {ivResult.intervention?.execution_provenance}). Handover status: <strong>{title(ivResult.intervention?.verification_status)}</strong>.
-            </div>
-          )}
-
-          {handoverView && (
-            <div className="tq-rc4-ev-box tq-mt" data-testid="rc4-handover-preview">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <h4>{handoverView.contract_version} · {handoverView.intervention_id}</h4>
-                <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadJson(`${handoverView.intervention_id}-handover.json`, handoverView)}>
-                  <Download size={13} /> Export Handover JSON
-                </button>
+                <select className="tq-input" value={histStat} onChange={(e) => setHistStat(e.target.value)} aria-label="Filter by status">
+                  <option value="">All states</option>
+                  <option value="OPERATOR_REPORTED">Operator reported</option>
+                  <option value="PLANNED">Planned</option>
+                  <option value="pending_recovery_verification">Verification pending</option>
+                </select>
+                <input className="tq-input" value={histQ} onChange={(e) => setHistQ(e.target.value)} placeholder="Search history…" aria-label="Search history" data-testid="rc4-hist-search" />
               </div>
-              <p className="tq-small" style={{ margin: '4px 0 0' }}>
-                Pre-intervention samples: <strong>{handoverView.pre_intervention_window?.sample_count ?? 0}</strong> ({numFmt(handoverView.pre_intervention_window?.window_span_s, 1)} s) · Status: <strong>{title(handoverView.verification_status)}</strong> · Learning eligible: <strong>{handoverView.learning_eligible ? 'yes' : 'no (requires verified recovery)'}</strong>
-              </p>
-            </div>
-          )}
-        </Card>
 
-        {/* Section J: Searchable Decision & Intervention History */}
-        <div ref={historyRef}>
-          <Card
-            title="Decision & intervention history"
-            icon={History}
-            sub="Persistent operator decisions, versioned recommendations & recorded interventions"
-            right={(
-              <div className="tq-rc4-meta-row">
-                <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadCsv(`torqva-${mode.toLowerCase()}-interventions.csv`, filteredInterventions)} disabled={!filteredInterventions.length} data-testid="rc4-export-csv">
-                  <Download size={13} /> Export CSV
-                </button>
-                <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadJson(`torqva-${mode.toLowerCase()}-decisions.json`, { decisions, interventions, recommendations: recHistory })}>
-                  <Download size={13} /> Export JSON
-                </button>
-              </div>
-            )}
-          >
-            <div className="tq-rc4-filters">
-              <select className="tq-input" value={histCat} onChange={(e) => setHistCat(e.target.value)} aria-label="Filter by category" data-testid="rc4-hist-cat">
-                <option value="">All categories</option>
-                {INT_CATEGORIES.map(([k, lb]) => <option key={k} value={k}>{lb}</option>)}
-              </select>
-              <select className="tq-input" value={histStat} onChange={(e) => setHistStat(e.target.value)} aria-label="Filter by status">
-                <option value="">All states</option>
-                <option value="OPERATOR_REPORTED">Operator reported</option>
-                <option value="PLANNED">Planned</option>
-                <option value="pending_recovery_verification">Verification pending</option>
-              </select>
-              <input className="tq-input" value={histQ} onChange={(e) => setHistQ(e.target.value)} placeholder="Search history…" aria-label="Search history" data-testid="rc4-hist-search" />
-            </div>
-
-            {!filteredInterventions.length ? (
-              <Empty>No recorded interventions match the current filter.</Empty>
-            ) : (
-              <div className="tq-table-wrap">
-                <table className="tq-table tq-small" data-testid="rc4-iv-history-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">ID</th>
-                      <th scope="col">Time</th>
-                      <th scope="col">Category</th>
-                      <th scope="col">Description</th>
-                      <th scope="col">Execution</th>
-                      <th scope="col">Verification</th>
-                      <th scope="col">Contract</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredInterventions.map((iv) => (
-                      <tr key={iv.intervention_id}>
-                        <th scope="row" className="tq-num">{iv.intervention_id}</th>
-                        <td className="tq-num">{clock(iv.actual_intervention_at || iv.planned_at)}</td>
-                        <td>{title(iv.category)}</td>
-                        <td>{iv.action_description}</td>
-                        <td><Pill tone={EXEC_TONE[iv.execution_state] || 'info'}>{iv.execution_state}</Pill></td>
-                        <td>{iv.referenced_recovery_verdict ? <Pill tone="ok">{iv.referenced_recovery_verdict}</Pill> : <Pill tone="wait">{title(iv.verification_status)}</Pill>}</td>
-                        <td>
-                          <button type="button" className="tq-linkbtn" onClick={() => inspectHandover(iv.intervention_id)} data-testid={`rc4-hc-${iv.intervention_id}`}>
-                            Inspect contract
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {decisions.length > 0 && (
-              <Disclosure summary={`Immutable decision receipts (${decisions.length})`} meta="Accepted / rejected / deferred snapshots">
+              {!filteredInterventions.length ? (
+                <Empty>No recorded interventions match the current filter.</Empty>
+              ) : (
                 <div className="tq-table-wrap">
-                  <table className="tq-table tq-small">
-                    <thead><tr><th scope="col">Receipt</th><th scope="col">Time</th><th scope="col">Decision</th><th scope="col">Option</th><th scope="col">Actor</th><th scope="col">Reason</th></tr></thead>
+                  <table className="tq-table tq-small" data-testid="rc4-iv-history-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">ID</th>
+                        <th scope="col">Time</th>
+                        <th scope="col">Category</th>
+                        <th scope="col">Description</th>
+                        <th scope="col">Execution</th>
+                        <th scope="col">Verification</th>
+                        <th scope="col">Contract</th>
+                      </tr>
+                    </thead>
                     <tbody>
-                      {decisions.slice(0, 20).map((dc) => (
-                        <tr key={dc.decision_id}>
-                          <th scope="row" className="tq-num">{dc.decision_id}</th>
-                          <td className="tq-num">{clock(dc.decided_at)}</td>
-                          <td><Pill tone={dc.new_status === 'accepted' ? 'ok' : dc.new_status === 'rejected' ? 'crit' : 'wait'}>{title(dc.new_status)}</Pill></td>
-                          <td>{dc.evidence_snapshot?.title || dc.recommendation_id}</td>
-                          <td>{dc.actor}</td>
-                          <td>{dc.reason || '—'}</td>
+                      {filteredInterventions.map((iv) => (
+                        <tr key={iv.intervention_id}>
+                          <th scope="row" className="tq-num">{iv.intervention_id}</th>
+                          <td className="tq-num">{clock(iv.actual_intervention_at || iv.planned_at)}</td>
+                          <td>{title(iv.category)}</td>
+                          <td>{iv.action_description}</td>
+                          <td><Pill tone={EXEC_TONE[iv.execution_state] || 'info'}>{iv.execution_state}</Pill></td>
+                          <td>{iv.referenced_recovery_verdict ? <Pill tone="ok">{iv.referenced_recovery_verdict}</Pill> : <Pill tone="wait">{title(iv.verification_status)}</Pill>}</td>
+                          <td>
+                            <button type="button" className="tq-linkbtn" onClick={() => inspectHandover(iv.intervention_id)} data-testid={`rc4-hc-${iv.intervention_id}`}>
+                              Inspect contract
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              </Disclosure>
-            )}
-          </Card>
-        </div>
+              )}
 
-        {extraSection}
+              {decisions.length > 0 && (
+                <AdvancedDisclosure title={`Immutable decision receipts (${decisions.length})`} summary="Accepted / rejected / deferred snapshots">
+                  <div className="tq-table-wrap">
+                    <table className="tq-table tq-small">
+                      <thead><tr><th scope="col">Receipt</th><th scope="col">Time</th><th scope="col">Decision</th><th scope="col">Option</th><th scope="col">Actor</th><th scope="col">Reason</th></tr></thead>
+                      <tbody>
+                        {decisions.slice(0, 20).map((dc) => (
+                          <tr key={dc.decision_id}>
+                            <th scope="row" className="tq-num">{dc.decision_id}</th>
+                            <td className="tq-num">{clock(dc.decided_at)}</td>
+                            <td><Pill tone={dc.new_status === 'accepted' ? 'ok' : dc.new_status === 'rejected' ? 'crit' : 'wait'}>{title(dc.new_status)}</Pill></td>
+                            <td>{dc.evidence_snapshot?.title || dc.recommendation_id}</td>
+                            <td>{dc.actor}</td>
+                            <td>{dc.reason || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </AdvancedDisclosure>
+              )}
+            </Card>
+            {simHistorySlot}
+          </div>
+        )}
+
+        <RelatedPagesBar
+          mode={mode}
+          currentRoute="interventions"
+          go={go}
+          maxLinks={2}
+          summary="Compare forecast uncertainty or verify recovery after acting."
+          links={[
+            { route: 'predictions', label: 'Failure Prediction' },
+            { route: 'recovery', label: 'Recovery Verification', primary: true },
+          ]}
+        />
       </div>
     </>
   );

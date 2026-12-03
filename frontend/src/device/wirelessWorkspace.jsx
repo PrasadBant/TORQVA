@@ -243,7 +243,10 @@ export function SourceWorkspace({ admin, deviceId, onCompiled, onDeployed }) {
             <label className="tq-small" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <span>Profile:</span>
               <select value={profile} onChange={(e) => setProfile(e.target.value)} data-testid="fw-profile-select">
-                <option value="esp32s3_wireless">esp32s3_wireless (Production Motor + Wi-Fi + OTA)</option>
+                <option value="esp32s3_uart_wireless">esp32s3_uart_wireless (CH343 COM UART + Wi-Fi + OTA — Primary)</option>
+                <option value="esp32s3_uart_wireless_edge_ai">esp32s3_uart_wireless_edge_ai (CH343 COM UART + Wi-Fi + OTA + Edge AI)</option>
+                <option value="esp32s3_wireless">esp32s3_wireless (Native USB + Wi-Fi + OTA)</option>
+                <option value="esp32s3_uart">esp32s3_uart (CH343 COM UART + OTA)</option>
                 <option value="esp32s3_ota_led_v112">esp32s3_ota_led_v112 (OTA LED Bench + Wi-Fi)</option>
                 <option value="esp32s3">esp32s3 (USB + OTA)</option>
               </select>

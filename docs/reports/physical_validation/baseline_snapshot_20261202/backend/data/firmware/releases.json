@@ -1,0 +1,1033 @@
+{
+ "releases": {
+  "03e73220749e": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.1.1|1038832|03e73220749e1e0bf9ca0c7e37a5b3523b06e535ae4e38ee0560a09f2122d286|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 03e73220749e1e0bf9ca0c7e37a5b3523b06e535ae4e38ee0560a09f2122d286",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1038832 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "03e73220749e",
+   "notes": "",
+   "profile": "",
+   "proto": "1",
+   "sha256": "03e73220749e1e0bf9ca0c7e37a5b3523b06e535ae4e38ee0560a09f2122d286",
+   "signature": "MEUCIAruwscXN1TwYyL89QmdE2jLh/L6+rVqrJZnLagC+XfqAiEAwd/X6UttdxHdnAhb/vJoixL2Y6Qg8VkObL166wyuQ18=",
+   "size": 1038832,
+   "status": "APPROVED",
+   "uploaded_at": 1795626755.8287435,
+   "uploaded_by": "local-dev",
+   "version": "3.1.1"
+  },
+  "0b125cfbd13c": {
+   "archived": false,
+   "artifact_id": "7ef50ebd86c83f17f32212863c9ae6b757ac12a4aa50be91e9399a3df04772e3",
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.2.4|1036832|7ef50ebd86c83f17f32212863c9ae6b757ac12a4aa50be91e9399a3df04772e3|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 7ef50ebd86c83f17f32212863c9ae6b757ac12a4aa50be91e9399a3df04772e3",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1036832 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "favorite": false,
+   "id": "0b125cfbd13c",
+   "name": "torqva_3.2.4_esp32s3_wireless",
+   "notes": "DIAGNOSTIC: heap integrity + driver-memory watch during failed joins (behaviour of 3.2.2/3.2.1, no driver re-init)",
+   "original_filename": "torqva_3.2.4_esp32s3_wireless.bin",
+   "profile": "",
+   "proto": "1",
+   "sha256": "7ef50ebd86c83f17f32212863c9ae6b757ac12a4aa50be91e9399a3df04772e3",
+   "signature": "MEYCIQDArV8Ed/wvCbCMGzFTGr+OafacykdLHkuRqUQgkuQ0+gIhAKyI0QlUvYvKbuxq+iFzyDgR9nz8dAo9rseOzTR6Pxh+",
+   "size": 1036832,
+   "status": "APPROVED",
+   "tags": [],
+   "uploaded_at": 1795773879.337729,
+   "uploaded_by": "local-dev",
+   "version": "3.2.4"
+  },
+  "0f3433640fb9": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|1.1.0|917936|0f3433640fb962741f6ba0f19139657f34deb990ce3e236f3a4708908aec3ad6|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 0f3433640fb962741f6ba0f19139657f34deb990ce3e236f3a4708908aec3ad6",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "917936 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key ce5ae449c638dcac",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "0f3433640fb9",
+   "notes": "OTA LED bench: GPIO 5 fast blink (5 per second)",
+   "profile": "ota_led_bench",
+   "proto": "1",
+   "sha256": "0f3433640fb962741f6ba0f19139657f34deb990ce3e236f3a4708908aec3ad6",
+   "signature": "MEUCIQD5qm0xpcwtGyxudxJrpQOnMGfZ/9vlKuIknSX3lL/9igIgOoFF3OeqWDLEisX1qwfAnr7b5EO1qJsjPy9qccJUXEE=",
+   "size": 917936,
+   "status": "APPROVED",
+   "uploaded_at": 1793814647.7699504,
+   "uploaded_by": "local-dev",
+   "version": "1.1.0"
+  },
+  "20a0d96d7849": {
+   "archived": false,
+   "artifact_id": "5c380c4590989a2896c1a39a32dddd21b62ad3977a48571bd82187b7936b4a03",
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.2.2|1035328|5c380c4590989a2896c1a39a32dddd21b62ad3977a48571bd82187b7936b4a03|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 5c380c4590989a2896c1a39a32dddd21b62ad3977a48571bd82187b7936b4a03",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1035328 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "favorite": false,
+   "id": "20a0d96d7849",
+   "name": "torqva_3.2.2_esp32s3_wireless",
+   "notes": "Diagnostic: 3.2.1 with Wi-Fi power save at the default (PS experiment) + send-lock retry",
+   "original_filename": "torqva_3.2.2_esp32s3_wireless.bin",
+   "profile": "",
+   "proto": "1",
+   "sha256": "5c380c4590989a2896c1a39a32dddd21b62ad3977a48571bd82187b7936b4a03",
+   "signature": "MEQCIC9evKQ9EMIfM4qtowkBAB1MDIH9IqMKH+BWpphiKER0AiA4dUtU58pibHI/5Gr0lT1yiJc2iL0VvBTl49Rx1+Na+Q==",
+   "size": 1035328,
+   "status": "APPROVED",
+   "tags": [],
+   "uploaded_at": 1795772322.8287146,
+   "uploaded_by": "local-dev",
+   "version": "3.2.2"
+  },
+  "21f38c57665e": {
+   "archived": false,
+   "artifact_id": "dd09245e3b9c3ce96e2a99e5b451cf577c2d7bf4570dcedc2211a84a231da541",
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.2.6|1035888|dd09245e3b9c3ce96e2a99e5b451cf577c2d7bf4570dcedc2211a84a231da541|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 dd09245e3b9c3ce96e2a99e5b451cf577c2d7bf4570dcedc2211a84a231da541",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1035888 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "favorite": false,
+   "id": "21f38c57665e",
+   "name": "torqva_3.2.6_esp32s3_wireless",
+   "notes": "3.2.5 + per-write budget 4 s (measured hotspot stalls up to 3.7 s aborted a healthy link at 1 s",
+   "original_filename": "torqva_3.2.6_esp32s3_wireless.bin",
+   "profile": "",
+   "proto": "1",
+   "sha256": "dd09245e3b9c3ce96e2a99e5b451cf577c2d7bf4570dcedc2211a84a231da541",
+   "signature": "MEUCIQCT72gD1FKOR7ewevODfj9AqxAz0zeo+zvBrdbrYgR4AgIgfp6T7M+i9iMWQHEveTlg/tiPWNFz0oGPxRc3pTZOarI=",
+   "size": 1035888,
+   "status": "APPROVED",
+   "tags": [],
+   "uploaded_at": 1795777634.9670615,
+   "uploaded_by": "local-dev",
+   "version": "3.2.6"
+  },
+  "25b0a0c3d2e2": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.7|1039360|25b0a0c3d2e2b2644c8760ddc671f7f297adf2399b924b4c0a13d785392fc593|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 25b0a0c3d2e2b2644c8760ddc671f7f297adf2399b924b4c0a13d785392fc593",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1039360 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "25b0a0c3d2e2",
+   "notes": "TORQVA DIRECT OLED 3.0.7",
+   "profile": "",
+   "proto": "1",
+   "sha256": "25b0a0c3d2e2b2644c8760ddc671f7f297adf2399b924b4c0a13d785392fc593",
+   "signature": "MEUCIQDA6yQJv2JsWn3LEsJEkCJ/N8Z3q97MBRg3pP/x55GKeAIgKmzPB483WAgK+QpeuPI2D/qUPbjqVPujeAIBS3gbhtQ=",
+   "size": 1039360,
+   "status": "APPROVED",
+   "uploaded_at": 1795624790.1283917,
+   "uploaded_by": "local-dev",
+   "version": "3.0.7"
+  },
+  "403754570efe": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|1.1.1|950512|403754570efedc938561617f857642336ed24f888cb6c36c49a96db460fd4f41|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 403754570efedc938561617f857642336ed24f888cb6c36c49a96db460fd4f41",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "950512 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key ce5ae449c638dcac",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "403754570efe",
+   "notes": "OTA LED bench 1.1.1: Wi-Fi device link (WSS), USB-independent HOST_LINK",
+   "profile": "ota_led_bench",
+   "proto": "1",
+   "sha256": "403754570efedc938561617f857642336ed24f888cb6c36c49a96db460fd4f41",
+   "signature": "MEYCIQCUekZYN3IulioA6X+UDGwhT6SgQnJ6NaRUuibgMmF44QIhAKAgFT0UE+Oi3k5ydr1sg9naTwoF0S/AuBl5SOiGjc4u",
+   "size": 950512,
+   "status": "APPROVED",
+   "uploaded_at": 1793817233.352698,
+   "uploaded_by": "local-dev",
+   "version": "1.1.1"
+  },
+  "46fb66996103": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.1.0|1044960|46fb669961034470175d5cdaf3d27a592eb9f5f27d0f758ceab05cde12757b1e|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 46fb669961034470175d5cdaf3d27a592eb9f5f27d0f758ceab05cde12757b1e",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1044960 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "46fb66996103",
+   "notes": "",
+   "profile": "",
+   "proto": "1",
+   "sha256": "46fb669961034470175d5cdaf3d27a592eb9f5f27d0f758ceab05cde12757b1e",
+   "signature": "MEUCIQCQz9F0Y0M0JQjbzBwxOWiuQiUL4TZMJzwKUQEduTyHjwIgb6yH+CNgsCEH6kyGf5W4SWe1j1TGYuR1BrSuB9PQ3wU=",
+   "size": 1044960,
+   "status": "APPROVED",
+   "uploaded_at": 1795625652.374071,
+   "uploaded_by": "local-dev",
+   "version": "3.1.0"
+  },
+  "5fb4dfc14862": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.4|1021808|5fb4dfc1486280a9752f0b8aae1becdfd0e75246121f3c983ac9d6be375e58d4|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 5fb4dfc1486280a9752f0b8aae1becdfd0e75246121f3c983ac9d6be375e58d4",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1021808 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key b504584dec00056b",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "5fb4dfc14862",
+   "notes": "v3.0.4 self-test diagnostics",
+   "profile": "",
+   "proto": "1",
+   "sha256": "5fb4dfc1486280a9752f0b8aae1becdfd0e75246121f3c983ac9d6be375e58d4",
+   "signature": "MEUCIQD+nXgYvMBub1XKVuCZWx0NfrlKAEerpl9RcT6ocWYTwAIgZIfBJg5TYUy1tFV6PWMX3+dhfZ4hXrVyfqtP75ZVHPM=",
+   "size": 1021808,
+   "status": "APPROVED",
+   "uploaded_at": 1795554286.1428976,
+   "uploaded_by": "admin",
+   "version": "3.0.4"
+  },
+  "6561e4168817": {
+   "archived": false,
+   "artifact_id": "c6c338b94a097c7093138fb64675166a40eff545290680f700197e7d43132c3a",
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.2.0|1034624|c6c338b94a097c7093138fb64675166a40eff545290680f700197e7d43132c3a|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 c6c338b94a097c7093138fb64675166a40eff545290680f700197e7d43132c3a",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1034624 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "favorite": false,
+   "id": "6561e4168817",
+   "name": "torqva_3.2.0_esp32s3_wireless",
+   "notes": "Wi-Fi link reliability: modem sleep off, TCP_NODELAY, ordered/priority queues, standby identity proof",
+   "original_filename": "torqva_3.2.0_esp32s3_wireless.bin",
+   "profile": "",
+   "proto": "1",
+   "sha256": "c6c338b94a097c7093138fb64675166a40eff545290680f700197e7d43132c3a",
+   "signature": "MEUCIDGuUJ9vYLTDghksm4aXK2IOgQM/he3Ff0CoNjHAPhJfAiEA4OXNGRtuMOC2X0rs19d24MBSELCLpNp4pMvkuljo0Y4=",
+   "size": 1034624,
+   "status": "APPROVED",
+   "tags": [],
+   "uploaded_at": 1795763370.4213285,
+   "uploaded_by": "local-dev",
+   "version": "3.2.0"
+  },
+  "68d78fc70e86": {
+   "archived": false,
+   "artifact_id": "19cfe1982684378c12b8d6c9ac47fb3d38a4be39ef26cac54bc77683c000e620",
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.2.1|1035248|19cfe1982684378c12b8d6c9ac47fb3d38a4be39ef26cac54bc77683c000e620|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 19cfe1982684378c12b8d6c9ac47fb3d38a4be39ef26cac54bc77683c000e620",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1035248 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "favorite": false,
+   "id": "68d78fc70e86",
+   "name": "torqva_3.2.1_esp32s3_wireless",
+   "notes": "Fix: Wi-Fi driver panic with saved network absent (single station owner)",
+   "original_filename": "torqva_3.2.1_esp32s3_wireless.bin",
+   "profile": "",
+   "proto": "1",
+   "sha256": "19cfe1982684378c12b8d6c9ac47fb3d38a4be39ef26cac54bc77683c000e620",
+   "signature": "MEUCIEt0ulckQdFPYDPoktwlFYgMEcbwLxIC3cwTiRSyNX6hAiEAmtKqA4irRUAMzrVpJWSKJF1skk4qbvNx4Idg+s5nVHQ=",
+   "size": 1035248,
+   "status": "APPROVED",
+   "tags": [],
+   "uploaded_at": 1795766187.6799548,
+   "uploaded_by": "local-dev",
+   "version": "3.2.1"
+  },
+  "6bbceb76df10": {
+   "archived": false,
+   "artifact_id": "a0da5f2d9b4235809147f1e4d7bd80f553cf5efa622923248a4dcf62eafb53f5",
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.2.3|1035568|a0da5f2d9b4235809147f1e4d7bd80f553cf5efa622923248a4dcf62eafb53f5|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 a0da5f2d9b4235809147f1e4d7bd80f553cf5efa622923248a4dcf62eafb53f5",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1035568 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "favorite": false,
+   "id": "6bbceb76df10",
+   "name": "torqva_3.2.3_esp32s3_wireless",
+   "notes": "Fix: Wi-Fi driver re-initialised after every failed join (driver connect-scan panic after ~8 failed connects, measured)",
+   "original_filename": "torqva_3.2.3_esp32s3_wireless.bin",
+   "profile": "",
+   "proto": "1",
+   "sha256": "a0da5f2d9b4235809147f1e4d7bd80f553cf5efa622923248a4dcf62eafb53f5",
+   "signature": "MEYCIQCsjAerHhvqba2QmT0YH6K531V48GfjwAdYIB47zcpZTwIhAIu5mvsW8c8pwiTiH5/TCClWE8kSfyn1BlwUmYGXuvwL",
+   "size": 1035568,
+   "status": "APPROVED",
+   "tags": [],
+   "uploaded_at": 1795773129.4588768,
+   "uploaded_by": "local-dev",
+   "version": "3.2.3"
+  },
+  "6e31a80383bf": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.2|1021584|6e31a80383bfceea6185dfa518a9e45e60c7ffd33eaf306e53ac7e034308235b|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 6e31a80383bfceea6185dfa518a9e45e60c7ffd33eaf306e53ac7e034308235b",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1021584 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key b504584dec00056b",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "6e31a80383bf",
+   "notes": "Phase 5 real wireless OTA test",
+   "profile": "",
+   "proto": "1",
+   "sha256": "6e31a80383bfceea6185dfa518a9e45e60c7ffd33eaf306e53ac7e034308235b",
+   "signature": "MEUCIQCZ2JpYAreJJZOSj+3+s8n+/hSjt/SAdVjYYgsiNxd5TwIgcLXAet1rYCJCXhVAMlUEf+Ch9+1scEpU26BDlScJIo4=",
+   "size": 1021584,
+   "status": "APPROVED",
+   "uploaded_at": 1795553227.193612,
+   "uploaded_by": "admin",
+   "version": "3.0.2"
+  },
+  "7ab529ff8a8f": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.1-dev|957008|7ab529ff8a8f78090e159f1ac90bbe770073c24975677af872db7621c2e49be1|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 7ab529ff8a8f78090e159f1ac90bbe770073c24975677af872db7621c2e49be1",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "957008 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "no signature supplied (backend/tools/sign_firmware.py sign)",
+     "status": "FAILED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": false,
+   "description": "",
+   "id": "7ab529ff8a8f",
+   "notes": "",
+   "profile": "",
+   "proto": "1",
+   "sha256": "7ab529ff8a8f78090e159f1ac90bbe770073c24975677af872db7621c2e49be1",
+   "signature": "",
+   "size": 957008,
+   "status": "NOT DEPLOYABLE",
+   "uploaded_at": 1793902391.892978,
+   "uploaded_by": "local-dev",
+   "version": "3.0.1-dev"
+  },
+  "7b89f31f3c0a": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.3|1021600|7b89f31f3c0a80b7aa0e6410b61cf80197589e2fea488bebf50525a21bad6397|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 7b89f31f3c0a80b7aa0e6410b61cf80197589e2fea488bebf50525a21bad6397",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1021600 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key b504584dec00056b",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "7b89f31f3c0a",
+   "notes": "Step 4 verified .ino build 3.0.3",
+   "profile": "",
+   "proto": "1",
+   "sha256": "7b89f31f3c0a80b7aa0e6410b61cf80197589e2fea488bebf50525a21bad6397",
+   "signature": "MEUCIC28FvahCs/hyXLoarKIC86xi4FNLJK+/oU2PTU8anytAiEA6iS5yUzA6EjVk3gUCZLnsIykGtu7wg0Li7CWyY2YvCE=",
+   "size": 1021600,
+   "status": "APPROVED",
+   "uploaded_at": 1795553872.9987054,
+   "uploaded_by": "admin",
+   "version": "3.0.3"
+  },
+  "97fb1eaae846": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.9|1040400|97fb1eaae8464bc3933e2dec0a688fd028078ecd04fbe4e0fd2506cc04be2503|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 97fb1eaae8464bc3933e2dec0a688fd028078ecd04fbe4e0fd2506cc04be2503",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1040400 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "97fb1eaae846",
+   "notes": "",
+   "profile": "",
+   "proto": "1",
+   "sha256": "97fb1eaae8464bc3933e2dec0a688fd028078ecd04fbe4e0fd2506cc04be2503",
+   "signature": "MEUCIQDzx+dooWW0Nk5CVwL85OlJs6BGyWv339LxJWSJJDKZDAIgcSfw+mh+6ROTcyd6kePwietzd8hDvEBpl16hFidyQDs=",
+   "size": 1040400,
+   "status": "APPROVED",
+   "uploaded_at": 1795625438.2267616,
+   "uploaded_by": "local-dev",
+   "version": "3.0.9"
+  },
+  "a4f27964f58c": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.8|1039360|a4f27964f58c2e21eeac5d0fd160f8f9b60a82ba97fc387ed1002e36f467c7c2|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 a4f27964f58c2e21eeac5d0fd160f8f9b60a82ba97fc387ed1002e36f467c7c2",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1039360 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "a4f27964f58c",
+   "notes": "",
+   "profile": "",
+   "proto": "1",
+   "sha256": "a4f27964f58c2e21eeac5d0fd160f8f9b60a82ba97fc387ed1002e36f467c7c2",
+   "signature": "MEQCIGHSiD8IuFg9wsOa16U8+c9mjbLVv2TADjdqjujS+DLsAiAMH0kcLEUIgJ3zVwlv8Vcdgffg6ooCQf2E4hLJKljQOQ==",
+   "size": 1039360,
+   "status": "APPROVED",
+   "uploaded_at": 1795625123.9829757,
+   "uploaded_by": "local-dev",
+   "version": "3.0.8"
+  },
+  "cd513944bec5": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.5|1021856|cd513944bec5193dee58b0c093081726c71435459df9c709ee952ee17997f616|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 cd513944bec5193dee58b0c093081726c71435459df9c709ee952ee17997f616",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1021856 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key b504584dec00056b",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "cd513944bec5",
+   "notes": "Website editor compile+deploy v3.0.5",
+   "profile": "",
+   "proto": "1",
+   "sha256": "cd513944bec5193dee58b0c093081726c71435459df9c709ee952ee17997f616",
+   "signature": "MEUCIQDEuM+4Hf4+Y48EzorO9Ay1aC3+io9ca7XRCbQXzrAqswIgXf7fmfr+RfFrqben55nben9lz3sQFKIOfLHsPk8jiGM=",
+   "size": 1021856,
+   "status": "APPROVED",
+   "uploaded_at": 1795554581.2515526,
+   "uploaded_by": "admin",
+   "version": "3.0.5"
+  },
+  "ce146710e70a": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.0.6|1039360|ce146710e70a4594de26fcd4b2ec44cc3c8d777559c9071a4b9db44083962073|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 ce146710e70a4594de26fcd4b2ec44cc3c8d777559c9071a4b9db44083962073",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1039360 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "no signature supplied (scripts/build/sign_firmware.py sign)",
+     "status": "FAILED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": false,
+   "description": "",
+   "id": "ce146710e70a",
+   "notes": "",
+   "profile": "",
+   "proto": "1",
+   "sha256": "ce146710e70a4594de26fcd4b2ec44cc3c8d777559c9071a4b9db44083962073",
+   "signature": "",
+   "size": 1039360,
+   "status": "NOT DEPLOYABLE",
+   "uploaded_at": 1795623521.6993973,
+   "uploaded_by": "local-dev",
+   "version": "3.0.6"
+  },
+  "d6e0977ce746": {
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|1.1.2|951040|d6e0977ce7468e7a32cde58f90348b02ce6e87c0edd89d6692b534f6ba7c4481|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 d6e0977ce7468e7a32cde58f90348b02ce6e87c0edd89d6692b534f6ba7c4481",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "951040 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key ce5ae449c638dcac",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "id": "d6e0977ce746",
+   "notes": "OTA LED bench 1.1.2: USB serial output never blocks Wi-Fi telemetry (commit 8169bae)",
+   "profile": "ota_led_bench",
+   "proto": "1",
+   "sha256": "d6e0977ce7468e7a32cde58f90348b02ce6e87c0edd89d6692b534f6ba7c4481",
+   "signature": "MEQCIDEHGRA+m6uM+x9eEE1XqWzRB04OUK8rNC58Nb4C9RErAiAA+DcNYxpgHiHa3SPHXEXmGwWRXk7dtuJtggWFUnp2Jg==",
+   "size": 951040,
+   "status": "APPROVED",
+   "uploaded_at": 1793899368.8893743,
+   "uploaded_by": "local-dev",
+   "version": "1.1.2"
+  },
+  "d8e4ae694d2e": {
+   "archived": false,
+   "artifact_id": "e92499d20763ad89a84ffdc6aae5cc040d60faf96e1b398bec68318191e4af6d",
+   "build": {
+    "app_version": "esp-idf: v4.4.7 38eeba213a",
+    "date": "Mar  5 2024",
+    "idf": "v4.4.7-dirty",
+    "project": "arduino-lib-builder",
+    "secure_version": 0,
+    "time": "12:12:53"
+   },
+   "canonical": "torqva-fw|1|3.2.5|1035888|e92499d20763ad89a84ffdc6aae5cc040d60faf96e1b398bec68318191e4af6d|esp32s3",
+   "checks": {
+    "chip": {
+     "detail": "ESP32-S3",
+     "status": "VERIFIED"
+    },
+    "image": {
+     "detail": "5 segments, checksum ok, appended SHA-256 ok",
+     "status": "VERIFIED"
+    },
+    "integrity": {
+     "detail": "SHA-256 e92499d20763ad89a84ffdc6aae5cc040d60faf96e1b398bec68318191e4af6d",
+     "status": "VERIFIED"
+    },
+    "partition": {
+     "detail": "1035888 of 3342336 bytes; the device's own partition size is checked again at deployment",
+     "status": "VERIFIED"
+    },
+    "signature": {
+     "detail": "ECDSA P-256, key 7db2b6f68c283b3e",
+     "status": "VERIFIED"
+    }
+   },
+   "chip": "esp32s3",
+   "deployable": true,
+   "description": "",
+   "favorite": false,
+   "id": "d8e4ae694d2e",
+   "name": "torqva_3.2.5_esp32s3_wireless",
+   "notes": "Fix: no driver connect for an absent network (targeted scan first",
+   "original_filename": "torqva_3.2.5_esp32s3_wireless.bin",
+   "profile": "",
+   "proto": "1",
+   "sha256": "e92499d20763ad89a84ffdc6aae5cc040d60faf96e1b398bec68318191e4af6d",
+   "signature": "MEUCIQDNVJe5eYHFuXCW5ahNq83GPU/d9DJxVlziAQElj1m5jQIgUB4i/Nfi2n7kSOETpMsec6LNuVvYekBhzOXnEIs083w=",
+   "size": 1035888,
+   "status": "APPROVED",
+   "tags": [],
+   "uploaded_at": 1795774689.0548954,
+   "uploaded_by": "local-dev",
+   "version": "3.2.5"
+  }
+ }
+}
