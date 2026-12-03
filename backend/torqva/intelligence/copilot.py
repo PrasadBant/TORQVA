@@ -215,6 +215,10 @@ class DocIndex:
     TOK = re.compile(r"[a-z0-9]+")
     SELF_DOCS = frozenset({"TORQVA_AI_COPILOT_OPTIMIZATION_REPORT.md"})
     NAV = re.compile(r"(?:^|/)readme\.md$", re.I)                      # navigation pages mention everything, so they must not outrank the document that is about the topic
+    # Development-governance documents say how the code base is maintained (what may be deleted, what is kept on purpose). They mention motor commands, limits and protections in
+    # passing, so for an operational question about the rig they would outrank the document that answers it. They are retrieved only when the question is itself about that governance.
+    GOVERNANCE = re.compile(r"(?:^|/)(?:NO_LEGACY_POLICY|COMPATIBILITY_REGISTER)\.md$")
+    GOVERNANCE_TERMS = frozenset({"legacy", "policy", "compatibility", "register", "retired", "retire", "integrity", "deprecated", "obsolete", "governance", "removal"})
 
     @staticmethod
     def _norm(text: str) -> str:
@@ -355,7 +359,10 @@ class DocIndex:
             return []
         n = len(self.chunks)
         scored = []
+        governance = any(w in self.GOVERNANCE_TERMS for w in q)
         for c in self.chunks:
+            if not governance and self.GOVERNANCE.search(c["path"]):
+                continue
             s = 0.0
             for t in q:
                 f = c["tf"].get(t)
