@@ -315,7 +315,7 @@ function Configuration({ physical, ctx, patterns, chosen, setSel, policy, setPol
               <input type="radio" name="wf-pattern" value={p.id} checked={chosen?.id === p.id} onChange={() => setSel(p.id)} />
               <span className="tq-wf-pattern-name">{p.name}</span>
               <span className="tq-muted tq-small">{p.investigates}</span>
-              <span className="tq-an-pattern-foot">{p.available ? <Pill tone="ok">can run</Pill> : <Pill tone="off">not available</Pill>}{p.duration_s ? <span className="tq-muted tq-small tq-num">{p.duration_s} simulated s</span> : null}</span>
+              <span className="tq-an-pattern-foot">{p.available ? <Pill tone="ok">can run</Pill> : <Pill tone="off">not available</Pill>}{p.duration_s ? <span className="tq-muted tq-small tq-num">{p.duration_s} {physical ? 's' : 'simulated s'}</span> : null}</span>
             </label>))}
         </fieldset>)}
       {chosen && (

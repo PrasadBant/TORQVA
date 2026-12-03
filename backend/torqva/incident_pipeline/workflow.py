@@ -217,7 +217,10 @@ def patterns(service, mode: str) -> Dict[str, Any]:
         sp = float(sp_raw) if isinstance(sp_raw, (int, float)) and 0 < float(sp_raw) <= 3000 else None      # never an invented operating speed
         for pid in PATTERN_IDS:
             name, purpose, inv = PATTERN_TEXT[pid]
-            seq = _sequence(pid, sp) if sp is not None else []
+            plan = _physical_plan(pid, sp) if sp is not None else []       # what is really sent and for how long, not the longer simulated holds
+            seq = [{"rpm": 0.0 if r is None else float(r), "hold_s": d, "what": "STOP: the driver is cut" if a == "STOP" else f"SET_SPEED {r:g} rpm"} for a, r, d in plan]
+            purpose = ("Sends " + ", then ".join(f"{s['what']} for {s['hold_s']:g} s" for s in seq) + ". The device's answer to each command is checked and its measurements "
+                       "are recorded, not diagnosed.") if seq else "Needs a known speed setpoint; it then sends SET_SPEED / STOP steps and records what the device measures."
             pre = [
                 {"check": "Physical device link connected", "ok": True, "detail": f"device {(snap or {}).get('device_id') or 'unidentified'}"},
                 {"check": "Known speed setpoint (1-3000 rpm)", "ok": sp is not None, "detail": f"{sp:.0f} rpm" if sp is not None else "set a motor speed first; tests run around it"},

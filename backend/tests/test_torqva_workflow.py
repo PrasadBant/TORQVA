@@ -544,8 +544,13 @@ def test_the_physical_description_is_accurate_when_a_device_is_connected(svc, mo
     assert "no test pattern can run" not in text and "link loss does not" not in text and "not available: the supported firmware" not in text
     assert "HEARTBEAT_LOST" in text and "Not verified on the deployed board" in text                   # the source-defined link-loss behaviour, scoped
     assert "estop" not in p["context"] and "human_approval_required" not in p["context"] and "never waits for approval" in p["context"]["execution_note"]
+    by = {x["id"]: x for x in p["patterns"]}
+    assert [(s["rpm"], s["hold_s"]) for s in by["T1"]["sequence"]] == [(1200.0, 1.5), (840.0, 1.5)] and by["T1"]["duration_s"] == 3.0     # what is really sent, not the 20 s + 40 s simulated holds
+    assert [s["hold_s"] for s in by["T4"]["sequence"]] == [1.5, 1.5] and by["T4"]["sequence"][1]["what"].startswith("STOP")
+    assert by["T3"]["sequence"][0]["hold_s"] == 2.0 and "300 s" not in by["T3"]["purpose"] and "SET_SPEED 1200 rpm for 2 s" in by["T3"]["purpose"]
     sim = wf.patterns(svc, "SIMULATION")
     assert all(x["availability"]["PHYSICAL"].startswith("available:") for x in sim["patterns"])         # the simulation listing reports the same link state
+    assert [s["hold_s"] for s in sim["patterns"][0]["sequence"]] == [20, 40] or sim["patterns"][0]["sequence"] == []   # the simulated holds are untouched
 
 
 def test_a_physical_test_without_a_setpoint_is_blocked_and_never_invents_a_speed(svc, monkeypatch):
