@@ -122,7 +122,7 @@ class DeviceBridge:
         self.ota_last: Optional[Dict[str, Any]] = None             # the latest "ota" progress frame
         self.ota_listener: Optional[Callable[[Dict[str, Any]], None]] = None   # the Firmware Manager (firmware.py)
         self._auth_next = 0.0
-        self.commissioning = None                                  # optional human commissioning record (torqva.commissioning); None = nothing is attested
+        self.operating_config = None                               # the OperatingConfigManager (operating limits, DS18B20 housing ROM); None until the service attaches one
         self.policy = policy or PhysicalControlPolicy()
         self.model = DeviceModel(expected_device_id=expected_device_id)
         self._clock, self._wall = clock, wall
@@ -197,7 +197,7 @@ class DeviceBridge:
 
     def check_ds18b20(self, f: Dict[str, Any]) -> None:
         """Only the housing DS18B20 is fitted; warn when the device reports a ROM id that is not the configured one."""
-        c = self.commissioning
+        c = self.operating_config
         mapping = (c.ds18b20_mapping if c is not None else {}) or {}
         configured = mapping.get("housing")
         rom = f.get("rom0") or f.get("rom_housing")
@@ -574,7 +574,7 @@ class DeviceBridge:
 
     @property
     def policy(self) -> PhysicalControlPolicy:
-        c = self.commissioning
+        c = self.operating_config
         cap = pwm_cap_for_mode(self.model.operating_mode())      # REGULAR 70, EXTENDED 100 (the firmware lifts its own limit in EXTENDED)
         if c is None:
             return PhysicalControlPolicy(
@@ -709,12 +709,12 @@ class DeviceBridge:
         return int((self.model.status or {}).get("cfg", 0))
 
     def limits_confirmed(self) -> bool:
-        c = self.commissioning
+        c = self.operating_config
         lim = getattr(c, "limits", None)
         return bool(lim and int(lim.get("version", 0)) > 0 and self.device_cfg_version() == int(lim["version"]))
 
     def _cfg_tick(self, now: float) -> None:
-        c = self.commissioning
+        c = self.operating_config
         lim = getattr(c, "limits", None)
         if c is None or lim is None or not self.session_active() or self.limits_confirmed():
             return
@@ -1126,7 +1126,7 @@ class DeviceBridge:
                 is_20v = cfgx.get("vprof") == 20 or (isinstance(v_val, (int, float)) and float(v_val) >= 16.5)
                 build = {**cfgx, "supply_profile": "20V" if is_20v else "12V"}
             confirmed, dev_ver = self.limits_confirmed(), self.device_cfg_version()
-            c = self.commissioning
+            c = self.operating_config
             lim = getattr(c, "limits", None) if c is not None else None
             runtime = {"limits": ({k: lim.get(k) for k in ("max_current_a", "min_voltage_v", "max_voltage_v", "max_temp_c", "max_rpm", "max_duty_pct")} if lim else None),
                        "approved_version": lim.get("version") if lim else None, "device_version": dev_ver, "confirmed": confirmed}
@@ -1136,7 +1136,7 @@ class DeviceBridge:
 
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
-            c = self.commissioning
+            c = self.operating_config
             lim_duty = (c.limits.get("max_duty_pct") if (c is not None and getattr(c, "limits", None)) else None)
             cfgx = getattr(self, "device_cfgx", None)
             if isinstance(cfgx, dict) and isinstance(cfgx.get("max_duty"), (int, float)) and self.limits_confirmed():
@@ -1178,7 +1178,7 @@ class DeviceBridge:
                     s["analysis"] = live
             s["physical_diagnostics"] = compute_physical_diagnostics(s, self.model) if s.get("handshake") and s.get("origin") == "physical_device" and s.get("telemetry_fresh") else None
             s["ds18b20_warning"] = self.ds18b20_warning
-            s["ds18b20_mapping"] = self.commissioning.ds18b20_mapping if self.commissioning else {}
+            s["ds18b20_mapping"] = self.operating_config.ds18b20_mapping if self.operating_config else {}
             s["device_profile"] = self.device_profile()
             s["ota"] = None if self.ota_info is None else {**{k: v for k, v in self.ota_info.items() if not k.startswith("_")}, "age_s": round(self._clock() - self.ota_info["_at"], 1)}
             s["autoconnect"] = self.autoconnect.status() if self.autoconnect is not None else {"configured": False, "note": "no device port is configured (set TORQVA_DEVICE_PORT); connect from the Device page"}

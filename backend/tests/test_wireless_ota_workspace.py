@@ -43,7 +43,7 @@ def client_and_svc(tmp_path, monkeypatch):
     monkeypatch.setenv("TORQVA_DEVICE_CONFIG_FILE", str(tmp_path / "device_config.json"))
     monkeypatch.setenv("TORQVA_FIRMWARE_DIR", str(tmp_path / "fw"))
     svc = SimulationService(store=str(tmp_path / "torqva.db"))
-    svc.bridge.commissioning = OperatingConfigManager(str(tmp_path / "device_config.json"), auto_init=True)
+    svc.bridge.operating_config = OperatingConfigManager(str(tmp_path / "device_config.json"), auto_init=True)
     svc.firmware = FirmwareManager(svc.bridge, root=str(tmp_path / "fw"))
     svc.compiler = FirmwareCompiler(svc.firmware, work_root=str(tmp_path / "jobs"), auto_run=False)
     auth = TokenAuth([{"sha256": hashlib.sha256(t.encode()).hexdigest(), "user": f"{r}-u", "role": r} for t, r in TOKENS.items()])
@@ -54,7 +54,7 @@ def client_and_svc(tmp_path, monkeypatch):
 
 def test_operating_config_auto_loads_and_syncs_with_limits_manager(client_and_svc):
     c, svc = client_and_svc
-    cfg = svc.bridge.commissioning
+    cfg = svc.bridge.operating_config
     assert cfg.physical_control_enabled() is True
     assert cfg.limits["version"] == 1
     assert cfg.limits["max_rpm"] == 3000.0

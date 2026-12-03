@@ -48,7 +48,7 @@ class SimulationService:
         from torqva.access.device_keys import KeyStore
         from torqva.safety.device_config import OperatingConfigManager
         self.bridge.keystore = KeyStore(os.environ.get("TORQVA_DEVICE_KEYS_FILE") or str(Path(__file__).resolve().parents[1] / "data" / "device_keys.json"))
-        self.bridge.commissioning = OperatingConfigManager(
+        self.bridge.operating_config = OperatingConfigManager(
             os.environ.get("TORQVA_DEVICE_CONFIG_FILE") or str(Path(__file__).resolve().parents[1] / "data" / "device_config.json"),
             auto_init=("PYTEST_CURRENT_TEST" not in os.environ),
         )
