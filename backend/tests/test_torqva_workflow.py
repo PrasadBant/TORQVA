@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from torqva.analysis import workbench as wb
-from torqva.incident_pipeline import workflow as wf
+from torqva.analysis import workflow as wf
 from torqva.api.routes import create_router
 from torqva.access.auth import TokenAuth
 from torqva.models.schemas import Role

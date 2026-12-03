@@ -6,7 +6,7 @@ exists. It owns no specialist engine:
 * measurements      shared normaliser (``intelligence/measurements.py``)
 * incidents         shared registry (``intelligence/incidents.py``)
 * simulation        the existing orchestrator's incident, decision, prediction, command and outcome records (read only)
-* workflow runs     the existing diagnostic test workflow (``legacy/workflow.py``), listed, never started from here
+* workflow runs     the existing diagnostic test workflow (``analysis/workflow.py``), listed, never started from here
 * references        the physical attestation registry (read only)
 * recordings        the session recorder's files on disk (historical diagnosis)
 
@@ -548,7 +548,7 @@ class DiagnosticsService:
     # ------------------------------------------------------------------ overview (the page)
     def _workflow_runs(self, mode: str) -> List[Dict[str, Any]]:
         try:
-            from torqva.incident_pipeline.workflow import _RUNS
+            from torqva.analysis.workflow import _RUNS
         except Exception:                                                # noqa: BLE001
             return []
         runs = [w for w in list(_RUNS.values()) if w.get("mode") == mode]

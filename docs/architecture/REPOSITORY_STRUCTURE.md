@@ -20,8 +20,8 @@ TORQVA/
     torqva/safety/              Readiness reporting and operating configuration
     torqva/access/              Tokens, roles and device keys
     torqva/models/, shared/     Common models and persistence
-    torqva/incident_pipeline/   Simulation incident loop (gate, Safety Supervisor, dispatcher) and the Diagnostic Workflow (both modes)
-    torqva/analysis/             Diagnostics and recommendation engines
+    torqva/incident_pipeline/   Simulation incident loop (gate, Safety Supervisor, dispatcher)
+    torqva/analysis/             Diagnostics and recommendation engines, and the Diagnostic Workflow (workflow.py)
     torqva/research/, simulation/ Evaluation studies and simulator
     data/, tests/               Runtime state and pytest suites
   firmware/                     PlatformIO project

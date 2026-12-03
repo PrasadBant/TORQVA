@@ -50,7 +50,7 @@ If the check flags something intentional, fix the code or document first; add an
 ## Layout
 
 `backend/torqva/` api, control, device, telemetry, safety, access, analysis, intelligence (Copilot, RAG, the nine intelligence pages), edge_ai,
-incident_pipeline (simulation incident loop: gate, supervisor, dispatcher; plus the Diagnostic Workflow, whose physical side commands through the bridge), simulation, research. `firmware/lib/torqva_core/` is the shared firmware core; `firmware/src/` is the board
+incident_pipeline (simulation incident loop: gate, supervisor, dispatcher), simulation, research. The Diagnostic Workflow is `analysis/workflow.py`; its physical side commands through the bridge. `firmware/lib/torqva_core/` is the shared firmware core; `firmware/src/` is the board
 entry point. `frontend/src/` pages, control, device, telemetry, shared (charts, 3D twin). `docs/` architecture, hardware, testing, reports, history.
 Details: `docs/architecture/REPOSITORY_STRUCTURE.md`.
 

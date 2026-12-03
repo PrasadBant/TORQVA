@@ -427,7 +427,7 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
         return _wb_call(lambda o: _inv.receipt(o, rid))
 
     # ---------------- unified diagnostic workflow (both modes; see workflow.py) ----------------
-    from torqva.incident_pipeline import workflow as _wf
+    from torqva.analysis import workflow as _wf
 
     def _wf_call(fn):
         try:

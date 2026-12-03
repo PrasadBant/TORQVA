@@ -30,7 +30,7 @@ Do not delete something because of its name, its age, a lack of text-search hits
 |---|---|
 | `RESET_ESTOP`, `EMERGENCY_STOP`, `blk`, `fm`, `es`, `q` bit 3, positional command numbers | Wire-compatibility with firmware already on a rig. See the [compatibility register](COMPATIBILITY_REGISTER.md). |
 | An e-stop or trip latch inside `simulation/` | The simulator models firmware behaviour so simulated incidents are realistic. It never drives hardware. |
-| `incident_pipeline/` (gate, Safety Supervisor, dispatcher; and the Diagnostic Workflow) | Gate, supervisor and dispatcher drive the simulated incident loop and have no hardware mode. The workflow serves both modes; its physical side uses the direct-control command path. Each file has live callers (see the register). |
+| `incident_pipeline/` (gate, Safety Supervisor, dispatcher) | They drive the simulated incident loop and have no hardware mode. Each file has live callers (see the register). The Diagnostic Workflow, which serves both modes, lives in `analysis/workflow.py`. |
 | Copilot regular expressions that mention "interlock" or "e-stop" | They refuse requests to bypass protections. |
 | Readers for old recording schemas and old column names | Recordings are evidence; old files must stay readable. |
 | `docs/history/`, `docs/reports/`, `docs/eval/`, `docs/reports/physical_validation/baseline_snapshot_*` | Historical research evidence, Copilot retrieval ground truth and recovery baselines. |
