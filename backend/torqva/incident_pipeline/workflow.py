@@ -12,12 +12,16 @@ It adds no model, no gate, no command path and no safety rule of its own. Every 
                  no action held for approval, the same always-available STOP path as POST /commands/stop
   C5             the pipeline's own recovery assessment of THAT command, read back from the orchestrator and the store
 
-Physical mode (the Diagnostic Workflow page on the physical side) does NOT use the Safety Supervisor, the gate or the simulator. With the device
-connected and a speed setpoint known, `_run_physical` sends the pattern as ordinary SET_SPEED / STOP commands through `DeviceBridge.request_command`
-(the same authenticated direct-control path as the Motor Control page, with a `diagnostic_guard` that refuses the sequence if the operator takes
-over manually), records what the device measured, and stops at MORE_EVIDENCE_REQUIRED because no diagnosis or prediction model is validated on
-physical data (C1 cannot consume its telemetry: no vibration RMS or harmonics). A disconnected device, or no setpoint, ends BLOCKED at VALIDATING.
-`_execute_physical` runs the authorised STOP or SET_SPEED recommendation the same way. The firmware validates every command again.
+Physical mode (the Diagnostic Workflow page on the physical side) does NOT use the Safety Supervisor, the gate or the simulator. It is available
+whenever a device is connected and a speed setpoint is known: `_run_physical` sends the pattern as ordinary SET_SPEED / STOP commands through
+`DeviceBridge.request_command` (the same authenticated direct-control path as the Motor Control page, with a `diagnostic_guard` that ends the sequence
+if the operator takes over manually) and records what the device measured. There is no on-device test command; the pattern runs from the host. It
+stops at MORE_EVIDENCE_REQUIRED because no diagnosis or prediction model is validated on physical data (C1 cannot consume this telemetry: no
+vibration RMS or harmonics). A disconnected device, or no setpoint, ends BLOCKED at VALIDATING (nothing was sent).
+
+Every command is checked against what the device said, never assumed from the fact that it was sent: a rejected, failed, unanswered or
+unconfirmed command ends the run as FAILED with its measurements marked INVALID or INCOMPLETE (they are not diagnostic evidence), no later step is
+sent and nothing is retried. The firmware validates every command again. No physical workflow ever awaits authorization: it proposes no action.
 """
 from __future__ import annotations
 
@@ -56,7 +60,8 @@ NEXT = {
 POLICIES = ("require_confirmation", "auto_when_permitted")
 MODES = ("SIMULATION", "PHYSICAL")
 PATTERN_IDS = ("T1", "T3", "T4", "SWEEP", "ADAPTIVE")
-# What the supported firmware accepts (serial_bridge.DeviceBridge.request_command rejects everything else as UNSUPPORTED_COMMAND).
+# The motion commands the physical side of this workflow may use. The device link carries other operator commands too; there is no on-device diagnostic-test
+# command (RUN_TEST is rejected by serial_bridge.DeviceBridge.request_command as UNSUPPORTED_COMMAND), so a physical test is driven from the host.
 PHYSICAL_COMMANDS = ("STOP", "START", "SET_SPEED")
 SWEEP_FRACTIONS = (1.0, 0.7, 0.85)        # 100 -> 70 % is the step the T1 signature was learned at; 85 % adds a third operating point
 SWEEP_HOLD_S = 60
@@ -170,22 +175,15 @@ def _sim_prereqs(o, pid: str) -> List[Dict[str, Any]]:
     return [{"check": c, "ok": bool(v), "detail": d} for c, v, d in pre]
 
 
-def _physical_reasons(snap: Optional[Dict[str, Any]]) -> List[str]:
+def _physical_reasons(snap: Optional[Dict[str, Any]], connected: bool) -> List[str]:
+    """Why a physical test cannot start now. Only the device link matters: the commands a test needs exist, and nothing else is a prerequisite."""
     out = []
-    if snap is None or not snap.get("handshake"):
-        out.append("no TORQVA device handshake: the physical device is disconnected")
+    if not connected or snap is None or not snap.get("handshake"):
+        out.append("the physical device is disconnected: there is no TORQVA device handshake")
     elif snap.get("origin") != "physical_device":
         out.append("the connected firmware reports simulation mode, which never satisfies a physical prerequisite")
     elif not snap.get("telemetry_fresh"):
         out.append("physical telemetry is stale")
-    out.append(f"the supported firmware accepts only {', '.join(PHYSICAL_COMMANDS)}: it has no diagnostic-test command, so no test pattern can run "
-               "on the physical motor")
-    a = (snap or {}).get("analysis") or {}
-    miss = a.get("missing_inputs")
-    if miss:
-        out.append("C1 cannot analyse physical telemetry: missing " + ", ".join(miss) + " (the firmware measures no vibration RMS or harmonics)")
-    elif a.get("reason"):
-        out.append(f"C1 analysis is not available: {a['reason']}")
     return out
 
 
@@ -208,12 +206,12 @@ def patterns(service, mode: str) -> Dict[str, Any]:
         snap = _bridge_snapshot(service)
         bridge_conn = _is_bridge_connected(service)
         if not bridge_conn:
-            why = _physical_reasons(snap)
+            why = _physical_reasons(snap, False)
             for pid in PATTERN_IDS:
                 name, purpose, inv = PATTERN_TEXT[pid]
                 out.append({"id": pid, "name": name, "purpose": purpose, "investigates": inv, "signals": _signals(pid), "sequence": [],
                             "duration_s": None, "expected_observations": _expected(pid), "prerequisites": [{"check": w, "ok": False, "detail": ""} for w in why],
-                            "available": False, "availability": _availability()})
+                            "available": False, "availability": _availability(False)})
             return {"mode": mode, "provenance": "MEASURED", "patterns": out, "policies": list(POLICIES)}
         sp_raw = (snap.get("values", {}).get("setpoint") or {}).get("value") if snap else None
         sp = float(sp_raw) if isinstance(sp_raw, (int, float)) and 0 < float(sp_raw) <= 3000 else None      # never an invented operating speed
@@ -223,21 +221,26 @@ def patterns(service, mode: str) -> Dict[str, Any]:
             pre = [
                 {"check": "Physical device link connected", "ok": True, "detail": f"device {(snap or {}).get('device_id') or 'unidentified'}"},
                 {"check": "Known speed setpoint (1-3000 rpm)", "ok": sp is not None, "detail": f"{sp:.0f} rpm" if sp is not None else "set a motor speed first; tests run around it"},
-                {"check": "Motor-safety open items", "ok": True, "detail": "direct-mode firmware: link loss does not stop the drive (docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md)"},
+                {"check": "Link-loss behaviour (information, not a prerequisite)", "ok": True,
+                 "detail": "firmware source: a host-commanded drive stops and latches HEARTBEAT_LOST after 2 s without a heartbeat; a drive started by an RFID tap "
+                           "with no host session is exempt. Not verified on the deployed board."},
             ]
             out.append({"id": pid, "name": name, "purpose": purpose, "investigates": inv, "signals": _signals(pid), "sequence": seq,
                         "duration_s": sum(s["hold_s"] for s in seq) if seq else None, "expected_observations": _expected(pid),
-                        "prerequisites": pre, "available": sp is not None, "availability": {"SIMULATION": "available", "PHYSICAL": "available (runs on connected TORQVA hardware)"},
+                        "prerequisites": pre, "available": sp is not None, "availability": _availability(True),
+                        "limitations": ["no diagnosis, prediction or recommendation is produced: no model is validated on physical data, and C1 cannot analyse this "
+                                        "telemetry (the firmware measures no vibration RMS or harmonics)",
+                                        "the sequence is sent from the host as SET_SPEED / STOP commands; there is no on-device test command"],
                         "ends_with_motor_stopped": pid == "T4", "runs_on": "connected TORQVA physical motor"})
         ctx = {
             "session": None,
             "t": None,
             "setpoint_rpm": sp,
-            "estop": False,
             "incident": None,
             "pending_approval": None,
-            "human_approval_required": True,
-            "execution_note": "Physical hardware workflow: diagnostic test runs on motor, evidence analysed, and action recommendations execute directly.",
+            "execution_note": ("A physical test sends SET_SPEED and STOP to the connected motor as ordinary direct-control commands and records what the device "
+                               "measures. It produces no diagnosis or recommendation (no validated physical model) and never waits for approval. A manual "
+                               "command from the operator ends the sequence."),
         }
         return {"mode": mode, "provenance": "MEASURED", "patterns": out, "policies": list(POLICIES), "context": ctx}
     with service.lock:
@@ -248,7 +251,7 @@ def patterns(service, mode: str) -> Dict[str, Any]:
                 out.append({"id": pid, "name": name, "purpose": purpose, "investigates": inv, "signals": _signals(pid), "sequence": [],
                             "duration_s": None, "expected_observations": _expected(pid),
                             "prerequisites": [{"check": "a simulation is running", "ok": False, "detail": "start a scenario first"}],
-                            "available": False, "availability": _availability()})
+                            "available": False, "availability": _availability(_is_bridge_connected(service))})
             return {"mode": mode, "provenance": "SIMULATED", "patterns": out, "policies": list(POLICIES), "context": None}
         sp = float(o.dev.sim.setpoint)
         for pid in PATTERN_IDS:
@@ -257,15 +260,17 @@ def patterns(service, mode: str) -> Dict[str, Any]:
             seq = _sequence(pid, sp)
             out.append({"id": pid, "name": name, "purpose": purpose, "investigates": inv, "signals": _signals(pid), "sequence": seq,
                         "duration_s": sum(s["hold_s"] for s in seq) if seq else None, "expected_observations": _expected(pid),
-                        "prerequisites": pre, "available": all(p["ok"] for p in pre), "availability": _availability(),
+                        "prerequisites": pre, "available": all(p["ok"] for p in pre), "availability": _availability(_is_bridge_connected(service)),
                         "ends_with_motor_stopped": pid == "T4", "runs_on": "a copy of the live simulated motor (the live run is not perturbed)"})
         return {"mode": mode, "provenance": "SIMULATED", "patterns": out, "policies": list(POLICIES), "context": _context(service, o),
                 "limits": wb.limits_view(o)}
 
 
-def _availability() -> Dict[str, str]:
+def _availability(device_connected: bool) -> Dict[str, str]:
     return {"SIMULATION": "available (runs on a copy of the live simulated motor)",
-            "PHYSICAL": f"not available: the supported firmware accepts only {', '.join(PHYSICAL_COMMANDS)} and C1 cannot consume its telemetry"}
+            "PHYSICAL": ("available: runs as SET_SPEED / STOP commands on the connected motor; it records measurements and produces no diagnosis "
+                         "(no validated physical model)" if device_connected else
+                         "unavailable: no physical device is connected (nothing is sent until one is)")}
 
 
 def _context(service, o) -> Dict[str, Any]:
@@ -419,11 +424,8 @@ def authorize(service, wid: str, role: Role, user: str) -> Dict[str, Any]:
     if wf is None:
         raise WorkflowError(f"workflow {wid} was not found", 404)
     with service.lock:
-        if wf["mode"] == "PHYSICAL":
-            if wf["status"] != "AWAITING_AUTHORIZATION":
-                raise WorkflowError(f"workflow {wid} is {wf['status']}, not awaiting authorization", 409)
-            _execute_physical(service, wf, role, user, "authorized by the operator at the authorization step")
-            return public(wf)
+        if wf["mode"] == "PHYSICAL":                  # it proposes no action, so nothing can await authorization
+            raise WorkflowError(f"workflow {wid} is {wf['status']}, not awaiting authorization: a physical workflow proposes no action", 409)
         _refresh(service, wf)
         if wf["status"] != "AWAITING_AUTHORIZATION":
             iv = wf["context"].get("intervention")
@@ -458,48 +460,106 @@ def cancel(service, wid: str, role: Role, user: str, reason: str = "") -> Dict[s
 
 
 # ================================================================================================ physical adapter
-def _execute_physical(service, wf: Dict[str, Any], role: Role, user: str, how: str) -> None:
-    rec = wf["context"].get("recommendation", {})
-    action = rec.get("action", "MAINTAIN_SPEED")
-    target_rpm = rec.get("target_rpm", 1200.0)
-    _stage(wf, "EXECUTING_ACTION", None, f"commanding {action} on physical motor")
-    is_stop = action == "STOP" or float(target_rpm or 0) == 0
-    act_cmd = "STOP" if is_stop else "SET_SPEED"
-    params = {} if is_stop else {"rpm": float(target_rpm)}
-    bridge = getattr(service, "bridge", None)
-    if bridge is not None:
-        crec = bridge.request_command(act_cmd, params, user, role)
-        cid = crec.id
-        cstate = crec.state.value
-    else:
-        cid = 1
-        cstate = "SENT"
-    wf["context"]["authorization"] = {"decision": "AUTHORIZED", "by": user, "role": role.value, "unix": _now_unix(), "how": how}
-    wf["context"]["intervention"] = {
-        "command_id": cid,
-        "action": act_cmd,
-        "params": params,
-        "status": cstate,
-        "receipt_id": f"phys-rcpt-{cid}",
-        "path": "USB serial bridge",
-        "command": {"action": act_cmd, "params": params, "status": cstate, "accepted": True, "executed": True},
-    }
-    _stage(wf, "VERIFYING_OUTCOME", None, "verifying physical motor response from live telemetry")
-    # Recovery is not claimed here: the command state is recorded and verification is left to measured evidence (Recovery Verification).
-    wf["context"]["verification"] = {
-        "command": {"accepted": cstate in ("ACKNOWLEDGED", "EXECUTED", "SENT"), "executed": cstate == "EXECUTED", "status": cstate, "action": act_cmd},
-        "assessment": {"outcome": "AWAITING_VERIFICATION", "reasons": ["recovery is verified only from measured telemetry after the action, not from the command being sent"]},
-    }
-    wf["outcome"] = "AWAITING_VERIFICATION"
-    wf["headline"] = f"Command {act_cmd} {cstate.lower()}; recovery not yet verified"
-    wf["next_step"] = "Check the measured response in Live Monitor or Recovery Verification."
-    _finish(wf, "PARTIAL", None, "command recorded; recovery not verified", "completed")
-    _persist(service, wf)
-    _audit(service, wf, None, "completed", outcome=wf["outcome"])
+# A physical test is ordinary direct control. What each step did is read back from the command record the bridge keeps and, for a speed, from the setpoint
+# the device itself reports; nothing is assumed from the fact that a command was sent. There is no retry, no replay and no extra stop: the operator keeps
+# manual control, and a failed step only ends the test.
+COMMAND_POLL_S = 0.05
+COMMAND_POLLS = 160                       # 8 s: a little over the bridge's own COMMAND_TIMEOUT_S (6 s), after which it marks an unanswered command TIMED_OUT
+_COMPLETE_ON = {"STOP": ("EXECUTED",)}    # the firmware completes a STOP; it reports a speed request only as ACCEPTED (the device's setpoint confirms it)
+_ANSWERED = ("ACKNOWLEDGED", "EXECUTED")
+_NOT_DONE = ("REJECTED", "FAILED", "TIMED_OUT", "UNKNOWN_OUTCOME")
+_INCOMPLETE = ("INTERRUPTED", "SETPOINT_UNCONFIRMED")      # the rest of the problems below leave the evidence INVALID
+_OUTCOME_FOR = {"INVALID": "COMMAND_NOT_EXECUTED", "INCOMPLETE": "COMMAND_UNCONFIRMED"}
+
+
+def _state_name(rec) -> str:
+    st = getattr(rec, "state", None)
+    return str(getattr(st, "value", st))
+
+
+def _await_command(rec, action: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Wait a bounded time for the device's answer to ONE command and report what the command record says. Never retries."""
+    done = _COMPLETE_ON.get(action, _ANSWERED)
+    state = _state_name(rec)
+    for _ in range(COMMAND_POLLS):
+        if state in done or state in _NOT_DONE:
+            break
+        time.sleep(COMMAND_POLL_S)
+        state = _state_name(rec)
+    reasons = [str(r) for r in (getattr(rec, "reasons", None) or [])]
+    problem = None
+    if "DIAGNOSTIC_INTERRUPTED" in reasons:
+        problem = "INTERRUPTED"                                    # the operator took over: their command stands
+    elif state in _NOT_DONE:
+        problem = state
+    elif state not in done:
+        problem = "NO_ACKNOWLEDGEMENT" if state in ("SENT", "REQUESTED", "AUTHORIZED") else "NOT_COMPLETED"
+    return {"command_id": getattr(rec, "id", None), "action": action, "params": dict(params), "state": state, "reasons": reasons,
+            "ack_reason": str(getattr(rec, "ack_reason", "") or ""), "accepted": state in _ANSWERED, "completed": state == "EXECUTED",
+            "applied": None, "problem": problem}
+
+
+def _setpoint_applied(bridge, rpm: float) -> Optional[bool]:
+    """Does the setpoint the DEVICE reports equal the requested speed (the bridge sends whole rpm)? None when it reports no fresh, valid setpoint."""
+    try:
+        sp = ((bridge.snapshot() or {}).get("values") or {}).get("setpoint") or {}
+    except Exception:                                              # an unreadable bridge confirms nothing
+        return None
+    v = sp.get("value")
+    if not sp.get("valid") or sp.get("stale") or isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return abs(float(v) - round(float(rpm))) <= 0.5
+
+
+def _physical_plan(pid: str, sp: float) -> List[Tuple[str, Optional[float], float]]:
+    """(command, rpm, dwell seconds) per step; the dwells are the run times this workflow has always used."""
+    if pid == "T1":                                                # speed step: baseline, then 70 %
+        return [("SET_SPEED", sp, 1.5), ("SET_SPEED", round(sp * 0.7), 1.5)]
+    if pid == "T4":                                                # coast-down: spin up, then cut the driver
+        return [("SET_SPEED", sp, 1.5), ("STOP", None, 1.5)]
+    if pid == "SWEEP":
+        return [("SET_SPEED", sp, 1.0), ("SET_SPEED", round(sp * 0.7), 1.0), ("SET_SPEED", round(sp * 0.85), 1.0)]
+    return [("SET_SPEED", sp, 2.0)]                                # T3, BASELINE, ADAPTIVE
+
+
+def _run_steps(bridge, plan, user: str, role: Role) -> List[Dict[str, Any]]:
+    """Send the steps one at a time; stop at the first one the device did not execute (or that the operator interrupted). The steps taken are returned."""
+    steps: List[Dict[str, Any]] = []
+    guard = bridge.diagnostic_guard()
+    for i, (action, rpm, dwell) in enumerate(plan):
+        params = {} if rpm is None else {"rpm": rpm}
+        step = _await_command(bridge.request_command(action, params, user, role, diagnostic_guard=guard), action, params)
+        step["index"] = i
+        steps.append(step)
+        if step["problem"]:
+            break
+        time.sleep(dwell)
+        if bridge.diagnostic_guard() != guard:                     # a manual command arrived while the step was running: what follows is theirs
+            step["problem"] = "INTERRUPTED"
+            step["reasons"].append("DIAGNOSTIC_INTERRUPTED: the operator took over during this step")
+            break
+        if action == "SET_SPEED":
+            step["applied"] = _setpoint_applied(bridge, rpm)
+            if step["applied"] is False:
+                step["problem"] = "SETPOINT_MISMATCH"
+                step["reasons"].append("the device acknowledged the command but reports a different setpoint")
+            elif step["applied"] is None:
+                step["problem"] = "SETPOINT_UNCONFIRMED"
+                step["reasons"].append("the device acknowledged the command but reported no fresh setpoint to confirm it")
+            if step["problem"]:
+                break
+    return steps
+
+
+def _step_text(step: Dict[str, Any]) -> str:
+    rpm = step["params"].get("rpm")
+    what = step["action"] + (f" {rpm:g} rpm" if isinstance(rpm, (int, float)) else "")
+    extra = "; ".join(x for x in step["reasons"] + ([step["ack_reason"]] if step["ack_reason"] and step["ack_reason"] not in step["reasons"] else []) if x)
+    return f"step {step['index'] + 1} ({what}): {step['problem']}, command state {step['state']}" + (f" ({extra})" if extra else "")
 
 
 def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user: str = "operator") -> None:
-    _stage(wf, "VALIDATING", None, "checking the physical device, its firmware capabilities and C1 input coverage")
+    _stage(wf, "VALIDATING", None, "checking the physical device link and the known speed setpoint")
     snap = _bridge_snapshot(service)
     vals = (snap or {}).get("values") or {}
     fresh = bool(snap and snap.get("handshake") and snap.get("origin") == "physical_device" and snap.get("telemetry_fresh"))
@@ -510,17 +570,16 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
         "note": "only valid, fresh physical measurements are recorded; a missing value is null, never zero"}
 
     if not bridge_conn:
-        blockers = _physical_reasons(snap)
+        blockers = _physical_reasons(snap, False)
         wf["blockers"] = blockers
         wf["outcome"] = "BLOCKED_PHYSICAL_PREREQUISITES"
         wf["headline"] = "Device disconnected: connect a device before running a physical workflow"
-        wf["next_step"] = "Connect the physical device in Hardware Manager."
+        wf["next_step"] = "Connect the physical device in Hardware Manager. Nothing was sent."
         _finish(wf, "BLOCKED", None, "; ".join(blockers), "blocked")
         _persist(service, wf)
         _audit(service, wf, None, "blocked", blockers=blockers)
         return
 
-    # Live hardware workflow execution
     _stage(wf, "RUNNING_DIAGNOSTIC_TEST", None, f"running {wf['pattern']['name']} on connected hardware")
     bridge = getattr(service, "bridge", None)
     pid = wf["pattern"]["id"]
@@ -530,38 +589,20 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
         wf["blockers"] = ["no current speed setpoint between 1 and 3000 rpm: set a speed before running a test"]
         wf["outcome"] = "BLOCKED_PHYSICAL_PREREQUISITES"
         wf["headline"] = "No speed setpoint: a test needs a known operating speed"
-        wf["next_step"] = "Set a motor speed first; the test runs around the current setpoint."
+        wf["next_step"] = "Set a motor speed first; the test runs around the current setpoint. Nothing was sent."
         _finish(wf, "BLOCKED", None, wf["blockers"][0], "blocked")
         _persist(service, wf)
         _audit(service, wf, None, "blocked", blockers=wf["blockers"])
         return
 
     if bridge is not None and getattr(bridge, "connected", False):
-        guard = bridge.diagnostic_guard()
-        if pid == "T1":
-            # Speed-step response (T1): Run at baseline, then step down to 70%
-            bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
-            time.sleep(1.5)
-            step_val = round(sp_val * 0.7)
-            bridge.request_command("SET_SPEED", {"rpm": step_val}, user, role, diagnostic_guard=guard)
-            time.sleep(1.5)
-        elif pid == "T4":
-            # Coast-down (T4): Spin up, then cut driver to observe deceleration
-            bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
-            time.sleep(1.5)
-            bridge.request_command("STOP", {}, user, role, diagnostic_guard=guard)
-            time.sleep(1.5)
-        elif pid == "SWEEP":
-            # Speed-response sweep
-            bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
-            time.sleep(1.0)
-            bridge.request_command("SET_SPEED", {"rpm": round(sp_val * 0.7)}, user, role, diagnostic_guard=guard)
-            time.sleep(1.0)
-            bridge.request_command("SET_SPEED", {"rpm": round(sp_val * 0.85)}, user, role, diagnostic_guard=guard)
-            time.sleep(1.0)
-        else:  # T3, BASELINE, ADAPTIVE
-            bridge.request_command("SET_SPEED", {"rpm": sp_val}, user, role, diagnostic_guard=guard)
-            time.sleep(2.0)
+        steps = _run_steps(bridge, _physical_plan(pid, sp_val), user, role)
+    else:                                                          # the link dropped between the check above and the first command: nothing was sent
+        steps = []
+    wf["context"]["commands"] = steps
+    failed = next((s for s in steps if s["problem"]), None)
+    if not steps:
+        failed = {"index": 0, "action": "-", "params": {}, "state": "NOT_SENT", "reasons": [], "ack_reason": "", "problem": "DEVICE_DISCONNECTED"}
 
     # Evidence is what the device measured during the test, as recorded: invalid readings stay None (never 0 rpm, 12 V or 25 °C), and nothing is scored.
     model = getattr(bridge, "model", None) if bridge is not None else None
@@ -577,19 +618,51 @@ def _run_physical(service, wf: Dict[str, Any], role: Role = Role.OPERATOR, user:
         xs = [r[k] for r in series if r.get(k) is not None]
         return round(sum(xs) / len(xs), 3) if xs else None
 
+    if failed is not None:
+        validity = "INCOMPLETE" if failed["problem"] in _INCOMPLETE else "INVALID"
+        why = "the link to the device was lost before any command was sent" if not steps else _step_text(failed)
+        accepted = [s for s in steps if s["accepted"]]
+        last = accepted[-1] if accepted else None
+        left = (f"The workflow did not stop or restore the motor; the last command the device accepted was {last['action']}"
+                + (f" {last['params']['rpm']:g} rpm" if last["params"].get("rpm") is not None else "") + ". Use STOP or Motor Control to change it."
+                if last is not None else "No command was accepted, so the workflow changed nothing on the device.")
+        outcome = "DIAGNOSTIC_INTERRUPTED" if failed["problem"] == "INTERRUPTED" else _OUTCOME_FOR[validity]
+        wf["context"]["test"] = {
+            "run_id": f"phys-{wf['id']}", "pattern": pid, "executed_on": "connected TORQVA physical motor", "provenance": "MEASURED", "status": "ABORTED",
+            "evidence_validity": validity, "aborted_because": why, "stages": [], "series": series, "series_step": 1,
+            "series_note": "the telemetry recorded around the aborted test, for inspection only: it is not evidence of the requested test condition",
+        }
+        wf["context"]["evidence"] = {"windows": len(series), "valid_fraction": 0.0, "samples": len(series), "scored_windows": 0, "c1_flagged_fraction": None,
+                                     "signals_present": present, "signals_missing": missing, "unscored_statuses": ["COMMAND_NOT_APPLIED"], "tested_setpoints_rpm": [],
+                                     "validity": validity, "kinds": {"measured": "recorded as measured, but not attributable to the requested test condition",
+                                                                     "derived": "none"}}
+        wf["context"]["diagnosis"] = {"condition": "TEST_ABORTED" if validity == "INCOMPLETE" else "EVIDENCE_INVALID",
+                                      "headline": "Test not completed: the measurements are not diagnostic evidence",
+                                      "detail": f"{why}. {left}", "hypotheses": [], "ranked": [], "missing": [why]}
+        wf["context"]["predictions"] = {"available": False, "reason": "the test did not complete"}
+        wf["outcome"] = outcome
+        wf["headline"] = ("The operator took over: the test sequence ended" if outcome == "DIAGNOSTIC_INTERRUPTED"
+                          else f"Test not executed as requested ({failed['problem'].lower().replace('_', ' ')}); evidence {validity.lower()}")
+        wf["next_step"] = f"{left} Nothing was retried. Check the device and run the test again if you want to."
+        _finish(wf, "FAILED", None, why, "failed")
+        _persist(service, wf)
+        _audit(service, wf, None, "failed", outcome=outcome, problem=failed["problem"], evidence=validity)
+        return
+
     wf["context"]["test"] = {
-        "run_id": f"phys-{wf['id']}", "pattern": wf["pattern"]["id"], "executed_on": "connected TORQVA physical motor", "provenance": "MEASURED",
-        "stages": [{"index": 0, "test": wf["pattern"]["id"], "status": "completed", "reason": "",
+        "run_id": f"phys-{wf['id']}", "pattern": pid, "executed_on": "connected TORQVA physical motor", "provenance": "MEASURED",
+        "stages": [{"index": 0, "test": pid, "status": "completed", "reason": "",
                     "steps": [{"target_rpm": sp_val, "mean_rpm_settled": _mean("rpm"), "mean_current": _mean("current"), "mean_vib_rms": None, "flagged_fraction": None}],
                     "observation": None, "observation_meaning": [], "posterior_before": None, "posterior_after": None,
                     "signature_note": f"{len(series)} measured telemetry rows recorded during the test; invalid readings are kept as missing"}],
-        "status": "COMPLETED", "series": series, "series_step": 1,
+        "status": "COMPLETED", "evidence_validity": "VALID", "series": series, "series_step": 1,
     }
     _stage(wf, "COLLECTING_EVIDENCE", None, f"{len(series)} measured telemetry rows recorded")
     wf["context"]["evidence"] = {
         "windows": len(series), "valid_fraction": round(len(valid_rows) / len(series), 3) if series else 0.0, "samples": len(series), "scored_windows": 0,
         "c1_flagged_fraction": None, "signals_present": present, "signals_missing": missing, "unscored_statuses": ["NO_VALIDATED_PHYSICAL_MODEL"],
-        "tested_setpoints_rpm": [round(sp_val)],
+        "tested_setpoints_rpm": [round(sp_val)], "validity": "VALID",
+        "validity_basis": "every command was answered by the device and each requested speed was reported back as the device's own setpoint",
         "kinds": {"measured": "Hall speed, INA219 current and bus voltage, DS18B20 housing temperature, as recorded", "derived": "none: no validated physical model scored this evidence"},
     }
     unavailable = "no anomaly, diagnosis or prediction model has been validated on physical data from this motor"

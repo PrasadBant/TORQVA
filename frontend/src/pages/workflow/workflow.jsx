@@ -43,6 +43,9 @@ export const OUTCOME = {
   SIMULATION_RESTARTED: ['off', 'Simulation restarted'],
   BLOCKED_PREREQUISITES: ['crit', 'Blocked: prerequisites'],
   BLOCKED_PHYSICAL_PREREQUISITES: ['crit', 'Blocked: physical prerequisites'],
+  COMMAND_NOT_EXECUTED: ['crit', 'Test not executed: a command was not carried out'],
+  COMMAND_UNCONFIRMED: ['warn', 'Test incomplete: a command was not confirmed'],
+  DIAGNOSTIC_INTERRUPTED: ['warn', 'Test ended: the operator took over'],
   WORKFLOW_FAILED: ['crit', 'Workflow failed'],
 };
 const COND_TONE = { FAULT_HYPOTHESIS_SUPPORTED: 'ok', NO_ANOMALY_DETECTED: 'ok', CAUSE_UNCERTAIN: 'wait', ANOMALY_UNRANKED: 'wait', UNFAMILIAR_EVIDENCE: 'warn',
@@ -336,6 +339,8 @@ function Configuration({ physical, ctx, patterns, chosen, setSel, policy, setPol
                 items={chosen.prerequisites.map((p) => ({ key: p.check, label: p.check, detail: p.detail || undefined, state: p.ok ? 'ok' : 'fail', status: p.ok ? 'holds' : 'fails' }))} />
               <p className="tq-small tq-mt"><span className="tq-muted">Simulation: </span>{chosen.availability.SIMULATION}</p>
               <p className="tq-small"><span className="tq-muted">Physical: </span>{chosen.availability.PHYSICAL}</p>
+              {chosen.limitations?.length > 0 && (
+                <ul className="tq-small tq-muted" data-testid="wf-limitations" aria-label="What a physical run does not do">{chosen.limitations.map((x) => <li key={x}>{x}</li>)}</ul>)}
             </div>
           </div>
         </div>)}
@@ -419,6 +424,8 @@ function StartAndExecution({ wf, physical }) {
         </div>
       </div>
       <h4 className="tq-an-h tq-mt">3 · Test execution {t && <span className="tq-muted tq-small">· run {t.run_id} · {t.executed_on}</span>}</h4>
+      {t?.status === 'ABORTED' && (
+        <p className="tq-callout crit" role="alert" data-testid="wf-test-aborted">The test did not complete and its measurements are not diagnostic evidence ({String(t.evidence_validity || 'invalid').toLowerCase()}): {t.aborted_because}. Nothing was retried.</p>)}
       {!t ? <Empty>{TERMINAL.includes(wf.status) ? 'No test ran in this workflow.' : 'The test result appears here when the backend records it.'}</Empty> : (
         <div className="tq-table-wrap"><table className="tq-table tq-small" data-testid="wf-test-stages"><caption className="tq-sr">Test stage results</caption>
           <thead><tr><th scope="col">Stage</th><th scope="col">Status</th><th scope="col">Observation (derived)</th><th scope="col">Ranking before → after</th></tr></thead>
@@ -429,6 +436,15 @@ function StartAndExecution({ wf, physical }) {
                 : s.steps ? (s.steps || []).map((x) => `${rpm(x.target_rpm)} rpm: ${rpm(x.mean_rpm_settled)} settled, ${fmt(x.mean_current, 2)} A, ${fmt(x.mean_vib_rms, 3)} g, ${pct(x.flagged_fraction)} flagged`).join(' · ') : '—'}
                 {s.signature_note && <div className="tq-muted">{s.signature_note}</div>}</td>
               <td>{rankText(s.posterior_before)} → {rankText(s.posterior_after)}</td></tr>))}</tbody></table></div>)}
+      {c.commands?.length > 0 && (
+        <div className="tq-table-wrap tq-mt"><table className="tq-table tq-small" data-testid="wf-commands"><caption className="tq-sr">Commands the test sent and how the device answered each</caption>
+          <thead><tr><th scope="col">Step</th><th scope="col">Command</th><th scope="col">Device answer</th><th scope="col">Setpoint confirmed</th><th scope="col">Result</th></tr></thead>
+          <tbody>{c.commands.map((s) => (
+            <tr key={s.index}><th scope="row" className="tq-num">{s.index + 1}</th>
+              <td>{s.action}{s.params?.rpm != null ? ` ${rpm(s.params.rpm)} rpm` : ''}{s.command_id != null ? <span className="tq-muted tq-num"> #{s.command_id}</span> : null}</td>
+              <td>{title(s.state)}{s.reasons?.length > 0 && <div className="tq-muted">{s.reasons.join('; ')}</div>}</td>
+              <td>{s.applied === true ? 'yes' : s.applied === false ? 'no: the device reports a different setpoint' : s.action === 'SET_SPEED' ? 'not confirmed' : '—'}</td>
+              <td><Pill tone={s.problem ? 'crit' : 'ok'}>{s.problem ? title(s.problem) : 'carried out'}</Pill></td></tr>))}</tbody></table></div>)}
     </Card>
   );
 }
@@ -613,7 +629,7 @@ function Authorization({ wf, ctl, busy, onAuthorize, onDecline }) {
 /* ------------------------------------------------------------------ Steps 8–9: intervention and recovery verification */
 function Verification({ wf, go }) {
   const iv = wf.context.intervention; const v = wf.context.verification;
-  const prov = wf.mode === 'PHYSICAL' ? 'MEASURED' : 'SIMULATED';
+  const prov = 'SIMULATED';
   if (!iv) {
     return (
       <Card title="Intervention and recovery" id="wf-sec-verify" icon={Activity} sub="Steps 8–9" right={<ProvBadge kind={prov} />}>
@@ -624,7 +640,7 @@ function Verification({ wf, go }) {
   const improved = v?.c1_score_after != null && v?.c1_score_before != null && v.c1_score_after < v.c1_score_before;
   const steps = [
     ['requested', 'Command requested', iv.command_id != null, iv.command_id != null ? `#${iv.command_id} ${title(cmd.action)}${iv.command?.params?.rpm ? ` ${rpm(iv.command.params.rpm)} rpm` : ''}` : 'not dispatched'],
-    ['accepted', wf.mode === 'PHYSICAL' ? 'Accepted by the physical device' : 'Accepted by the simulated device', !!cmd.accepted, cmd.status || '—'],
+    ['accepted', 'Accepted by the simulated device', !!cmd.accepted, cmd.status || '—'],
     ['executed', 'Execution confirmed', !!cmd.executed, cmd.executed ? 'the device reports it took effect' : 'not confirmed'],
     ['improved', 'Improvement observed', improved, v ? `Anomaly severity (× threshold) ${fmt(v.c1_score_before, 2)} before → ${fmt(v.c1_score_after, 2)} after (${v.post_ack_windows} windows)` : '—'],
     ['verified', 'Recovery verified', wf.outcome === 'RECOVERY_VERIFIED', v?.assessment ? `${title(v.assessment.outcome)}: ${(v.assessment.reasons || []).map(title).join(', ')}` : 'waiting'],
@@ -634,7 +650,7 @@ function Verification({ wf, go }) {
       foot={<>{iv.receipt_id && <span className="tq-small">Decision summary <strong>{iv.receipt_id}</strong></span>}<LinkButton onClick={() => go?.('interventions')}>Open Action Recommendations</LinkButton><LinkButton onClick={() => go?.('recovery')}>Open Recovery Verification</LinkButton></>}>
       <CheckList testid="wf-verify-steps" label="Command and verification lifecycle"
         items={steps.map(([k, label, ok, detail]) => ({ key: k, label, detail, state: ok ? 'ok' : 'pending', status: ok ? 'yes' : 'not yet' }))} />
-      {wf.status === 'VERIFYING_OUTCOME' && <p className="tq-callout info">{wf.mode === 'PHYSICAL' ? 'Verifying motor physical response...' : 'Verification needs fresh simulated readings: run the simulation in Scenario Studio to finish it.'}</p>}
+      {wf.status === 'VERIFYING_OUTCOME' && <p className="tq-callout info">Verification needs fresh simulated readings: run the simulation in Scenario Studio to finish it.</p>}
       {iv.note && <p className="tq-muted tq-small">{iv.note}.</p>}
       {v?.predicted_vs_observed?.length > 0 && (
         <Disclosure summary="Compare the prediction with what was observed" meta={`${v.predicted_vs_observed.filter((r) => r.inside_interval).length} of ${v.predicted_vs_observed.length} samples inside the 90 % interval`} testid="wf-pvo-more">

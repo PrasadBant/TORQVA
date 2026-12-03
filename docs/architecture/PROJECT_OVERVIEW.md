@@ -337,7 +337,7 @@ A third path handles **firmware updates** (OTA): `firmware.py` stores signed ima
 | **C5** Recovery verification | `recovery.py` | Declares recovery only from fresh telemetry after device acknowledged an action |
 | **C6** Learning / attestation | `learning.py`, `attestation.py` | Gated versioned learning; operator-attested healthy references for adaptive C1 |
 | **Safety Supervisor** | `supervisor.py` | Deterministic, no ML; mints the only actions the dispatcher accepts |
-| **Unified workflow** | `workflow.py` | Chains C4→C1→C2→C3→C5 in one request; physical mode blocked at validation |
+| **Unified workflow** | `workflow.py` | Chains C4→C1→C2→C3→C5 in one request (simulation). Physical mode runs the pattern as SET_SPEED / STOP direct-control commands, checks each against the device's answer and records measurements; it makes no diagnosis (no validated physical model) |
 
 > [!NOTE]
 > C1–C6 are developed and evaluated **in simulation only**. Physical AI analysis shows "WAITING FOR VALID PHYSICAL TELEMETRY" because C1 was trained on simulated data with vibration RMS, which the firmware doesn't yet measure.
@@ -688,6 +688,14 @@ One-click workflow:
 5. UI shows 10 stages with real status/timestamps, evidence cards, recommended action, authorization, and verification
 
 Idempotency key prevents double-submit. Latest workflow restored after browser refresh.
+
+**Physical mode** (a device is connected and a speed setpoint is known; otherwise the run is BLOCKED and nothing is sent): the pattern is sent from the host as ordinary
+SET_SPEED / STOP commands (there is no on-device test command), each step with the same dwell time as before. Every command is read back from the bridge's command record and,
+for a speed, from the setpoint the device itself reports, never assumed from the fact that it was sent. A rejected, failed, unanswered (bounded wait, then reported), unconfirmed
+or interrupted step ends the run as FAILED with outcome `COMMAND_NOT_EXECUTED`, `COMMAND_UNCONFIRMED` or `DIAGNOSTIC_INTERRUPTED`; its measurements are marked INVALID or INCOMPLETE and are
+not diagnostic evidence; no later step is sent, nothing is retried and the workflow sends no extra STOP (the operator keeps manual control; a manual command ends the sequence).
+A measured speed that differs from the setpoint is evidence, not a failed command. A completed run ends at MORE_EVIDENCE_REQUIRED: no diagnosis, prediction or recommendation exists for
+physical data, so a physical workflow never awaits authorization (`POST /workflow/runs/{id}/authorize` answers 409 for it).
 
 ### Digital Twin (V3, committed 28 Nov in `b35b911`)
 

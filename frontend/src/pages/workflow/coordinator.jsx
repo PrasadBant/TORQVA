@@ -752,7 +752,8 @@ function ActiveTests({ mode, d, role, stale, go, physical }) {
       </div>
       {physical && (
         <p className="tq-callout warn tq-small" role="note" data-testid="dg-safety-note"><AlertTriangle size={14} aria-hidden="true" /> Active tests command the physical motor under
-          direct-mode operator control (no software interlock blockers; link loss does not automatically stop the drive — see docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md).
+          direct operator control, exactly like Motor Control: the test sends SET_SPEED and STOP, checks each against the device&apos;s answer, ends if you take over, and never retries.
+          Per the firmware source, a host-commanded drive stops and latches HEARTBEAT_LOST after 2 s without a heartbeat (not verified on the deployed board).
           Passive overview analysis never needs this runner.</p>)}
       <WorkflowPage mode={mode} d={d} role={role} stale={stale} go={go} embedded />
     </section>

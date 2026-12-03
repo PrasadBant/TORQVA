@@ -176,7 +176,11 @@ describe('Diagnostic Workflow coordinator', () => {
     server(); renderPage();
     fireEvent.click(await screen.findByRole('tab', { name: /Run active test/i }));
     const sec = await screen.findByTestId('dg-active-tests');
-    expect(within(sec).getByTestId('dg-safety-note')).toHaveTextContent('MOTOR_SAFETY_OPEN_ITEMS');
+    const note = within(sec).getByTestId('dg-safety-note');
+    expect(note).toHaveTextContent('direct operator control');
+    expect(note).toHaveTextContent('HEARTBEAT_LOST');                         // the link-loss behaviour the firmware source defines, scoped as not verified on the deployed board
+    expect(note).toHaveTextContent('not verified on the deployed board');
+    expect(note.textContent).not.toMatch(/link loss does not|software interlock/i);   // the claims this note used to make
   });
 
   it('an unexpected backend answer is reported, not rendered as data', async () => {
