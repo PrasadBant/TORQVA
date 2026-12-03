@@ -187,6 +187,8 @@ def test_a_constant_condition_in_javascript_is_a_dead_branch(tmp_path):
     ("backend/torqva/device/bridge.py", "torqva.simulation.sim"),
     ("backend/torqva/safety/limits.py", "torqva.simulation.sim"),
     ("backend/torqva/intelligence/copilot_x.py", "torqva.control.manual"),
+    ("backend/torqva/api/device_routes.py", "torqva.incident_pipeline.supervisor"),
+    ("backend/torqva/api/device_routes.py", "torqva.simulation.sim"),
 ])
 def test_architecture_boundaries_forbid_the_listed_imports(tmp_path, importer, imported):
     mods = {"backend/torqva/incident_pipeline/__init__.py": "", "backend/torqva/incident_pipeline/supervisor.py": "",
@@ -209,6 +211,12 @@ def test_a_retired_identifier_is_an_error_in_code_and_in_a_current_document(tmp_
     files = {**BASE, "backend/torqva/b.py": "import torqva.a\nx = snap['control_blockers']\n", "docs/guide.md": "Use ESTOP_LATCHED.\n"}
     fs, _ = findings(tmp_path, files, "retired_identifiers")
     assert {f.path for f in fs} == {"backend/torqva/b.py", "docs/guide.md"}
+
+
+def test_retired_variables_and_attribute_names_are_caught_too(tmp_path):
+    files = {**BASE, "README.md": "Set TORQVA_DIRECT_MODE and TORQVA_REMOVE_BLOCKERS.\n", "backend/torqva/b.py": "import torqva.a\nx = self.commissioning\ny = physical_control_approved\n"}
+    fs, _ = findings(tmp_path, files, "retired_identifiers")
+    assert {f.message.split("'")[1] for f in fs} == {"TORQVA_DIRECT_MODE", "TORQVA_REMOVE_BLOCKERS", "self.commissioning", "physical_control_approved"}
 
 
 def test_history_reports_and_tests_may_name_a_retired_identifier(tmp_path):

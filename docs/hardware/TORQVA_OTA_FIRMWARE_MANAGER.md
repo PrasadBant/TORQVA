@@ -177,7 +177,7 @@ Nothing in this repository runs these steps, and none of them has been carried o
 | 11 | Interrupted download test | During `DOWNLOADING`, switch off the access point (or the server). Separately, cut board power during the download | `FAILED` with a reason, partition write aborted, N running. After the power cut, N boots and nothing is pending |
 | 12 | Failed first-boot self-test and rollback | Deploy N+2 with one self-test input missing (for example the DS18B20 unplugged) | `ROLLBACK <reason>`, a restart, N+1 running again with `ota_info.last = ROLLED_BACK`; the page shows **Update rolled back** |
 
-After every step: the outputs read as off, the motor power stage is still disconnected, and nothing in Device & Safety (commissioning, limits, enable state) changed. Stop the session at the first unexpected result.
+After every step: the outputs read as off, the motor power stage is still disconnected, and nothing in Device & Safety (operating configuration, limits) changed. Stop the session at the first unexpected result.
 
 ## 15. Known limitations
 

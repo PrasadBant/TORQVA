@@ -1,5 +1,7 @@
 # Wireless implementation test report (25 Nov 2026)
 
+> **Historical record.** Written before the direct-control architecture; the `SafetySupervisor` unlock step it mentions is no longer on the physical command path (see [CONTROL_ARCHITECTURE.md](../architecture/CONTROL_ARCHITECTURE.md)).
+
 | Check | Result |
 |---|---|
 | `docker info` & `torqva-pio:latest` image build | Passed; Docker Engine `29.6.1`, offline ESP32-S3 PlatformIO `6.1.16` + `espressif32@7.1.3` image built. |

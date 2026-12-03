@@ -23,6 +23,8 @@
      "reason": "the Emergency stop section states that this build flag was removed"},
     {"file": "docs/architecture/PROJECT_OVERVIEW.md", "identifier": "TORQVA_FORCE_UNLOCK", "reason": "the note tells readers the retired variable no longer does anything"},
     {"file": "README.md", "identifier": "TORQVA_FORCE_UNLOCK", "reason": "documents that `npm run dev` strips the retired variable from the environment"},
+    {"file": "README.md", "identifier": "TORQVA_DIRECT_MODE", "reason": "the same sentence tells readers that this retired variable does not enable a bypass"},
+    {"file": "README.md", "identifier": "TORQVA_REMOVE_BLOCKERS", "reason": "the same sentence tells readers that this retired variable does not enable a bypass"},
     {"file": "scripts/development/dev.mjs", "identifier": "TORQVA_FORCE_UNLOCK",
      "reason": "destructured out of the child environment on purpose, so a stale shell variable cannot reach the backend; it is never set"},
     {"file": "firmware/test/test_line_out/test_main.cpp", "identifier": "ESTOP_INPUT_NOT_VERIFIED",

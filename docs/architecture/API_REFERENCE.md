@@ -4,11 +4,11 @@ All paths below use the `/api/torqva` prefix. Website routes enforce bearer-toke
 
 | Method and path | Minimum role | Actual behavior |
 |---|---|---|
-| `GET /device/status` | Viewer | Real bridge connection, transport, device handshake, session, interlocks, and telemetry validity. |
+| `GET /device/status` | Viewer | Real bridge connection, transport, device handshake, session and telemetry validity. |
 | `GET /device/history` | Viewer | Physical signal history with null gaps for unavailable readings. |
 | `POST /device/connect` | Admin | Open a named USB serial port (`CONNECTING` until a real `status` frame arrives). |
 | `POST /device/disconnect` | Admin | Disconnect the active bridge transport. |
-| `POST /device/commands` | Admin (`STOP`: Viewer) | Dispatch authenticated HMAC commands through `SafetySupervisor`, `OperatingConfigManager`, and `DeviceBridge`. |
+| `POST /device/commands` | Operator (`STOP`: Viewer) | Validate the command in `control/manual.py` and send it as an authenticated HMAC command through `DeviceBridge`; the firmware validates it again and enforces the protections. See [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md). |
 | `GET /device/discover` | Viewer | Query mDNS (`_torqva._tcp.local` on `224.0.0.251:5353`) plus active bridge link status. |
 | `POST /device/connect-ip` | Admin | Manual IP/port fallback probe with reachability & HTTP/TCP banner inspection. |
 | `GET /device/wifi` | Viewer | Device-reported `net_info` (IP, SSID, RSSI, MAC, heap, uptime) and Wi-Fi WebSocket state. |

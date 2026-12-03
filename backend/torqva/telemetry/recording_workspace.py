@@ -107,7 +107,7 @@ EXPERIMENT_TEMPLATES: List[Dict[str, Any]] = [
     {
         "id": "rfid_control_verification",
         "name": "RFID Control Verification",
-        "description": "Verify RFID operator authorization events, gate transitions, and safety interlock logging.",
+        "description": "Verify RFID operator authorization events, accepted and rejected tag presentations, and the resulting log entries.",
         "default_tags": ["rfid", "safety", "verification"],
         "recommended_mode": "PHYSICAL",
         "fields": [

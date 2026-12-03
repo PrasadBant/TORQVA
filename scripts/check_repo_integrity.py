@@ -49,6 +49,10 @@ RETIRED_IDENTIFIERS: Dict[str, str] = {
     "torqva.legacy": "package renamed to torqva.incident_pipeline",
     "torqva/legacy": "package renamed to torqva/incident_pipeline",
     "DeviceGateway": "gateway class removed; SimulationService.gateway was hard-wired to None",
+    "self.commissioning": "attribute renamed to operating_config",
+    "physical_control_approved": "approval flag for manual physical control removed; an authenticated operator is the authority",
+    "TORQVA_DIRECT_MODE": "retired variable: direct manual control is the only architecture",
+    "TORQVA_REMOVE_BLOCKERS": "retired variable: there are no motion blockers to remove",
 }
 
 # Paths whose job is to record history or to assert the absence of retired things. Each needs a reason (reported with --explain).
@@ -80,6 +84,8 @@ BOUNDARIES: List[Tuple[str, str, str]] = [
     ("backend/torqva/intelligence/copilot*.py", "torqva.control", "the Copilot answers questions; it must not import command submission"),
     ("backend/torqva/intelligence/copilot*.py", "torqva.device.serial_bridge", "the Copilot answers questions; it must not import the device bridge"),
     ("backend/torqva/edge_ai/**", "torqva.control", "Edge AI evidence code must not import command submission"),
+    ("backend/torqva/api/device_routes.py", "torqva.incident_pipeline", "the physical command routes must not route through the simulation incident pipeline"),
+    ("backend/torqva/api/device_routes.py", "torqva.simulation", "the physical command routes must not depend on the simulator"),
 ]
 
 SECRET_PATTERNS: List[Tuple[str, "re.Pattern[str]"]] = [
