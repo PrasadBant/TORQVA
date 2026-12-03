@@ -73,7 +73,7 @@ cd frontend
 npm test
 ```
 
-> **Firmware status:** the supported firmware is `firmware`. Manual commands (START, STOP, SET_SPEED, SET_PWM, SET_RAMP) are authenticated, validated against the operating mode and sent through one writer over USB or Wi-Fi; see `docs/architecture/CONTROL_ARCHITECTURE.md`. Open motor-safety items are in `docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md`.
+> **Firmware status:** the supported firmware is `firmware`. Manual commands (START, STOP, SET_SPEED, SET_PWM, SET_RAMP) are authenticated, validated against the operating mode and sent through one writer over USB or Wi-Fi; see `docs/architecture/CONTROL_ARCHITECTURE.md`. Limits and link-loss behaviour are in `docs/architecture/OPERATING_LIMITS.md`.
 
 > **Device bridge:** an admin can connect an ESP32 from the Device page (USB serial or Wi-Fi); the backend owns the link and streams telemetry over a WebSocket. Without a device the app stays in SIMULATION.
 

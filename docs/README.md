@@ -6,8 +6,9 @@ Start with the repository [`README.md`](../README.md) for running, testing and t
 
 - [Repository structure](architecture/REPOSITORY_STRUCTURE.md)
 - [Direct motor control](architecture/CONTROL_ARCHITECTURE.md)
+- [Operating limits and link-loss behaviour](architecture/OPERATING_LIMITS.md) (which limit the source applies, in what order, and what is not verified on the board)
 - [No-Legacy development policy](architecture/NO_LEGACY_POLICY.md) and the [compatibility register](architecture/COMPATIBILITY_REGISTER.md) (what is kept on purpose, with owner and removal condition)
-- [Firmware safety library notes](../config/safety/README.md) and [open motor-safety items](reports/MOTOR_SAFETY_OPEN_ITEMS.md) (the former safety and access inventory was retired with the interlock design)
+- [Firmware safety library notes](../config/safety/README.md) and the superseded 27 Nov [motor-safety record](reports/MOTOR_SAFETY_OPEN_ITEMS.md) (the former safety and access inventory was retired with the interlock design)
 
 ## Status and readiness
 | Document | Contents |

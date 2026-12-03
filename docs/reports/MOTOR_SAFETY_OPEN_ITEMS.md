@@ -1,5 +1,10 @@
 # Motor safety: open items that block powered motor testing
 
+> **Superseded (historical record of 27 Nov 2026).** Section 1 describes limits (`heartbeat_timeout_ms = 0`, 100 A, 150 °C, 100 % duty) that no line of the current `firmware/src/main.cpp` sets: the source
+> sets 2000 ms, 4 A / 6 A, 60 °C and a 70 % duty cap, and a host-commanded drive that loses its heartbeat stops and latches `HEARTBEAT_LOST`. Section 2 lists four backend tests as failing at that
+> date; they were written against the strict interlock contract that the direct-control architecture retired. What the source defines now, and what remains unverified on the board, is in
+> [`docs/architecture/OPERATING_LIMITS.md`](../architecture/OPERATING_LIMITS.md). The text below is kept unchanged as the record of that day.
+
 Status, 27 Nov 2026: **unresolved.** None of these were changed by the Wi-Fi reliability work, and none of them were exercised: motor power stayed physically disconnected for the whole bench run and no motor command was sent. They must be resolved before any powered motor test.
 
 ## 1. Direct mode disables the communication-loss stop

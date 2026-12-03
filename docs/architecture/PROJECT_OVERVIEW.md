@@ -14,7 +14,7 @@
 | **Wi-Fi provisioning & network switching** | Implemented: USB provisioning, staged switch with verified rollback, scan, history, recovery. Exercised on RIG-1 on 27 Nov. The formal acceptance procedure has no recorded pass. | [WIFI_PROVISIONING_ACCEPTANCE.md](../hardware/WIFI_PROVISIONING_ACCEPTANCE.md) |
 | **Digital Twin V3** | Committed (`b35b911`). It covers geometry, inspection, status layer, snapshots and faster startup. | §7 below |
 | **Physical speed-control investigation** | In progress, **not solved**. Controller and Hall instrumentation (`ctl`, `cfgx` frames), a 3000 RPM speed ceiling at every layer and a latched overspeed trip in direct mode are implemented and compiled (image `ee80f834…`, source fingerprint `4a0896e26258`). Flashing and physical re-measurement are pending; absolute RPM accuracy is unverified (no independent tachometer yet). | [MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md](../reports/physical_validation/MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md) |
-| **Powered motor testing** | **Blocked.** Motor-safety open items are unresolved. | [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md) |
+| **Powered motor testing** | Limits and link-loss behaviour are defined by the source; the image on RIG-1 has not been read back (**NOT VERIFIED**). The earlier claim that a disabled link-loss stop blocks powered testing is superseded | [OPERATING_LIMITS.md](OPERATING_LIMITS.md) |
 | **Hardware E-stop** | Not part of the architecture. No E-stop input is configured (`ESTOP_INPUT = UNCONFIGURED`); the firmware protections and STOP are the stop paths | §2 below |
 
 ### Wi-Fi link (firmware 3.2.6, measured 27 Nov)
@@ -49,18 +49,12 @@ The repository's `firmware/src/ota_pubkey.h` and the shell's `TORQVA_OTA_PUBLIC_
 
 See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md) and [WIFI_LINK_RELIABILITY.md](../reports/WIFI_LINK_RELIABILITY.md).
 
-> [!CAUTION]
-> **Powered motor testing is blocked.** Every non-bench firmware build runs in *direct mode*, which replaces the safety limits in `torqva_limits.h`:
->
-> - `heartbeat_timeout_ms = 0`: losing the link does **not** stop the drive.
-> - `rpm_loss_ms = 0`: losing the Hall RPM signal is not a trip.
-> - The current trips are set to 100 A.
-> - The temperature stop is 150 °C.
-> - Duty can reach 100 %, with a 1000 %/s ramp.
->
-> **Discrepancy, not resolved (NOT VERIFIED):** the list above is the 27 Nov description. At this commit `firmware/src/main.cpp` (`#if !TORQVA_OTA_LED_BENCH`, so every profile except the OTA LED bench ones) sets `heartbeat_timeout_ms = 2000`, `rpm_loss_ms = HALL_FAULT_MS`, `current_stop_a = 4`, `current_inst_a = 6`, `temp_stop_c = 60` and a 70 % duty cap. Which values the image on RIG-1 runs was not measured. See the [compatibility register](COMPATIBILITY_REGISTER.md); the owner has to confirm and correct this section.
->
-> Resolve this item in [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md) before any powered test.
+> [!NOTE]
+> **Limits and link-loss behaviour: source-defined, deployed image NOT VERIFIED.** In every motor build (every profile except the OTA LED bench ones) `firmware/src/main.cpp`
+> sets `heartbeat_timeout_ms = 2000`, `current_stop_a = 4`, `current_inst_a = 6`, `temp_stop_c = 60`, a 70 % duty cap and `rpm_loss_ms = HALL_FAULT_MS`; a host-commanded drive
+> that loses its heartbeat for 2 s stops and latches `HEARTBEAT_LOST`. An earlier description (27 Nov: `heartbeat_timeout_ms = 0`, current trips 100 A, temperature 150 °C, duty 100 %)
+> matches no line of the current source and is withdrawn. Which image RIG-1 runs, and what its NVS holds, was not read back. The layers, the per-limit table, the RFID exemption and the open
+> findings are in [OPERATING_LIMITS.md](OPERATING_LIMITS.md); the superseded record is kept in [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md).
 
 ## 1. What TORQVA Is
 
@@ -410,19 +404,9 @@ UI                             (display only, never source of safety decision)
 
 ### Default Safety Limits (`torqva_limits.h`)
 
-> [!WARNING]
-> These are the compiled-in defaults. In every non-bench build, `setup()` in `firmware/src/main.cpp` enables **direct mode**, which replaces them at runtime:
->
-> | Limit | Direct-mode value |
-> |---|---|
-> | Heartbeat timeout | 0 |
-> | RPM-loss timeout | 0 |
-> | Current trips (sustained and instant) | 100 A |
-> | Temperature stop | 150 °C |
-> | Duty cap | 100 % |
-> | Ramp | 1000 %/s |
->
-> See [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md).
+> [!NOTE]
+> These are the compiled-in defaults of `torqva_limits.h`. Motor builds override several of them in `setup()` (`firmware/src/main.cpp`), and a stored or authenticated configuration overrides six
+> more at runtime. The effective order and the value of each limit are in [OPERATING_LIMITS.md](OPERATING_LIMITS.md); the table below is layer 1 only.
 
 | Parameter | Default | Notes |
 |---|---|---|
@@ -1065,7 +1049,7 @@ Earlier commits (before 25 Nov):
 | Wi-Fi device link | ✅ Bench-verified on RIG-1 with firmware 3.2.6, motor power disconnected. Power-rail cold boots and a hotspot power-off on 3.2.6 not run. |
 | Wi-Fi provisioning & network switching | ✅ Implemented and exercised on RIG-1. No recorded pass of the formal acceptance procedure. |
 | Digital Twin V3 | ✅ Committed `b35b911` (332 frontend tests, build OK) |
-| **Hardware integration (physical motor operation)** | ⛔ Blocked by [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md): a direct-mode heartbeat policy has to be decided before a powered test. |
+| **Hardware integration (physical motor operation)** | Powered runs are recorded in `docs/reports/physical_validation/`. The limits of the deployed image are NOT VERIFIED (not read back); see [OPERATING_LIMITS.md](OPERATING_LIMITS.md). |
 
 ---
 
@@ -1073,7 +1057,7 @@ Earlier commits (before 25 Nov):
 
 | Item | Status |
 |---|---|
-| Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. **Direct mode disables the link-loss stop (`heartbeat_timeout_ms = 0`) and the RPM-loss trip, and raises the current, temperature and duty limits.** (27 Nov description; `firmware/src/main.cpp` at this commit sets different values: see the discrepancy note at the top of this document. NOT VERIFIED for the image on RIG-1.) See [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md). |
+| Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. The firmware's own protections (current, voltage, temperature, overspeed, RPM loss, heartbeat) stay active; the values and the link-loss behaviour are in [OPERATING_LIMITS.md](OPERATING_LIMITS.md) (source-defined; NOT VERIFIED for the image on RIG-1). |
 | OTA signing keys | `firmware/src/ota_pubkey.h` and `TORQVA_OTA_PUBLIC_KEY` don't match the key RIG-1 trusts. The 3.2.x releases were built from an isolated copy. |
 | Wi-Fi hardware coverage | Not run: power-rail cold boots, and a physical hotspot power-off on 3.2.6. One scan in six failed for an uncaptured reason. The IDF 4.4.7 driver fault is avoided, not fixed. |
 | Digital Twin performance | Axis-section orbit runs at 53–57 fps against 72–75 fps in V2 (Intel UHD). Startup is still about 375 ms slower than the original twin. |

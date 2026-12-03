@@ -30,5 +30,5 @@ Hall / INA219 / temperature / accelerometer / drive state
 
 The bridge correlates ACKs with command IDs and records outcomes including rejection, timeout and an unknown outcome after link loss. PWM telemetry reports firmware output duty, while RPM is measured from usable Hall pulses. The production speed profile uses feedforward duty. The board configuration drives forward only. Verified physical motion requires the bench procedure.
 
-[Firmware safety library notes](../../config/safety/README.md) and [open motor-safety items](../reports/MOTOR_SAFETY_OPEN_ITEMS.md)
+[Firmware safety library notes](../../config/safety/README.md) and [operating limits and link-loss behaviour](OPERATING_LIMITS.md)
 [Hardware acceptance](../../tests/hardware/README.md)
