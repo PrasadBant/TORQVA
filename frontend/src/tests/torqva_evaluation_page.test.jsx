@@ -65,17 +65,31 @@ const EMPTY = { ...STATE, runs: [], latest: null, copilot_context: { headline: n
 describe('Page 8 — PerformanceEvaluationPage', () => {
   beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
-  it('with no run: says nothing was measured and keeps physical accuracy unavailable', async () => {
+  it('with no run: says nothing was measured, keeps physical accuracy unavailable, and shows metric key and not-evaluated disclosures', async () => {
     vi.spyOn(api, 'evaluationState').mockResolvedValue(EMPTY);
     render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
     expect(await screen.findByTestId('p8-tile-run')).toHaveTextContent('None yet');
     expect(screen.getByTestId('p8-tile-phys')).toHaveTextContent(/Unavailable/);
     expect(screen.getByTestId('p8-scope')).toHaveTextContent(/unavailable/i);
     expect(screen.getByTestId('p8-summary')).toHaveTextContent(/No benchmark has been run/);
+    expect(screen.getByTestId('p8-phys-gap')).toHaveTextContent(/Physical accuracy: unavailable/);
+    expect(screen.getByTestId('p8-phys-gap')).toHaveTextContent(/0 verified physical recordings/);
+    const key = screen.getByTestId('p8-metric-key');
+    expect(key).toHaveTextContent(/Recall/);
+    expect(key).toHaveTextContent(/Higher is better/);
+    expect(key).toHaveTextContent(/False-Positive Rate/);
+    expect(key).toHaveTextContent(/Lower is better/);
+    expect(key).toHaveTextContent(/Forecast MAE/);
+    expect(key).toHaveTextContent(/Forecast Skill/);
+    expect(key).toHaveTextContent(/Higher \(> 0\) is better/);
+    expect(key).toHaveTextContent(/Interval Coverage/);
+    expect(key).toHaveTextContent(/Closer to nominal 90% is better/);
+    fireEvent.click(screen.getByRole('tab', { name: /Detailed Evaluation/i }));
+    expect(await screen.findByTestId('p8-methodology-disclosure')).toBeInTheDocument();
     expect(screen.getByTestId('p8-notrun')).toHaveTextContent(/zero VERIFIED_PHYSICAL/);
   });
 
-  it('shows Page 2 against the fixed-threshold baseline with sample counts, and no composite accuracy', async () => {
+  it('default Performance Summary shows Page 2 vs fixed-threshold charts, forecast table, metric key, and keeps extended matrices off the landing tab', async () => {
     vi.spyOn(api, 'evaluationState').mockResolvedValue(STATE);
     const { container } = render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
     expect(await screen.findByTestId('p8-headline')).toHaveTextContent(/n=17/);
@@ -83,25 +97,29 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
     expect(screen.getByTestId('p8-compare')).toHaveTextContent(/Fixed thresholds/);
     expect(screen.getByTestId('p8-summary')).toHaveTextContent(/better than fixed thresholds on recall/i);
     expect(screen.getByTestId('p8-limits')).toHaveTextContent(/zero errors would not establish perfection/);
+    expect(screen.getByTestId('p8-forecast')).toHaveTextContent(/0\.600 \(0\.40–0\.77\)/);
+    expect(screen.getByTestId('p8-forecast')).toHaveTextContent(/unvalidated/);
+    expect(screen.queryByTestId('page2')).toBeNull();
+    expect(screen.queryByTestId('baseline')).toBeNull();
+    expect(screen.queryByTestId('p8-cases')).toBeNull();
     expect(container.textContent).not.toMatch(/\b(99|100)(\.\d+)?\s?%/);
     expect(container.textContent.toLowerCase()).not.toMatch(/overall accuracy/);
   });
 
-  it('module tab shows both confusion matrices, per-fault recall and forecast coverage with intervals', async () => {
+  it('Method Comparison tab shows both confusion matrices, per-fault recall, and simulation artifact legacyNode', async () => {
     vi.spyOn(api, 'evaluationState').mockResolvedValue(STATE);
-    render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Module performance/ }));
+    render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" legacyNode={<div data-testid="sim-legacy">sim</div>} />);
+    fireEvent.click(await screen.findByRole('tab', { name: /Method Comparison/i }));
     expect(await screen.findByTestId('page2')).toHaveTextContent(/Recall/);
     expect(screen.getByTestId('baseline')).toHaveTextContent(/4\/11/);
     expect(screen.getByTestId('p8-perfault')).toHaveTextContent(/overcurrent step/i);
-    expect(screen.getByTestId('p8-forecast')).toHaveTextContent(/0\.600 \(0\.40–0\.77\)/);
-    expect(screen.getByTestId('p8-forecast')).toHaveTextContent(/unvalidated/);
+    expect(screen.getByTestId('sim-legacy')).toBeInTheDocument();
   });
 
   it('failure analysis lists the baseline misses and refuses to call zero errors perfection', async () => {
     vi.spyOn(api, 'evaluationState').mockResolvedValue(STATE);
     render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Failure analysis/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Detailed Evaluation/i }));
     expect(await screen.findByTestId('p8-fail-baseline')).toHaveTextContent(/Missed/);
     expect(screen.getByTestId('p8-fail-page2')).toHaveTextContent(/does not establish perfect performance/);
   });
@@ -109,7 +127,7 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
   it('scenario table filters by outcome', async () => {
     vi.spyOn(api, 'evaluationState').mockResolvedValue(STATE);
     render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Scientific detail/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Detailed Evaluation/i }));
     expect(await screen.findByTestId('p8-cases')).toHaveTextContent(/H1/);
     fireEvent.change(screen.getByTestId('p8-case-filter'), { target: { value: 'FN' } });
     expect(screen.getByTestId('p8-cases')).toHaveTextContent(/OC1/);
@@ -121,27 +139,31 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
     vi.spyOn(api, 'evaluationState').mockResolvedValue(STATE);
     const run = vi.spyOn(api, 'evaluationRun').mockResolvedValue({ id: 'BM-0002' });
     const { unmount } = render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark laboratory/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark History/i }));
     fireEvent.click(await screen.findByTestId('p8-suite-forecast_vs_persistence'));
     fireEvent.change(screen.getByTestId('p8-seed'), { target: { value: '42' } });
     fireEvent.click(screen.getByTestId('p8-run'));
     await waitFor(() => expect(run).toHaveBeenCalledWith('SIMULATION', { suites: ['anomaly_vs_thresholds'], seed: 42 }));
     unmount();
     render(<PerformanceEvaluationPage mode="SIMULATION" role="viewer" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark laboratory/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark History/i }));
     expect(await screen.findByTestId('p8-run')).toBeDisabled();
   });
 
-  it('shows real progress and a cancel control while a run is active', async () => {
+  it('shows real progress and a cancel control while a run is active, and loads picked historical runs via API', async () => {
     const running = { id: 'BM-0002', status: 'RUNNING', seed: 1, created_at: 1800000300, suites: [], progress: 0.5, phase: 'running forecast_vs_persistence' };
-    vi.spyOn(api, 'evaluationState').mockResolvedValue({ ...STATE, runs: [running, ...STATE.runs] });
+    const earlier = { id: 'BM-0000', status: 'COMPLETED', seed: 7, created_at: 1800000000, suites: ['anomaly_vs_thresholds'] };
+    vi.spyOn(api, 'evaluationState').mockResolvedValue({ ...STATE, runs: [running, ...STATE.runs, earlier] });
     const cancel = vi.spyOn(api, 'evaluationCancel').mockResolvedValue({});
+    const getRun = vi.spyOn(api, 'evaluationRunGet').mockResolvedValue({ ...RUN, id: 'BM-0000' });
     render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark laboratory/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark History/i }));
     expect(await screen.findByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
     expect(screen.getByTestId('p8-run')).toBeDisabled();
     fireEvent.click(screen.getByTestId('p8-cancel'));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith('SIMULATION', 'BM-0002'));
+    fireEvent.click(screen.getByTestId('p8-pick-BM-0000'));
+    await waitFor(() => expect(getRun).toHaveBeenCalledWith('SIMULATION', 'BM-0000'));
   });
 
   it('reports: JSON export, PDF honestly unavailable, reproduction details', async () => {
@@ -150,17 +172,28 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
     global.URL.createObjectURL = vi.fn(() => 'blob:x');
     global.URL.revokeObjectURL = vi.fn();
     render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Reports/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark History/i }));
     expect(await screen.findByTestId('p8-export-pdf')).toBeDisabled();
     fireEvent.click(screen.getByTestId('p8-export-json'));
     await waitFor(() => expect(rep).toHaveBeenCalledWith('SIMULATION', 'BM-0001', 'json'));
     expect(screen.getByTestId('p8-reports')).toHaveTextContent(/Not an independently certified/);
   });
 
-  it('shows every extended module evaluation with its sample counts, errors and limitations', async () => {
+  it('shows every extended module evaluation with its sample counts, errors and limitations across Method Comparison and Detailed Evaluation', async () => {
     const R = (k, n) => ratio(k, n);
     const ext = {
       ...RUN.results,
+      acoustic_feature_comparison: {
+        scenarios: 4,
+        ambient_noise_only_false_alarm: false,
+        baseline_arm: { recall: R(1, 3) },
+        acoustic_arm: { recall: R(3, 3) },
+        cases: [
+          { id: 'AC1', scenario: 'early bearing rub', truth_fault: true, baseline_detected: false, acoustic_detected: true, top_hypothesis: 'bearing_wear' },
+          { id: 'AC2', scenario: 'ambient noise only', truth_fault: false, baseline_detected: false, acoustic_detected: false, top_hypothesis: null },
+        ],
+        limitations: ['4 synthetic AC1-AC4 probe scenarios only'],
+      },
       workflow_integrity: { scope: 'SYNTHETIC', passed: 9, n: 10, pass_rate: R(9, 10), checks: [{ id: 'W1', name: 'healthy opens no incident', passed: true, detail: '0 open' }, { id: 'W6', name: 'no duplicate incidents', passed: false, detail: 'duplicate signatures 1' }], limitations: ['10 scripted checks'] },
       recommendation_quality: { scenarios: 6, relevance_at_3: R(4, 4), rank1_acceptable: R(4, 4), irrelevant_in_top3_rate: R(2, 6), duplicate_option_rate: R(7, 29), ranking_agreement: R(4, 4), unlabelled_or_overcalibrated_benefit_claims: 0, hypothetical_benefit_options: 12,
         high_quality_claimed_with_missing_sensor: R(0, 1), intervention_traceability: { ok: true, contract: 'page6-intervention-contract-v1' }, cases: [{ id: 'R1', scenario: 'mechanical drag', top3: ['mechanical_inspection'], irrelevant_in_top3: ['thermal_management'], duplicate_categories: 1 }], limitations: ['6 scenarios'] },
@@ -178,8 +211,10 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
     };
     vi.spyOn(api, 'evaluationState').mockResolvedValue({ ...STATE, latest: { ...RUN, results: ext } });
     const { container } = render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Module performance/ }));
-    expect(await screen.findByTestId('p8-workflow')).toHaveTextContent(/9\/10 checks passed/);
+    expect(await screen.findByTestId('p8-acoustic-summary')).toHaveTextContent(/No false alarm/);
+    fireEvent.click(screen.getByRole('tab', { name: /Method Comparison/i }));
+    expect(await screen.findByTestId('p8-acoustic')).toHaveTextContent(/early bearing rub/i);
+    expect(screen.getByTestId('p8-workflow')).toHaveTextContent(/9\/10 checks passed/);
     expect(screen.getByTestId('p8-workflow')).toHaveTextContent(/FAIL/);
     expect(screen.getByTestId('p8-rq-kpis')).toHaveTextContent(/Irrelevant option in top 30\.33 \(2\/6\)/);
     expect(screen.getByTestId('p8-rq-kpis')).toHaveTextContent(/12 hypothetical benefits, all labelled uncalibrated/);
@@ -190,10 +225,9 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
     expect(screen.getByTestId('p8-recovery')).toHaveTextContent(/development evidence/);
     expect(screen.getByTestId('p8-learneval')).toHaveTextContent(/INSUFFICIENT for adequate scientific validation/);
     expect(screen.getByTestId('p8-learneval')).toHaveTextContent(/not an untouched final set/);
-    fireEvent.click(screen.getByRole('tab', { name: /Scientific detail/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Detailed Evaluation/i }));
     expect(await screen.findByTestId('p8-refablation')).toHaveTextContent(/existing registry reference/i);
-    fireEvent.click(screen.getByRole('tab', { name: /System & Copilot/ }));
-    expect(await screen.findByTestId('p8-soak-class')).toHaveTextContent(/not long-duration/);
+    expect(screen.getByTestId('p8-soak-class')).toHaveTextContent(/not long-duration/);
     expect(screen.getByTestId('p8-soak-kpis')).toHaveTextContent(/142 → 316 ms/);
     const llm = screen.getByTestId('p8-llm-kpis');
     expect(llm).toHaveTextContent(/Raw answers grounded0\.63 \(5\/8\)/);
@@ -208,7 +242,7 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
     global.URL.createObjectURL = vi.fn(() => 'blob:x');
     global.URL.revokeObjectURL = vi.fn();
     render(<PerformanceEvaluationPage mode="SIMULATION" role="operator" />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Reports/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Benchmark History/i }));
     const btn = await screen.findByTestId('p8-export-pdf');
     expect(btn).toBeEnabled();
     fireEvent.click(btn);
@@ -216,12 +250,12 @@ describe('Page 8 — PerformanceEvaluationPage', () => {
     await waitFor(() => expect(global.URL.createObjectURL).toHaveBeenCalled());
   });
 
-  it('physical mode keeps the measured-statistics tab and says motor performance is unavailable without telemetry', async () => {
+  it('physical mode keeps the measured-statistics section under Detailed Evaluation and says motor performance is unavailable without telemetry', async () => {
     vi.spyOn(api, 'evaluationState').mockResolvedValue({ ...STATE, mode: 'PHYSICAL', motor: { status: 'UNAVAILABLE', reason: 'no telemetry history' } });
     render(<PerformanceEvaluationPage mode="PHYSICAL" role="operator" legacyLabel="Measured statistics" legacyNode={<div data-testid="legacy-eval">measured</div>} />);
-    fireEvent.click(await screen.findByRole('tab', { name: /Motor & link/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Detailed Evaluation/i }));
     expect(await screen.findByTestId('p8-motor')).toHaveTextContent(/no telemetry history/);
-    fireEvent.click(screen.getByRole('tab', { name: /Measured statistics/ }));
     expect(await screen.findByTestId('legacy-eval')).toBeInTheDocument();
+    expect(screen.getByTestId('p8-measured-section')).toHaveTextContent(/Measured Physical Motor & Link Statistics/);
   });
 });

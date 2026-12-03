@@ -6,12 +6,12 @@ Start with the repository [`README.md`](../README.md) for running, testing and t
 
 - [Repository structure](architecture/REPOSITORY_STRUCTURE.md)
 - [Direct motor control](architecture/CONTROL_ARCHITECTURE.md)
-- [Safety and access inventory](SAFETY_INVENTORY.md)
+- [Firmware safety library notes](../config/safety/README.md) and [open motor-safety items](reports/MOTOR_SAFETY_OPEN_ITEMS.md) (the former safety and access inventory was retired with the interlock design)
 
 ## Status and readiness
 | Document | Contents |
 |---|---|
-| [`TORQVA_GAP_AUDIT.md`](reports/TORQVA_GAP_AUDIT.md) | Evidence-based status of every requirement (DONE / PARTIAL / OPEN) |
+| [`TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md`](reports/TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md) | Software acceptance table with automated results (the earlier gap audit was retired) |
 | [`TORQVA_HARDWARE_READINESS.md`](hardware/TORQVA_HARDWARE_READINESS.md) | Firmware and integration readiness; what still blocks physical operation |
 | [`TORQVA_PROGRESS.md`](reports/TORQVA_PROGRESS.md) | Phase-by-phase progress log |
 | [`TORQVA_SECURITY_AUDIT.md`](reports/TORQVA_SECURITY_AUDIT.md) | Security, reliability and safety audit of the software |

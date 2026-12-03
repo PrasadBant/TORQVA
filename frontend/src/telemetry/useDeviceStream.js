@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { plainify } from '../shared/plain.js';
+import { plainify, plainifyJson } from '../shared/plain.js';
 import { api, ApiError } from '../shared/api.js';
 import { getToken } from '../access/token.js';
 
@@ -27,6 +27,12 @@ export function useDeviceStream(enabled, wsFactory = defaultWs, pollMs = 3000, o
   const [frameRate, setFrameRate] = useState(null);
   const frameTimesRef = useRef([]);
   const lastSocketUpdate = useRef(0);
+  const lastFlushRef = useRef(0);
+  const lastRateRef = useRef(null);
+  const pendingTelRef = useRef(null);
+  const pendingTimeRef = useRef(null);
+  const pendingRateRef = useRef(null);
+  const flushTimerRef = useRef(null);
   const alive = useRef(true);
   const authLost = useRef(onAuthLost);
   authLost.current = onAuthLost;
@@ -56,39 +62,68 @@ export function useDeviceStream(enabled, wsFactory = defaultWs, pollMs = 3000, o
     if (!enabled) return undefined;
     refresh();
     const poll = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       // Socket snapshots and events already carry device state; keep a slow REST reconciliation.
       if (Date.now() - lastSocketUpdate.current >= 30000) refresh();
     }, pollMs);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden && Date.now() - lastSocketUpdate.current >= 30000) refresh();
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
     let sock = null; let retry = 0; let timer = null;
+    const TELEMETRY_FLUSH_MS = 75; // ~13 Hz coalescing for high-rate telemetry frames
+    const flushTelemetry = () => {
+      if (flushTimerRef.current) { clearTimeout(flushTimerRef.current); flushTimerRef.current = null; }
+      if (!alive.current || !pendingTelRef.current) return;
+      const patch = pendingTelRef.current;
+      const rxAt = pendingTimeRef.current;
+      const rate = pendingRateRef.current;
+      pendingTelRef.current = null;
+      lastFlushRef.current = Date.now();
+      if (rxAt != null) setLastMsg(rxAt);
+      if (rate != null && rate !== lastRateRef.current) { lastRateRef.current = rate; setFrameRate(rate); }
+      setSnap((s) => ({ ...(s || {}), ...patch }));
+    };
     const open = () => {
       if (!wsFactory || !alive.current) return;
       setWs('connecting');
       try { sock = wsFactory(deviceWebSocketUrl()); } catch { setWs('closed'); return; }
       sock.onopen = () => { try { sock.send(JSON.stringify({ type: 'auth', token: getToken() })); } catch { /* socket closed before auth */ } };
       sock.onmessage = (ev) => {
-        let m; try { m = plainify(JSON.parse(ev.data)); } catch { return; }          // malformed frames are ignored, never trusted; prose in product language
+        let m; try { m = typeof ev.data === 'string' ? plainifyJson(ev.data) : plainify(ev.data); } catch { return; }          // malformed frames are ignored, never trusted; prose in product language
         if (!isObj(m)) return;
         const receivedAt = Date.now();
-        setLastMsg(receivedAt);
         lastSocketUpdate.current = receivedAt;
         setUnreachable(false);
-        if (m.type === 'snapshot' && isObj(m.data)) { retry = 0; setWs('open'); setSnap(m.data); if (Array.isArray(m.commands)) setCommands(m.commands); }
-        else if (m.type === 'event' && typeof m.name === 'string') {
+        if (m.type === 'snapshot' && isObj(m.data)) {
+          if (flushTimerRef.current) { clearTimeout(flushTimerRef.current); flushTimerRef.current = null; }
+          pendingTelRef.current = null;
+          lastFlushRef.current = receivedAt;
+          retry = 0; setWs('open'); setLastMsg(receivedAt); setSnap(m.data);
+          if (Array.isArray(m.commands)) setCommands(m.commands);
+        } else if (m.type === 'event' && typeof m.name === 'string') {
           if (m.name === 'telemetry' && isObj(m.data)) {
-            const now = Date.now();
-            frameTimesRef.current.push(now);
+            frameTimesRef.current.push(receivedAt);
             if (frameTimesRef.current.length > 20) frameTimesRef.current.shift();
+            let rate = null;
             if (frameTimesRef.current.length > 4) {
-              const dt = (now - frameTimesRef.current[0]) / (frameTimesRef.current.length - 1) / 1000;
-              if (dt > 0) setFrameRate(Math.min(30, Math.round(1 / dt)));
+              const dt = (receivedAt - frameTimesRef.current[0]) / (frameTimesRef.current.length - 1) / 1000;
+              if (dt > 0) rate = Math.min(30, Math.round(1 / dt));
             }
-            setSnap((s) => ({ ...(s || {}), ...m.data }));
+            pendingTelRef.current = m.data;
+            pendingTimeRef.current = receivedAt;
+            pendingRateRef.current = rate;
+            const elapsed = receivedAt - lastFlushRef.current;
+            if (elapsed >= TELEMETRY_FLUSH_MS) flushTelemetry();
+            else if (!flushTimerRef.current) flushTimerRef.current = setTimeout(flushTelemetry, TELEMETRY_FLUSH_MS - elapsed);
           } else {
+            flushTelemetry();
+            setLastMsg(receivedAt);
             pushEvent(m);
             if (m.name.startsWith('command_') && m.data?.id != null) {
               setCommands((previous) => [m.data, ...previous.filter((command) => command.id !== m.data.id)].slice(0, 100));
             }
-            if (['device_disconnected', 'device_restarted', 'telemetry_stale', 'safety_fault_latched', 'device_state_changed', 'auth_failed', 'limits_confirmed', 'limits_rejected'].includes(m.name)) refresh();
+            if (['device_disconnected', 'device_restarted', 'telemetry_stale', 'safety_fault_latched', 'device_state_changed', 'rfid_event', 'auth_failed', 'limits_confirmed', 'limits_rejected'].includes(m.name)) refresh();
           }
         }
       };
@@ -103,7 +138,7 @@ export function useDeviceStream(enabled, wsFactory = defaultWs, pollMs = 3000, o
       sock.onerror = () => { try { sock.close(); } catch { /* already closed */ } };
     };
     open();
-    return () => { alive.current = false; clearInterval(poll); if (timer) clearTimeout(timer); if (sock) { sock.onclose = null; try { sock.close(); } catch { /* closing */ } } };
+    return () => { alive.current = false; clearInterval(poll); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis); if (timer) clearTimeout(timer); if (flushTimerRef.current) { clearTimeout(flushTimerRef.current); flushTimerRef.current = null; } pendingTelRef.current = null; if (sock) { sock.onclose = null; try { sock.close(); } catch { /* closing */ } } };
   }, [enabled, refresh, wsFactory, pollMs, pushEvent]);
 
   const shown = useMemo(() => (unreachable && snap ? { ...snap, telemetry_fresh: false } : snap), [unreachable, snap]);
@@ -120,5 +155,8 @@ export function useDeviceStream(enabled, wsFactory = defaultWs, pollMs = 3000, o
     return (c.gaps || 0) + (c.missing || 0) + (c.malformed || 0);
   }, [shown]);
 
-  return { snap: shown, setSnap, commands, events, ws, lastMsg, error, unreachable, refresh, connState, frameRate, droppedCount };
+  return useMemo(
+    () => ({ snap: shown, setSnap, commands, events, ws, lastMsg, error, unreachable, refresh, connState, frameRate, droppedCount }),
+    [shown, commands, events, ws, lastMsg, error, unreachable, refresh, connState, frameRate, droppedCount],
+  );
 }

@@ -106,26 +106,30 @@ describe('Page 2 — AnomalyDetectionPage', () => {
 
     expect(await screen.findByTestId('an2-detail')).toBeInTheDocument();
     expect(screen.getByTestId('an2-tile-score')).toHaveTextContent('19.40 / 12.60');
+    expect(screen.getByTestId('anomaly-page').textContent).not.toMatch(/\bC[1-6]\b/);
+
+    // TimeSeriesChart signal toggle and zoom buttons work without errors on default Live Anomaly View
+    fireEvent.click(screen.getByRole('button', { name: 'Signal trajectory' }));
+    expect(screen.getByLabelText('Select signal trajectory')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Zoom in' })[0]);
+
+    // Switch to Contributors & Regime tab to inspect channel contributions, matrix & reference table
+    fireEvent.click(screen.getByRole('tab', { name: /Contributors & Regime/i }));
     expect(screen.getByTestId('an2-contributions')).toHaveTextContent('Motor current');
     expect(screen.getByTestId('an2-ref-table')).toHaveTextContent('2.45 A');
-    expect(screen.getByTestId('anomaly-page').textContent).not.toMatch(/\bC[1-6]\b/);
 
     // Clicking a heatmap cell surfaces selected deviation info
     fireEvent.click(screen.getByRole('gridcell', { name: /Motor current, 00:01:35/ }));
     expect(await screen.findByTestId('an2-heat-detail')).toHaveTextContent('4.10 σ');
 
-    // Clicking a correlation cell surfaces Pearson r readout
+    // Open AdvancedDisclosure to inspect correlation matrix, model internals & click a correlation cell
+    fireEvent.click(screen.getByTestId('an2-advanced').querySelector('summary'));
     fireEvent.click(screen.getByRole('gridcell', { name: /Current, Speed/ }));
     expect(await screen.findByTestId('an2-corr-detail')).toHaveTextContent('-0.820');
-
-    // TimeSeriesChart signal toggle and zoom buttons work without errors
-    fireEvent.click(screen.getByRole('button', { name: 'Signal trajectory' }));
-    expect(screen.getByLabelText('Select signal trajectory')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Zoom in' })[0]);
-
-    // Switching level to Engineer exposes model metadata pills
-    fireEvent.click(screen.getByTestId('an2-level-engineer'));
     expect(screen.getByText(/torqva-anomaly-v2.0/)).toBeInTheDocument();
+
+    // Switch to Signal & Model Details tab for historical analysis
+    fireEvent.click(screen.getByRole('tab', { name: /Signal & Model Details/i }));
 
     // Historical analysis action triggers POST /anomaly/sessions/{sid}/analyze
     fireEvent.click(screen.getByTestId('an2-hist-run'));
@@ -148,5 +152,58 @@ describe('Page 2 — AnomalyDetectionPage', () => {
     expect(await screen.findByTestId('layer-C1')).toHaveTextContent('WAITING FOR VALID PHYSICAL TELEMETRY');
     expect(screen.getByTestId('an2-tile-score')).toHaveTextContent('Unavailable');
     expect(screen.getByTestId('anomaly-page').textContent).not.toMatch(/%$/);
+  });
+
+  it('renders 400 Hz FIFO vibration, uncalibrated acoustic channels, 0-3000 rpm envelope, unfamiliar regime, and calibration readiness without C1-C6 prose', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('/anomaly/state')) {
+        return ok(sampleState({
+          anomalies: [],
+          operating_context: { operating_state: 'DRIVEN_STEADY', regime_key: 'high_speed', label: 'High speed (2000–3000 rpm)', in_startup_grace: false },
+          overall: { state: 'MONITORING_UNREFERENCED', label: 'Rules pass; awaiting healthy reference', tone: 'info' },
+          multivariate: { available: false, score: null, threshold: null, status: 'UNFAMILIAR_OPERATING_CONDITION', reason: 'Unfamiliar speed band' },
+          reference: { state: 'NO_REFERENCE', detail: 'No reference yet', comparable: false },
+          calibration_readiness: { state: 'COLLECTING', detail: '2 of 4 sessions' },
+          signals: {
+            vib_rms: { key: 'vib_rms', label: 'Vibration RMS', unit: 'g', source: 'DERIVED', value: 0.014 },
+            vib_dom_freq: { key: 'vib_dom_freq', label: 'Vibration dominant frequency', unit: 'Hz', source: 'DERIVED', value: 49.2 },
+            vib_o1: { key: 'vib_o1', label: 'Vibration at 1x shaft speed (RMS)', unit: 'g', source: 'DERIVED', value: 0.011 },
+            sound_dbfs: { key: 'sound_dbfs', label: 'Acoustic level (relative uncalibrated)', unit: 'dBFS', source: 'MEASURED', value: -37.0 },
+            sound_dom_freq: { key: 'sound_dom_freq', label: 'Acoustic dominant frequency', unit: 'Hz', source: 'MEASURED', value: 295.0 },
+          },
+          reference_comparison: [
+            { signal: 'rpm', label: 'Shaft speed', unit: 'rpm', source: 'MEASURED', observed: 2950.0, rolling_median: null, reference_mean: null, reference_std: null, robust_z: null, basis: 'unfamiliar_operating_regime' },
+          ],
+        }));
+      }
+      if (String(url).includes('/diagnostics/sessions')) return ok([]);
+      return ok({});
+    }));
+
+    render(
+      <CopilotProvider mode="PHYSICAL" device="RIG-1" page="diagnostics">
+        <AnomalyDetectionPage mode="PHYSICAL" stream={{ snap: { handshake: true, origin: 'physical_device', telemetry_fresh: true, last_rx_unix: 100 } }} role="operator" go={() => {}} />
+      </CopilotProvider>
+    );
+
+    expect(await screen.findByTestId('an2-tile-state')).toHaveTextContent('0–3000 rpm envelope');
+    expect(screen.getByTestId('an2-tile-ref')).toHaveTextContent(/calibration Collecting/i);
+    expect(screen.getByTestId('anomaly-page').textContent).not.toMatch(/\bC[1-6]\b/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Signal trajectory' }));
+    const sel = screen.getByLabelText('Select signal trajectory');
+    expect(sel.textContent).toContain('400 Hz FIFO Vibration RMS');
+    expect(sel.textContent).toContain('INMP441 Acoustic (uncalibrated)');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Contributors & Regime/i }));
+    expect(screen.getByTestId('an2-ref-table')).toHaveTextContent('Unfamiliar regime');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Signal & Model Details/i }));
+    const pageText = screen.getByTestId('anomaly-page').textContent;
+    expect(pageText).toContain('vib_rms');
+    expect(pageText).toContain('vib_dom_freq');
+    expect(pageText).toContain('vib_o1');
+    expect(pageText).toContain('sound_dbfs (uncalibrated)');
+    expect(pageText).toContain('sound_dom_freq (uncalibrated)');
   });
 });

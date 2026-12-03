@@ -26,13 +26,11 @@ HalIn SimPlant::step(uint32_t dt_ms, const HalOut& act, bool button) {
     in.current_a = faults.current_sensor_dead ? 0.0f : cur;  in.current_valid = !faults.current_sensor_dead;
     in.voltage_v = volt;  in.voltage_valid = true;
     in.housing_c = housing_;  in.housing_valid = true;
-    in.ambient_c = p_.ambient_c;  in.ambient_valid = true;
     in.rpm = faults.hall_dead ? 0.0f : rpm_;  in.rpm_valid = true;
     in.pulse_recent = !faults.hall_dead && rpm_ > 10.0f;
     in.vib_rms_g = p_.vib_per_rpm2 * rpm_ * rpm_ * faults.imbalance_gain + 0.02f;
     in.vib_valid = true;
     in.button_pressed = button;
-    in.external_estop = faults.estop_pressed;
     return in;
 }
 

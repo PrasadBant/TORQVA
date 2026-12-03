@@ -44,6 +44,13 @@ public:
     bool active() const { return active_; }
     bool expired(uint32_t now_ms) const { return active_ && (int32_t)(now_ms - expiry_ms_) >= 0; }
     void end();
+    // Extend the LIVE session in place (frame "renew"): expiry = now + min(ttl, max_ttl). Never ends or replaces the session, so a running drive is untouched.
+    // Call only after verify_message() accepted the renew frame. Returns the granted ttl.
+    uint32_t renew(uint32_t ttl_ms, uint32_t now_ms) {
+        const uint32_t t = ttl_ms < cfg_.max_ttl_ms ? ttl_ms : cfg_.max_ttl_ms;
+        expiry_ms_ = now_ms + t;
+        return t;
+    }
 
 private:
     AuthConfig cfg_;

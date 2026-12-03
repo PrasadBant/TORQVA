@@ -45,7 +45,7 @@ def test_every_frame_the_firmware_emits_passes_the_real_backend_validator_and_th
         model.ingest(f, float(i), float(i))
     assert {"fast", "slow", "status"} <= kinds
     st = model.status
-    assert st["proto"] == 1 and st["dev"] == "FITL-1" and st["blk"] == "LIMITS_NOT_APPROVED" and st["mode"] in ("SIM", "HW")
+    assert st["proto"] == 1 and st["dev"] == "FITL-1" and st["blk"] == "TRANSPORT_NOT_SECURED" and st["mode"] in ("SIM", "HW")
     assert (st["state"] == "OK") == (st["fm"] == 0)                         # a latched fault (here HEARTBEAT_LOST: no heartbeat was sent in 3 s) is always visible in the mask
     assert model.counters["gaps"] == 0 and model.counters["duplicates"] == 0                 # one gapless shared sequence
     assert model.values["rpm"]["valid"] and model.values["housing"]["valid"]
@@ -72,7 +72,11 @@ def test_platformio_environments_match_the_bringup_procedure():
     for e in (usb, uart):
         for forbidden in ("TORQVA_LIMITS_APPROVED", "TORQVA_ESTOP_INPUT_WIRED", "upload_", "-t upload"):
             assert forbidden not in e, forbidden
-    assert re.findall(r"^\[env:(\w+)\]", INI, re.M) == ["native", "fitl", "esp32s3", "esp32s3_uart", "esp32s3_wireless", "esp32s3_uart_wireless", "esp32s3_ota_led_v100", "esp32s3_ota_led_v110", "esp32s3_ota_led_v111", "esp32s3_ota_led_v112"]
+    assert re.findall(r"^\[env:(\w+)\]", INI, re.M) == ["native", "fitl", "edge_host", "esp32s3", "esp32s3_edge_ai", "esp32s3_wireless_edge_ai", "esp32s3_uart", "esp32s3_wireless", "esp32s3_uart_wireless", "esp32s3_uart_wireless_edge_ai", "esp32s3_ota_led_v100", "esp32s3_ota_led_v110", "esp32s3_ota_led_v111", "esp32s3_ota_led_v112"]
+    edge_uart_wireless = env("esp32s3_uart_wireless_edge_ai")
+    assert "extends = env:esp32s3_uart_wireless" in edge_uart_wireless
+    assert "ARDUINO_USB_CDC_ON_BOOT=0" in edge_uart_wireless
+    assert "TORQVA_WIFI_LINK=1" in edge_uart_wireless and "TORQVA_EDGE_AI=1" in edge_uart_wireless
     # OTA LED bench profiles: native USB like esp32s3, motor control never enabled, OLED off (GPIO 5 is the LED), no interlock relaxed, never an upload setting
     for name in ("esp32s3_ota_led_v100", "esp32s3_ota_led_v110", "esp32s3_ota_led_v111", "esp32s3_ota_led_v112"):
         b = env(name)

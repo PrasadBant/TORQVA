@@ -1,0 +1,164 @@
+{
+ "protocol": {
+  "id": "fresh-2026-12-01",
+  "split": "test_fresh",
+  "origin": "synthetic",
+  "seed_base": 60000,
+  "windows_per_session": 50,
+  "scenarios": [
+   {
+    "name": "healthy_steady",
+    "sessions": 120,
+    "kind": "healthy",
+    "rpm_mode": "steady"
+   },
+   {
+    "name": "healthy_speed_ramps",
+    "sessions": 30,
+    "kind": "healthy",
+    "rpm_mode": "ramp"
+   },
+   {
+    "name": "faults_unseen_severities",
+    "kinds": [
+     "imbalance",
+     "misalignment",
+     "bearing",
+     "looseness",
+     "electrical"
+    ],
+    "severities": [
+     0.35,
+     0.6,
+     0.85
+    ],
+    "sessions_per_cell": 10,
+    "rpm_mode": "steady"
+   },
+   {
+    "name": "faults_during_speed_ramps",
+    "kinds": [
+     "imbalance",
+     "misalignment",
+     "bearing",
+     "looseness",
+     "electrical"
+    ],
+    "severities": [
+     0.6
+    ],
+    "sessions_per_cell": 6,
+    "rpm_mode": "ramp"
+   },
+   {
+    "name": "shifted_conditions",
+    "healthy_sessions": 40,
+    "kinds": [
+     "imbalance",
+     "misalignment",
+     "bearing",
+     "looseness",
+     "electrical"
+    ],
+    "severities": [
+     0.6
+    ],
+    "sessions_per_cell": 6,
+    "shift": true
+   },
+   {
+    "name": "nuisance",
+    "kinds": [
+     "ambient_noise",
+     "clipping",
+     "mic_dropout"
+    ],
+    "sessions_per_kind": 15
+   },
+   {
+    "name": "fault_onset",
+    "kinds": [
+     "imbalance",
+     "misalignment",
+     "bearing",
+     "looseness",
+     "electrical"
+    ],
+    "severity": 0.6,
+    "sessions_per_kind": 10,
+    "windows": 80,
+    "onset_window": 30
+   },
+   {
+    "name": "gradual_degradation",
+    "kinds": [
+     "imbalance",
+     "misalignment",
+     "bearing",
+     "looseness",
+     "electrical"
+    ],
+    "final_severity": 1.0,
+    "sessions_per_kind": 6,
+    "windows": 80,
+    "onset_window": 20
+   }
+  ],
+  "models_under_test": {
+   "neural": "ea-0.1.0 exactly as registered (INT8 and the FP32 ONNX), no retraining, thresholds from the healthy validation split of the original pipeline"
+  },
+  "baselines": [
+   "fixed_threshold",
+   "regime_level_crest",
+   "statistical_acoustic",
+   "vibration_statistical",
+   "context_electrical_thermal",
+   "fusion_acoustic_vibration",
+   "fusion_multisensor"
+  ],
+  "baseline_fitting": "refitted on the original healthy training split with the same code and the same inputs as the original evaluation; nothing is fitted or calibrated on test_fresh",
+  "operating_rule": "alarm threshold = 99.5th percentile of each method's own scores on the original healthy validation split, per speed regime; never derived from test_fresh",
+  "metrics": [
+   "auroc",
+   "average_precision",
+   "precision",
+   "recall",
+   "f1",
+   "specificity",
+   "false_positive_rate",
+   "false_negative_rate",
+   "confusion"
+  ],
+  "breakdowns": [
+   "by_fault",
+   "by_severity",
+   "scenario"
+  ],
+  "session_metrics": [
+   "healthy_session_false_alarms",
+   "nuisance_session_alarms",
+   "onset_detection_rate_and_delay_windows",
+   "gradual_detection_severity_at_alarm"
+  ],
+  "persistence": {
+   "enter_windows": 4,
+   "exit_windows": 6,
+   "exit_level": 0.85
+  },
+  "reporting_rules": [
+   "every method is reported, including ones that beat the neural model",
+   "no result is dropped, re-run with different settings or re-labelled after it was seen",
+   "the neural model is not required to outperform any baseline; if it does not, that is reported as is",
+   "the result is compared with the earlier test_main/test_shift numbers and any drop is reported",
+   "sample counts and the synthetic origin accompany every number"
+  ],
+  "disclosure": "test_main was inspected once during early exploration (see the model metadata integrity_notes). test_fresh and this protocol did not exist then and were not looked at before being frozen."
+ },
+ "protocol_sha256": "ca6aa74d8f0763c8828e99ce9cccc62948b272d8ee71f002e00553fea405be11",
+ "session_spec_sha256": "b43a8923e12f469978b80f2e75ebea6aa5e3d6d7145dad7471d24b3003204b5e",
+ "sessions": 525,
+ "windows": 28650,
+ "frozen_at_utc": "2026-12-01T10:54:18Z",
+ "frozen_before_scoring": true,
+ "note": "this file was written before any model or baseline was evaluated on test_fresh"
+}

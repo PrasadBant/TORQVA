@@ -1,0 +1,1393 @@
+{
+  "phase": "after",
+  "timestamp": "2026-12-01T14:21:42.511Z",
+  "consoleErrors": [],
+  "failedApis": [],
+  "overflowIssues": [],
+  "pages": {
+    "sim_light_01_workflow": {
+      "label": "sim_light_01_workflow",
+      "overflow": false,
+      "scrollHeightPx": 900,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 900
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 24
+      },
+      "cardH3": null,
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "17.4px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "8px 16px",
+        "height": 38
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": null,
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_light_02_anomaly": {
+      "label": "sim_light_02_anomaly",
+      "overflow": false,
+      "scrollHeightPx": 2805,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 2805
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 48
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "24.48px",
+        "fontWeight": "600",
+        "lineHeight": "29.376px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 59
+      },
+      "tableCell": {
+        "fontSize": "14.5px",
+        "fontWeight": "400",
+        "lineHeight": "21.75px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "12px 14px",
+        "height": 53
+      },
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": {
+        "fontSize": "12.5px",
+        "fontWeight": "500",
+        "lineHeight": "12.5px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 14
+      }
+    },
+    "sim_light_03_prediction": {
+      "label": "sim_light_03_prediction",
+      "overflow": false,
+      "scrollHeightPx": 3501,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 3501
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 72
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "24.48px",
+        "fontWeight": "600",
+        "lineHeight": "29.376px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 59
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": {
+        "fontSize": "12.5px",
+        "fontWeight": "500",
+        "lineHeight": "12.5px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 12
+      }
+    },
+    "sim_light_04_recommendations": {
+      "label": "sim_light_04_recommendations",
+      "overflow": false,
+      "scrollHeightPx": 3716,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 3716
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 24
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 46
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "normal",
+        "color": "rgb(71, 84, 103)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 24
+      },
+      "tableCell": {
+        "fontSize": "14.5px",
+        "fontWeight": "400",
+        "lineHeight": "21.025px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "10px 12px",
+        "height": 42
+      },
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_light_05_investigation": {
+      "label": "sim_light_05_investigation",
+      "overflow": false,
+      "scrollHeightPx": 2021,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 2021
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 72
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(71, 84, 103)",
+        "padding": "0px",
+        "height": 24
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_light_06_recovery": {
+      "label": "sim_light_06_recovery",
+      "overflow": false,
+      "scrollHeightPx": 2817,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 2817
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 24
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(11, 107, 184)",
+        "padding": "0px",
+        "height": 48
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": {
+        "fontSize": "12.5px",
+        "fontWeight": "500",
+        "lineHeight": "12.5px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 10
+      }
+    },
+    "sim_light_07_continuous": {
+      "label": "sim_light_07_continuous",
+      "overflow": false,
+      "scrollHeightPx": 2236,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 2236
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 48
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "17.4px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "8px 16px",
+        "height": 38
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(71, 84, 103)",
+        "padding": "0px",
+        "height": 48
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_light_08_evaluation": {
+      "label": "sim_light_08_evaluation",
+      "overflow": false,
+      "scrollHeightPx": 1889,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 1889
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 72
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "17.4px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "8px 16px",
+        "height": 38
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(71, 84, 103)",
+        "padding": "0px",
+        "height": 24
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_light_09_edge_ai": {
+      "label": "sim_light_09_edge_ai",
+      "overflow": false,
+      "scrollHeightPx": 2389,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 2389
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(36, 48, 66)",
+        "padding": "0px",
+        "height": 48
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14px",
+        "fontWeight": "600",
+        "lineHeight": "16.8px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "6px 12px",
+        "height": 36
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(29, 78, 216)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": null,
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(180, 83, 9)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": {
+        "fontSize": "12.5px",
+        "fontWeight": "500",
+        "lineHeight": "12.5px",
+        "color": "rgb(15, 23, 42)",
+        "padding": "0px",
+        "height": 17
+      }
+    },
+    "sim_dark_01_workflow": {
+      "label": "sim_dark_01_workflow",
+      "overflow": false,
+      "scrollHeightPx": 900,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 900
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 24
+      },
+      "cardH3": null,
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "17.4px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "8px 16px",
+        "height": 38
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": null,
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_dark_02_anomaly": {
+      "label": "sim_dark_02_anomaly",
+      "overflow": false,
+      "scrollHeightPx": 2217,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 2217
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 48
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "24.48px",
+        "fontWeight": "600",
+        "lineHeight": "29.376px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 59
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": {
+        "fontSize": "12.5px",
+        "fontWeight": "500",
+        "lineHeight": "12.5px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 14
+      }
+    },
+    "sim_dark_03_prediction": {
+      "label": "sim_dark_03_prediction",
+      "overflow": false,
+      "scrollHeightPx": 3501,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 3501
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 72
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "24.48px",
+        "fontWeight": "600",
+        "lineHeight": "29.376px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 59
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": {
+        "fontSize": "12.5px",
+        "fontWeight": "500",
+        "lineHeight": "12.5px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 12
+      }
+    },
+    "sim_dark_04_recommendations": {
+      "label": "sim_dark_04_recommendations",
+      "overflow": false,
+      "scrollHeightPx": 2593,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 2593
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 24
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 46
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "normal",
+        "color": "rgb(163, 176, 194)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 24
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_dark_05_investigation": {
+      "label": "sim_dark_05_investigation",
+      "overflow": false,
+      "scrollHeightPx": 1993,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 1993
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 72
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(163, 176, 194)",
+        "padding": "0px",
+        "height": 24
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_dark_06_recovery": {
+      "label": "sim_dark_06_recovery",
+      "overflow": false,
+      "scrollHeightPx": 2299,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 2299
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 24
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": {
+        "fontSize": "20px",
+        "fontWeight": "600",
+        "lineHeight": "26px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 26
+      },
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "17.4px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "8px 18px",
+        "height": 40
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(163, 176, 194)",
+        "padding": "0px",
+        "height": 48
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": {
+        "fontSize": "12.5px",
+        "fontWeight": "500",
+        "lineHeight": "12.5px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 10
+      }
+    },
+    "sim_dark_07_continuous": {
+      "label": "sim_dark_07_continuous",
+      "overflow": false,
+      "scrollHeightPx": 2208,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 2208
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 48
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "17.4px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "8px 16px",
+        "height": 38
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(163, 176, 194)",
+        "padding": "0px",
+        "height": 48
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_dark_08_evaluation": {
+      "label": "sim_dark_08_evaluation",
+      "overflow": false,
+      "scrollHeightPx": 1861,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 1861
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 72
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14.5px",
+        "fontWeight": "500",
+        "lineHeight": "17.4px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "8px 16px",
+        "height": 38
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": {
+        "fontSize": "19.872px",
+        "fontWeight": "600",
+        "lineHeight": "23.8464px",
+        "color": "rgb(163, 176, 194)",
+        "padding": "0px",
+        "height": 24
+      },
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    },
+    "sim_dark_09_edge_ai": {
+      "label": "sim_dark_09_edge_ai",
+      "overflow": false,
+      "scrollHeightPx": 1240,
+      "body": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.8px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 1240
+      },
+      "h2": {
+        "fontSize": "28px",
+        "fontWeight": "650",
+        "lineHeight": "34.16px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 34
+      },
+      "pageSub": {
+        "fontSize": "15.5px",
+        "fontWeight": "400",
+        "lineHeight": "24.025px",
+        "color": "rgb(207, 216, 229)",
+        "padding": "0px",
+        "height": 48
+      },
+      "cardH3": {
+        "fontSize": "17px",
+        "fontWeight": "600",
+        "lineHeight": "22.95px",
+        "color": "rgb(241, 245, 249)",
+        "padding": "0px",
+        "height": 23
+      },
+      "sectionTitle": null,
+      "btn": {
+        "fontSize": "14px",
+        "fontWeight": "600",
+        "lineHeight": "16.8px",
+        "color": "rgb(255, 255, 255)",
+        "padding": "6px 12px",
+        "height": 36
+      },
+      "tab": {
+        "fontSize": "14.5px",
+        "fontWeight": "600",
+        "lineHeight": "normal",
+        "color": "rgb(130, 168, 255)",
+        "padding": "10px 18px",
+        "height": 42
+      },
+      "kpiVal": null,
+      "tableCell": null,
+      "pill": {
+        "fontSize": "13px",
+        "fontWeight": "500",
+        "lineHeight": "18.2px",
+        "color": "rgb(242, 180, 79)",
+        "padding": "4px 11px",
+        "height": 28
+      },
+      "vizAxis": null
+    }
+  },
+  "safetyChecks": {
+    "recOptionClickPosts": [],
+    "edgeAiAutoPosts": []
+  }
+}

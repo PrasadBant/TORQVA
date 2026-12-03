@@ -1,51 +1,59 @@
 // THE authoritative GPIO map for the TORQVA firmware. Pure constants (no Arduino dependency) so the firmware (src/main.cpp) and the native tests use the SAME table.
 //
-// Source: the operator's legacy sketch (smart_motor_monitor, since retired from the tree; Git history only, "TORQVA - ESP32-S3 N16R8"), used as the INTENDED wiring reference. That is evidence of intent, NOT proof that the
-// physical wires match: the wiring id reported in every status frame stays "...-UNVERIFIED" until a person confirms the real wiring.
-// Target: ESP32-S3 N16R8 (16 MB flash, 8 MB octal PSRAM) per the project's PlatformIO environments and the sketch header; the actual module is not confirmed.
-//
-// Interfaces that have NO documented pin are UNCONFIGURED (-1). They are never given a guessed GPIO, and everything that depends on them stays disabled:
-//   MOTOR_RELAY          no power relay documented  -> the firmware drives no relay
-//   LOCAL_RESET_BUTTON   no reset button documented -> a latched trip can only be cleared by a power cycle (the device-side reset needs the button)
-//   (ESTOP_INPUT is now assigned GPIO 15 as a MONITORING input; see below. The firmware reads it and reports its state, but the start interlock stays closed until a person declares the
-//    circuit installed and verified with -DTORQVA_ESTOP_INPUT_WIRED=1. The ESP32 GPIO is NOT the emergency stop: an independent hardware circuit must remove motor-driver power.)
+// Source: reconciled against the operator's Arduino v12 testing reference (firmware/reference/torqva_arduino_v12.ino,
+// firmware/reference/torqva_hardware_v12_contract.h) for the ESP32-S3 N16R8 board (16 MB flash, 8 MB octal PSRAM).
+// Boot-strapping verification on N16R8:
+//   * GPIO 3 (RFID_MOSI): ESP32-S3 JTAG signal-source strap; unused with default eFuses (STRAP_JTAG_SEL=0) and driven as SPI MOSI output after boot.
+//   * GPIO 46 (MIC_DIN / INMP441 SD): ROM/boot strapping input (weak internal pull-down ~45 kOhm); electrically safe because INMP441 SD tri-states when BCLK/WS are idle at reset and must not be externally pulled HIGH during GPIO0=0 download boot.
+//   * GPIO 15 is intentionally UNUSED on v12 hardware (ESTOP_INPUT = UNCONFIGURED unless an external hardware circuit is wired and declared).
+//   * RGB NeoPixel is disabled (-1) because GPIO 48 is assigned to INMP441 MIC_WS.
 #pragma once
 
 namespace torqva_pins {
 
 constexpr int UNCONFIGURED = -1;
 
-// OLED SH1106, software I2C (driven by src/main.cpp when TORQVA_OLED=1: annunciation only)
+// OLED SH1106, software I2C (annunciation only; never a decision input)
 constexpr int OLED_SCL = 5;
 constexpr int OLED_SDA = 4;
-// ADXL345 accelerometer, I2C bus 0 (read by src/main.cpp: RAW acceleration; the total magnitude includes gravity and is not vibration RMS)
+// ADXL345 accelerometer, I2C bus 0 (0x53 when SDO=GND)
 constexpr int ADXL_SDA = 16;
 constexpr int ADXL_SCL = 17;
-// INA219 current/voltage sensor, separate I2C bus (TwoWire 1)
+// INA219 current/voltage sensor, separate I2C bus (TwoWire 1, 0x40)
 constexpr int INA_SDA = 7;
 constexpr int INA_SCL = 8;
-// DS18B20 one-wire data (index 0 = housing; a second sensor, if fitted, = ambient)
+// DS18B20 one-wire data (housing)
 constexpr int TEMP_DATA = 6;
-// Hall-effect RPM input (interrupt)
+// Hall-effect RPM input (interrupt, 1 pulse/rev nominal)
 constexpr int HALL_INPUT = 9;
-// Status annunciators (not safety functions)
-constexpr int LED_MOTOR = 10;
-constexpr int LED_TEMP = 11;
-constexpr int LED_ACCEL = 12;
-constexpr int LED_INA = 13;
+// Five individual sensor-health LEDs + buzzer (annunciators only)
+constexpr int LED_MOTOR = 10;   // LED1: Hall RPM sensor
+constexpr int LED_TEMP = 11;    // LED2: DS18B20 temperature sensor
+constexpr int LED_ACCEL = 12;   // LED3: ADXL345 accelerometer
+constexpr int LED_INA = 13;     // LED4: INA219 voltage/current sensor
+constexpr int LED_MIC = 42;     // LED5: INMP441 acoustic microphone
 constexpr int BUZZER = 14;
-// BTS7960 / IBT-2 motor driver
+// Forward-drive H-bridge motor driver pins (LPWM kept LOW)
 constexpr int R_EN = 18;
 constexpr int L_EN = 21;
 constexpr int RPWM = 38;
 constexpr int LPWM = 39;
-// No documented pin: unconfigured, never invented
+// RC522 RFID reader (SPI)
+constexpr int RFID_SS = 1;
+constexpr int RFID_SCK = 2;
+constexpr int RFID_MOSI = 3;
+constexpr int RFID_MISO = 40;
+constexpr int RFID_RST = 41;
+// INMP441 I2S digital microphone (3.3 V, L/R=GND)
+constexpr int MIC_BCLK = 47;
+constexpr int MIC_WS = 48;
+constexpr int MIC_DIN = 46;
+// Disabled / intentionally unused interfaces
+constexpr int RGB_PIN = UNCONFIGURED;
+constexpr int UNUSED_GPIO_INTENTIONAL = 15;
 constexpr int MOTOR_RELAY = UNCONFIGURED;
 constexpr int LOCAL_RESET_BUTTON = UNCONFIGURED;
-// E-stop MONITORING input, proposed by the owner: a normally-closed contact between GPIO 15 and GND with a pull-up. Healthy (closed) reads LOW; a pressed switch, a broken wire or an
-// unconnected input reads HIGH = emergency-stop condition. GPIO 15 is a plain GPIO on the ESP32-S3 (it is the 32 kHz crystal pad XTAL_32K_P and is free when no 32 kHz crystal is fitted);
-// the board schematic / header must confirm that, which this software cannot do.
-constexpr int ESTOP_INPUT = 15;
+constexpr int ESTOP_INPUT = UNCONFIGURED;
 
 struct PinEntry {
     const char* name;
@@ -61,22 +69,38 @@ static const PinEntry kPins[] = {
     {"TEMP_DATA", TEMP_DATA, "onewire", true},             {"HALL_INPUT", HALL_INPUT, "hall", true},
     {"LED_MOTOR", LED_MOTOR, "annunciator", true},         {"LED_TEMP", LED_TEMP, "annunciator", true},
     {"LED_ACCEL", LED_ACCEL, "annunciator", true},         {"LED_INA", LED_INA, "annunciator", true},
-    {"BUZZER", BUZZER, "annunciator", true},
+    {"LED_MIC", LED_MIC, "annunciator", true},             {"BUZZER", BUZZER, "annunciator", true},
     {"R_EN", R_EN, "bts7960", true},                       {"L_EN", L_EN, "bts7960", true},
     {"RPWM", RPWM, "bts7960", true},                       {"LPWM", LPWM, "bts7960", true},
+    {"RFID_SS", RFID_SS, "rfid_spi", true},                {"RFID_SCK", RFID_SCK, "rfid_spi", true},
+    {"RFID_MOSI", RFID_MOSI, "rfid_spi", true},            {"RFID_MISO", RFID_MISO, "rfid_spi", true},
+    {"RFID_RST", RFID_RST, "rfid_spi", true},
+    {"MIC_BCLK", MIC_BCLK, "mic_i2s", true},               {"MIC_WS", MIC_WS, "mic_i2s", true},
+    {"MIC_DIN", MIC_DIN, "mic_i2s", true},
     {"MOTOR_RELAY", MOTOR_RELAY, "relay", false},          {"LOCAL_RESET_BUTTON", LOCAL_RESET_BUTTON, "button", false},
-    {"ESTOP_INPUT", ESTOP_INPUT, "estop", true},
+    {"ESTOP_INPUT", ESTOP_INPUT, "estop", false},          {"RGB_PIN", RGB_PIN, "rgb", false},
 };
 static const int kPinCount = (int)(sizeof(kPins) / sizeof(kPins[0]));
 
-// Pins the ESP32-S3 N16R8 module cannot use as ordinary GPIO, or that this project keeps free for its transport:
-//  0, 3, 45, 46   boot strapping            19, 20   native USB D-/D+ (esp32s3 serial transport)
-//  26-32          SPI flash                 33-37    octal PSRAM (N16R8)
-//  43, 44         UART0 TX/RX (esp32s3_uart serial transport via the CH343 bridge)
-// Source: ESP-IDF GPIO documentation for the ESP32-S3 and the module datasheet; a software table cannot prove the board matches.
+// Hardware strapping pins on ESP32-S3: GPIO 0 (boot mode), 3 (JTAG source), 45 (VDD_SPI), 46 (ROM/boot mode).
+inline bool gpio_is_strapping_pin(int g) {
+    return g == 0 || g == 3 || g == 45 || g == 46;
+}
+
+// Conditional strapping pins verified compatible with v12 passive SPI/I2S peripherals:
+//   GPIO 3 (RFID_MOSI output) and GPIO 46 (INMP441 SD tri-states when BCLK/WS idle at reset, weak pull-down).
+inline bool gpio_is_conditional_strap(int g) {
+    return g == 3 || g == 46;
+}
+
+// Pins the ESP32-S3 N16R8 module cannot assign as peripheral GPIO, or reserved for host transport / v12 contract:
+//  0, 45          hard boot/flash voltage strapping     19, 20   native USB D-/D+ (esp32s3 transport)
+//  26-32          SPI flash                             33-37    octal PSRAM (N16R8)
+//  43, 44         UART0 TX/RX (CH343 serial bridge)     15       intentionally unused per v12 contract
 inline bool gpio_unavailable_on_n16r8(int g) {
     if (g < 0 || g > 48) return true;
-    if (g == 0 || g == 3 || g == 45 || g == 46) return true;
+    if (g == 0 || g == 45) return true;
+    if (g == 15) return true;
     if (g == 19 || g == 20) return true;
     if (g >= 26 && g <= 37) return true;
     if (g == 43 || g == 44) return true;

@@ -130,16 +130,19 @@ describe('Diagnostic Workflow coordinator', () => {
 
   it('timeline filters by event group and expands an event', async () => {
     server(); renderPage();
+    fireEvent.click(await screen.findByText(/Diagnostic event timeline & audit log/i));
     const tl = await screen.findByTestId('dg-timeline');
-    await waitFor(() => expect(within(tl).getAllByRole('listitem').length).toBe(2));
+    const list = within(tl).getByTestId('dg-tl');
+    await waitFor(() => expect(within(list).getAllByRole('listitem').length).toBe(2));
     fireEvent.click(within(tl).getByRole('button', { name: /^Operator/ }));
-    expect(within(tl).getAllByRole('listitem')).toHaveLength(1);
-    fireEvent.click(within(tl).getByRole('button', { name: /Checked the connector/ }));
-    expect(within(tl).getByRole('button', { name: /Checked the connector/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    fireEvent.click(within(list).getByRole('button', { name: /Checked the connector/ }));
+    expect(within(list).getByRole('button', { name: /Checked the connector/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('historical diagnosis analyses a recorded session and labels it historical', async () => {
     server(); renderPage();
+    fireEvent.click(await screen.findByTestId('dg-history-btn'));
     const sel = await screen.findByTestId('dg-session-select');
     await waitFor(() => expect(sel.querySelectorAll('option').length).toBe(2));
     fireEvent.change(sel, { target: { value: '20261123_170324_physical' } });
@@ -161,6 +164,7 @@ describe('Diagnostic Workflow coordinator', () => {
 
   it('shows unavailable measurements with their reason instead of a number', async () => {
     server(); renderPage();
+    fireEvent.click(await screen.findByText(/Technical workflow stages, live measurements & provenance/i));
     const tech = await screen.findByTestId('dg-tech');
     const row = within(tech).getByText('Speed estimate').closest('tr');
     expect(row.dataset.source).toBe('UNAVAILABLE');
@@ -170,6 +174,7 @@ describe('Diagnostic Workflow coordinator', () => {
 
   it('keeps the active diagnostic tests separate, with the motor-safety note in physical mode', async () => {
     server(); renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: /Run active test/i }));
     const sec = await screen.findByTestId('dg-active-tests');
     expect(within(sec).getByTestId('dg-safety-note')).toHaveTextContent('MOTOR_SAFETY_OPEN_ITEMS');
   });

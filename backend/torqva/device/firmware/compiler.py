@@ -52,8 +52,11 @@ MAX_SOURCE_FILE_BYTES = 512 * 1024
 ALLOWED_SOURCE_EXTS = {".ino", ".cpp", ".c", ".h", ".hpp"}
 ALLOWED_ZIP_EXTS = ALLOWED_SOURCE_EXTS | {".ini", ".csv", ".json", ".txt", ".md"}
 VALID_PROFILES = {
-    "esp32s3_wireless": "Production wireless + motor controller (esp32s3_wireless)",
-    "esp32s3": "Production USB + OTA (esp32s3)",
+    "esp32s3_uart_wireless": "Production CH343 UART + Wi-Fi + OTA (esp32s3_uart_wireless)",
+    "esp32s3_uart_wireless_edge_ai": "CH343 UART + Wi-Fi + OTA + advisory Edge AI (esp32s3_uart_wireless_edge_ai)",
+    "esp32s3_wireless": "Production Native USB + Wi-Fi + OTA (esp32s3_wireless)",
+    "esp32s3_uart": "Production CH343 UART + OTA (esp32s3_uart)",
+    "esp32s3": "Production Native USB + OTA (esp32s3)",
     "esp32s3_ota_led_v112": "Wireless OTA LED Bench (esp32s3_ota_led_v112)",
 }
 
@@ -156,6 +159,14 @@ PUBLIC_BOARD_SOURCES = (
     "communication/usb_out.cpp",
     "communication/wifi_link.h",
     "communication/wifi_link.cpp",
+    "sensors/adxl345_vib.h",
+    "sensors/adxl345_vib.cpp",
+    "sensors/edge_ai_glue.h",
+    "sensors/edge_ai_glue.cpp",
+    "sensors/inmp441_mic.h",
+    "sensors/inmp441_mic.cpp",
+    "sensors/rc522_driver.h",
+    "sensors/rc522_driver.cpp",
 )
 
 

@@ -163,6 +163,7 @@ describe('TORQVA workspace', () => {
   it('evaluation view carries the simulation-only warning and states there is no measured data', async () => {
     await signedIn();
     fireEvent.click(screen.getByRole('button', { name: /^Performance Evaluation/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Method Comparison/i }));
     expect(await screen.findByText(/Simulation only/)).toBeInTheDocument();
     expect(screen.getByText('NO MEASURED DATA')).toBeInTheDocument();
     expect(screen.getByText('no')).toBeInTheDocument();           // C2 validated: no
@@ -171,6 +172,7 @@ describe('TORQVA workspace', () => {
   it('evaluation names the detectors and hides run hashes behind Run details', async () => {
     await signedIn();
     fireEvent.click(screen.getByRole('button', { name: /^Performance Evaluation/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Method Comparison/i }));
     expect(await screen.findByText('TORQVA detector')).toBeInTheDocument();      // the run file's key is c1
     expect(within(document.getElementById('c-ev-c1').closest('section')).getByText('0.26%')).toBeInTheDocument();   // two decimals, not three
     expect(screen.getByTestId('eval-runs').open).toBe(false);                   // git commit and config hash are advanced detail

@@ -791,3 +791,145 @@ def test_independent_28_scenario_benchmark(tmp_path):
     res = run_independent_28_benchmark(tmp_path)
     assert res["correct"] == 28, [r for r in res["rows"] if not r["match"]]
 
+
+def test_passive_motion_vib_rms_acoustic_handover_safety(tmp_path):
+    """Verify vib_rms, vib_o1 & sound_dbfs flow into pre/post stats and page7_handover without loosening safety gates."""
+    clock, svc, diag = _make_diag(tmp_path)
+    _activate_healthy_ref(clock, svc, device_id="RIG-REC")
+
+    # Push pre-intervention window carrying physical 400 Hz vib_rms, vib_o1, and uncalibrated sound_dbfs
+    for i in range(18):
+        _push(clock, svc, diag, rpm=1340.0, cur=2.85, volt=24.0, housing=34.0, duty=50.0, steps=1, jitter=0.8)
+        svc.bridge.model.history[-1]["vib_rms"] = 0.22 + (0.01 if i % 2 == 0 else -0.01)
+        svc.bridge.model.history[-1]["vib_o1"] = 0.15 + (0.005 if i % 2 == 0 else -0.005)
+        svc.bridge.model.history[-1]["sound_dbfs"] = -26.0 + (0.2 if i % 2 == 0 else -0.2)
+
+    diag.investigation.refresh("PHYSICAL")
+    iv = _record_p4_intervention(
+        diag,
+        category="mechanical_inspection",
+        action_description="Aligned shaft coupling and verified rotor clearance",
+        actual_at=clock(),
+    )
+    iid = iv["intervention"]["intervention_id"]
+
+    # Push settled post-intervention window with improved vib_rms, vib_o1, and lower sound_dbfs
+    for i in range(55):
+        _push(clock, svc, diag, rpm=1802.0, cur=1.06, volt=24.0, housing=32.5, duty=50.0, steps=1, jitter=0.5)
+        svc.bridge.model.history[-1]["vib_rms"] = 0.04 + (0.004 if i % 2 == 0 else -0.004)
+        svc.bridge.model.history[-1]["vib_o1"] = 0.02 + (0.002 if i % 2 == 0 else -0.002)
+        svc.bridge.model.history[-1]["sound_dbfs"] = -34.0 + (0.2 if i % 2 == 0 else -0.2)
+
+    now = clock()
+    svc.bridge.values["vib_rms"] = reading(0.04, True, now)
+    svc.bridge.values["vib_o1"] = reading(0.02, True, now)
+    svc.bridge.values["sound_dbfs"] = reading(-34.0, True, now)
+
+    res = diag.recovery.evaluate("PHYSICAL", intervention_id=iid, force=True)
+    ba_sigs = {r["signal"]: r for r in res["before_after"]}
+    assert "vib_rms" in ba_sigs and ba_sigs["vib_rms"]["abs_delta_median"] < 0
+    assert "vib_o1" in ba_sigs and ba_sigs["vib_o1"]["abs_delta_median"] < 0
+    assert "sound_dbfs" in ba_sigs and ba_sigs["sound_dbfs"]["abs_delta_median"] < 0
+
+    p7 = diag.recovery.page7_handover("PHYSICAL", res["current_record"]["recovery_id"])
+    assert p7["contract_version"] == CONTRACT_PAGE7_OUT
+    deltas = p7["post_intervention_evidence"].get("motion_acoustic_deltas") or {}
+    assert "vib_rms" in deltas and deltas["vib_rms"]["abs_delta_median"] < 0
+    assert "vib_o1" in deltas and deltas["vib_o1"]["abs_delta_median"] < 0
+    assert "sound_dbfs" in deltas and deltas["sound_dbfs"]["uncalibrated"] is True
+    # Safety gates MUST remain False for OPERATOR_REPORTED / unconfirmed hypothesis
+    assert p7["eligible_for_physical_model_training"] is False
+    assert p7["auto_retrain_permitted"] is False
+    assert svc.bridge.writes == 0
+
+
+def test_edge_neural_recovery_comparison_and_guards(tmp_path):
+    """Page 6 exposes edge_comparison from edge_history, failing soft and treating stopped/invalid mics as not_assessable."""
+    # 1. Unavailable edge_history fails soft cleanly
+    c0, s0, d0 = _make_diag(tmp_path / "noedge")
+    _push(c0, s0, d0, rpm=1340.0, cur=2.85, duty=50.0, steps=15)
+    iv0 = _record_p4_intervention(d0, actual_at=c0())
+    _push(c0, s0, d0, rpm=1800.0, cur=1.05, duty=50.0, steps=45)
+    r0 = d0.recovery.evaluate("PHYSICAL", intervention_id=iv0["intervention"]["intervention_id"], force=True)
+    assert r0["edge_comparison"]["available"] is False
+    assert r0["edge_comparison"]["verdict"] == "not_assessable"
+    assert r0["current_record"]["edge_comparison"]["verdict"] == "not_assessable"
+
+    # 2. Comparable regime: lower score (bridge.model.edge_history), higher score (svc.edge_history), stopped motor, invalid mic
+    c1, s1, d1 = _make_diag(tmp_path / "lower")
+    s1.bridge.model.edge_history = collections.deque(maxlen=1800)
+    for _ in range(16):
+        _push(c1, s1, d1, rpm=1340.0, cur=2.85, duty=50.0, steps=1, jitter=0.6)
+        s1.bridge.model.edge_history.append({"t": c1(), "score": 2.40, "state": 4, "threshold": 1.0, "rpm": 1340.0})
+    iv1 = _record_p4_intervention(d1, actual_at=c1())
+    for _ in range(50):
+        _push(c1, s1, d1, rpm=1800.0, cur=1.05, duty=50.0, steps=1, jitter=0.4)
+        s1.bridge.model.edge_history.append({"t": c1(), "score": 0.72, "state": 2, "threshold": 1.0, "rpm": 1800.0})
+    r1 = d1.recovery.evaluate("PHYSICAL", intervention_id=iv1["intervention"]["intervention_id"], force=True)
+    ec1 = r1["edge_comparison"]
+    assert ec1["available"] is True
+    assert ec1["advisory"] is True
+    assert ec1["verdict"] == "lower"
+    assert ec1["before"] == pytest.approx(2.4, abs=0.01)
+    assert ec1["after"] == pytest.approx(0.72, abs=0.01)
+    assert ec1["delta"] < 0 and ec1["same_regime"] is True
+    rep1 = d1.recovery.export_report("PHYSICAL", recovery_id=r1["current_record"]["recovery_id"], fmt="json")
+    assert rep1["section_e_results"]["edge_comparison"]["verdict"] == "lower"
+
+    # Higher score via svc.edge_history
+    c2, s2, d2 = _make_diag(tmp_path / "higher")
+    s2.edge_history = []
+    for _ in range(16):
+        _push(c2, s2, d2, rpm=1600.0, cur=1.80, duty=50.0, steps=1, jitter=0.6)
+        s2.edge_history.append({"t": c2(), "score": 0.80, "state": "NORMAL", "rpm": 1600.0})
+    iv2 = _record_p4_intervention(d2, actual_at=c2())
+    for _ in range(50):
+        _push(c2, s2, d2, rpm=1600.0, cur=1.80, duty=50.0, steps=1, jitter=0.4)
+        s2.edge_history.append({"t": c2(), "score": 2.15, "state": "ANOMALY", "rpm": 1600.0})
+    r2 = d2.recovery.evaluate("PHYSICAL", intervention_id=iv2["intervention"]["intervention_id"], force=True)
+    assert r2["edge_comparison"]["verdict"] == "higher"
+
+    # Stopped motor -> not_assessable (never recovery)
+    c3, s3, d3 = _make_diag(tmp_path / "stopped")
+    s3.edge_history = []
+    for _ in range(15):
+        _push(c3, s3, d3, rpm=1340.0, cur=2.85, duty=50.0, steps=1)
+        s3.edge_history.append({"t": c3(), "score": 2.30, "state": 4, "rpm": 1340.0})
+    iv3 = _record_p4_intervention(d3, actual_at=c3())
+    for _ in range(35):
+        _push(c3, s3, d3, rpm=0.0, cur=0.0, duty=0.0, steps=1)
+        s3.edge_history.append({"t": c3(), "score": None, "state": 1, "rpm": 0.0, "quality": "MOTOR_STOPPED"})
+    r3 = d3.recovery.evaluate("PHYSICAL", intervention_id=iv3["intervention"]["intervention_id"], force=True)
+    assert r3["edge_comparison"]["verdict"] == "not_assessable"
+    assert r3["edge_comparison"]["after_state"] == "NOT_RUNNING"
+
+    # Invalid / clipped microphone -> not_assessable (never recovery)
+    c4, s4, d4 = _make_diag(tmp_path / "badmic")
+    s4.edge_history = []
+    for _ in range(15):
+        _push(c4, s4, d4, rpm=1340.0, cur=2.85, duty=50.0, steps=1)
+        s4.edge_history.append({"t": c4(), "score": 2.30, "state": 4, "rpm": 1340.0})
+    iv4 = _record_p4_intervention(d4, actual_at=c4())
+    for _ in range(45):
+        _push(c4, s4, d4, rpm=1800.0, cur=1.05, duty=50.0, steps=1)
+        s4.edge_history.append({"t": c4(), "score": 0.5, "state": 2, "rpm": 1800.0, "quality": "CLIPPED"})
+    r4 = d4.recovery.evaluate("PHYSICAL", intervention_id=iv4["intervention"]["intervention_id"], force=True)
+    assert r4["edge_comparison"]["verdict"] == "not_assessable"
+    assert r4["edge_comparison"]["after_state"] == "UNAVAILABLE"
+
+    # Demand shift (non-comparable regime) -> not_comparable
+    c5, s5, d5 = _make_diag(tmp_path / "regime")
+    s5.edge_history = []
+    for _ in range(15):
+        _push(c5, s5, d5, rpm=1340.0, cur=2.85, duty=55.0, steps=1)
+        s5.edge_history.append({"t": c5(), "score": 2.30, "state": 4, "rpm": 1340.0})
+    iv5 = _record_p4_intervention(d5, actual_at=c5())
+    for _ in range(40):
+        _push(c5, s5, d5, rpm=980.0, cur=1.05, duty=25.0, steps=1)
+        s5.edge_history.append({"t": c5(), "score": 0.70, "state": 2, "rpm": 980.0})
+    r5 = d5.recovery.evaluate("PHYSICAL", intervention_id=iv5["intervention"]["intervention_id"], force=True)
+    assert r5["edge_comparison"]["verdict"] == "not_comparable"
+    assert s1.bridge.writes == 0
+
+
+

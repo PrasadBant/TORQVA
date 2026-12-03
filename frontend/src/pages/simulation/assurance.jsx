@@ -206,7 +206,7 @@ function BeforeAfter({ d, o, provKind }) {
   );
 }
 
-export function RecoveryPage({ d, isPhys: isPhysProp, go }) {
+export function RecoveryPage({ d, isPhys: isPhysProp, go, embedded = false }) {
   const isPhys = isPhysProp ?? isPhysOf(d);
   const provKind = isPhys ? 'MEASURED' : 'SIMULATED';
   const outs = (d.outcomes || []).slice().reverse();
@@ -220,11 +220,11 @@ export function RecoveryPage({ d, isPhys: isPhysProp, go }) {
   ] : [];
   return (
     <>
-      <PageHead title="Recovery Verification" sub="Did the motor recover after the action?" right={<ProvBadge kind={provKind} />} />
+      {!embedded && <PageHead title="Recovery Verification" sub="Did the motor recover after the action?" right={<ProvBadge kind={provKind} />} />}
       <AlertPanel tone={st.tone} title={st.head} testid="rec-status" action={st.to && go ? <LinkButton onClick={() => go(st.to[0])}>{st.to[1]}</LinkButton> : null}>
         <p>{st.text}</p>
       </AlertPanel>
-      {!isPhys && <p className="tq-muted tq-small tq-as-note" role="note">Simulator observations, not hardware evidence.</p>}
+      {!embedded && !isPhys && <p className="tq-muted tq-small tq-as-note" role="note">Simulator observations, not hardware evidence.</p>}
       <div className="tq-split tq-as-rec">
         <Card title="Verification criteria" id="c-ver" icon={ListChecks} sub={last ? `Latest recovery verdict · ${last.incident}` : 'Shown once Recovery Verification has assessed an acknowledged action'}
           right={last ? <Pill tone={['RECOVERED', 'RECOVERY_VERIFIED'].includes(last.outcome) ? 'ok' : last.outcome === 'UNRESOLVED' ? 'crit' : 'warn'}>{title(last.outcome)}</Pill> : null}>
@@ -250,19 +250,19 @@ export function RecoveryPage({ d, isPhys: isPhysProp, go }) {
             </article>))}</div>)}
       </Card>
       {/* The verdict and its criteria come first; the full incident narrative follows as supporting detail. */}
-      {!isPhys && <div className="tq-mt"><IncidentStory d={d} /></div>}
+      {!embedded && !isPhys && <div className="tq-mt"><IncidentStory d={d} /></div>}
     </>
   );
 }
 
 /* ------------------------------------------------------------------ 9. Learning and model management (C6) */
-export function LearningPage({ d, children, isPhys: isPhysProp }) {
+export function LearningPage({ d, children, isPhys: isPhysProp, embedded = false }) {
   const isPhys = isPhysProp ?? isPhysOf(d);
   const provKind = isPhys ? 'MEASURED' : 'SIMULATED';
   const cases = d.cases || [];
   return (
     <>
-      <PageHead title="Continuous Intelligence" sub="Trusted references and the cases eligible for learning." right={<ProvBadge kind={provKind} />} />
+      {!embedded && <PageHead title="Continuous Intelligence" sub="Trusted references and the cases eligible for learning." right={<ProvBadge kind={provKind} />} />}
       {children}
       <Card title="Learning dataset" id="c-learn" icon={Database} className="tq-mt" sub="Cases recorded from verified outcomes in this run" right={<ProvBadge kind={provKind} />}>
         <DataTable caption="Learning dataset" rows={cases} rowKey={(c) => `${c.label}-${c.outcome}-${c.session}-${c.executed}`}

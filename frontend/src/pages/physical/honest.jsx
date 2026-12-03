@@ -94,12 +94,12 @@ function StatRow({ label, s, unit, digits = 2 }) {
         : <td colSpan={4} className="tq-muted">no valid measurement</td>}</tr>
   );
 }
-export function PhysicalEvaluationHonest() {
+export function PhysicalEvaluationHonest({ embedded = false }) {
   const fetcher = useCallback(() => api.evaluationPhysical(), []);
   const [{ data: d, error }] = usePoll(fetcher, 5000, (x) => x.speed && x.electrical && x.thermal && x.detector && x.benchmark);
   return (
     <>
-      <PageHead title="Performance Evaluation" sub="Physical mode · measured statistics from the in-memory history" right={d && <Pill tone={d.live ? 'ok' : 'off'}>{d.live ? 'live' : 'not live'}</Pill>} />
+      {!embedded && <PageHead title="Performance Evaluation" sub="Physical mode · measured statistics from the in-memory history" right={d && <Pill tone={d.live ? 'ok' : 'off'}>{d.live ? 'live' : 'not live'}</Pill>} />}
       <div className="tq-stack" data-testid="phys-honest-evaluation">
         <ErrorBox error={error} />
         {!d ? <Empty loading={!error}>Loading…</Empty> : (<>
@@ -169,18 +169,19 @@ export function PhysicalRecoveryHonest({ role, go }) {
 /* ------------------------------------------------------------------ Continuous Intelligence: healthy-reference readiness and lifecycle */
 const REF_STEPS = ['NO_REFERENCE', 'COLLECTING', 'CANDIDATE_PREPARED', 'UNDER_EVALUATION', 'VALIDATED', 'ACTIVE'];
 const CAND_TONE = { CANDIDATE_PREPARED: 'info', UNDER_EVALUATION: 'wait', VALIDATED: 'ok', ACTIVE: 'ok', REJECTED: 'crit', REVOKED: 'off', SUPERSEDED: 'off' };
-export function PhysicalReferencesHonest({ role }) {
+export function PhysicalReferencesHonest({ role, embedded = false }) {
   const ctl = canControl(role);
   const fetcher = useCallback(() => api.attPhysicalReferences(), []);
   const [{ data: d, error }, reload] = usePoll(fetcher, 5000, (x) => x.readiness && Array.isArray(x.candidates) && x.gates);
   const [busy, setBusy] = useState(null);
   const [err, setErr] = useState(null);
+  const [confirmActivate, setConfirmActivate] = useState(null);
   const act = async (k, fn) => { setBusy(k); setErr(null); try { await fn(); await reload(); } catch (e) { setErr(errText(e)); } finally { setBusy(null); } };
   const state = d?.readiness?.state;
   const idx = REF_STEPS.indexOf(state);
   return (
     <>
-      <PageHead title="Continuous Intelligence" sub="Physical mode · healthy references captured from this motor" right={d && <Pill tone={state === 'ACTIVE' ? 'ok' : 'wait'}>{lower(state)}</Pill>} />
+      {!embedded && <PageHead title="Continuous Intelligence" sub="Physical mode · healthy references captured from this motor" right={d && <Pill tone={state === 'ACTIVE' ? 'ok' : 'wait'}>{lower(state)}</Pill>} />}
       <div className="tq-stack" data-testid="phys-honest-learning">
         <ErrorBox error={error} />{err && <p className="tq-callout crit" role="alert">{err}</p>}
         {!d ? <Empty loading={!error}>Loading…</Empty> : (<>
@@ -203,7 +204,16 @@ export function PhysicalReferencesHonest({ role }) {
                     {c.rejected_because && <p className="tq-small tq-muted">Rejected because: {c.rejected_because.join('; ')}.</p>}
                     {ctl && <span className="tq-row">
                       {c.state === 'CANDIDATE_PREPARED' && <button type="button" className="tq-btn tq-btn-sm" disabled={!!busy} onClick={() => act(c.id, () => api.attPhysicalAttest(c.id, {}))}>Evaluate on held-out data</button>}
-                      {c.state === 'VALIDATED' && <button type="button" className="tq-btn tq-btn-sm tq-primary" disabled={!!busy} onClick={() => act(c.id, () => api.attPhysicalActivate(c.version, 'activated from Continuous Intelligence'))}>Activate</button>}
+                      {c.state === 'VALIDATED' && (
+                        confirmActivate === c.id ? (
+                          <>
+                            <button type="button" className="tq-btn tq-btn-sm tq-primary" disabled={!!busy} onClick={() => { setConfirmActivate(null); act(c.id, () => api.attPhysicalActivate(c.version, 'activated from Continuous Intelligence')); }}>Confirm activate</button>
+                            <button type="button" className="tq-btn tq-btn-sm" disabled={!!busy} onClick={() => setConfirmActivate(null)}>Cancel</button>
+                          </>
+                        ) : (
+                          <button type="button" className="tq-btn tq-btn-sm tq-primary" disabled={!!busy} onClick={() => setConfirmActivate(c.id)}>Activate</button>
+                        )
+                      )}
                       {['CANDIDATE_PREPARED', 'VALIDATED'].includes(c.state) && <button type="button" className="tq-btn tq-btn-sm" disabled={!!busy} onClick={() => act(c.id, () => api.attPhysicalReject(c.id, { reason: 'rejected by the operator' }))}>Reject</button>}
                       {c.state === 'ACTIVE' && <button type="button" className="tq-btn tq-btn-sm" disabled={!!busy} onClick={() => act(c.id, () => api.attPhysicalRevoke(c.id, { reason: 'revoked by the operator' }))}>Revoke</button>}
                     </span>}

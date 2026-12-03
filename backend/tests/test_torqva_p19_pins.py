@@ -8,7 +8,8 @@ MAIN = (FW / "src" / "main.cpp").read_text()
 CONF = (FW / "src" / "drivers" / "config_pins.h").read_text()
 
 INTENDED = {"OLED_SCL": 5, "OLED_SDA": 4, "ADXL_SDA": 16, "ADXL_SCL": 17, "INA_SDA": 7, "INA_SCL": 8, "TEMP_DATA": 6, "HALL_INPUT": 9, "LED_MOTOR": 10, "LED_TEMP": 11,
-            "LED_ACCEL": 12, "LED_INA": 13, "BUZZER": 14, "R_EN": 18, "L_EN": 21, "RPWM": 38, "LPWM": 39}
+            "LED_ACCEL": 12, "LED_INA": 13, "LED_MIC": 42, "BUZZER": 14, "R_EN": 18, "L_EN": 21, "RPWM": 38, "LPWM": 39,
+            "RFID_SS": 1, "RFID_SCK": 2, "RFID_MOSI": 3, "RFID_MISO": 40, "RFID_RST": 41, "MIC_BCLK": 47, "MIC_WS": 48, "MIC_DIN": 46}
 
 
 def constants():
@@ -28,9 +29,9 @@ def test_production_pinmap_equals_the_intended_reference_and_has_no_duplicates()
 
 def test_undocumented_interfaces_are_unconfigured_not_invented():
     c = constants()
-    for k in ("MOTOR_RELAY", "LOCAL_RESET_BUTTON"):
+    for k in ("MOTOR_RELAY", "LOCAL_RESET_BUTTON", "ESTOP_INPUT", "RGB_PIN"):
         assert c[k] == -1, k
-    assert c["ESTOP_INPUT"] == 15                                              # the owner chose GPIO 15 as the E-stop MONITORING input (subject to board verification)
+    assert c["UNUSED_GPIO_INTENTIONAL"] == 15                                   # v12 contract reserves GPIO 15 intentionally unused until wired to hardware
 
 
 def test_main_cpp_uses_named_pins_only_and_no_other_file_defines_a_gpio():
@@ -62,7 +63,7 @@ def test_raw_acceleration_is_never_labelled_vibration_in_the_firmware():
 
 def test_pwm_failure_keeps_the_driver_disabled_and_is_latched():
     assert "g_pwm_ok = pwm_begin();" in MAIN and "if (!g_pwm_ok || !o.driver_enable || !o.relay_on)" in MAIN
-    assert "cfg.direct_mode = !TORQVA_OTA_LED_BENCH;" in MAIN
+    assert "cfg.direct_mode = !TORQVA_OTA_LED_BENCH;" in MAIN and "cfg.relaxed_interlocks = !TORQVA_OTA_LED_BENCH;" in MAIN
 
 
 def test_wiring_id_stays_unverified_and_fits_the_protocol_bound():

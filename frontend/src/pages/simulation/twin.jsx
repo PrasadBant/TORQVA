@@ -4,6 +4,8 @@
 import React from 'react';
 import { DigitalTwin } from '../../shared/twin.jsx';
 import { fmt, stateTone, title } from '../../components/components.jsx';
+import { simHardware } from '../../shared/twinHardware.js';
+import { physTwin } from '../../shared/twinPhysMap.js';
 
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 // The simulated device's e-stop reasons (simdevice._check_safety) and the sensor whose simulated reading tripped it.
@@ -14,7 +16,7 @@ const FAULT_PART = { imbalance: ['shaft', 'mass imbalance on the rotating disc']
 // "View details" for each component: the page that shows its data. Sensors and the driver -> the simulated telemetry; the controller is the simulator
 // itself -> Scenario Studio; mechanical and power parts carry the scenario's fault and TORQVA's diagnosis -> AI Diagnostics.
 const LINKS = { hall: ['live', 'Live Monitor'], temp: ['live', 'Live Monitor'], ina: ['live', 'Live Monitor'], accel: ['live', 'Live Monitor'], driver: ['live', 'Live Monitor'],
-  controller: ['scenario', 'Scenario Studio'], motor: ['diagnostics', 'Anomaly Detection'], shaft: ['diagnostics', 'Anomaly Detection'], base: ['diagnostics', 'Anomaly Detection'],
+  controller: ['scenario', 'Scenario Studio'], rfid: ['scenario', 'Scenario Studio'], rfidKey: ['scenario', 'Scenario Studio'], mic: ['scenario', 'Scenario Studio'], leds: ['scenario', 'Scenario Studio'], oled: ['scenario', 'Scenario Studio'], buzzer: ['scenario', 'Scenario Studio'], motor: ['diagnostics', 'Anomaly Detection'], shaft: ['diagnostics', 'Anomaly Detection'], base: ['diagnostics', 'Anomaly Detection'],
   psu: ['diagnostics', 'Anomaly Detection'], harness: ['live', 'Live Monitor'] };
 
 /** Pure mapping, exported for tests. `running` = the browser is auto-advancing simulation time; `stale` = the backend stopped answering. */
@@ -33,31 +35,53 @@ export function simTwin(d, { running = false, stale = false } = {}) {
   const V = w?.voltage, I = w?.current;
   const power = finite(V) && finite(I) ? V * I : null;
   const sp = st.device?.setpoint_rpm;
+  const accelReadings = [rd('vib_rms', 'Vibration RMS (simulated)', 'g', 3, w?.vib_rms)];
+  if (w && (finite(w.vib_peak) || finite(w.v1x) || finite(w.accel_z))) {
+    if (finite(w.vib_peak)) accelReadings.push(rd('vib_peak', 'Peak vibration (simulated)', 'g', 3, w.vib_peak));
+    if (finite(w.vib_crest)) accelReadings.push(rd('vib_crest', 'Crest factor (simulated)', '', 2, w.vib_crest));
+    if (finite(w.vib_dom_freq)) accelReadings.push(rd('vib_dom_freq', 'Dominant frequency (simulated)', 'Hz', 1, w.vib_dom_freq));
+    if (finite(w.v1x)) accelReadings.push(rd('v1x', '1× shaft order (simulated)', 'g', 4, w.v1x));
+    if (finite(w.v2x)) accelReadings.push(rd('v2x', '2× harmonic (simulated)', 'g', 4, w.v2x));
+    if (finite(w.v3x)) accelReadings.push(rd('v3x', '3× harmonic (simulated)', 'g', 4, w.v3x));
+    if (finite(w.vhf)) accelReadings.push(rd('vhf', 'Broadband VHF (simulated)', 'g', 4, w.vhf));
+    if (finite(w.dyn_accel)) accelReadings.push(rd('dyn_accel', 'Dynamic acceleration (simulated)', 'g', 3, w.dyn_accel));
+    if (finite(w.accel_mag)) accelReadings.push(rd('accel_mag', 'Acceleration magnitude (simulated)', 'g', 3, w.accel_mag));
+    if (finite(w.accel_x)) accelReadings.push(rd('accel_x', 'X axis (simulated)', 'g', 3, w.accel_x));
+    if (finite(w.accel_y)) accelReadings.push(rd('accel_y', 'Y axis (simulated)', 'g', 3, w.accel_y));
+    if (finite(w.accel_z)) accelReadings.push(rd('accel_z', 'Z axis (simulated)', 'g', 3, w.accel_z));
+  }
+  const tempReadings = [rd('housing', 'Housing temperature', '°C', 1, w?.housing)];
+
   const parts = [
     { id: 'hall', name: 'Speed sensor', short: 'Speed · Hall', part: 'A3144 Hall-effect sensor', iface: 'Simulated speed channel',
       readings: [rd('rpm', 'Shaft speed', 'rpm', 0, w?.rpm), rd('setpoint', 'Setpoint (command)', 'rpm', 0, sp, { trend: false, observed: 'commanded value, not a measurement' })],
-      notes: ['The simulated speed includes measurement noise; the setpoint is what the simulated controller was asked for.'] },
-    { id: 'temp', name: 'Housing temperature', short: 'Temp · DS18B20', part: 'DS18B20 one-wire probe', iface: 'Simulated temperature channel',
-      readings: [rd('housing', 'Housing temperature', '°C', 1, w?.housing)],
-      notes: ['The simulator does not report ambient temperature to this page, so none is shown.'] },
+      notes: ['The simulated speed includes Hall pulse quantization and noise; the setpoint is what the simulated controller was asked for.'] },
+    { id: 'temp', name: 'Housing temperature', short: 'Temp · DS18B20', part: 'DS18B20 one-wire probe', iface: 'Simulated thermal RC channel',
+      readings: tempReadings,
+      notes: ['Simulated RC thermal model (copper + friction heating, cooling).'] },
     { id: 'ina', name: 'Voltage and current', short: 'Power · INA219', part: 'INA219 current / voltage monitor', iface: 'Simulated electrical channels',
       readings: [rd('voltage', 'DC bus voltage', 'V', 2, V), rd('current', 'Current', 'A', 3, I),
         { ...rd('power', 'Power (V × I)', 'W', 1, power), prov: 'DERIVED', status: status(V) === 'ok' && status(I) === 'ok' ? 'ok' : status(power), note: why || 'Voltage × current of the same simulated window, computed for display only.' }] },
-    { id: 'accel', name: 'Vibration', short: 'Vibration · ADXL345', part: 'ADXL345 accelerometer position', iface: 'Simulated vibration channel',
-      readings: [rd('vib_rms', 'Vibration RMS (simulated)', 'g', 3, w?.vib_rms)],
-      notes: ['This is the simulator\'s vibration model. The physical ADXL345 reports raw acceleration including gravity, and the firmware computes no vibration RMS.'] },
-    { id: 'driver', name: 'Motor driver', short: 'Drive · BTS7960', part: 'BTS7960 / IBT-2 driver', iface: 'Simulated drive command',
+    { id: 'accel', name: 'Vibration', short: 'Vibration · ADXL345', part: 'ADXL345 accelerometer position', iface: 'Simulated 800 Hz 3-axis / order vibration channel',
+      readings: accelReadings,
+      ...(w && finite(w.v1x) ? { orders: { o1: w.v1x, o2: w.v2x, o3: w.v3x } } : {}),
+      ...(w && Array.isArray(w.vib_spectrum) && w.vib_spectrum.length ? { spectrum: { first_hz: 0, step_hz: 100, rms_mg: w.vib_spectrum.map((x) => x * 1000) } } : {}),
+      notes: ['SIMULATED ADXL345 vibration model (1×/2×/3× orders, VHF, crest factor, 3-axis + 1 g Z gravity).'] },
+    { id: 'driver', name: 'Motor driver', short: 'Drive · BTS7960', part: 'BTS7960 / IBT-2 driver', iface: 'Simulated PI drive command',
       readings: [rd('duty', 'Drive duty', '%', 1, w?.duty)],
-      notes: ['Duty is the simulated controller output, not a measurement.'] },
+      notes: ['Duty is the simulated PI controller output (clamped 0–100%), not a hardware measurement.'] },
     { id: 'controller', name: 'Controller', short: 'Controller · ESP32-S3', part: 'ESP32-S3 with SH1106 OLED', iface: 'Not used: the software simulator replaces the board',
       tone: stale ? 'warn' : hasRun ? 'ok' : 'off', summary: stale ? 'backend unreachable' : hasRun ? 'software simulator' : 'no simulation', readings: [],
-      notes: ['In simulation mode no board is involved; the backend\'s simulator produces every value.'] },
+      notes: ['In simulation mode no physical board is involved; the backend\'s simulator produces every value (provenance SIMULATED).'] },
   ];
+  const hw = simHardware(hasRun ? st : null, { stale });
+  parts.push(...hw.parts);
 
   const rpm = w?.rpm;
   const spinning = !!(hasRun && running && !stale && w && w.valid !== false && finite(rpm) && rpm > 5);
   const motion = {
-    spinning, rpm: spinning ? rpm : null,
+    spinning, rpm: spinning ? rpm : null, known: hasRun && !stale && !!w && w.valid !== false && finite(rpm), state: spinning ? 'turning' : 'stopped',
+    requested: finite(sp) ? sp : null,
     note: !hasRun ? 'The shaft is still because no simulation is running.' : stale ? 'The shaft is still because the backend is not answering.' : !running ? 'The shaft is still because simulation time is paused.'
       : spinning ? 'The shaft turns because the simulator reports a valid, non-zero speed.' : 'The shaft is still because the simulated speed is zero or not valid.',
   };
@@ -112,7 +136,7 @@ export function simTwin(d, { running = false, stale = false } = {}) {
     connection: stale ? { tone: 'crit', label: 'backend unreachable' } : { tone: 'ok', label: 'backend connected' },
     freshness: stale ? (hasRun && w ? 'stale' : 'none') : hasRun && w ? 'live' : 'none',
     updated: stale ? `${when} (stale)` : when,
-    motion, parts, findings, facts, alerts,
+    motion, parts, findings, facts, alerts, indicators: hw.indicators,
     kpis: [['hall', 'rpm'], ['temp', 'housing'], ['ina', 'voltage'], ['ina', 'current'], ['ina', 'power'], ['accel', 'vib_rms'], ['driver', 'duty']],
   };
 }
@@ -124,6 +148,6 @@ function noData(label, detail) {
 
 export function SimTwinPage({ d, running, stale, go }) {
   const model = simTwin(d, { running, stale });
-  return <DigitalTwin model={model} go={go}
+  return <DigitalTwin model={model} go={go} replay={{ mode: 'SIMULATION', map: (snap) => physTwin(snap) }}
     aside={<p className="tq-muted tq-tw-aside">Read-only. Runs are controlled in <button type="button" className="tq-linkbtn" onClick={() => go('scenario')}>Scenario Studio</button>.</p>} />;
 }

@@ -96,7 +96,15 @@ class WsTransport(Transport):
         try:
             item = self._in.get(timeout=timeout)
         except queue.Empty:
-            return None
+            if not self.loop.is_closed():
+                return None
+            # The server's event loop is gone (shutdown, or a torn-down test client): its cleanup that would call gone() can never run, and nothing can arrive or be
+            # sent on this link again. Report it dead instead of leaving the bridge "connected" to a socket nobody services.
+            self.gone("the server's event loop is closed")
+            try:
+                item = self._in.get_nowait()
+            except queue.Empty:                                # already reported once: a dead loop keeps reporting dead
+                item = TransportError("Wi-Fi link closed: the server's event loop is closed", "LINK_CLOSED", "the server's event loop is closed")
         if isinstance(item, Exception):
             raise item
         return item

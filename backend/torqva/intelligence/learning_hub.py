@@ -35,6 +35,9 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from torqva.intelligence.snapshots import clone, write_json_atomic
+from torqva.telemetry.device_state import operating_envelope_dict
+
 ENGINE_VERSION = "continuous-intelligence-v1"
 POLICY_VERSION = "p7-policy-v2"   # v2: the sensitivity-regression check applies only when the champion itself is within the false-alarm policy on the holdout
 CONTRACT_P6_IN = "page7-recovery-learning-evidence-v1"
@@ -64,9 +67,27 @@ POLICY = {
 }
 
 
-def reference_applicability(ref: Optional[Dict[str, Any]], mode: str, device_id: Optional[str], rpm: Optional[float], duty: Optional[float]) -> Dict[str, Any]:
+def _regime_from_voltage(v: Optional[float]) -> Optional[str]:
+    if v is None or not math.isfinite(v):
+        return None
+    if 0.0 < v <= 15.5:
+        return "12V"
+    if 16.5 <= v < 26.0:
+        return "20V"
+    return None
+
+
+def reference_applicability(
+    ref: Optional[Dict[str, Any]],
+    mode: str,
+    device_id: Optional[str],
+    rpm: Optional[float],
+    duty: Optional[float],
+    voltage: Optional[float] = None,
+    supply_profile: Optional[str] = None,
+) -> Dict[str, Any]:
     """Pure: may the active Page 7 reference model be used for THIS live frame? Every refusal has a code, so Page 2 falls back (registry reference or
-    rolling statistics) and says why. A model is never applied across modes, devices, schemas or speed bins it was not trained on."""
+    rolling statistics) and says why. A model is never applied across modes, devices, schemas, supply regimes or speed bins it was not trained on."""
     if not ref:
         return {"applicable": False, "code": "NO_ACTIVE_MODEL", "reason": "no validated reference model is active"}
     want_scope = "PHYSICAL" if mode == "PHYSICAL" else "SIMULATION_RESEARCH"
@@ -80,7 +101,30 @@ def reference_applicability(ref: Optional[Dict[str, Any]], mode: str, device_id:
         return {"applicable": False, "code": "DEVICE_MISMATCH", "reason": f"model trained on {', '.join(devs) or 'no recorded device'}; live device is {device_id or 'unknown'}"}
     if rpm is None or rpm <= 0 or not duty or duty <= 0:
         return {"applicable": False, "code": "MOTOR_NOT_DRIVEN", "reason": "the model describes driven operation; the motor is not driven or speed is not measured"}
-    if str(_bin(rpm)) not in (ref.get("fit") or {}).get("bins", {}):
+
+    fit = ref.get("fit") or {}
+    b_key = str(_bin(rpm))
+    bins = fit.get("bins", {})
+    live_prof = supply_profile if supply_profile in ("12V", "20V") else _regime_from_voltage(voltage if (voltage is not None and voltage >= 8.0) else None)
+    ref_prof = fit.get("supply_profile") or ref.get("supply_profile")
+    if ref_prof is None and b_key in bins:
+        v_med = ((bins[b_key] or {}).get("voltage") or {}).get("median")
+        ref_prof = _regime_from_voltage(float(v_med)) if isinstance(v_med, (int, float)) else None
+
+    if ref_prof == "MIXED":
+        by_reg = fit.get("by_regime") or {}
+        if live_prof in ("12V", "20V"):
+            reg_fit = by_reg.get(live_prof)
+            if not reg_fit:
+                return {"applicable": False, "code": "VOLTAGE_REGIME_MISMATCH", "reason": f"model has no {live_prof} regime reference"}
+            if b_key not in (reg_fit.get("bins") or {}):
+                return {"applicable": False, "code": "UNFAMILIAR_SPEED_BIN", "reason": f"{rpm:.0f} rpm is outside the {live_prof} speed bins the model was trained on"}
+            return {"applicable": True, "code": "APPLICABLE", "reason": f"active validated model matches mode, device, schema, {live_prof} supply and speed bin"}
+
+    if ref_prof in ("12V", "20V") and live_prof in ("12V", "20V") and ref_prof != live_prof:
+        return {"applicable": False, "code": "VOLTAGE_REGIME_MISMATCH", "reason": f"model trained on {ref_prof} supply; live bus is {live_prof}"}
+
+    if b_key not in bins:
         return {"applicable": False, "code": "UNFAMILIAR_SPEED_BIN", "reason": f"{rpm:.0f} rpm is outside the speed bins the model was trained on"}
     return {"applicable": True, "code": "APPLICABLE", "reason": "active validated model matches mode, device, schema and speed bin"}
 
@@ -138,6 +182,19 @@ def assign_splits(session_ids: List[str], seed: int) -> Dict[str, str]:
 
 
 # --------------------------------------------------------------------------------------------------------------- session reading
+_OPTIONAL_CSV_COLS = (
+    ("vib_rms", "vib_rms[g]", "vib_rms_valid", False),
+    ("vib_peak", "vib_peak[g]", "vib_rms_valid", True),
+    ("vib_dom_freq", "vib_dom_freq[Hz]", "vib_rms_valid", True),
+    ("vib_o1", "vib_o1[g]", "vib_rms_valid", True),
+    ("vib_o2", "vib_o2[g]", "vib_rms_valid", True),
+    ("vib_o3", "vib_o3[g]", "vib_rms_valid", True),
+    ("sound_dbfs", "sound_dbfs[dBFS]", "sound_valid", False),
+    ("sound_dom_freq", "sound_dom_freq[Hz]", "sound_valid", False),
+    ("sound_centroid", "sound_centroid[Hz]", "sound_valid", False),
+)
+
+
 def read_session_rows(session_dir: Path, limit: int = 20000) -> List[Dict[str, Any]]:
     """Rows of one recorded session (read only). Values are None unless the recorder marked them valid."""
     p = Path(session_dir) / "readings.csv"
@@ -145,16 +202,27 @@ def read_session_rows(session_dir: Path, limit: int = 20000) -> List[Dict[str, A
     try:
         with p.open("r", encoding="utf-8", newline="") as fh:
             rd = csv.DictReader(fh)
+            fieldnames = set(rd.fieldnames or ())
+            present_opt = [spec for spec in _OPTIONAL_CSV_COLS if spec[1] in fieldnames]
             for r in rd:
-                def col(name: str, valid: str) -> Optional[float]:
+                def col(name: str, valid: str, fallback_empty: bool = False) -> Optional[float]:
                     v = _f(r.get(name))
-                    ok = r.get(valid, "1") in ("1", "True", "true")
+                    vf = r.get(valid, "1")
+                    if fallback_empty and vf in (None, ""):
+                        vf = "1"
+                    ok = vf in ("1", "True", "true")
                     return v if (v is not None and ok) else None
                 t = _f(r.get("time_s"))
                 if t is None:
                     continue
-                rows.append({"t": t, "rpm": col("rpm[rpm]", "rpm_valid"), "current": col("current[A]", "current_valid"), "voltage": col("voltage[V]", "voltage_valid"),
-                             "housing": col("housing_temp[C]", "housing_temp_valid"), "duty": col("duty[%]", "duty_valid")})
+                row: Dict[str, Any] = {
+                    "t": t, "rpm": col("rpm[rpm]", "rpm_valid"), "current": col("current[A]", "current_valid"),
+                    "voltage": col("voltage[V]", "voltage_valid"), "housing": col("housing_temp[C]", "housing_temp_valid"),
+                    "duty": col("duty[%]", "duty_valid"),
+                }
+                for key, cname, vname, fb_empty in present_opt:
+                    row[key] = col(cname, vname, fallback_empty=fb_empty)
+                rows.append(row)
                 if len(rows) >= limit:
                     break
     except OSError:
@@ -166,13 +234,18 @@ def read_session_rows(session_dir: Path, limit: int = 20000) -> List[Dict[str, A
 
 def fast_window_quality(session_dir: Path, limit: int = 20000) -> Dict[str, Any]:
     """Same numbers as ``window_quality(read_session_rows(...))`` from one streaming pass over the CSV (no per-row dicts). Used for qualification, which
-    needs only five summary figures per recording; training still reads full rows."""
+    needs summary figures per recording; training still reads full rows."""
     p = Path(session_dir) / "readings.csv"
-    cols = {"t": "time_s", "rpm": "rpm[rpm]", "cur": "current[A]", "volt": "voltage[V]", "hs": "housing_temp[C]", "duty": "duty[%]"}
-    valid = {"rpm": "rpm_valid", "cur": "current_valid", "volt": "voltage_valid", "hs": "housing_temp_valid", "duty": "duty_valid"}
+    cols = {"t": "time_s", "rpm": "rpm[rpm]", "cur": "current[A]", "volt": "voltage[V]", "hs": "housing_temp[C]", "duty": "duty[%]",
+            "vib_rms": "vib_rms[g]", "sound_dbfs": "sound_dbfs[dBFS]"}
+    valid = {"rpm": "rpm_valid", "cur": "current_valid", "volt": "voltage_valid", "hs": "housing_temp_valid", "duty": "duty_valid",
+             "vib_rms": "vib_rms_valid", "sound_dbfs": "sound_valid"}
     n = complete = driven = 0
     t_first = t_last = None
     mean = m2 = 0.0
+    has_vib_rms = False
+    has_acoustic = False
+    max_rpm: Optional[float] = None
     try:
         with p.open("r", encoding="utf-8", newline="") as fh:
             rd = csv.reader(fh)
@@ -192,8 +265,6 @@ def fast_window_quality(session_dir: Path, limit: int = 20000) -> Dict[str, Any]
                 if vi is not None and vi < len(row):
                     if row[vi] not in ("1", "True", "true"):
                         return None
-                elif vi is None and False:
-                    return None
                 try:
                     v = float(row[ci])
                 except ValueError:
@@ -214,6 +285,12 @@ def fast_window_quality(session_dir: Path, limit: int = 20000) -> Dict[str, Any]
                     t_first = t
                 t_last = t
                 rpm, cur, volt, hs, duty = val(row, "rpm"), val(row, "cur"), val(row, "volt"), val(row, "hs"), val(row, "duty")
+                if rpm is not None and (max_rpm is None or rpm > max_rpm):
+                    max_rpm = rpm
+                if not has_vib_rms and val(row, "vib_rms") is not None:
+                    has_vib_rms = True
+                if not has_acoustic and val(row, "sound_dbfs") is not None:
+                    has_acoustic = True
                 if rpm is not None and cur is not None and volt is not None and hs is not None:
                     complete += 1
                     if (duty or 0) > 0 and rpm > 0:
@@ -230,7 +307,8 @@ def fast_window_quality(session_dir: Path, limit: int = 20000) -> Dict[str, Any]
     if driven > 1 and mean > 0:
         cv = 100.0 * math.sqrt(m2 / driven) / mean
     return {"rows": n, "duration_s": round(span, 3), "valid_fraction": round(complete / n, 4) if n else 0.0, "driven_fraction": round(driven / n, 4) if n else 0.0,
-            "rpm_cv_pct": None if cv is None else round(cv, 3), "driven_rows": driven}
+            "rpm_cv_pct": None if cv is None else round(cv, 3), "driven_rows": driven,
+            "has_vib_rms": has_vib_rms, "has_acoustic": has_acoustic, "max_rpm": None if max_rpm is None else round(max_rpm, 1)}
 
 
 def window_quality(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -244,8 +322,12 @@ def window_quality(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     if len(rp) > 1 and (sum(rp) / len(rp)) > 0:
         m = sum(rp) / len(rp)
         cv = 100.0 * math.sqrt(sum((x - m) ** 2 for x in rp) / len(rp)) / m
+    all_rpms = [r["rpm"] for r in rows if r.get("rpm") is not None]
     return {"rows": n, "duration_s": round(span, 3), "valid_fraction": round(len(complete) / n, 4) if n else 0.0,
-            "driven_fraction": round(len(driven) / n, 4) if n else 0.0, "rpm_cv_pct": None if cv is None else round(cv, 3), "driven_rows": len(driven)}
+            "driven_fraction": round(len(driven) / n, 4) if n else 0.0, "rpm_cv_pct": None if cv is None else round(cv, 3), "driven_rows": len(driven),
+            "has_vib_rms": any(r.get("vib_rms") is not None for r in rows),
+            "has_acoustic": any(r.get("sound_dbfs") is not None for r in rows),
+            "max_rpm": round(max(all_rpms), 1) if all_rpms else None}
 
 
 # --------------------------------------------------------------------------------------------------------------- the robust reference model
@@ -253,8 +335,22 @@ def _bin(rpm: float) -> int:
     return int(rpm // BIN_RPM)
 
 
-def fit_reference(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Fit per-speed-bin median/MAD on TRAIN rows only (driven and fully measured)."""
+def _voltage_regime(vs: List[float]) -> str:
+    if not vs:
+        return "UNSCOPED"
+    med = _median(vs)
+    n_12 = sum(1 for v in vs if v <= 15.5)
+    n_20 = sum(1 for v in vs if v >= 16.5)
+    if n_12 > 0 and n_20 > 0 and min(n_12, n_20) / len(vs) >= 0.05:
+        return "MIXED"
+    if med <= 15.5:
+        return "12V"
+    if med >= 16.5:
+        return "20V"
+    return "MIXED"
+
+
+def _fit_bins(rows: List[Dict[str, Any]]) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
     by: Dict[int, Dict[str, List[float]]] = {}
     for r in rows:
         if r.get("rpm") is None or (r.get("duty") or 0) <= 0 or r["rpm"] <= 0:
@@ -274,7 +370,87 @@ def fit_reference(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
             med = _median(d[k])
             ent[k] = {"median": med, "sigma": max(_mad_sigma(d[k], med), 1e-6)}
         bins[str(b)] = ent
-    return {"bin_rpm": BIN_RPM, "signals": list(SIGNALS), "bins": bins}
+    ac_bins: Dict[str, Any] = {}
+    vib_bins: Dict[str, Any] = {}
+    for b in bins:
+        driven_b = [r for r in rows if r.get("rpm") is not None and (r.get("duty") or 0) > 0 and r["rpm"] > 0 and str(_bin(r["rpm"])) == b]
+        sub = [r for r in driven_b if _f(r.get("sound_dbfs")) is not None]
+        if len(sub) >= POLICY["min_bin_rows"]:
+            sd = [float(r["sound_dbfs"]) for r in sub]
+            med_s = _median(sd)
+            ac_entry: Dict[str, Any] = {"n": len(sd), "sound_dbfs": {"median": med_s, "sigma": max(_mad_sigma(sd, med_s), 1.5)}}
+            df = [float(r["sound_dom_freq"]) for r in sub if _f(r.get("sound_dom_freq")) is not None]
+            if len(df) >= POLICY["min_bin_rows"]:
+                med_f = _median(df)
+                ac_entry["sound_dom_freq"] = {"median": med_f, "sigma": max(_mad_sigma(df, med_f), 25.0)}
+            ac_bins[str(b)] = ac_entry
+
+        vr = [float(r["vib_rms"]) for r in driven_b if _f(r.get("vib_rms")) is not None]
+        vp = [float(r["vib_peak"]) for r in driven_b if _f(r.get("vib_peak")) is not None]
+        if len(vr) >= POLICY["min_bin_rows"] or len(vp) >= POLICY["min_bin_rows"]:
+            vib_entry: Dict[str, Any] = {"n": max(len(vr), len(vp))}
+            if len(vr) >= POLICY["min_bin_rows"]:
+                med_vr = _median(vr)
+                vib_entry["vib_rms"] = {"median": med_vr, "sigma": max(_mad_sigma(vr, med_vr), 1e-4)}
+            if len(vp) >= POLICY["min_bin_rows"]:
+                med_vp = _median(vp)
+                vib_entry["vib_peak"] = {"median": med_vp, "sigma": max(_mad_sigma(vp, med_vp), 1e-4)}
+            vib_bins[str(b)] = vib_entry
+    return bins, ac_bins, vib_bins
+
+
+def fit_reference(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Fit per-speed-bin median/MAD on TRAIN rows only (driven and fully measured), grouped by supply regime (12V vs 20V)."""
+    valid_rows = [
+        r for r in rows
+        if r.get("rpm") is not None and (r.get("duty") or 0) > 0 and r["rpm"] > 0 and not any(r.get(k) is None for k in SIGNALS)
+    ]
+    vs = [float(r["voltage"]) for r in valid_rows]
+    sp = _voltage_regime(vs)
+    if sp == "MIXED":
+        by_regime: Dict[str, Any] = {}
+        for reg_name, sub_rows in (
+            ("12V", [r for r in valid_rows if float(r["voltage"]) <= 15.5]),
+            ("20V", [r for r in valid_rows if float(r["voltage"]) >= 16.5]),
+        ):
+            r_bins, r_ac, r_vib = _fit_bins(sub_rows)
+            if r_bins:
+                reg_ent: Dict[str, Any] = {
+                    "supply_profile": reg_name,
+                    "voltage_median_v": round(_median([float(r["voltage"]) for r in sub_rows]), 2),
+                    "bins": r_bins,
+                    "rows": sum(b["n"] for b in r_bins.values()),
+                }
+                if r_ac:
+                    reg_ent["optional_acoustic_bins"] = r_ac
+                if r_vib:
+                    reg_ent["optional_vibration_bins"] = r_vib
+                by_regime[reg_name] = reg_ent
+        dom = max(by_regime.values(), key=lambda x: x["rows"]) if by_regime else None
+        out: Dict[str, Any] = {
+            "bin_rpm": BIN_RPM,
+            "signals": list(SIGNALS),
+            "supply_profile": "MIXED",
+            "voltage_median_v": round(_median(vs), 2) if vs else None,
+            "bins": dict(dom["bins"]) if dom else {},
+            "by_regime": by_regime,
+            "mixed_regime_warning": "Mixed 12V and 20V rows detected; grouped separately by supply_profile instead of pooling distributions.",
+        }
+        if dom and dom.get("optional_acoustic_bins"):
+            out["optional_acoustic_bins"] = dict(dom["optional_acoustic_bins"])
+        if dom and dom.get("optional_vibration_bins"):
+            out["optional_vibration_bins"] = dict(dom["optional_vibration_bins"])
+        return out
+
+    bins, ac_bins, vib_bins = _fit_bins(valid_rows)
+    out = {"bin_rpm": BIN_RPM, "signals": list(SIGNALS), "supply_profile": sp, "bins": bins}
+    if vs:
+        out["voltage_median_v"] = round(_median(vs), 2)
+    if ac_bins:
+        out["optional_acoustic_bins"] = ac_bins
+    if vib_bins:
+        out["optional_vibration_bins"] = vib_bins
+    return out
 
 
 def score_rows(model: Dict[str, Any], rows: Iterable[Dict[str, Any]]) -> List[Optional[Dict[str, Any]]]:
@@ -282,12 +458,17 @@ def score_rows(model: Dict[str, Any], rows: Iterable[Dict[str, Any]]) -> List[Op
     (not driven, an unmodelled speed bin, or a missing signal). 'Unfamiliar' is reported, never scored as an anomaly."""
     out: List[Optional[Dict[str, Any]]] = []
     bins = model.get("bins", {})
+    by_regime = model.get("by_regime") if model.get("supply_profile") == "MIXED" else None
     for r in rows:
         rpm = r.get("rpm")
         if rpm is None or rpm <= 0 or (r.get("duty") or 0) <= 0 or any(r.get(k) is None for k in SIGNALS):
             out.append(None)
             continue
-        ent = bins.get(str(_bin(rpm)))
+        if by_regime is not None:
+            reg = _regime_from_voltage(float(r["voltage"]))
+            ent = (by_regime.get(reg) or {}).get("bins", {}).get(str(_bin(rpm))) if reg else None
+        else:
+            ent = bins.get(str(_bin(rpm)))
         if ent is None:
             out.append(None)
             continue
@@ -309,12 +490,17 @@ def injection_sensitivity(model: Dict[str, Any], rows: List[Dict[str, Any]], thr
     """SYNTHETIC probe: add k robust sigmas to each modelled signal in turn on otherwise healthy rows and count alarms. A sanity check of
     threshold sensitivity — not a measurement of physical fault-detection accuracy."""
     bins = model.get("bins", {})
+    by_regime = model.get("by_regime") if model.get("supply_profile") == "MIXED" else None
     per: Dict[str, Dict[str, int]] = {k: {"n": 0, "hit": 0} for k in SIGNALS}
     for r in rows:
         rpm = r.get("rpm")
         if rpm is None or rpm <= 0 or (r.get("duty") or 0) <= 0 or any(r.get(k) is None for k in SIGNALS):
             continue
-        ent = bins.get(str(_bin(rpm)))
+        if by_regime is not None:
+            reg = _regime_from_voltage(float(r["voltage"]))
+            ent = (by_regime.get(reg) or {}).get("bins", {}).get(str(_bin(rpm))) if reg else None
+        else:
+            ent = bins.get(str(_bin(rpm)))
         if ent is None:
             continue
         for k in SIGNALS:
@@ -378,6 +564,10 @@ class ContinuousIntelligenceEngine:
         self._cancel: Dict[str, threading.Event] = {}
         self._threads: Dict[str, threading.Thread] = {}
         self._qcache: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
+        self._qual_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._meta_audit_cache: Dict[str, Tuple[Tuple[int, int, int, int], Dict[str, Any], Optional[Dict[str, Any]], Any]] = {}
+        self._fallback_audit: Optional[Tuple[Path, Any]] = None
+        self._state_cache: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
         self._facts_dirty = False
         self.sessions_dir = Path(sessions_dir) if sessions_dir else None
         env_p = os.environ.get("TORQVA_CONTINUOUS_FILE")
@@ -431,7 +621,11 @@ class ContinuousIntelligenceEngine:
         try:
             raw = json.loads(self._facts_path.read_text(encoding="utf-8"))
             for k, v in (raw.get("facts") or {}).items():
-                self._qcache[k] = (tuple(v["sig"]), {"quality": v["quality"], "device_id": None})
+                q = dict(v["quality"])
+                q.setdefault("has_vib_rms", False)
+                q.setdefault("has_acoustic", False)
+                q.setdefault("max_rpm", None)
+                self._qcache[k] = (tuple(v["sig"]), {"quality": q, "device_id": None})
         except (OSError, ValueError, TypeError, KeyError):
             self._qcache = {}
 
@@ -439,11 +633,8 @@ class ContinuousIntelligenceEngine:
         if self._facts_path is None or not self._facts_dirty:
             return
         try:
-            self._facts_path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix="torqva_p7f_", suffix=".tmp", dir=str(self._facts_path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump({"schema": 1, "facts": {k: {"sig": list(v[0]), "quality": v[1]["quality"]} for k, v in self._qcache.items() if v[0] is not None}}, fh, separators=(",", ":"))
-            os.replace(tmp, self._facts_path)
+            if not write_json_atomic(self._facts_path, {"schema": 1, "facts": {k: {"sig": list(v[0]), "quality": v[1]["quality"]} for k, v in self._qcache.items() if v[0] is not None}}, prefix="torqva_p7f_"):
+                return
             self._facts_dirty = False
         except OSError:
             pass
@@ -454,10 +645,7 @@ class ContinuousIntelligenceEngine:
         try:
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             data = {"schema_version": ENGINE_VERSION, "policy_version": POLICY_VERSION, "saved_at": self.wall(), "modes": {m: s.to_dict() for m, s in self._modes.items()}}
-            fd, tmp = tempfile.mkstemp(prefix="torqva_p7_", suffix=".tmp", dir=str(self.store_path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, default=str)
-            os.replace(tmp, self.store_path)
+            write_json_atomic(self.store_path, data, prefix="torqva_p7_")
         except OSError:
             pass
 
@@ -465,29 +653,115 @@ class ContinuousIntelligenceEngine:
         st.history.append({"at": self.wall(), "event": event, "by": by, **kw})
 
     # ------------------------------------------------------------------ evidence qualification
+    def _session_roots(self) -> List[Path]:
+        if self.sessions_dir is not None:
+            return [Path(self.sessions_dir)]
+        if getattr(self.diag, "sessions_dir", None) is not None:
+            return [Path(self.diag.sessions_dir)]
+        try:
+            from torqva.telemetry.recording import recorder
+            dirs = [Path(d) for d in recorder.all_dirs()]
+            if dirs:
+                return dirs
+        except Exception:  # noqa: BLE001
+            pass
+        return [self.diag._sessions_dir()]
+
     def _session_root(self) -> Path:
-        return self.sessions_dir if self.sessions_dir else self.diag._sessions_dir()
+        return self._session_roots()[0]
+
+    def _resolve_session_dir(self, sid: str) -> Path:
+        for root in self._session_roots():
+            cand = root / sid
+            if cand.is_dir():
+                return cand
+        return self._session_root() / sid
+
+    _ITER_TTL_S = 2.0
 
     def _iter_sessions(self, mode: str) -> List[Tuple[Path, Dict[str, Any], Dict[str, Any]]]:
-        base = self._session_root()
+        """Session list with a short TTL so repeated state/count calls do not re-stat every session; a finalized or changed recording shows within the TTL."""
+        c = getattr(self, "_iter_cache", None)
+        if c is None:
+            c = self._iter_cache = {}
+        try:
+            sig = tuple((str(r), r.stat().st_mtime_ns) for r in self._session_roots() if r.is_dir())     # a new or removed session folder changes the root's mtime
+        except OSError:
+            sig = None
+        hit = c.get(mode)
+        if hit and hit[2] == sig and time.monotonic() - hit[0] < self._ITER_TTL_S:
+            return list(hit[1])
+        out = self._iter_sessions_uncached(mode)
+        c[mode] = (time.monotonic(), out, sig)
+        return list(out)
+
+    def invalidate_session_cache(self) -> None:
+        self._iter_cache = {}
+
+    def _iter_sessions_uncached(self, mode: str) -> List[Tuple[Path, Dict[str, Any], Dict[str, Any]]]:
+        roots = [r for r in self._session_roots() if r.is_dir()]
         out: List[Tuple[Path, Dict[str, Any], Dict[str, Any]]] = []
-        if not base.is_dir():
+        if not roots:
             return out
-        audit = self.diag._audit() if self.sessions_dir is None else None
+        audit = self.diag._audit() if (self.sessions_dir is None and len(roots) == 1) else None
         if audit is None:
-            from torqva.intelligence.recordings import RecordingAudit
-            audit = RecordingAudit(None, [base])
-        for d in sorted(base.iterdir()):
-            mp = d / "session.json"
-            if not d.is_dir() or not mp.is_file():
-                continue
+            roots_key = tuple(str(r) for r in roots)
+            if self._fallback_audit is not None and self._fallback_audit[0] == roots_key:
+                audit = self._fallback_audit[1]
+            else:
+                from torqva.intelligence.recordings import RecordingAudit
+                audit = RecordingAudit(None, roots)
+                self._fallback_audit = (roots_key, audit)
+        # Pre-populate audit cache once via incremental index scan to avoid O(N^2) manifest Path.resolve() calls
+        if not getattr(audit, "_cache", None) and hasattr(audit, "_scan"):
             try:
-                meta = json.loads(mp.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+                audit._scan()
+            except Exception:  # noqa: BLE001
+                pass
+        seen_names: set = set()
+        for base in roots:
+            try:
+                entries = sorted((e for e in os.scandir(base) if e.is_dir()), key=lambda e: e.name)
+            except OSError:
                 continue
-            if str(meta.get("mode", "")).upper() != mode:
-                continue
-            out.append((d, meta, audit.lookup(d)))
+            for entry in entries:
+                if entry.name in seen_names:
+                    continue
+                d = Path(entry.path)
+                mp = d / "session.json"
+                rp = d / "readings.csv"
+                try:
+                    mst = mp.stat()
+                except OSError:
+                    continue
+                seen_names.add(entry.name)
+                try:
+                    rst = rp.stat()
+                    rd_sig = (int(rst.st_mtime_ns), int(rst.st_size))
+                except OSError:
+                    rd_sig = (0, 0)
+                sig = (int(mst.st_mtime_ns), int(mst.st_size), rd_sig[0], rd_sig[1])
+                key = entry.path
+                cached = self._meta_audit_cache.get(key)
+                if cached and cached[0] == sig and cached[3] is audit:
+                    meta, cl = cached[1], cached[2]
+                    if str(meta.get("mode", "")).upper() != mode:
+                        continue
+                    if cl is None:
+                        cl = audit.lookup(d)
+                        self._meta_audit_cache[key] = (sig, meta, cl, audit)
+                    out.append((d, meta, cl))
+                    continue
+                try:
+                    meta = json.loads(mp.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if str(meta.get("mode", "")).upper() != mode:
+                    self._meta_audit_cache[key] = (sig, meta, None, audit)
+                    continue
+                cl = audit.lookup(d)
+                self._meta_audit_cache[key] = (sig, meta, cl, audit)
+                out.append((d, meta, cl))
         return out
 
     @staticmethod
@@ -498,6 +772,9 @@ class ContinuousIntelligenceEngine:
         if mode == "PHYSICAL":
             if cl["class"] != "VERIFIED_PHYSICAL" or not cl["allowed"].get("physical_learning"):
                 common.append(f"recording class {cl['class']}: {cl['reason']} (physical learning needs VERIFIED_PHYSICAL)")
+            dq = cl.get("dataset_qualification") or {}
+            if not dq.get("finalized") or not dq.get("checksums_match"):
+                common.append("recording is active, incomplete, mutable, or its finalized checksums do not match")
         else:
             if cl["class"] != "SIMULATION":
                 common.append(f"recording class {cl['class']} is not a clean simulation recording")
@@ -552,7 +829,27 @@ class ContinuousIntelligenceEngine:
         self._facts_dirty = True
         return facts
 
+    QUALIFY_TTL_S = 5.0
+    qualify_cache_in_tests = False                              # tests that exercise the cache itself set this; every other test sees fresh evidence
+
+    def _qualify_ro(self, mode: str) -> Dict[str, Any]:
+        """Internal cached qualification lookup (caller must treat returned dict as read-only)."""
+        mode = self._mode(mode)
+        now = time.monotonic()
+        ttl = 0.0 if (os.environ.get("PYTEST_CURRENT_TEST") and not self.qualify_cache_in_tests) else self.QUALIFY_TTL_S
+        hit = self._qual_cache.get(mode)
+        if hit and now - hit[0] < ttl:
+            return hit[1]
+        out = self.qualify_fresh(mode)
+        self._qual_cache[mode] = (now, out)
+        return out
+
     def qualify(self, mode: str) -> Dict[str, Any]:
+        """Evidence qualification, reused for a few seconds: pages poll it and each call otherwise walks every recording folder. A new recording
+        or a recovery hand-over shows up within QUALIFY_TTL_S; dataset building and training call ``qualify_fresh`` and never see a stale answer."""
+        return clone(self._qualify_ro(mode))
+
+    def qualify_fresh(self, mode: str) -> Dict[str, Any]:
         mode = self._mode(mode)
         sess = self._iter_sessions(mode)
         seen: Dict[str, str] = {}
@@ -628,7 +925,7 @@ class ContinuousIntelligenceEngine:
                       "fault_model": False}
             out.append({"recovery_id": ho.get("recovery_id"), "handover_id": ho.get("handover_id"), "verdict": ho.get("recovery_verdict"), "incident_id": ho.get("incident_id"),
                         "device_id": ho.get("device_id"), "p7": {k: ho.get(k) for k in ("eligible_for_physical_model_training", "eligible_candidate_healthy_reference", "auto_retrain_permitted",
-                                                                                   "learning_suitability", "content_fingerprint", "duplicate_of", "execution_provenance")},
+                                                                                   "learning_suitability", "content_fingerprint", "duplicate_of", "execution_provenance", "confirmation_provenance")},
                         "usable_for": usable, "reasons": reasons or ["accepted for recommendation-outcome experience only"]})
         return out
 
@@ -637,7 +934,7 @@ class ContinuousIntelligenceEngine:
         mode = self._mode(mode)
         if task not in ("healthy_reference", "anomaly_model"):
             raise LearningError(400, "UNSUPPORTED_TASK", f"dataset building is supported for healthy_reference and anomaly_model, not {task}")
-        q = self.qualify(mode)
+        q = self.qualify_fresh(mode)
         elig = [r for r in q["sessions"] if r["tasks"][task]["eligible"] and not r["duplicate_of"]]
         excl = [{"session": r["session"], "class": r["class"], "reasons": r["tasks"][task]["reasons"][:3] if not r["tasks"][task]["eligible"] else ["duplicate"]}
                 for r in q["sessions"] if r not in elig][:200]
@@ -747,14 +1044,13 @@ class ContinuousIntelligenceEngine:
             self._set_job(mode, jid, status="RUNNING", started_at=self.wall(), phase="loading sessions", progress=0.05)
             with self._mu:
                 ds = copy.deepcopy(next(d for d in self._modes[mode].datasets if d["id"] == dsid))
-            base = self._session_root()
             rows_by: Dict[str, List[Dict[str, Any]]] = {"train": [], "calibration": [], "validation": [], "holdout": []}
             n_sess = {k: 0 for k in rows_by}
             for i, s in enumerate(ds["sessions"]):
                 if cancelled():
                     return
                 sp = ds["split_manifest"][s]
-                rows_by[sp] += read_session_rows(base / s)
+                rows_by[sp] += read_session_rows(self._resolve_session_dir(s))
                 n_sess[sp] += 1
                 self._set_job(mode, jid, progress=0.05 + 0.35 * (i + 1) / len(ds["sessions"]))
             if cancelled():
@@ -859,6 +1155,7 @@ class ContinuousIntelligenceEngine:
             if m is None or m.get("state") != "ACTIVE" or not m.get("validation", {}).get("passed"):
                 return None
             return {"id": m["id"], "version": m["version"], "digest": m["artifact_digest"], "mode": m["mode"], "scope": m["scope"], "device_ids": list(m.get("device_ids") or []),
+                    "supply_profile": m["artifact"]["fit"].get("supply_profile"),
                     "feature_schema": m["feature_schema"], "fit": m["artifact"]["fit"], "threshold_z": m["artifact"]["threshold_z"], "dataset_id": m["dataset_id"]}
 
     def active_model(self, mode: str) -> Optional[Dict[str, Any]]:
@@ -877,11 +1174,10 @@ class ContinuousIntelligenceEngine:
             ds = next(d for d in st.datasets if d["id"] == ch["dataset_id"])
             if ch.get("holdout"):
                 return copy.deepcopy(ch["holdout"])               # the holdout is evaluated once per challenger; the result is reused, not re-tuned
-        base = self._session_root()
         rows: List[Dict[str, Any]] = []
         for s in ds["sessions"]:
             if ds["split_manifest"][s] == "holdout":
-                rows += read_session_rows(base / s)
+                rows += read_session_rows(self._resolve_session_dir(s))
 
         def evaluate(m: Dict[str, Any]) -> Dict[str, Any]:
             t0 = time.perf_counter()
@@ -1155,6 +1451,13 @@ class ContinuousIntelligenceEngine:
         return out
 
     # ------------------------------------------------------------------ concise summary for Page 1 (reads existing results; calculates nothing new)
+    def verified_physical_count(self) -> int:
+        """Fast, cycle-free VERIFIED_PHYSICAL count for upstream Page 1-6 metadata (never calls Recovery handovers)."""
+        hit = self._qual_cache.get("PHYSICAL")
+        if hit and (time.monotonic() - hit[0]) < self.QUALIFY_TTL_S and isinstance(hit[1], dict):
+            return int((hit[1].get("class_counts") or {}).get("VERIFIED_PHYSICAL") or 0)
+        return sum(1 for _, _, cl in self._iter_sessions("PHYSICAL") if cl.get("class") == "VERIFIED_PHYSICAL")
+
     def summary(self, mode: str) -> Dict[str, Any]:
         mode = self._mode(mode)
         q = self.qualify(mode)                                    # cached per recording
@@ -1181,7 +1484,7 @@ class ContinuousIntelligenceEngine:
                 "latest_candidate": {"id": latest["id"], "state": latest["state"], "validation_passed": bool(latest["validation"]["passed"]),
                                      "false_alarm": latest["validation"]["false_alarm"]["rate"]} if latest else None,
                 "latest_activation": {"event": last_act["event"], "at": last_act["at"], "by": last_act["by"], "model": last_act.get("model") or last_act.get("to_model")} if last_act else None,
-                "drift": drift.get("status"), "page": "learning"}
+                "drift": drift.get("status"), "operating_envelope": operating_envelope_dict(), "page": "learning"}
 
     @staticmethod
     def _family_readiness(q: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1201,6 +1504,189 @@ class ContinuousIntelligenceEngine:
              "readiness": {"qualified_outcomes": out_ok, "required": 10, "needed": "confirmed (not operator-reported) interventions with comparable before/after windows from Page 6; improvement alone is not causal attribution"}},
         ]
 
+    @staticmethod
+    def _calibration_plan(mode: str, q: Dict[str, Any], fc: Dict[str, Any], models: List[Dict[str, Any]], active: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """5-task readiness and exact blocking prerequisites for physical calibration & learning."""
+        sessions = q.get("sessions") or []
+        handovers = q.get("handovers") or []
+        verified_phys = q["class_counts"].get("VERIFIED_PHYSICAL", 0)
+        clean_sim = q["class_counts"].get("SIMULATION", 0)
+        prov_ok = verified_phys > 0 if mode == "PHYSICAL" else clean_sim > 0
+
+        elig_ref = sum(1 for r in sessions if r["tasks"]["healthy_reference"]["eligible"] and not r.get("duplicate_of"))
+        elig_anom = sum(1 for r in sessions if r["tasks"]["anomaly_model"]["eligible"] and not r.get("duplicate_of"))
+        elig_fc = sum(1 for r in sessions if r["tasks"]["forecast_calibration"]["eligible"] and not r.get("duplicate_of"))
+
+        fc_rel = (fc.get("reliability") or {}) if isinstance(fc, dict) else {}
+        fc_residuals = int(fc_rel.get("verified_count") or 0)
+        confirmed_faults = sum(
+            1 for h in handovers
+            if str((h.get("p7") or {}).get("confirmation_provenance") or "") == "HUMAN_CONFIRMED"
+            and not (h.get("p7") or {}).get("duplicate_of")
+            and (mode != "PHYSICAL" or (h.get("p7") or {}).get("eligible_for_physical_model_training"))
+        )
+        non_op_handovers = sum(1 for h in handovers if (h.get("usable_for") or {}).get("recommendation_outcomes"))
+
+        vib_sessions = sum(1 for r in sessions if (r.get("quality") or {}).get("has_vib_rms"))
+        acoustic_sessions = sum(1 for r in sessions if (r.get("quality") or {}).get("has_acoustic"))
+        elig_vib = sum(1 for r in sessions if r["tasks"]["healthy_reference"]["eligible"] and not r.get("duplicate_of") and (r.get("quality") or {}).get("has_vib_rms"))
+        elig_acoustic = sum(1 for r in sessions if r["tasks"]["healthy_reference"]["eligible"] and not r.get("duplicate_of") and (r.get("quality") or {}).get("has_acoustic"))
+        max_rpms = [r["quality"]["max_rpm"] for r in sessions if (r.get("quality") or {}).get("max_rpm") is not None]
+        max_rpm_observed = max(max_rpms) if max_rpms else None
+
+        def prov_prereq() -> Dict[str, Any]:
+            if mode == "PHYSICAL":
+                return {"id": "VERIFIED_PHYSICAL", "label": "Verified physical recordings", "met": verified_phys > 0, "have": verified_phys, "required": 1}
+            return {"id": "SIMULATION", "label": "Clean simulation recordings (research only)", "met": clean_sim > 0, "have": clean_sim, "required": 1}
+
+        has_validated = any(m.get("state") == "VALIDATED" for m in models)
+
+        def _ref_status(elig: int) -> str:
+            if active:
+                return "ACTIVE"
+            if has_validated:
+                return "VALIDATED"
+            return "READY" if (prov_ok and elig >= POLICY["min_sessions"]) else "BLOCKED"
+
+        ref_blockers: List[str] = []
+        if mode == "PHYSICAL" and verified_phys == 0:
+            ref_blockers.append("VERIFIED_PHYSICAL recordings required (0 found)")
+        elif mode == "SIMULATION" and clean_sim == 0:
+            ref_blockers.append("clean SIMULATION recordings required (0 found)")
+        if elig_ref < POLICY["min_sessions"]:
+            ref_blockers.append(f"at least {POLICY['min_sessions']} steady non-duplicate eligible sessions required ({elig_ref} available)")
+
+        anom_blockers: List[str] = []
+        if mode == "PHYSICAL" and verified_phys == 0:
+            anom_blockers.append("VERIFIED_PHYSICAL recordings required (0 found)")
+        elif mode == "SIMULATION" and clean_sim == 0:
+            anom_blockers.append("clean SIMULATION recordings required (0 found)")
+        if elig_anom < POLICY["min_sessions"]:
+            anom_blockers.append(f"at least {POLICY['min_sessions']} steady non-duplicate eligible sessions required ({elig_anom} available)")
+
+        fc_blockers: List[str] = []
+        if mode != "PHYSICAL":
+            fc_blockers.append("PHYSICAL mode required (simulation forecast calibration does not transfer to the physical motor)")
+        elif verified_phys == 0:
+            fc_blockers.append("VERIFIED_PHYSICAL recordings required (0 found)")
+        if elig_fc < 8:
+            fc_blockers.append(f"at least 8 eligible measured sessions required ({elig_fc} available)")
+        if fc_residuals == 0:
+            fc_blockers.append("Page 3 verified forecast residuals required (0 verified forecasts)")
+        fc_blockers.append("forecast calibration candidate fitting is read-only/deferred until physical residuals exist")
+
+        fault_blockers: List[str] = []
+        if mode != "PHYSICAL":
+            fault_blockers.append("PHYSICAL mode required for physical fault models")
+        elif verified_phys == 0:
+            fault_blockers.append("VERIFIED_PHYSICAL recordings required (0 found)")
+        if confirmed_faults < 20:
+            fault_blockers.append(f"at least 20 recordings with Page 5 HUMAN_CONFIRMED fault labels required ({confirmed_faults} available)")
+        fault_blockers.append("unconfirmed suspected hypotheses are excluded as weak labels")
+
+        rec_blockers: List[str] = []
+        if mode != "PHYSICAL":
+            rec_blockers.append("PHYSICAL mode required (simulation interventions do not calibrate physical rankings)")
+        elif verified_phys == 0:
+            rec_blockers.append("VERIFIED_PHYSICAL recordings required (0 found)")
+        if non_op_handovers < 10:
+            rec_blockers.append(f"at least 10 Page 6 non-operator-reported verified recovery handovers required ({non_op_handovers} available)")
+        rec_blockers.append("OPERATOR_REPORTED and UNCONFIRMED handovers are excluded")
+
+        tasks: List[Dict[str, Any]] = [
+            {
+                "task": "healthy_reference",
+                "title": "Healthy reference",
+                "supported": True,
+                "ready": bool(prov_ok and elig_ref >= POLICY["min_sessions"]),
+                "status": _ref_status(elig_ref),
+                "eligible_count": elig_ref,
+                "required_count": POLICY["min_sessions"],
+                "blocking_prerequisites": ref_blockers,
+                "prerequisites": [
+                    prov_prereq(),
+                    {"id": "MIN_SESSIONS", "label": "Steady non-duplicate sessions", "met": elig_ref >= POLICY["min_sessions"], "have": elig_ref, "required": POLICY["min_sessions"]},
+                ],
+                "note": "Learns per-speed-bin electrical (and optional acoustic/vibration) robust baselines from unconfirmed-healthy candidate windows.",
+            },
+            {
+                "task": "anomaly_model",
+                "title": "Anomaly threshold calibration",
+                "supported": True,
+                "ready": bool(prov_ok and elig_anom >= POLICY["min_sessions"]),
+                "status": _ref_status(elig_anom),
+                "eligible_count": elig_anom,
+                "required_count": POLICY["min_sessions"],
+                "blocking_prerequisites": anom_blockers,
+                "prerequisites": [
+                    prov_prereq(),
+                    {"id": "MIN_SESSIONS", "label": "Steady non-duplicate sessions", "met": elig_anom >= POLICY["min_sessions"], "have": elig_anom, "required": POLICY["min_sessions"]},
+                ],
+                "note": "Calibrates robust z-score alarm threshold on held-out calibration sessions; detection recall remains UNAVAILABLE without fault labels.",
+            },
+            {
+                "task": "forecast_calibration",
+                "title": "Forecast interval calibration",
+                "supported": False,
+                "ready": False,
+                "status": "BLOCKED",
+                "eligible_count": elig_fc,
+                "required_count": 8,
+                "verified_residuals": fc_residuals,
+                "blocking_prerequisites": fc_blockers,
+                "prerequisites": [
+                    prov_prereq(),
+                    {"id": "MIN_SESSIONS", "label": "Measured sessions", "met": elig_fc >= 8, "have": elig_fc, "required": 8},
+                    {"id": "PAGE3_RESIDUALS", "label": "Page 3 verified forecast residuals", "met": fc_residuals > 0, "have": fc_residuals, "required": 1},
+                ],
+                "note": "Needs Page 3 verified physical forecast residuals on the same signals; simulation calibration never transfers.",
+            },
+            {
+                "task": "fault_model",
+                "title": "Supervised fault classification",
+                "supported": False,
+                "ready": False,
+                "status": "BLOCKED",
+                "eligible_count": confirmed_faults,
+                "required_count": 20,
+                "blocking_prerequisites": fault_blockers,
+                "prerequisites": [
+                    prov_prereq(),
+                    {"id": "PAGE5_CONFIRMED_LABELS", "label": "Page 5 HUMAN_CONFIRMED fault labels", "met": confirmed_faults >= 20, "have": confirmed_faults, "required": 20},
+                ],
+                "note": "Requires independently confirmed fault labels (e.g. workshop-induced fault or confirmed repair); suspected hypotheses are excluded.",
+            },
+            {
+                "task": "recommendation_outcomes",
+                "title": "Recommendation outcome calibration",
+                "supported": False,
+                "ready": False,
+                "status": "BLOCKED",
+                "eligible_count": non_op_handovers,
+                "required_count": 10,
+                "blocking_prerequisites": rec_blockers,
+                "prerequisites": [
+                    prov_prereq(),
+                    {"id": "PAGE6_NON_OPERATOR_HANDOVERS", "label": "Page 6 non-operator verified handovers", "met": non_op_handovers >= 10, "have": non_op_handovers, "required": 10},
+                ],
+                "note": "Requires non-operator-reported verified interventions with comparable before/after windows from Page 6.",
+            },
+        ]
+        return {
+            "mode": mode,
+            "scope": "PHYSICAL" if mode == "PHYSICAL" else "SIMULATION_RESEARCH",
+            "verified_physical_sessions": verified_phys,
+            "channel_coverage": {
+                "total_sessions": len(sessions),
+                "with_vib_rms": vib_sessions,
+                "with_acoustic": acoustic_sessions,
+                "eligible_with_vib_rms": elig_vib,
+                "eligible_with_acoustic": elig_acoustic,
+                "max_rpm_observed": max_rpm_observed,
+            },
+            "tasks": tasks,
+        }
+
     def export_report(self, mode: str, fmt: str = "json") -> Dict[str, Any]:
         """Internal engineering record of the learning state (never a certification)."""
         st = self.state(mode)
@@ -1209,6 +1695,7 @@ class ContinuousIntelligenceEngine:
                "datasets": [{k: d[k] for k in ("id", "scope", "task", "content_fingerprint", "split_manifest") if k in d} for d in st["datasets"]],
                "models": [{k: m.get(k) for k in ("id", "family", "version", "state", "scope", "dataset_id", "artifact_digest", "validation", "holdout", "limitations")} for m in st["models"]],
                "active_model": (st["active_model"] or {}).get("id"), "drift": st["drift"], "history": st["history"][:40], "limitations": st["limitations"],
+               "calibration_plan": st["calibration_plan"],
                "evidence_readiness_for_unsupported_families": [f for f in st["families"] if not f.get("supported")]}
         if fmt == "pdf":
             from torqva.intelligence import pdf_report as PR
@@ -1216,12 +1703,66 @@ class ContinuousIntelligenceEngine:
             return {**PR.pdf_response(f"torqva-continuous-intelligence-{st['mode'].lower()}.pdf", PR.render_pdf(f"Continuous Intelligence report ({st['mode']})", rep["disclaimer"], secs)), "report": rep}
         return {"format": "json", "report": rep}
 
+    @staticmethod
+    def _compact_qualification_for_state(q: Dict[str, Any]) -> Dict[str, Any]:
+        """Slim repeated boilerplate in qualification.sessions for /continuous/state while keeping every session and task verdict."""
+        slim_sessions: List[Dict[str, Any]] = []
+        for s in q.get("sessions") or []:
+            tasks_in = s.get("tasks") or {}
+            tasks_out = {}
+            for tk, tv in tasks_in.items():
+                reasons = [str(r)[:120] for r in (tv.get("reasons") or [])[:2]]
+                tasks_out[tk] = {
+                    "eligible": tv.get("eligible"),
+                    "label_status": tv.get("label_status"),
+                    "scope": tv.get("scope"),
+                    "reasons": reasons,
+                }
+            slim_sessions.append({
+                "session": s.get("session"),
+                "class": s.get("class"),
+                "class_reason": str(s.get("class_reason") or "")[:120],
+                "device_id": s.get("device_id"),
+                "duration_s": s.get("duration_s"),
+                "quality": s.get("quality"),
+                "duplicate_of": s.get("duplicate_of"),
+                "tasks": tasks_out,
+                "rejected": s.get("rejected"),
+            })
+        return {
+            "mode": q.get("mode"),
+            "policy": q.get("policy"),
+            "sessions": slim_sessions,
+            "handovers": q.get("handovers") or [],
+            "funnel": q.get("funnel") or [],
+            "class_counts": q.get("class_counts") or {},
+        }
+
     # ------------------------------------------------------------------ state for the page
     def state(self, mode: str) -> Dict[str, Any]:
         mode = self._mode(mode)
-        q = self.qualify(mode)
+        q = self._qualify_ro(mode)
         with self._mu:
             st = self._modes[mode]
+            st_sig = (
+                len(st.datasets),
+                len(st.jobs),
+                tuple((j.get("id"), j.get("status"), j.get("progress")) for j in st.jobs[-3:]),
+                len(st.models),
+                st.active_id,
+                len(st.shadow),
+                len(st.history),
+                len(st.knowledge),
+                sum(1 for k in st.knowledge if k.get("status") == "REVOKED"),
+            )
+            pred_modes = getattr(getattr(self.diag, "prediction", None), "_modes", None)
+            pred_key = getattr(pred_modes.get(mode), "cache_key", None) if isinstance(pred_modes, dict) and mode in pred_modes else None
+            live_rows = self._live_rows(mode)
+            live_sig = (len(live_rows), live_rows[-1].get("t") if live_rows else None)
+            cache_key = (id(q), st_sig, pred_key, live_sig)
+            cached = self._state_cache.get(mode)
+            if cached and cached[0] == cache_key:
+                return clone(cached[1])
             models = [self._slim(m) for m in reversed(st.models)]
             active = next((m for m in models if m["id"] == st.active_id), None)
             jobs = copy.deepcopy(list(reversed(st.jobs))[:30])
@@ -1242,10 +1783,19 @@ class ContinuousIntelligenceEngine:
                   else ("simulation results are research evidence only and say nothing about the physical motor" if mode == "SIMULATION" else "physical models cover only the speeds and conditions seen in training"),
                   "no independent healthy confirmation or fault labels exist; models learn unconfirmed-healthy candidates only",
                   "detection recall is unavailable without independently labelled faults", "model activation never changes motor protection, firmware or manual control"]
-        return {"mode": mode, "engine": ENGINE_VERSION, "policy": POLICY, "generated_at": self.wall(), "readiness": readiness, "qualification": q, "datasets": datasets,
-                "jobs": jobs, "models": models, "active_model": active, "shadow": shadow, "history": history, "knowledge": knowledge, "drift": self.drift(mode),
-                "forecast_calibration": self.forecast_calibration(mode), "limitations": limits, "families": [
-                    {"family": "robust_reference", "supported": True, "description": "per-speed-bin median/MAD reference of current, voltage and power learned from session-split candidate-healthy windows"},
-                    self._family_readiness(q)[0], self._family_readiness(q)[1], self._family_readiness(q)[2]],
-                "copilot_context": {"p7_readiness": readiness["state"], "eligible_sessions": n_elig, "active_model": active["id"] if active else None, "models": len(models),
-                                    "verified_physical_sessions": q["class_counts"].get("VERIFIED_PHYSICAL", 0), "drift": self.drift(mode).get("status")}}
+        drift = self.drift(mode)
+        fc = self.forecast_calibration(mode)
+        cal_plan = self._calibration_plan(mode, q, fc, models, active)
+        task_readiness = {t["task"]: t for t in cal_plan["tasks"]}
+        payload = {
+            "mode": mode, "engine": ENGINE_VERSION, "policy": POLICY, "generated_at": self.wall(), "readiness": readiness,
+            "operating_envelope": operating_envelope_dict(),
+            "qualification": self._compact_qualification_for_state(q), "datasets": datasets,
+            "jobs": jobs, "models": models, "active_model": active, "shadow": shadow, "history": history, "knowledge": knowledge, "drift": drift,
+            "forecast_calibration": fc, "calibration_plan": cal_plan, "task_readiness": task_readiness, "limitations": limits, "families": [
+                {"family": "robust_reference", "supported": True, "description": "per-speed-bin median/MAD reference of current, voltage and power learned from session-split candidate-healthy windows"},
+                self._family_readiness(q)[0], self._family_readiness(q)[1], self._family_readiness(q)[2]],
+            "copilot_context": {"p7_readiness": readiness["state"], "eligible_sessions": n_elig, "active_model": active["id"] if active else None, "models": len(models),
+                                "verified_physical_sessions": q["class_counts"].get("VERIFIED_PHYSICAL", 0), "drift": drift.get("status")}}
+        self._state_cache[mode] = (cache_key, clone(payload))
+        return payload

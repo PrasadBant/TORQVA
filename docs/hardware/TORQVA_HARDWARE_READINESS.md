@@ -484,8 +484,8 @@ Native firmware 112/112 (ADXL345 decode incl. gravity and implausible data, acce
 
 ## Phase 25 - SENSOR_INVALID root cause fixed in firmware (software only; nothing flashed)
 
-See `docs/reports/TORQVA_GAP_AUDIT.md`. 0 V from a responding INA219 is now a valid measurement; an absent supply while idle no longer latches a fault; new start interlock `SUPPLY_NOT_PRESENT`. New artifacts (NOT on the board): `esp32s3_uart` 344 032 bytes SHA-256 `d85a178857f1551f7d1a682eb22a47c297936682193cf95411602ee739c715a6`; `esp32s3` 330 096 bytes SHA-256 `c5304d24e289f67b3bcd21820ed46ae7c1bbcc4ed1042216840501627e58c2e9`. The earlier hashes are obsolete.
+(Historical record; `TORQVA_GAP_AUDIT.md` was retired and remains only in git history.) 0 V from a responding INA219 is now a valid measurement; an absent supply while idle no longer latches a fault; new start interlock `SUPPLY_NOT_PRESENT`. New artifacts (NOT on the board): `esp32s3_uart` 344 032 bytes SHA-256 `d85a178857f1551f7d1a682eb22a47c297936682193cf95411602ee739c715a6`; `esp32s3` 330 096 bytes SHA-256 `c5304d24e289f67b3bcd21820ed46ae7c1bbcc4ed1042216840501627e58c2e9`. The earlier hashes are obsolete.
 
 ## Phase 27 - authenticated USB session, physical-data adapter (software only; nothing flashed, no port opened)
 
-See `docs/reports/TORQVA_GAP_AUDIT.md` (Phase 27 additions). Provisioning is offline and manual (`scripts/setup/provision_device_key.py`); the shipped firmware has no key, so no session can exist until you provision one and separately authorise a flash. Even then motion stays refused by the remaining interlocks.
+(Historical record; the file it cites, `TORQVA_GAP_AUDIT.md`, was retired and is no longer in the repository; it remains in git history, last present before commit `8daee70`.) Provisioning is offline and manual (`scripts/setup/provision_device_key.py`); the shipped firmware has no key, so no session can exist until you provision one and separately authorise a flash. Even then motion stays refused by the remaining interlocks.

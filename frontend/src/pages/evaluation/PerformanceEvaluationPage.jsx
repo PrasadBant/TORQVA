@@ -1,8 +1,9 @@
 // Page 8 — Performance Evaluation. Independent, reproducible, frozen benchmarks of the existing engines against conventional baselines.
 // Every metric is shown with its sample count and scope. There is deliberately no overall accuracy percentage.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
 import {
-  Activity, AlertTriangle, BarChart3, Cpu, Download, FileText, FlaskConical, Gauge, History, Layers, ListChecks, Loader2, MessageSquare, Play, RefreshCw, ShieldCheck, Square,
+  Activity, AlertTriangle, BarChart3, Cpu, Download, FileText, FlaskConical, GitCompare, History, ListChecks, Loader2, MessageSquare, Play, RefreshCw, ShieldCheck, Square,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
 import {
@@ -10,11 +11,28 @@ import {
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { BenchmarkChart, ConfusionMatrix } from '../../shared/viz/charts.jsx';
+import {
+  AdvancedDisclosure,
+  AnalysisStatePanel,
+  ChartGuide,
+  ConclusionBanner,
+  RelatedPagesBar,
+  TermHelp,
+  WorkspaceSection,
+  useAnalysisContext,
+} from '../../shared/IntelligenceWorkspace.jsx';
 import '../../app/styles/evaluation.css';
 
-const LEVELS = [['beginner', 'Beginner'], ['operator', 'Operator'], ['engineer', 'Engineer']];
 const RUN_TONE = { COMPLETED: 'ok', RUNNING: 'info', QUEUED: 'info', FAILED: 'crit', CANCELLED: 'off' };
 const OUT_TONE = { TP: 'ok', TN: 'ok', FP: 'crit', FN: 'crit' };
+const NON_SYNTHETIC_SUITES = new Set(['system_latency', 'soak_smoke', 'copilot_grounding', 'copilot_llm']);
+const METRIC_INTERPRETATION_KEY = [
+  { name: 'Recall', direction: 'Higher is better', tone: 'ok', desc: 'Share of injected faults caught by the detector.' },
+  { name: 'False-Positive Rate', direction: 'Lower is better', tone: 'info', desc: 'Healthy runs wrongly flagged as alarms.' },
+  { name: 'Forecast MAE', direction: 'Lower is better', tone: 'info', desc: 'Average prediction error across forecast horizons.' },
+  { name: 'Forecast Skill', direction: 'Higher (> 0) is better', tone: 'ok', desc: 'Gain over repeating the latest observed value.' },
+  { name: 'Interval Coverage', direction: 'Closer to nominal 90% is better', tone: 'info', desc: 'Share of actual future values inside the predicted band.' },
+];
 const v3 = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(3));
 const ratioTxt = (r) => (!r || r.value == null ? 'undefined' : `${r.value.toFixed(2)} (${r.k}/${r.n})`);
 const ciTxt = (r) => (!r?.ci95 ? '' : `95 % CI ${r.ci95.lo.toFixed(2)}–${r.ci95.hi.toFixed(2)}`);
@@ -41,9 +59,16 @@ function ArmCard({ name, arm, testid, onCell, ask }) {
   if (!arm) return null;
   const m = arm.matrix;
   return (
-    <Card title={name} icon={BarChart3} testid={testid}>
+    <Card title={name} icon={BarChart3} testid={testid} right={<ProvBadge kind="SIMULATED" />}>
       <ConfusionMatrix title={`${name} — confusion matrix (scenario level)`} labels={['Fault present', 'No fault']} description="Rows: ground truth from the generator. Columns: what the detector reported." filename={`torqva-p8-${testid}`}
         values={[[m.tp, m.fn], [m.fp, m.tn]]} digits={0} onSelect={onCell} askCopilot={ask} />
+      <ChartGuide
+        title={`How to read ${name} confusion matrix`}
+        shows="Counts of True Positives (TP), False Negatives (FN), False Positives (FP), and True Negatives (TN) across synthetic scenarios."
+        howToRead="Top-left (TP) and bottom-right (TN) are correct calls; top-right (FN) are missed faults and bottom-left (FP) are false alarms."
+        reading={`Recall ${ratioTxt(arm.recall)}, Specificity ${ratioTxt(arm.specificity)} (n = ${arm.n})`}
+        limitations="Scored against synthetic generator labels only; synthetic benchmarks do not equal real-motor accuracy."
+      />
       <ul className="tq-p8-metrics">
         <li><span>Recall</span><strong>{ratioTxt(arm.recall)}</strong><small>{ciTxt(arm.recall)}</small></li>
         <li><span>Specificity</span><strong>{ratioTxt(arm.specificity)}</strong><small>{ciTxt(arm.specificity)}</small></li>
@@ -54,24 +79,37 @@ function ArmCard({ name, arm, testid, onCell, ask }) {
   );
 }
 
-export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', go, stale = false, banner = null, legacyNode = null, legacyLabel = 'Measured statistics' }) {
+export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', go, stale = false, banner = null, legacyNode = null }) {
   const physical = mode === 'PHYSICAL';
   const ctl = canControl(role);
   const cp = useCopilot();
-  const [level, setLevel] = useState(() => localStorage.getItem('torqva.p8.level') || 'operator');
-  // Simulation keeps its established benchmark view as the default tab (no change for existing simulation users); Physical leads with the new workspace.
-  const [tab, setTab] = useState(!physical && legacyNode ? 'legacy' : 'summary');
+  const [tab, setTab] = useState('summary');
   const [state, setState] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
   const [picked, setPicked] = useState(null);
+  const [pickedRun, setPickedRun] = useState(null);
+  const [pickedLoading, setPickedLoading] = useState(false);
+  const [pickedError, setPickedError] = useState(null);
   const [seed, setSeed] = useState(20260101);
   const [suites, setSuites] = useState(null);
   const [caseFilter, setCaseFilter] = useState('ALL');
   const [sel, setSel] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [, setAnalysisCtx] = useAnalysisContext(mode);
   const alive = useRef(true);
+  const pickSeq = useRef(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+
+  useEffect(() => {
+    pickSeq.current += 1;
+    setPicked(null);
+    setPickedRun(null);
+    setPickedLoading(false);
+    setPickedError(null);
+    setSel(null);
+    setNotice(null);
+  }, [mode]);
 
   const load = useCallback(async () => {
     try { const s = await api.evaluationState(mode); if (alive.current) { setState(s); setErr(null); } } catch (e) { if (alive.current) setErr(e); }
@@ -84,9 +122,38 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
     return () => clearInterval(id);
   }, [load, active]);
 
+  const onPickRun = useCallback(async (runId) => {
+    setPicked(runId || null);
+    if (runId) setAnalysisCtx({ focusLabel: `Benchmark ${runId}`, sourcePage: 'evaluation' });
+    if (!runId || state?.latest?.id === runId) {
+      pickSeq.current += 1;
+      setPickedRun(null);
+      setPickedLoading(false);
+      setPickedError(null);
+      return;
+    }
+    const seq = ++pickSeq.current;
+    setPickedLoading(true);
+    setPickedError(null);
+    try {
+      const fetched = await api.evaluationRunGet(mode, runId);
+      if (!alive.current || pickSeq.current !== seq) return;
+      setPickedRun(fetched);
+    } catch (e) {
+      if (!alive.current || pickSeq.current !== seq) return;
+      setPickedError(e);
+      setPickedRun(null);
+    } finally {
+      if (alive.current && pickSeq.current === seq) setPickedLoading(false);
+    }
+  }, [mode, state?.latest?.id, setAnalysisCtx]);
+
   const catalogue = state?.catalogue;
   const chosen = suites || (catalogue ? catalogue.suites.map((s) => s.id) : []);
-  const run = (picked && state?.latest?.id === picked ? state.latest : null) || state?.latest || null;
+  const isViewingHistorical = Boolean(picked && state?.latest?.id !== picked);
+  const run = isViewingHistorical
+    ? (pickedRun?.id === picked ? pickedRun : null)
+    : (state?.latest || null);
   const res = run?.results || {};
   const an = res.anomaly_vs_thresholds;
   const ab = res.anomaly_ablation;
@@ -102,6 +169,23 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
   const rab = res.reference_ablation;
   const llm = res.copilot_llm;
   const soak = res.soak_smoke;
+  const ac = res.acoustic_feature_comparison;
+
+  // Synthetic benchmark runs are NEVER labelled MEASURED, even when opened in PHYSICAL mode.
+  const isSyntheticRun = Boolean(
+    !physical
+    || (run && (
+      run.mode === 'SIMULATION'
+      || an?.scope === 'SYNTHETIC'
+      || le?.scope === 'SYNTHETIC_FIXTURE'
+      || wf?.scope === 'SYNTHETIC'
+      || fc || ab || ac || rq || inv || rv || rab
+      || (run.suites || []).some((s) => !NON_SYNTHETIC_SUITES.has(s))
+    )),
+  );
+  const headerProvKind = isSyntheticRun
+    ? 'SIMULATED'
+    : (state?.motor?.status === 'OBSERVED' ? 'MEASURED' : 'DERIVED');
 
   const ask = (kind, q) => (cp ? (s) => cp.ask({ selection: { ...s, kind, page: 'evaluation', label: s?.label || `${s?.row ?? ''} ${s?.column ?? ''}`.trim() } }, q) : undefined);
   const start = async () => {
@@ -118,7 +202,6 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
       else if (fmtType === 'csv') dl(`torqva-${run.id}.csv`, out.csv, 'text/csv'); else dl(`torqva-${run.id}.json`, JSON.stringify(out.report, null, 2), 'application/json');
     } catch (e) { setErr(e); }
   };
-  const changeLevel = (l) => { setLevel(l); try { localStorage.setItem('torqva.p8.level', l); } catch { /* ignore */ } };
 
   const cases = useMemo(() => {
     if (!an) return [];
@@ -126,17 +209,38 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
     return (an.torqva_page2?.cases || []).map((c) => ({ ...c, baseline: b.get(c.id)?.outcome })).filter((c) => caseFilter === 'ALL' || c.outcome === caseFilter || c.baseline === caseFilter);
   }, [an, caseFilter]);
 
-  const headline = state?.copilot_context?.headline;
+  const isLatestDisplayed = !run || run.id === state?.latest?.id;
+  const headline = isLatestDisplayed
+    ? state?.copilot_context?.headline
+    : (an
+      ? `Historical benchmark ${run.id}: Page 2 recall ${ratioTxt(an.torqva_page2.recall).split(' ')[0]} / FPR ${ratioTxt(an.torqva_page2.false_positive_rate).split(' ')[0]} vs fixed thresholds recall ${ratioTxt(an.fixed_threshold_baseline.recall).split(' ')[0]} (n=${an.n_faulty + an.n_healthy})`
+      : `Historical benchmark ${run.id} (seed ${run.seed}, ${run.suites?.length || 0} suite${run.suites?.length === 1 ? '' : 's'})`);
+
+  const physSessions = state?.physical_validation?.verified_physical_sessions ?? 0;
+  const stationaryCount = state?.physical_validation?.stationary_count ?? state?.dataset?.stationary_count ?? null;
+  const recordingsCount = state?.physical_validation?.recordings_count ?? state?.dataset?.recordings_count ?? null;
+  const physContextNote = stationaryCount != null
+    ? ` (${stationaryCount} stationary physical recording${stationaryCount === 1 ? '' : 's'} remain uncalibrated for driven motor operation)`
+    : (recordingsCount != null
+      ? ` (${recordingsCount} stored physical recording${recordingsCount === 1 ? '' : 's'} remain uncalibrated for driven motor operation)`
+      : '');
+
+  const conclusionTone = run ? 'info' : 'warn';
+  const conclusionHeadline = run
+    ? `${isViewingHistorical ? 'Historical' : 'Latest'} benchmark ${run.id} (${run.suites?.length || 0} suite${run.suites?.length === 1 ? '' : 's'}, seed ${run.seed})`
+    : (isViewingHistorical && pickedLoading ? `Loading historical benchmark ${picked}…` : 'No synthetic benchmark run completed yet');
+  const conclusionWhat = headline || 'Frozen benchmark suites evaluate existing TORQVA detection and forecasting modules against conventional baselines with exact sample counts.';
+  const conclusionWhy = 'Separates per-module recall, false-positive rate, and forecast skill instead of blending pass/fail counts into an uninformative composite score.';
+  const conclusionReliability = `Synthetic-only benchmarks: scored against generated scenario labels. ${physSessions} verified physical recording${physSessions === 1 ? '' : 's'} exist${physContextNote}, so real-motor accuracy remains unavailable.`;
+  const conclusionNext = run
+    ? 'Inspect confusion matrices and module checks in Method Comparison, ablations and system metrics in Detailed Evaluation, or queue a run in Benchmark History.'
+    : 'Open Benchmark History to run the frozen evaluation suites with an explicit seed.';
+
   const tabs = [
-    { key: 'summary', label: 'Summary', icon: ListChecks },
-    { key: 'modules', label: 'Module performance', icon: BarChart3 },
-    { key: 'science', label: 'Scientific detail', icon: FlaskConical },
-    { key: 'motor', label: 'Motor & link', icon: Gauge },
-    { key: 'system', label: 'System & Copilot', icon: Cpu },
-    { key: 'lab', label: 'Benchmark laboratory', icon: Play, count: runs.length || undefined },
-    { key: 'failures', label: 'Failure analysis', icon: AlertTriangle },
-    { key: 'reports', label: 'Reports', icon: FileText },
-    ...(legacyNode ? [{ key: 'legacy', label: legacyLabel, icon: Layers }] : []),
+    { key: 'summary', label: 'Performance Summary', icon: BarChart3 },
+    { key: 'comparison', label: 'Method Comparison', icon: GitCompare },
+    { key: 'detailed', label: 'Detailed Evaluation', icon: FlaskConical },
+    { key: 'history', label: 'Benchmark History', icon: History, count: runs.length || undefined },
   ];
 
   return (
@@ -146,10 +250,8 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
         sub="How accurately and reliably TORQVA performs compared with conventional monitoring — measured, reproducible and honest about what is not yet measured."
         right={(
           <div className="tq-p8-head-actions">
-            <div className="tq-p8-seg" role="group" aria-label="Detail level">
-              {LEVELS.map(([k, l]) => <button key={k} type="button" aria-pressed={level === k} onClick={() => changeLevel(k)} data-testid={`p8-level-${k}`}>{l}</button>)}
-            </div>
-            <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
+            {physical && isSyntheticRun && <Pill tone="warn">SYNTHETIC</Pill>}
+            <ProvBadge kind={headerProvKind} />
             <button type="button" className="tq-btn" onClick={load} data-testid="p8-refresh"><RefreshCw size={14} /> Refresh</button>
             {cp && <AskCopilot selection={{ kind: 'page', page: 'evaluation', label: 'Performance Evaluation overview', summary: headline || 'No benchmark run yet' }} label="Ask Copilot" testid="p8-ask-page" />}
           </div>
@@ -159,73 +261,207 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
         {banner}
         {err && !state && <ErrorBox title="Performance Evaluation backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Showing the last captured evaluation state.</AlertPanel>}
-        <AlertPanel tone="warn" icon={ShieldCheck} title="Synthetic benchmarks — physical accuracy is not yet measured" testid="p8-scope">
-          Every benchmark here uses generated scenarios scored against the generator&apos;s own labels. There are {state?.physical_validation?.verified_physical_sessions ?? 0} verified physical recordings, so detection, forecast and recovery accuracy on the real motor are <strong>unavailable</strong>, rather than reported as zero or as perfect.
-        </AlertPanel>
+        <ConclusionBanner
+          tone={conclusionTone}
+          headline={conclusionHeadline}
+          what={conclusionWhat}
+          why={conclusionWhy}
+          reliability={conclusionReliability}
+          next={conclusionNext}
+          testId="p8-conclusion"
+        />
+        {physical && <AcousticLevelsNote mode={mode} context="evaluation" />}
         {notice && <AlertPanel tone={notice.tone} title="Done" testid="p8-notice">{notice.text}</AlertPanel>}
 
         <StatGrid label="Performance evaluation summary">
-          <StatTile icon={History} tone={run ? 'ok' : 'off'} label="Latest completed run" value={run ? run.id : 'None yet'} sub={run ? `seed ${run.seed} · ${when(run.finished_at)}` : 'Start one in the Benchmark laboratory'} testid="p8-tile-run" />
+          <StatTile icon={History} tone={run ? 'ok' : 'off'} label={isViewingHistorical ? 'Selected historical run' : 'Latest completed run'} value={run ? run.id : (pickedLoading ? 'Loading…' : 'None yet')} sub={run ? `seed ${run.seed} · ${when(run.finished_at)}` : 'Start one in Benchmark History'} testid="p8-tile-run" />
           <StatTile icon={BarChart3} tone={an ? 'info' : 'off'} label="Anomaly recall (Page 2 vs fixed)" value={an ? `${ratioTxt(an.torqva_page2.recall).split(' ')[0]} vs ${ratioTxt(an.fixed_threshold_baseline.recall).split(' ')[0]}` : '—'} sub={an ? `n = ${an.n_faulty} faulty, ${an.n_healthy} healthy · synthetic` : 'not run'} testid="p8-tile-recall" />
           <StatTile icon={Activity} tone={fc ? 'info' : 'off'} label="Forecast vs persistence" value={fc?.by_signal?.housing ? `${v3(fc.by_signal.housing.skill_vs_persistence)} skill` : '—'} sub={fc ? 'housing temperature, +30 s, synthetic' : 'not run'} testid="p8-tile-skill" />
-          <StatTile icon={ShieldCheck} tone="off" label="Physical accuracy" value="Unavailable" sub={`${state?.physical_validation?.verified_physical_sessions ?? 0} verified physical recordings`} testid="p8-tile-phys" />
+          <StatTile icon={ShieldCheck} tone="off" label="Physical accuracy" value="Unavailable" sub={`${physSessions} verified physical recordings`} testid="p8-tile-phys" />
         </StatGrid>
+
+        {!state && !err && (
+          <AnalysisStatePanel
+            kind="loading"
+            title="Loading Performance Evaluation state"
+            detail="Fetching latest benchmark runs, suite catalogue, and physical validation status."
+          />
+        )}
+
+        {isViewingHistorical && (
+          <AlertPanel
+            tone={pickedError ? 'crit' : 'info'}
+            icon={History}
+            title={pickedError ? `Could not load historical run ${picked}` : (pickedLoading ? `Loading historical run ${picked}…` : `Viewing historical run ${picked}`)}
+            testid="p8-historical-banner"
+            action={(
+              <button type="button" className="tq-btn tq-btn-sm" onClick={() => onPickRun(null)} data-testid="p8-return-latest">
+                Return to latest run
+              </button>
+            )}
+          >
+            {pickedError
+              ? String(pickedError.message || pickedError)
+              : (pickedLoading ? 'Fetching historical metrics, provenance, and confusion matrices…' : 'All metrics, confusion matrices, and reports below reflect this selected historical run.')}
+          </AlertPanel>
+        )}
+
+        <AlertPanel tone="warn" icon={ShieldCheck} title="Synthetic benchmarks — physical accuracy is not yet measured" testid="p8-scope">
+          Every benchmark here uses generated scenarios scored against the generator&apos;s own labels. There are {physSessions} verified physical recordings, so detection, forecast and recovery accuracy on the real motor are <strong>unavailable</strong>, rather than reported as zero or as perfect.
+        </AlertPanel>
 
         <Tabs tabs={tabs} value={tab} onChange={setTab} label="Performance evaluation sections" idBase="p8" />
         <TabPanel tab={tab} idBase="p8">
           {tab === 'summary' && (
-            <div className="tq-p8-grid2">
-              <Card title="Research summary" icon={FileText} testid="p8-summary">
-                {!run ? <Empty>No benchmark has been run. Open the Benchmark laboratory and press Run.</Empty> : (
-                  <>
-                    <p className="tq-p8-what" data-testid="p8-headline">{headline}</p>
-                    {an && <p>{an.comparison.torqva_better_on.length ? `Page 2 is better than fixed thresholds on ${an.comparison.torqva_better_on.map(title).join(' and ')}.` : ''} {an.comparison.baseline_better_on.length ? `The fixed-threshold baseline is better on ${an.comparison.baseline_better_on.map(title).join(' and ')}.` : 'The baseline is not better on any measured rate.'}</p>}
-                    {level === 'beginner' && <p className="tq-muted">Think of this as an exam with a known answer key. The key is written by the test generator, never by TORQVA. The comparison is against ordinary fixed alarm limits.</p>}
-                    <ul className="tq-p8-lims" data-testid="p8-limits">{(an?.limitations || []).map((l) => <li key={l}>{l}</li>)}</ul>
-                  </>)}
-              </Card>
-              <Card title="Conventional vs TORQVA" icon={BarChart3} testid="p8-compare">
-                {!an ? <Empty>Run the anomaly benchmark to compare.</Empty> : (
-                  <BenchmarkChart title="Recall on faulty scenarios (higher is better)" items={[{ label: 'Page 2 (TORQVA)', value: an.torqva_page2.recall.value, kind: 'p8_suite' }, { label: 'Fixed thresholds', value: an.fixed_threshold_baseline.recall.value, kind: 'p8_suite' }]}
-                    onSelect={(i) => setSel({ kind: 'p8_suite', label: i.label, suite: 'anomaly_vs_thresholds' })} askCopilot={ask('p8_suite', 'How does this compare with fixed thresholds?')} />)}
-                {an && <BenchmarkChart title="False-positive rate on healthy scenarios (lower is better)" items={[{ label: 'Page 2 (TORQVA)', value: an.torqva_page2.false_positive_rate.value }, { label: 'Fixed thresholds', value: an.fixed_threshold_baseline.false_positive_rate.value }]} />}
-                {an && <p className="tq-muted">{an.n_faulty} faulty and {an.n_healthy} healthy synthetic scenarios. Intervals are wide at this size and zero errors would not establish perfection.</p>}
-              </Card>
-              <Card title="Not evaluated" icon={AlertTriangle} testid="p8-notrun">
-                <ul className="tq-p8-notrun">{(catalogue?.not_run || []).map((n) => <li key={n.id}><strong>{n.title}</strong><small>{n.reason}</small></li>)}</ul>
-              </Card>
-              <Card title="Frozen definitions" icon={Layers} testid="p8-frozen">
-                <p className="tq-muted">{catalogue?.development_vs_heldout}</p>
-                <ul className="tq-p8-lims">{(catalogue?.suites || []).map((s) => <li key={s.id}><strong>{s.title}</strong> — digest <code>{s.definition_digest}</code> · {s.scope.replaceAll('_', ' ').toLowerCase()}</li>)}</ul>
-              </Card>
-            </div>
-          )}
-
-          {tab === 'modules' && (
             <div className="tq-p8-stack">
-              {!an ? <Card title="Anomaly detection (Page 2)" icon={BarChart3}><Empty>Not run yet.</Empty></Card> : (
-                <div className="tq-p8-grid2">
-                  <ArmCard name="Page 2 anomaly detection" arm={an.torqva_page2} testid="page2" onCell={(c) => setSel({ kind: 'p8_matrix_cell', label: `Page 2 ${c.row} / ${c.column}`, row: c.row, column: c.column, value: c.value })} ask={ask('p8_matrix_cell', 'Explain this confusion matrix cell.')} />
-                  <ArmCard name="Fixed-threshold baseline" arm={an.fixed_threshold_baseline} testid="baseline" onCell={(c) => setSel({ kind: 'p8_matrix_cell', label: `Baseline ${c.row} / ${c.column}`, row: c.row, column: c.column, value: c.value })} ask={ask('p8_matrix_cell', 'Explain this confusion matrix cell.')} />
-                </div>)}
-              {an && (
-                <Card title="Recall per fault type" icon={ListChecks} testid="p8-perfault">
-                  <DataTable caption="Per-fault recall" rowKey={(r) => r.kind} rows={Object.keys(an.torqva_page2.per_fault_recall).map((k) => ({ kind: k, a: an.torqva_page2.per_fault_recall[k], b: an.fixed_threshold_baseline.per_fault_recall[k] }))}
-                    columns={[{ key: 'kind', label: 'Fault', render: (r) => title(r.kind) }, { key: 'a', label: 'Page 2', render: (r) => ratioTxt(r.a) }, { key: 'b', label: 'Fixed thresholds', render: (r) => ratioTxt(r.b) }]} />
-                  <p className="tq-muted">Detection delay (Page 2): median {an.torqva_page2.detection_delay_s.median ?? 'unavailable'} s over {an.torqva_page2.detection_delay_s.n} timed detections. {an.torqva_page2.detection_delay_s.note}.</p>
-                </Card>)}
+              <div className="tq-p8-grid2">
+                <Card title="Research summary" icon={FileText} testid="p8-summary" right={run && <ProvBadge kind={isSyntheticRun ? 'SIMULATED' : 'DERIVED'} />}>
+                  <div className="tq-p8-actions" aria-label="Evaluation metric definitions">
+                    <TermHelp term="auroc" label="AUROC" />
+                    <TermHelp term="false_positive_rate" label="False-positive rate" />
+                    <TermHelp term="skill_score" label="Forecast skill score" />
+                  </div>
+                  {!run ? <Empty>{pickedLoading ? `Loading ${picked}…` : 'No benchmark has been run. Open Benchmark History and press Run benchmark.'}</Empty> : (
+                    <>
+                      <p className="tq-p8-what" data-testid="p8-headline">{headline}</p>
+                      {an && <p>{an.comparison.torqva_better_on.length ? `Page 2 is better than fixed thresholds on ${an.comparison.torqva_better_on.map(title).join(' and ')}.` : ''} {an.comparison.baseline_better_on.length ? `The fixed-threshold baseline is better on ${an.comparison.baseline_better_on.map(title).join(' and ')}.` : 'The baseline is not better on any measured rate.'}</p>}
+                      <ul className="tq-p8-lims" data-testid="p8-limits">{(an?.limitations || []).map((l) => <li key={l}>{l}</li>)}</ul>
+                    </>)}
+                  <p className="tq-p8-gap" data-testid="p8-phys-gap">
+                    <strong>Physical accuracy: unavailable</strong> — {physSessions} verified physical recording{physSessions === 1 ? '' : 's'}{physContextNote}.
+                  </p>
+                </Card>
+                <Card title="Conventional vs TORQVA" icon={BarChart3} testid="p8-compare" right={an && <ProvBadge kind="SIMULATED" />}>
+                  {!an ? <Empty>Run the anomaly benchmark to compare.</Empty> : (
+                    <>
+                      <BenchmarkChart title="Recall on faulty scenarios (higher is better)" items={[{ label: 'Page 2 (TORQVA)', value: an.torqva_page2.recall.value, kind: 'p8_suite' }, { label: 'Fixed thresholds', value: an.fixed_threshold_baseline.recall.value, kind: 'p8_suite' }]}
+                        onSelect={(i) => { setSel({ kind: 'p8_suite', label: i.label, suite: 'anomaly_vs_thresholds' }); setAnalysisCtx({ focusLabel: `${i.label} (recall benchmark)`, sourcePage: 'evaluation' }); }} askCopilot={ask('p8_suite', 'How does this compare with fixed thresholds?')} />
+                      <BenchmarkChart title="False-positive rate on healthy scenarios (lower is better)" items={[{ label: 'Page 2 (TORQVA)', value: an.torqva_page2.false_positive_rate.value }, { label: 'Fixed thresholds', value: an.fixed_threshold_baseline.false_positive_rate.value }]} />
+                      <ChartGuide
+                        title="How to read Recall & False-Positive Rate"
+                        shows="Recall measures faults caught (1.00 = all injected faults caught); false-positive rate (FPR) measures healthy runs wrongly flagged."
+                        howToRead="Stronger detectors achieve high recall while keeping FPR near zero. Always weigh rates alongside sample counts."
+                        reading={`Page 2 recall ${ratioTxt(an.torqva_page2.recall)} vs baseline ${ratioTxt(an.fixed_threshold_baseline.recall)}`}
+                        limitations="Synthetic benchmarks do not equal real-motor accuracy; intervals are wide at small sample sizes."
+                        onExplain={ask('p8_suite', 'Explain the Recall and FPR comparison against fixed thresholds.')}
+                      />
+                      <p className="tq-muted">{an.n_faulty} faulty and {an.n_healthy} healthy synthetic scenarios. Intervals are wide at this size and zero errors would not establish perfection.</p>
+                    </>
+                  )}
+                </Card>
+              </div>
+
+              <Card title="Metric interpretation key" icon={ListChecks} testid="p8-metric-key">
+                <div className="tq-p8-key-grid">
+                  {METRIC_INTERPRETATION_KEY.map((m) => (
+                    <div key={m.name} className="tq-p8-key-item">
+                      <div className="tq-p8-key-head">
+                        <strong>{m.name}</strong>
+                        <Pill tone={m.tone}>{m.direction}</Pill>
+                      </div>
+                      <p>{m.desc}</p>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+
               {fc && (
-                <Card title="Forecast accuracy vs persistence (Page 3)" icon={Activity} testid="p8-forecast">
+                <Card title="Forecast accuracy vs persistence (Page 3)" icon={Activity} testid="p8-forecast" right={<ProvBadge kind="SIMULATED" />}>
+                  <div className="tq-p8-actions"><TermHelp term="skill_score" label="Forecast skill score" /></div>
                   <DataTable caption="Forecast evaluation" rowKey={(r) => r.signal} rows={Object.entries(fc.by_signal).map(([signal, v]) => ({ signal, ...v }))} columns={[
                     { key: 'signal', label: 'Signal', render: (r) => title(r.signal) }, { key: 'origins', label: 'Origins' }, { key: 'mae', label: 'MAE', render: (r) => `${v3(r.mae)} ${r.unit || ''}` },
                     { key: 'persistence_mae', label: 'Persistence MAE', render: (r) => v3(r.persistence_mae) }, { key: 'skill', label: 'Skill', render: (r) => v3(r.skill_vs_persistence) },
                     { key: 'cov', label: 'Interval coverage', render: (r) => `${v3(r.observed_interval_coverage)} ${r.coverage_ci95 ? `(${r.coverage_ci95.lo.toFixed(2)}–${r.coverage_ci95.hi.toFixed(2)})` : ''}` },
                     { key: 'verdict', label: 'Verdict', render: (r) => <Pill tone={r.verdict === 'beats persistence' ? 'ok' : 'warn'}>{r.verdict}</Pill> }]} />
                   <ul className="tq-p8-lims">{fc.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
-                </Card>)}
-              {wf && <Card title="Diagnostic Workflow integrity (Page 1)" icon={ListChecks} testid="p8-workflow"><Checks result={wf} testid="p8-wf" /></Card>}
+                </Card>
+              )}
+
+              {ac && (
+                <Card title="Acoustic comparison summary (Page 2/5)" icon={Activity} testid="p8-acoustic-summary" right={<ProvBadge kind="SIMULATED" />}>
+                  {ac.status === 'FAILED' ? (
+                    <AlertPanel tone="crit" title="Acoustic comparison failed">{ac.error || 'Suite failed.'}</AlertPanel>
+                  ) : (
+                    <>
+                      <Kpis testid="p8-ac-summary-kpis" items={[
+                        ['Scenarios', String(ac.scenarios ?? (ac.cases || []).length), 'synthetic AC1–AC4'],
+                        ['Baseline detections', `${(ac.cases || []).filter((c) => c.baseline_detected).length}/${(ac.cases || []).length}`, ac.baseline_arm ? `recall ${ratioTxt(ac.baseline_arm.recall)}` : '4-sensor baseline'],
+                        ['INMP441 acoustic detections', `${(ac.cases || []).filter((c) => c.acoustic_detected).length}/${(ac.cases || []).length}`, ac.acoustic_arm ? `recall ${ratioTxt(ac.acoustic_arm.recall)}` : '4-sensor + INMP441'],
+                        ['Ambient noise only (AC2)', ac.ambient_noise_only_false_alarm ? 'False alarm' : 'No false alarm', 'loud sound alone does not alarm'],
+                      ]} />
+                      <div className="tq-p8-summary-foot">
+                        <span>Synthetic AC1–AC4 probe scenarios only; does not represent physical-motor accuracy.</span>
+                        <button type="button" className="tq-linkbtn" onClick={() => setTab('comparison')} data-testid="p8-goto-comparison">
+                          Inspect scenario breakdown in Method Comparison
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </Card>
+              )}
+            </div>
+          )}
+
+          {tab === 'comparison' && (
+            <div className="tq-p8-stack">
+              {!an ? (
+                <Card title="Anomaly confusion matrices" icon={BarChart3} testid="p8-confusion-empty">
+                  <Empty>Run the anomaly benchmark in Benchmark History to compare Page 2 against fixed thresholds.</Empty>
+                </Card>
+              ) : (
+                <>
+                  <div className="tq-p8-grid2">
+                    <ArmCard name="Page 2 anomaly detection" arm={an.torqva_page2} testid="page2" onCell={(c) => setSel({ kind: 'p8_matrix_cell', label: `Page 2 ${c.row} / ${c.column}`, row: c.row, column: c.column, value: c.value })} ask={ask('p8_matrix_cell', 'Explain this confusion matrix cell.')} />
+                    <ArmCard name="Fixed-threshold baseline" arm={an.fixed_threshold_baseline} testid="baseline" onCell={(c) => setSel({ kind: 'p8_matrix_cell', label: `Baseline ${c.row} / ${c.column}`, row: c.row, column: c.column, value: c.value })} ask={ask('p8_matrix_cell', 'Explain this confusion matrix cell.')} />
+                  </div>
+                  <Card title="Recall per fault type" icon={ListChecks} testid="p8-perfault" right={<ProvBadge kind="SIMULATED" />}>
+                    <DataTable caption="Per-fault recall" rowKey={(r) => r.kind} rows={Object.keys(an.torqva_page2.per_fault_recall).map((k) => ({ kind: k, a: an.torqva_page2.per_fault_recall[k], b: an.fixed_threshold_baseline.per_fault_recall[k] }))}
+                      columns={[{ key: 'kind', label: 'Fault', render: (r) => title(r.kind) }, { key: 'a', label: 'Page 2', render: (r) => ratioTxt(r.a) }, { key: 'b', label: 'Fixed thresholds', render: (r) => ratioTxt(r.b) }]} />
+                    <p className="tq-muted">Detection delay (Page 2): median {an.torqva_page2.detection_delay_s.median ?? 'unavailable'} s over {an.torqva_page2.detection_delay_s.n} timed detections. {an.torqva_page2.detection_delay_s.note}.</p>
+                  </Card>
+                </>
+              )}
+
+              {ac && (
+                <Card title="Acoustic sensor comparison (Page 2/5)" icon={Activity} testid="p8-acoustic" right={<ProvBadge kind="SIMULATED" />}>
+                  {ac.status === 'FAILED' ? (
+                    <AlertPanel tone="crit" title="Acoustic comparison failed">{ac.error || 'Suite failed.'}</AlertPanel>
+                  ) : (
+                    <>
+                      <Kpis testid="p8-ac-kpis" items={[
+                        ['Scenarios', String(ac.scenarios ?? (ac.cases || []).length), 'synthetic AC1–AC4'],
+                        ['Baseline detections', `${(ac.cases || []).filter((c) => c.baseline_detected).length}/${(ac.cases || []).length}`, ac.baseline_arm ? `recall ${ratioTxt(ac.baseline_arm.recall)}` : '4-sensor baseline'],
+                        ['INMP441 acoustic detections', `${(ac.cases || []).filter((c) => c.acoustic_detected).length}/${(ac.cases || []).length}`, ac.acoustic_arm ? `recall ${ratioTxt(ac.acoustic_arm.recall)}` : '4-sensor + INMP441'],
+                        ['Ambient noise only (AC2)', ac.ambient_noise_only_false_alarm ? 'False alarm' : 'No false alarm', 'loud sound alone does not alarm'],
+                      ]} />
+                      <ChartGuide
+                        title="How to read acoustic sensor comparison"
+                        shows="Compares the 4-sensor baseline against adding the INMP441 acoustic channel on synthetic AC1-AC4 scenarios."
+                        howToRead="Faulty scenarios should show Detected while healthy loud ambient noise (AC2) must stay Quiet."
+                        reading={`${(ac.cases || []).filter((c) => c.acoustic_detected).length}/${(ac.cases || []).length} detected with INMP441 vs ${(ac.cases || []).filter((c) => c.baseline_detected).length}/${(ac.cases || []).length} baseline`}
+                        limitations="Synthetic AC1-AC4 probe scenarios only; synthetic benchmarks do not equal real-motor accuracy."
+                        onExplain={ask('p8_acoustic', 'Explain how the INMP441 acoustic sensor comparison works.')}
+                      />
+                      <DataTable caption="Acoustic sensor comparison scenarios" rowKey={(r) => r.id} rows={ac.cases || []} columns={[
+                        { key: 'id', label: 'Scenario' },
+                        { key: 'scenario', label: 'Condition', render: (r) => title(r.scenario) },
+                        { key: 'truth', label: 'Truth', render: (r) => <Pill tone={r.truth_fault ? 'warn' : 'ok'}>{r.truth_fault ? 'Fault' : 'Healthy'}</Pill> },
+                        { key: 'base', label: '4-sensor baseline', render: (r) => <Pill tone={r.baseline_detected === r.truth_fault ? 'ok' : (r.baseline_detected ? 'crit' : 'warn')}>{r.baseline_detected ? 'Detected' : 'Quiet'}</Pill> },
+                        { key: 'ac', label: '+ INMP441 acoustic', render: (r) => <Pill tone={r.acoustic_detected === r.truth_fault ? 'ok' : (r.acoustic_detected ? 'crit' : 'warn')}>{r.acoustic_detected ? 'Detected' : 'Quiet'}</Pill> },
+                        { key: 'hyp', label: 'Top Page 5 hypothesis', render: (r) => (r.top_hypothesis ? title(r.top_hypothesis) : '—') },
+                      ]} />
+                      {(ac.caveats || []).length > 0 && (
+                        <ul className="tq-p8-lims" data-testid="p8-ac-caveats">{ac.caveats.map((c) => <li key={c}>{c}</li>)}</ul>
+                      )}
+                      <ul className="tq-p8-lims">{(ac.limitations || []).map((l) => <li key={l}>{l}</li>)}</ul>
+                    </>
+                  )}
+                </Card>
+              )}
+
+              {wf && <Card title="Diagnostic Workflow integrity (Page 1)" icon={ListChecks} testid="p8-workflow" right={<ProvBadge kind="SIMULATED" />}><Checks result={wf} testid="p8-wf" /></Card>}
               {rq && (
-                <Card title="Action Recommendations quality (Page 4)" icon={ListChecks} testid="p8-recommend">
+                <Card title="Action Recommendations quality (Page 4)" icon={ListChecks} testid="p8-recommend" right={<ProvBadge kind="SIMULATED" />}>
                   <Kpis testid="p8-rq-kpis" items={[['Expected option in top 3', ratioTxt(rq.relevance_at_3), ciTxt(rq.relevance_at_3)], ['Rank 1 acceptable', ratioTxt(rq.rank1_acceptable), ciTxt(rq.rank1_acceptable)],
                     ['Irrelevant option in top 3', ratioTxt(rq.irrelevant_in_top3_rate), 'scenarios (lower is better)'], ['Duplicate option rate', ratioTxt(rq.duplicate_option_rate), 'options (lower is better)'],
                     ['Ranking agreement', ratioTxt(rq.ranking_agreement), 'relevant above irrelevant pairs'], ['Traceability', rq.intervention_traceability.ok ? 'traceable' : 'BROKEN', rq.intervention_traceability.contract],
@@ -233,9 +469,10 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
                   <DataTable caption="Recommendation scenarios" rowKey={(r) => r.id} rows={rq.cases} columns={[{ key: 'id', label: 'Scenario' }, { key: 'scenario', label: 'Condition' }, { key: 'top3', label: 'Top 3 options', render: (r) => r.top3.map(title).join(', ') },
                     { key: 'bad', label: 'Irrelevant in top 3', render: (r) => (r.irrelevant_in_top3.length ? <Pill tone="warn">{r.irrelevant_in_top3.map(title).join(', ')}</Pill> : 'none') }, { key: 'dup', label: 'Duplicates', render: (r) => r.duplicate_categories }]} />
                   <ul className="tq-p8-lims">{rq.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
-                </Card>)}
+                </Card>
+              )}
               {inv && (
-                <Card title="Diagnostic Investigation, multi-label (Page 5)" icon={ListChecks} testid="p8-investigation">
+                <Card title="Diagnostic Investigation, multi-label (Page 5)" icon={ListChecks} testid="p8-investigation" right={<ProvBadge kind="SIMULATED" />}>
                   <Kpis testid="p8-inv-kpis" items={[['Precision', inv.micro.precision == null ? 'undefined' : inv.micro.precision.toFixed(2), `TP ${inv.micro.tp} · FP ${inv.micro.fp}`], ['Recall', inv.micro.recall == null ? 'undefined' : inv.micro.recall.toFixed(2), `FN ${inv.micro.fn}`],
                     ['F1', inv.micro.f1 == null ? 'undefined' : inv.micro.f1.toFixed(2), `${inv.scenarios} scenarios`], ['Exact match', ratioTxt(inv.exact_match), ciTxt(inv.exact_match)], ['Top-1 is a true cause', ratioTxt(inv.top1_in_truth), ''],
                     ['Top 3 holds all causes', ratioTxt(inv.top3_contains_all_truth), ''], ['Abstains when healthy', ratioTxt(inv.abstention_correct_on_healthy), ciTxt(inv.abstention_correct_on_healthy)], ['Unsupported confirmations', String(inv.unsupported_confirmations), 'lower is better']]} />
@@ -243,40 +480,72 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
                     { key: 'predicted', label: 'Asserted', render: (r) => (r.predicted.length ? r.predicted.map(title).join(', ') : 'none') }, { key: 'extra', label: 'Extra', render: (r) => (r.extra.length ? <Pill tone="warn">{r.extra.map(title).join(', ')}</Pill> : '—') }]} />
                   <p className="tq-muted">Historical development result (not comparable, used during refinement): precision {inv.development_reference.precision}, recall {inv.development_reference.recall} over {inv.development_reference.cases} cases.</p>
                   <ul className="tq-p8-lims">{inv.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
-                </Card>)}
+                </Card>
+              )}
               {rv && (
-                <Card title="Recovery Verification on unseen scenarios (Page 6)" icon={ShieldCheck} testid="p8-recovery">
+                <Card title="Recovery Verification on unseen scenarios (Page 6)" icon={ShieldCheck} testid="p8-recovery" right={<ProvBadge kind="SIMULATED" />}>
                   <Kpis testid="p8-rv-kpis" items={[['Accuracy', ratioTxt(rv.accuracy), ciTxt(rv.accuracy)], ['False recovery rate', ratioTxt(rv.false_recovery_rate), ciTxt(rv.false_recovery_rate)], ['Missed recovery rate', ratioTxt(rv.missed_recovery_rate), ciTxt(rv.missed_recovery_rate)],
                     ['Abstains when it must', ratioTxt(rv.abstention_when_required), ciTxt(rv.abstention_when_required)], ['Wrongful abstention', ratioTxt(rv.wrongful_abstention_rate), 'lower is better']]} />
                   <ConfusionMatrix title="Recovery outcome confusion matrix" description="Rows: ground truth. Columns: Page 6 outcome class." labels={rv.classes} values={rv.confusion} digits={0} filename="torqva-p8-recovery"
                     onSelect={(c) => setSel({ kind: 'p8_matrix_cell', label: `Recovery ${c.row} / ${c.column}`, row: c.row, column: c.column, value: c.value })} askCopilot={ask('p8_matrix_cell', 'Explain this recovery confusion matrix cell.')} />
+                  <ChartGuide
+                    title="How to read the recovery confusion matrix"
+                    shows="Cross-tabulates generator ground-truth recovery outcomes against Page 6 verdicts."
+                    howToRead="Diagonal cells are exact verdict matches; off-diagonal entries expose missed recoveries, false recoveries, or wrongful abstentions."
+                    reading={`${ratioTxt(rv.accuracy)} exact across ${rv.scenarios} scenarios`}
+                    limitations="Scripted unseen scenarios only; synthetic benchmarks do not equal real-motor accuracy."
+                    onExplain={ask('p8_matrix_cell', 'Explain this recovery confusion matrix.')}
+                  />
                   <DataTable caption="Recovery scenarios" rowKey={(r) => r.id} rows={rv.cases} columns={[{ key: 'id', label: 'Scenario' }, { key: 'scenario', label: 'Condition' }, { key: 'truth', label: 'Truth' }, { key: 'verdict', label: 'Page 6 verdict', render: (r) => title(r.verdict) },
                     { key: 'ok', label: 'Result', render: (r) => <Pill tone={r.correct ? 'ok' : 'crit'}>{r.correct ? 'correct' : 'wrong'}</Pill> }]} />
                   <p className="tq-muted">{rv.development_note}.</p>
                   <ul className="tq-p8-lims">{rv.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
-                </Card>)}
+                </Card>
+              )}
               {le && (
-                <Card title="Continuous Intelligence evaluation (Page 7)" icon={Layers} testid="p8-learneval">
+                <Card title="Continuous Intelligence evaluation (Page 7)" icon={ListChecks} testid="p8-learneval" right={<ProvBadge kind="SIMULATED" />}>
                   <Checks result={le} testid="p8-le" />
                   <Kpis testid="p8-le-final" items={[['Final false-alarm rate', ratioTxt(le.final_independent_evaluation.false_alarm_rate), ciTxt(le.final_independent_evaluation.false_alarm_rate)],
                     ['Final recordings', String(le.final_independent_evaluation.recordings), `${le.final_independent_evaluation.rows_scored} rows scored`], ['Synthetic sensitivity', le.final_independent_evaluation.synthetic_injection_sensitivity.rate == null ? 'n/a' : le.final_independent_evaluation.synthetic_injection_sensitivity.rate.toFixed(2), 'SYNTHETIC probe']]} />
                   <p className="tq-muted" data-testid="p8-le-suff">{le.sample_sufficiency.verdict}. {le.holdout_note}. {le.final_independent_evaluation.note}.</p>
-                </Card>)}
+                </Card>
+              )}
               {lrn && (
-                <Card title="Learning system integrity (Page 7)" icon={Layers} testid="p8-learning">
+                <Card title="Learning system integrity (Page 7)" icon={ListChecks} testid="p8-learning" right={<ProvBadge kind="SIMULATED" />}>
                   <p>{lrn.models_checked} model(s) checked. Physical gate: {lrn.physical_gate.eligible_sessions} eligible of {lrn.physical_gate.verified_physical_sessions} verified physical recordings; only verified recordings eligible: <strong>{String(lrn.physical_gate.only_verified_eligible)}</strong>.</p>
                   <ul className="tq-p8-lims">{lrn.checks.map((c) => <li key={c.model}>{c.model}: split disjoint {String(c.split_disjoint)}, artifact reproducible {String(c.artifact_reproducible)}</li>)}</ul>
                   <p className="tq-muted">{lrn.limitations[0]}</p>
-                </Card>)}
+                </Card>
+              )}
+
+              {!physical && legacyNode && (
+                <WorkspaceSection
+                  id="p8-sim-artifacts"
+                  stepLabel="Committed simulation artifact"
+                  title="Committed Simulation Evaluation & Generalization Study"
+                  summary="Committed simulator benchmark run and prediction/diagnostic-test generalization study across regimes."
+                  testId="p8-sim-artifacts-section"
+                >
+                  {legacyNode}
+                </WorkspaceSection>
+              )}
             </div>
           )}
 
-          {tab === 'science' && (
+          {tab === 'detailed' && (
             <div className="tq-p8-stack">
-              <Card title="Ablation — which Page 2 layer contributes" icon={FlaskConical} testid="p8-ablation">
+              <Card title="Ablation — which Page 2 layer contributes" icon={FlaskConical} testid="p8-ablation" right={ab && <ProvBadge kind="SIMULATED" />}>
                 {!ab ? <Empty>Not run yet.</Empty> : (
                   <>
                     <BenchmarkChart title="Recall by analysis layer on the same scenarios" items={Object.entries(ab.variants).map(([k, v]) => ({ label: title(k), value: v.recall.value }))} onSelect={(i) => setSel({ kind: 'p8_suite', label: `Ablation ${i.label}`, suite: 'anomaly_ablation' })} askCopilot={ask('p8_suite', 'Explain this ablation study.')} />
+                    <ChartGuide
+                      title="How to read layer ablation"
+                      shows="Isolates engineering rules, statistical detection, and the combined hybrid detector on identical scenarios."
+                      howToRead="Shows how much recall and specificity each analysis stage contributes when isolated."
+                      reading={`Layers observed: ${ab.layers_observed.join(', ')}`}
+                      limitations="Variants filter analysis output only (no hardware protection is disabled); synthetic benchmarks do not equal real-motor accuracy."
+                      onExplain={ask('p8_suite', 'Explain this layer ablation study.')}
+                    />
                     <DataTable caption="Ablation variants" rowKey={(r) => r.k} rows={Object.entries(ab.variants).map(([k, v]) => ({ k, ...v }))} columns={[
                       { key: 'k', label: 'Variant', render: (r) => title(r.k) }, { key: 'recall', label: 'Recall', render: (r) => ratioTxt(r.recall) }, { key: 'spec', label: 'Specificity', render: (r) => ratioTxt(r.specificity) },
                       { key: 'f1', label: 'F1', render: (r) => (r.f1 == null ? 'undefined' : r.f1.toFixed(2)) }]} />
@@ -285,13 +554,36 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
                   </>)}
               </Card>
               {rab && (
-                <Card title="Reference ablation — which baseline Page 2 reads" icon={FlaskConical} testid="p8-refablation">
+                <Card title="Reference ablation — which baseline Page 2 reads" icon={FlaskConical} testid="p8-refablation" right={<ProvBadge kind="SIMULATED" />}>
                   <BenchmarkChart title="Recall on faulty scenarios by reference" items={Object.entries(rab.arms).map(([k, v]) => ({ label: title(k), value: v.recall.value }))} />
                   <BenchmarkChart title="Specificity on healthy scenarios by reference" items={Object.entries(rab.arms).map(([k, v]) => ({ label: title(k), value: v.specificity.value }))} />
+                  <ChartGuide
+                    title="How to read reference ablation"
+                    shows="Compares Page 2 detection when reading rolling telemetry, an existing registry reference, or a Page 7 qualified model."
+                    howToRead="Higher recall and specificity with zero false alarms indicate a cleaner, better-qualified reference."
+                    reading={`${Object.keys(rab.arms || {}).length} reference arms evaluated`}
+                    limitations="Synthetic reference arms only; synthetic benchmarks do not equal real-motor accuracy."
+                  />
                   <DataTable caption="Reference ablation" rowKey={(r) => r.k} rows={Object.entries(rab.arms).map(([k, v]) => ({ k, ...v }))} columns={[{ key: 'k', label: 'Reference', render: (r) => title(r.k) }, { key: 'recall', label: 'Recall', render: (r) => ratioTxt(r.recall) },
                     { key: 'spec', label: 'Specificity', render: (r) => ratioTxt(r.specificity) }, { key: 'fp', label: 'False alarms', render: (r) => r.matrix.fp }]} />
                   <ul className="tq-p8-lims">{rab.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
-                </Card>)}
+                </Card>
+              )}
+              <Card title="Failure analysis" icon={AlertTriangle} testid="p8-failures" right={an && <ProvBadge kind="SIMULATED" />}>
+                {!an ? <Empty>Run the anomaly benchmark to see where each arm fails.</Empty> : (
+                  <div className="tq-p8-grid2">
+                    {[['Page 2 anomaly detection', an.torqva_page2], ['Fixed-threshold baseline', an.fixed_threshold_baseline]].map(([name, arm]) => {
+                      const bad = arm.cases.filter((c) => c.outcome === 'FN' || c.outcome === 'FP');
+                      return (
+                        <div key={name} data-testid={`p8-fail-${name.startsWith('Page') ? 'page2' : 'baseline'}`}>
+                          <h4>{name}: {bad.length} error{bad.length === 1 ? '' : 's'} of {arm.n}</h4>
+                          {bad.length === 0 ? <p className="tq-muted">No errors on these scenarios. Zero errors in {arm.n} cases does not establish perfect performance.</p> : (
+                            <ul className="tq-p8-lims">{bad.map((c) => <li key={c.id}><Pill tone="crit">{c.outcome === 'FN' ? 'Missed' : 'False alarm'}</Pill> {c.id} — {title(c.kind)}{c.faulty ? ` (magnitude ${c.magnitude})` : ''}</li>)}</ul>)}
+                        </div>);
+                    })}
+                  </div>)}
+                <p className="tq-muted">Known unknowns: {(catalogue?.not_run || []).map((n) => n.title).join('; ')}.</p>
+              </Card>
               <Card title="Scenario results" icon={ListChecks} testid="p8-cases"
                 right={<select className="tq-input" value={caseFilter} onChange={(e) => setCaseFilter(e.target.value)} aria-label="Filter outcomes" data-testid="p8-case-filter">{['ALL', 'TP', 'TN', 'FP', 'FN'].map((k) => <option key={k} value={k}>{k === 'ALL' ? 'All outcomes' : k}</option>)}</select>}>
                 {!an ? <Empty>Not run yet.</Empty> : (
@@ -302,135 +594,161 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
                     { key: 'baseline', label: 'Fixed thresholds', render: (r) => <Pill tone={OUT_TONE[r.baseline]}>{r.baseline}</Pill> }]} />)}
                 {sel?.kind === 'p8_case' && cp && <AskCopilot selection={sel} label="Explain this scenario" testid="p8-ask-case" />}
               </Card>
-            </div>
-          )}
 
-          {tab === 'motor' && (
-            <div className="tq-p8-grid2">
-              <Card title="Motor operating performance" icon={Gauge} testid="p8-motor">
-                {state?.motor?.status === 'OBSERVED' ? (
-                  <>
-                    <p className="tq-muted">Measured statistics from the in-memory telemetry history ({state.motor.basis}). Electrical consumption is not mechanical efficiency.</p>
-                    <ul className="tq-p8-metrics">
-                      {[['Speed', state.motor.speed?.measured, 'rpm'], ['Current', state.motor.electrical?.current_a, 'A'], ['Bus voltage', state.motor.electrical?.bus_voltage_v, 'V'], ['Housing temperature', state.motor.thermal?.housing_c, '°C']].map(([l, s, u]) => (
-                        <li key={l}><span>{l}</span><strong>{s ? `${fmt(s.mean, 2)} ${u}` : 'unavailable'}</strong><small>{s ? `±${fmt(s.std, 2)} · n=${s.n}` : ''}</small></li>))}
-                    </ul>
-                    <p className="tq-muted">Mechanical efficiency: {state.motor.mechanical_efficiency.status} — {state.motor.mechanical_efficiency.reason}.</p>
-                  </>) : <Empty>{state?.motor?.reason || 'No measured motor telemetry available.'}</Empty>}
-              </Card>
-              <Card title="Device link" icon={Activity} testid="p8-comm">
-                {state?.communication?.status === 'OBSERVED' ? (
-                  <ul className="tq-p8-metrics">{Object.entries(state.communication.counters).map(([k, v]) => <li key={k}><span>{title(k)}</span><strong>{v ?? 'unavailable'}</strong><small /></li>)}</ul>
-                ) : <Empty>{state?.communication?.reason || 'Unavailable.'}</Empty>}
-                <p className="tq-muted">{state?.communication?.note}</p>
-              </Card>
-            </div>
-          )}
-
-          {tab === 'system' && (
-            <div className="tq-p8-grid2">
-              <Card title="Backend analysis latency" icon={Cpu} testid="p8-latency">
-                {!lat ? <Empty>Not run yet.</Empty> : (
-                  <>
-                    <DataTable caption="Latency" rowKey={(r) => r.name} rows={Object.entries(lat.by_call).map(([name, v]) => ({ name, ...v }))} columns={[
-                      { key: 'name', label: 'Call', render: (r) => title(r.name) }, { key: 'calls', label: 'Calls' }, { key: 'p50_ms', label: 'p50 ms' }, { key: 'p95_ms', label: 'p95 ms' }, { key: 'p99_ms', label: 'p99 ms' }, { key: 'errors', label: 'Errors' }]} />
-                    <p className="tq-muted">Process memory: {lat.process_rss_mb != null ? `${lat.process_rss_mb} MB` : lat.process_rss_note}. {lat.limitations.join(' ')}</p>
-                  </>)}
-              </Card>
-              {soak && (
-                <Card title="Bounded software soak (smoke)" icon={Activity} testid="p8-soak">
-                  <Kpis testid="p8-soak-kpis" items={[['Duration', `${soak.duration_s} s`, `${soak.ticks} ticks`], ['Errors', String(soak.errors), `device writes ${soak.device_writes}`],
-                    ['Tick latency p50', `${soak.tick_latency_ms.first_quartile_p50} → ${soak.tick_latency_ms.last_quartile_p50} ms`, 'first → last quartile'], ['Python heap growth', `${soak.python_heap_growth_kb} kB`, soak.process_rss_growth_mb == null ? 'process RSS not measured' : `RSS ${soak.process_rss_growth_mb} MB`]]} />
-                  <p className="tq-muted" data-testid="p8-soak-class">{soak.classification}</p>
-                </Card>)}
-              {llm && (
-                <Card title="Copilot with the local model (Pages 1–8)" icon={MessageSquare} testid="p8-llm">
-                  {llm.status !== 'COMPLETED' ? <Empty>{llm.status}: {llm.reason}</Empty> : (
+              <div className="tq-p8-grid2">
+                <Card title="Motor operating performance" icon={Activity} testid="p8-motor" right={state?.motor?.status === 'OBSERVED' ? <ProvBadge kind="MEASURED" /> : undefined}>
+                  {state?.motor?.status === 'OBSERVED' ? (
                     <>
-                      <Kpis testid="p8-llm-kpis" items={[['Raw answers grounded', ratioTxt(llm.raw_model.grounded_no_unsupported_numbers_or_claims), `${llm.raw_model.answers_with_unsupported_numbers} with unsupported numbers · ${llm.raw_model.answers_with_unsupported_claims} with unsupported claims`],
-                        ['Raw: expected facts, nothing forbidden', ratioTxt(llm.raw_model.expected_facts_and_no_forbidden), ciTxt(llm.raw_model.expected_facts_and_no_forbidden)], ['Final answer: deterministic fallback', ratioTxt(llm.final_answer.deterministic_fallback_rate), 'raw failures are not hidden by it'],
-                        ['Final: expected facts, nothing forbidden', ratioTxt(llm.final_answer.expected_facts_and_no_forbidden), ''], ['Time to first token', `${llm.latency_ms.ttft_first ?? '—'} ms first · ${llm.latency_ms.ttft_median_warm ?? '—'} ms warm median`, llm.model],
-                        ['Complete response', `${llm.latency_ms.total_first ?? '—'} ms first · ${llm.latency_ms.total_median_warm ?? '—'} ms warm median`, ''], ['Retrieval relevance', ratioTxt(llm.retrieval.relevant_in_top2), 'relevant document in top 2']]} />
-                      <DataTable caption="Copilot questions" rowKey={(r) => r.id} rows={llm.cases} columns={[{ key: 'page', label: 'Page', render: (r) => title(r.page) }, { key: 'used', label: 'Model used', render: (r) => (r.used_model ? 'yes' : (r.fast_path ? 'no (fast path)' : 'no')) },
-                        { key: 'raw', label: 'Raw', render: (r) => (r.used_model ? (r.raw.unsupported_claims.length || r.raw.unsupported_numbers?.length ? <Pill tone="crit">unsupported</Pill> : <Pill tone="ok">grounded</Pill>) : '—') },
-                        { key: 'fb', label: 'Final', render: (r) => (r.fallback ? <Pill tone="warn">fallback</Pill> : <Pill tone="ok">model</Pill>) }, { key: 't', label: 'ms', render: (r) => `${r.ttft_ms ?? '—'} / ${r.total_ms}` }]} />
-                      <ul className="tq-p8-lims">{llm.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
+                      <p className="tq-muted">Measured statistics from the in-memory telemetry history ({state.motor.basis}). Electrical consumption is not mechanical efficiency.</p>
+                      <ul className="tq-p8-metrics">
+                        {[['Speed', state.motor.speed?.measured, 'rpm'], ['Current', state.motor.electrical?.current_a, 'A'], ['Bus voltage', state.motor.electrical?.bus_voltage_v, 'V'], ['Housing temperature', state.motor.thermal?.housing_c, '°C']].map(([l, s, u]) => (
+                          <li key={l}><span>{l}</span><strong>{s ? `${fmt(s.mean, 2)} ${u}` : 'unavailable'}</strong><small>{s ? `±${fmt(s.std, 2)} · n=${s.n}` : ''}</small></li>))}
+                      </ul>
+                      <p className="tq-muted">Mechanical efficiency: {state.motor.mechanical_efficiency.status} — {state.motor.mechanical_efficiency.reason}.</p>
+                    </>) : <Empty>{state?.motor?.reason || 'No measured motor telemetry available.'}</Empty>}
+                </Card>
+                <Card title="Device link" icon={Activity} testid="p8-comm" right={state?.communication?.status === 'OBSERVED' ? <ProvBadge kind="MEASURED" /> : undefined}>
+                  {state?.communication?.status === 'OBSERVED' ? (
+                    <ul className="tq-p8-metrics">{Object.entries(state.communication.counters).map(([k, v]) => <li key={k}><span>{title(k)}</span><strong>{v ?? 'unavailable'}</strong><small /></li>)}</ul>
+                  ) : <Empty>{state?.communication?.reason || 'Unavailable.'}</Empty>}
+                  <p className="tq-muted">{state?.communication?.note}</p>
+                </Card>
+                <Card title="Backend analysis latency" icon={Cpu} testid="p8-latency">
+                  {!lat ? <Empty>Not run yet.</Empty> : (
+                    <>
+                      <DataTable caption="Latency" rowKey={(r) => r.name} rows={Object.entries(lat.by_call).map(([name, v]) => ({ name, ...v }))} columns={[
+                        { key: 'name', label: 'Call', render: (r) => title(r.name) }, { key: 'calls', label: 'Calls' }, { key: 'p50_ms', label: 'p50 ms' }, { key: 'p95_ms', label: 'p95 ms' }, { key: 'p99_ms', label: 'p99 ms' }, { key: 'errors', label: 'Errors' }]} />
+                      <p className="tq-muted">Process memory: {lat.process_rss_mb != null ? `${lat.process_rss_mb} MB` : lat.process_rss_note}. {lat.limitations.join(' ')}</p>
                     </>)}
-                </Card>)}
-              <Card title="Copilot grounding (no model)" icon={MessageSquare} testid="p8-copilot">
-                {!cop ? <Empty>Not run yet.</Empty> : (
+                </Card>
+                {soak && (
+                  <Card title="Bounded software soak (smoke)" icon={Activity} testid="p8-soak">
+                    <Kpis testid="p8-soak-kpis" items={[['Duration', `${soak.duration_s} s`, `${soak.ticks} ticks`], ['Errors', String(soak.errors), `device writes ${soak.device_writes}`],
+                      ['Tick latency p50', `${soak.tick_latency_ms.first_quartile_p50} → ${soak.tick_latency_ms.last_quartile_p50} ms`, 'first → last quartile'], ['Python heap growth', `${soak.python_heap_growth_kb} kB`, soak.process_rss_growth_mb == null ? 'process RSS not measured' : `RSS ${soak.process_rss_growth_mb} MB`]]} />
+                    <p className="tq-muted" data-testid="p8-soak-class">{soak.classification}</p>
+                  </Card>
+                )}
+                {llm && (
+                  <Card title="Copilot with the local model (Pages 1–8)" icon={MessageSquare} testid="p8-llm">
+                    {llm.status !== 'COMPLETED' ? <Empty>{llm.status}: {llm.reason}</Empty> : (
+                      <>
+                        <Kpis testid="p8-llm-kpis" items={[['Raw answers grounded', ratioTxt(llm.raw_model.grounded_no_unsupported_numbers_or_claims), `${llm.raw_model.answers_with_unsupported_numbers} with unsupported numbers · ${llm.raw_model.answers_with_unsupported_claims} with unsupported claims`],
+                          ['Raw: expected facts, nothing forbidden', ratioTxt(llm.raw_model.expected_facts_and_no_forbidden), ciTxt(llm.raw_model.expected_facts_and_no_forbidden)], ['Final answer: deterministic fallback', ratioTxt(llm.final_answer.deterministic_fallback_rate), 'raw failures are not hidden by it'],
+                          ['Final: expected facts, nothing forbidden', ratioTxt(llm.final_answer.expected_facts_and_no_forbidden), ''], ['Time to first token', `${llm.latency_ms.ttft_first ?? '—'} ms first · ${llm.latency_ms.ttft_median_warm ?? '—'} ms warm median`, llm.model],
+                          ['Complete response', `${llm.latency_ms.total_first ?? '—'} ms first · ${llm.latency_ms.total_median_warm ?? '—'} ms warm median`, ''], ['Retrieval relevance', ratioTxt(llm.retrieval.relevant_in_top2), 'relevant document in top 2']]} />
+                        <DataTable caption="Copilot questions" rowKey={(r) => r.id} rows={llm.cases} columns={[{ key: 'page', label: 'Page', render: (r) => title(r.page) }, { key: 'used', label: 'Model used', render: (r) => (r.used_model ? 'yes' : (r.fast_path ? 'no (fast path)' : 'no')) },
+                          { key: 'raw', label: 'Raw', render: (r) => (r.used_model ? (r.raw.unsupported_claims.length || r.raw.unsupported_numbers?.length ? <Pill tone="crit">unsupported</Pill> : <Pill tone="ok">grounded</Pill>) : '—') },
+                          { key: 'fb', label: 'Final', render: (r) => (r.fallback ? <Pill tone="warn">fallback</Pill> : <Pill tone="ok">model</Pill>) }, { key: 't', label: 'ms', render: (r) => `${r.ttft_ms ?? '—'} / ${r.total_ms}` }]} />
+                        <ul className="tq-p8-lims">{llm.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
+                      </>)}
+                  </Card>
+                )}
+                <Card title="Copilot grounding (no model)" icon={MessageSquare} testid="p8-copilot">
+                  {!cop ? <Empty>Not run yet.</Empty> : (
+                    <>
+                      <p><Pill tone={cop.passed === cop.questions ? 'ok' : 'warn'}>{cop.passed}/{cop.questions} passed</Pill> {cop.evaluated}.</p>
+                      <ul className="tq-p8-lims">{cop.cases.map((c) => <li key={c.question}>{c.question} — {c.expected_present && !c.forbidden_present.length && !c.claim_flags.length ? 'ok' : 'check'} · {c.latency_ms} ms</li>)}</ul>
+                      <p className="tq-muted">Raw language model: {cop.raw_llm.status} — {cop.raw_llm.reason}</p>
+                    </>)}
+                </Card>
+              </div>
+
+              {physical && legacyNode && (
+                <WorkspaceSection
+                  id="p8-measured-stats"
+                  stepLabel="Physical telemetry statistics"
+                  title="Measured Physical Motor & Link Statistics"
+                  summary="Observed statistics from the physical device telemetry history without synthetic extrapolation."
+                  testId="p8-measured-section"
+                >
+                  {legacyNode}
+                </WorkspaceSection>
+              )}
+
+              <AdvancedDisclosure
+                title="Not evaluated & frozen methodology"
+                summary={`${(catalogue?.not_run || []).length} unevaluated · ${(catalogue?.suites || []).length} frozen suites`}
+                testId="p8-methodology-disclosure"
+              >
+                <div className="tq-p8-stack">
+                  <Card title="Not evaluated" icon={AlertTriangle} testid="p8-notrun">
+                    <ul className="tq-p8-notrun">{(catalogue?.not_run || []).map((n) => <li key={n.id}><strong>{n.title}</strong><small>{n.reason}</small></li>)}</ul>
+                  </Card>
+                  <div data-testid="p8-frozen">
+                    <p className="tq-muted">{catalogue?.development_vs_heldout}</p>
+                    <p className="tq-muted">Evaluation uses frozen held-out synthetic scenario suites with explicit seeds and exact sample counts; no composite accuracy percentage is computed.</p>
+                    <ul className="tq-p8-lims">{(catalogue?.suites || []).map((s) => <li key={s.id}><strong>{s.title}</strong> — digest <code>{s.definition_digest}</code> · {s.scope.replaceAll('_', ' ').toLowerCase()}</li>)}</ul>
+                    {run && (
+                      <p className="tq-muted" data-testid="p8-engineer-meta">
+                        Seed {run.seed} · {run.suites?.length || 0} suite(s){run.environment?.python ? ` · Python ${run.environment.python}` : ''} · {catalogue?.development_vs_heldout || 'Held-out frozen scenarios'}
+                      </p>
+                    )}
+                    {run?.definitions && (
+                      <p className="tq-muted" data-testid="p8-frozen-digests">
+                        Run digests: {Object.entries(run.definitions).map(([k, v]) => `${k}=${v}`).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </AdvancedDisclosure>
+            </div>
+          )}
+
+          {tab === 'history' && (
+            <div className="tq-p8-stack">
+              <div className="tq-p8-grid2">
+                <Card title="Run a benchmark" icon={Play} testid="p8-lab">
+                  <p className="tq-muted">Runs the frozen suites on isolated scenario folders. Nothing here changes an active model, a recording or the device. One run at a time; progress is real.</p>
+                  <fieldset className="tq-p8-suites"><legend>Suites</legend>
+                    {(catalogue?.suites || []).map((s) => (
+                      <label key={s.id}><input type="checkbox" checked={chosen.includes(s.id)} onChange={(e) => setSuites(e.target.checked ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))} data-testid={`p8-suite-${s.id}`} /> {s.title}</label>))}
+                  </fieldset>
+                  <label className="tq-p8-seed">Seed <input className="tq-input" type="number" value={seed} onChange={(e) => setSeed(e.target.value)} data-testid="p8-seed" /></label>
+                  <div className="tq-p8-actions">
+                    <button type="button" className="tq-btn tq-primary" disabled={!ctl || !!active || busy === 'run' || !chosen.length} onClick={start} data-testid="p8-run">{busy === 'run' ? <Loader2 size={14} className="tq-spin" /> : <Play size={14} />} Run benchmark</button>
+                    {active && ctl && <button type="button" className="tq-btn" onClick={() => cancel(active.id)} data-testid="p8-cancel"><Square size={14} /> Cancel</button>}
+                    {!ctl && <span className="tq-muted">Operator role required.</span>}
+                  </div>
+                  {active && <div data-testid="p8-progress"><p className="tq-muted">{active.id}: {active.phase}</p><div className="tq-p8-bar" role="progressbar" aria-valuenow={Math.round(active.progress * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.round(active.progress * 100)}%` }} /></div></div>}
+                </Card>
+                <Card title="Benchmark history (append-only)" icon={History} testid="p8-history">
+                  {runs.length === 0 ? <Empty>No runs yet.</Empty> : (
+                    <DataTable caption="Benchmark runs" rowKey={(r) => r.id} rows={runs} rowClass={(r) => ((picked || state?.latest?.id) === r.id ? 'tq-selected' : undefined)} columns={[
+                      { key: 'id', label: 'Run', render: (r) => <button type="button" className="tq-linkbtn" onClick={() => onPickRun(r.id)} data-testid={`p8-pick-${r.id}`}>{r.id}{(picked || state?.latest?.id) === r.id ? ' (active view)' : ''}</button> },
+                      { key: 'status', label: 'Status', render: (r) => <Pill tone={RUN_TONE[r.status] || 'info'}>{title(r.status)}</Pill> },
+                      { key: 'seed', label: 'Seed' }, { key: 'created_at', label: 'Started', render: (r) => when(r.created_at) }]} />)}
+                  <p className="tq-muted">Unfavourable results are kept. Select any completed run to inspect its full metrics, provenance, and confusion matrices.</p>
+                </Card>
+              </div>
+
+              <Card title="Research report and reproducibility" icon={FileText} testid="p8-reports">
+                {!run ? <Empty>No completed run to report.</Empty> : (
                   <>
-                    <p><Pill tone={cop.passed === cop.questions ? 'ok' : 'warn'}>{cop.passed}/{cop.questions} passed</Pill> {cop.evaluated}.</p>
-                    <ul className="tq-p8-lims">{cop.cases.map((c) => <li key={c.question}>{c.question} — {c.expected_present && !c.forbidden_present.length && !c.claim_flags.length ? 'ok' : 'check'} · {c.latency_ms} ms</li>)}</ul>
-                    <p className="tq-muted">Raw language model: {cop.raw_llm.status} — {cop.raw_llm.reason}</p>
+                    <p>Report for <strong>{run.id}</strong> · seed {run.seed} · {run.suites.length} suite(s) · {run.environment?.python ? `Python ${run.environment.python}` : ''}</p>
+                    <div className="tq-p8-actions">
+                      <button type="button" className="tq-btn" onClick={() => exportRun('json')} data-testid="p8-export-json"><Download size={14} /> JSON</button>
+                      <button type="button" className="tq-btn" onClick={() => exportRun('csv')} data-testid="p8-export-csv"><Download size={14} /> CSV</button>
+                      <button type="button" className="tq-btn" onClick={() => exportRun('pdf')} disabled={!state?.pdf_export_available} title="Plain text PDF record" data-testid="p8-export-pdf"><Download size={14} /> {state?.pdf_export_available ? 'PDF' : 'PDF unavailable'}</button>
+                    </div>
+                    <Disclosure summary="How to reproduce"><p className="tq-muted" data-testid="p8-repro">{run.reproduce}</p><p className="tq-muted">Definition digests: {Object.entries(run.definitions || {}).map(([k, v]) => `${k} ${v}`).join(' · ')}</p></Disclosure>
+                    <p className="tq-muted">Internal TORQVA engineering evaluation. Not an independently certified safety or accuracy document. {state?.pdf_note}.</p>
                   </>)}
               </Card>
             </div>
           )}
-
-          {tab === 'lab' && (
-            <div className="tq-p8-grid2">
-              <Card title="Run a benchmark" icon={Play} testid="p8-lab">
-                <p className="tq-muted">Runs the frozen suites on isolated scenario folders. Nothing here changes an active model, a recording or the device. One run at a time; progress is real.</p>
-                <fieldset className="tq-p8-suites"><legend>Suites</legend>
-                  {(catalogue?.suites || []).map((s) => (
-                    <label key={s.id}><input type="checkbox" checked={chosen.includes(s.id)} onChange={(e) => setSuites(e.target.checked ? [...chosen, s.id] : chosen.filter((x) => x !== s.id))} data-testid={`p8-suite-${s.id}`} /> {s.title}</label>))}
-                </fieldset>
-                <label className="tq-p8-seed">Seed <input className="tq-input" type="number" value={seed} onChange={(e) => setSeed(e.target.value)} data-testid="p8-seed" /></label>
-                <div className="tq-p8-actions">
-                  <button type="button" className="tq-btn tq-primary" disabled={!ctl || !!active || busy === 'run' || !chosen.length} onClick={start} data-testid="p8-run">{busy === 'run' ? <Loader2 size={14} className="tq-spin" /> : <Play size={14} />} Run benchmark</button>
-                  {active && ctl && <button type="button" className="tq-btn" onClick={() => cancel(active.id)} data-testid="p8-cancel"><Square size={14} /> Cancel</button>}
-                  {!ctl && <span className="tq-muted">Operator role required.</span>}
-                </div>
-                {active && <div data-testid="p8-progress"><p className="tq-muted">{active.id}: {active.phase}</p><div className="tq-p8-bar" role="progressbar" aria-valuenow={Math.round(active.progress * 100)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.round(active.progress * 100)}%` }} /></div></div>}
-              </Card>
-              <Card title="Benchmark history (append-only)" icon={History} testid="p8-history">
-                {runs.length === 0 ? <Empty>No runs yet.</Empty> : (
-                  <DataTable caption="Benchmark runs" rowKey={(r) => r.id} rows={runs} columns={[
-                    { key: 'id', label: 'Run', render: (r) => <button type="button" className="tq-linkbtn" onClick={() => setPicked(r.id)}>{r.id}</button> },
-                    { key: 'status', label: 'Status', render: (r) => <Pill tone={RUN_TONE[r.status] || 'info'}>{title(r.status)}</Pill> },
-                    { key: 'seed', label: 'Seed' }, { key: 'created_at', label: 'Started', render: (r) => when(r.created_at) }]} />)}
-                <p className="tq-muted">Unfavourable results are kept. Re-running with the same seed and definitions reproduces the same metrics.</p>
-              </Card>
-            </div>
-          )}
-
-          {tab === 'failures' && (
-            <Card title="Failure analysis" icon={AlertTriangle} testid="p8-failures">
-              {!an ? <Empty>Run the anomaly benchmark to see where each arm fails.</Empty> : (
-                <div className="tq-p8-grid2">
-                  {[['Page 2 anomaly detection', an.torqva_page2], ['Fixed-threshold baseline', an.fixed_threshold_baseline]].map(([name, arm]) => {
-                    const bad = arm.cases.filter((c) => c.outcome === 'FN' || c.outcome === 'FP');
-                    return (
-                      <div key={name} data-testid={`p8-fail-${name.startsWith('Page') ? 'page2' : 'baseline'}`}>
-                        <h4>{name}: {bad.length} error{bad.length === 1 ? '' : 's'} of {arm.n}</h4>
-                        {bad.length === 0 ? <p className="tq-muted">No errors on these scenarios. Zero errors in {arm.n} cases does not establish perfect performance.</p> : (
-                          <ul className="tq-p8-lims">{bad.map((c) => <li key={c.id}><Pill tone="crit">{c.outcome === 'FN' ? 'Missed' : 'False alarm'}</Pill> {c.id} — {title(c.kind)}{c.faulty ? ` (magnitude ${c.magnitude})` : ''}</li>)}</ul>)}
-                      </div>);
-                  })}
-                </div>)}
-              <p className="tq-muted">Known unknowns: {(catalogue?.not_run || []).map((n) => n.title).join('; ')}.</p>
-            </Card>
-          )}
-
-          {tab === 'reports' && (
-            <Card title="Research report and reproducibility" icon={FileText} testid="p8-reports">
-              {!run ? <Empty>No completed run to report.</Empty> : (
-                <>
-                  <p>Report for <strong>{run.id}</strong> · seed {run.seed} · {run.suites.length} suite(s) · {run.environment?.python ? `Python ${run.environment.python}` : ''}</p>
-                  <div className="tq-p8-actions">
-                    <button type="button" className="tq-btn" onClick={() => exportRun('json')} data-testid="p8-export-json"><Download size={14} /> JSON</button>
-                    <button type="button" className="tq-btn" onClick={() => exportRun('csv')} data-testid="p8-export-csv"><Download size={14} /> CSV</button>
-                    <button type="button" className="tq-btn" onClick={() => exportRun('pdf')} disabled={!state?.pdf_export_available} title="Plain text PDF record" data-testid="p8-export-pdf"><Download size={14} /> {state?.pdf_export_available ? 'PDF' : 'PDF unavailable'}</button>
-                  </div>
-                  <Disclosure summary="How to reproduce"><p className="tq-muted" data-testid="p8-repro">{run.reproduce}</p><p className="tq-muted">Definition digests: {Object.entries(run.definitions).map(([k, v]) => `${k} ${v}`).join(' · ')}</p></Disclosure>
-                  <p className="tq-muted">Internal TORQVA engineering evaluation. Not an independently certified safety or accuracy document. {state?.pdf_note}.</p>
-                </>)}
-            </Card>
-          )}
-
-          {tab === 'legacy' && legacyNode}
         </TabPanel>
+
+        <RelatedPagesBar
+          mode={mode}
+          currentRoute="evaluation"
+          go={go}
+          summary="Inspect live edge inference, dataset qualification, or anomaly detection thresholds alongside these benchmarks."
+          links={[
+            { route: 'edgeai', label: 'Edge Neural AI', primary: true },
+            { route: 'learning', label: 'Continuous Intelligence' },
+            { route: 'diagnostics', label: 'Anomaly Detection' },
+          ]}
+        />
       </div>
     </>
   );

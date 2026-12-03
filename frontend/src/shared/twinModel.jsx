@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SPIN_SCALE } from './twinParts.js';
 
 export { SPIN_SCALE };
-export const VIEW = [0, 0, 1000, 560];
+export const VIEW = [0, 0, 1000, 690];
 
 /** Where each selectable part sits in the drawing: hotspot centre and its callout box. */
 export const PARTS = {
@@ -16,6 +16,12 @@ export const PARTS = {
   controller: { x: 800, y: 136, label: [700, 14], leader: [800, 58] },
   driver: { x: 760, y: 404, label: [600, 486], leader: [700, 486] },
   ina: { x: 912, y: 401, label: [838, 296], leader: [912, 340] },
+  // second row: the SPI / I²S / GPIO modules (representative drawing; the real placement is not documented)
+  rfid: { x: 100, y: 592, label: [30, 636], leader: [100, 636] },
+  mic: { x: 295, y: 596, label: [220, 636], leader: [295, 636] },
+  leds: { x: 490, y: 596, label: [415, 636], leader: [490, 636] },
+  buzzer: { x: 665, y: 596, label: [600, 636], leader: [665, 636] },
+  oled: { x: 770, y: 596, label: [740, 636], leader: [790, 636] },
 };
 const LABEL_W = 150, LABEL_H = 44;
 
@@ -124,6 +130,35 @@ const Defs = () => (
     <clipPath id="tqtw-shaft-clip"><rect x="150" y="271" width="150" height="18" rx="2" /></clipPath>
   </defs>
 );
+
+const LED_FILL = ['#34d27a', '#f0a82c', '#3b82f6', '#ef4444', '#e5e7eb'];
+/** The modules added for the current hardware, in a second row under the rig: RC522 and key, INMP441, five LEDs, buzzer, OLED. LEDs are lit only from the reported state. */
+function Hardware({ leds }) {
+  const on = (i) => leds && leds[['ledHall', 'ledTemp', 'ledAccel', 'ledIna', 'ledMic'][i]] === 'on';
+  return (
+    <g className="tq-tw-hwrow" data-testid="twin-2d-hwrow">
+      <path className="tq-tw-wire" d="M800,190 C800,300 700,560 560,576 M760,404 L760,560" fill="none" strokeDasharray="5 5" />
+      <g data-part="rfid" className="tq-tw-part">
+        <rect x="40" y="566" width="120" height="52" rx="5" className="tq-tw-pcb-ina" />
+        {[0, 1, 2].map((i) => <rect key={i} x={52 + i * 6} y={572 + i * 6} width={76 - i * 12} height={40 - i * 12} rx="2" className="tq-tw-fin" fill="none" />)}
+        <rect x="132" y="582" width="16" height="16" rx="2" className="tq-tw-icchip" />
+        <text x="100" y="613" textAnchor="middle" className="tq-tw-psu-sub">RC522</text>
+      </g>
+      <g data-part="rfidKey" className="tq-tw-part"><rect x="172" y="572" width="24" height="40" rx="6" className="tq-tw-terminal" /></g>
+      <g data-part="mic" className="tq-tw-part">
+        <rect x="270" y="574" width="50" height="44" rx="4" className="tq-tw-pcb-ina" />
+        <rect x="284" y="584" width="18" height="12" rx="2" className="tq-tw-icchip" />
+        <text x="295" y="612" textAnchor="middle" className="tq-tw-psu-sub">INMP441</text>
+      </g>
+      <g data-part="leds" className="tq-tw-part">
+        <rect x="380" y="582" width="220" height="30" rx="4" className="tq-tw-pcb-ina" />
+        {[0, 1, 2, 3, 4].map((i) => <circle key={i} cx={410 + i * 40} cy="597" r="8" className={`tq-tw-led${on(i) ? ' is-on' : ''}`} style={on(i) ? { fill: LED_FILL[i] } : undefined} data-led={i + 1} data-lit={on(i) ? 'yes' : 'no'} />)}
+      </g>
+      <g data-part="buzzer" className="tq-tw-part"><circle cx="665" cy="596" r="16" className="tq-tw-icchip" /><circle cx="665" cy="596" r="3" className="tq-tw-pin" /></g>
+      <g data-part="oled" className="tq-tw-part"><rect x="720" y="576" width="100" height="42" rx="4" className="tq-tw-pcb-ina" /><rect x="730" y="582" width="80" height="26" rx="2" className="tq-tw-icchip" /></g>
+    </g>
+  );
+}
 
 /** Parts that are wires and boards, not sensors: drawn once, dimmed with the rest when something else is selected. */
 function Wiring() {
@@ -254,7 +289,8 @@ function Boards() {
  * The rig drawing with interactive hotspots.
  * parts: [{ id, name, short, value, tone, summary }] for the selectable parts; selected: id | null; spinning/rpm drive the presentation-only shaft animation.
  */
-export function MotorModel({ parts, selected, onSelect, spinning, rpm, zoom }) {
+export function MotorModel({ parts: all, selected, onSelect, spinning, rpm, zoom, leds }) {
+  const parts = all.filter((p) => PARTS[p.id]);
   const vb = useViewBox(zoom && selected ? focusBox(selected) : VIEW);
   const period = spinning && rpm > 0 ? spinPeriod(rpm) : 4;
   return (
@@ -267,6 +303,7 @@ export function MotorModel({ parts, selected, onSelect, spinning, rpm, zoom }) {
       <Motor spinning={spinning} period={period} />
       <Sensors />
       <Boards />
+      <Hardware leds={leds} />
       {parts.map((p) => <Callout key={`c-${p.id}`} id={p.id} title={p.short} value={p.value} tone={p.tone} selected={selected === p.id} />)}
       {parts.map((p) => <Hotspot key={`h-${p.id}`} id={p.id} name={p.name} tone={p.tone} selected={selected === p.id} onSelect={onSelect} summary={p.summary} />)}
     </svg>

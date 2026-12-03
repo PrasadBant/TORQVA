@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TORQVA Intelligence UI/UX Transformation — Before &amp; After Visual Comparison</title>
+  <style>
+    :root { --bg: #0e131b; --card: #161e2a; --ink: #edf2f7; --muted: #9aa7b8; --line: #273244; --accent: #4d74f0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { padding: 24px 28px; border-bottom: 1px solid var(--line); background: #121924; position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 20px; }
+    p.sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 600; cursor: pointer; }
+    button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+    main { max-width: 1560px; margin: 0 auto; padding: 22px 24px 48px; display: grid; gap: 22px; }
+    section.page { border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 16px 18px; display: grid; gap: 12px; }
+    section.page h2 { margin: 0; font-size: 16px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    section.page small { color: var(--muted); font-weight: 500; }
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    @media (max-width: 960px) { .pair { grid-template-columns: 1fr; } }
+    figure { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #0a0f16; }
+    figcaption { padding: 8px 12px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--line); color: var(--muted); }
+    figcaption.after { color: #7ee787; }
+    img { display: block; width: 100%; height: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>TORQVA Intelligence UI/UX Transformation — Before &amp; After Gallery</h1>
+      <p class="sub">All 9 Intelligence Pages · Preserved Engineering Capabilities + Level 1/2/3 Progressive Disclosure</p>
+    </div>
+    <div class="controls" role="group" aria-label="View mode preset">
+      <button type="button" aria-pressed="true" data-set="sim_light">Simulation Light (1440×900)</button>
+      <button type="button" aria-pressed="false" data-set="sim_dark">Simulation Dark (1440×900)</button>
+      <button type="button" aria-pressed="false" data-set="phys_light">Physical Light (1366×768)</button>
+    </div>
+  </header>
+  <main id="gallery"></main>
+  <script>
+    const PAGES = [
+      ['01_workflow', 'Page 1 — Diagnostic Workflow', 'Moved EdgeEvidence advisory below primary workspace; added ConclusionBanner, DepthToggle (L1/L2/L3), TermHelp & workflow continuity'],
+      ['02_anomaly', 'Page 2 — Anomaly Detection', 'Moved EdgeEvidence to Supporting Evidence; elevated live KPIs & deviation charts above the fold with ChartGuide'],
+      ['03_prediction', 'Page 3 — Failure Prediction', 'Immediate threshold-crossing & conformal/RUL honesty banner above Horizon & KPIs; ChartGuide + Level 1-3 disclosures'],
+      ['04_recommendations', 'Page 4 — Action Recommendations', 'Right-aligned Conclusion CTA + moved safety boundary below KPI strip; ranked options & selected detail above the fold'],
+      ['05_investigation', 'Page 5 — Diagnostic Investigation', 'Competing hypotheses & fault knowledge graph paired with ChartGuide; Bayesian calibration honesty up front'],
+      ['06_recovery', 'Page 6 — Recovery Verification', 'Immediate verdict/sustained-recovery takeaway banner & KPIs; 3-way trace + recovery matrix guides'],
+      ['07_continuous', 'Page 7 — Continuous Intelligence', 'Elevated Learning Readiness & Qualifying Recordings above tabs; qualification & drift ChartGuides + TermHelp'],
+      ['08_evaluation', 'Page 8 — Performance Evaluation', 'Prominent KPI summary & honest physical-accuracy status above tabs; ROC/PR/Confusion Matrix guides'],
+      ['09_edge_ai', 'Page 9 — Edge Neural AI', 'Added Level 1/2/3 depth toggle, ConclusionBanner with host/device provenance, ChartGuides & workflow continuity links']
+    ];
+    let activeSet = 'sim_light';
+    const root = document.getElementById('gallery');
+    function render() {
+      root.innerHTML = PAGES.map(([slug, title, note]) => `
+        <section class="page">
+          <h2><span>${title}</span><small>${note}</small></h2>
+          <div class="pair">
+            <figure>
+              <figcaption>Before (${activeSet})</figcaption>
+              <img src="screenshots/before/${activeSet}_${slug}.png" alt="${title} before (${activeSet})" loading="lazy" />
+            </figure>
+            <figure>
+              <figcaption class="after">After (${activeSet})</figcaption>
+              <img src="screenshots/after/${activeSet}_${slug}.png" alt="${title} after (${activeSet})" loading="lazy" />
+            </figure>
+          </div>
+        </section>
+      `).join('');
+    }
+    document.querySelectorAll('.controls button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeSet = btn.dataset.set;
+        document.querySelectorAll('.controls button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        render();
+      });
+    });
+    render();
+  </script>
+</body>
+</html>

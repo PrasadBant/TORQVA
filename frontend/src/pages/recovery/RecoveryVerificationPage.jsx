@@ -1,19 +1,26 @@
+// Page 6 — Recovery Verification workspace: evaluates pre/post intervention telemetry,
+// 3-way healthy-reference comparison, Immediate / Sustained / Long-Term verification checklist,
+// custom window & rolling MAD stability diagnostics, history & timeline, and Page 7 learning handover.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
+import EdgeEvidence from '../../shared/EdgeEvidence.jsx';
 import {
   Activity, ArrowLeftRight, ArrowRight, CheckCircle2, Clock, Compass, Download,
-  FileSearch, FlaskConical, History, Layers, ListChecks, Loader2, RefreshCw, ShieldCheck, WifiOff,
+  FlaskConical, History, Layers, ListChecks, Loader2, RefreshCw, ShieldCheck, WifiOff,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
 import {
-  AlertPanel, Card, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge,
-  StatGrid, StatTile, TabPanel, Tabs, canControl, fmt, title,
+  AlertPanel, Card, Empty, ErrorBox, PageHead, Pill, ProvBadge,
+  StatGrid, StatTile, Tabs, TabPanel, canControl, fmt, title,
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
-import { Heatmap, TimeSeriesChart } from '../../shared/viz/charts.jsx';
-import { SCALES } from '../../shared/viz/scale.js';
+import { TimeSeriesChart } from '../../shared/viz/charts.jsx';
+import {
+  AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar,
+  TermHelp, WorkspaceSection, useAnalysisContext,
+} from '../../shared/IntelligenceWorkspace.jsx';
 import '../../app/styles/recovery.css';
 
-const LEVELS = [['beginner', 'Beginner'], ['operator', 'Operator'], ['engineer', 'Engineer']];
 const SIGNAL_CHOICES = [
   ['current', 'Current', 'A', 2],
   ['rpm', 'Shaft Speed', 'rpm', 0],
@@ -70,17 +77,56 @@ const STAGE_TONE = {
   UNAVAILABLE: 'off',
 };
 
+const toConclusionTone = (t) => (['ok', 'warn', 'crit', 'info'].includes(t) ? t : 'neutral');
+
 const MIN_GAP_MS = 2500;
 const numFmt = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : fmt(v, d));
 const clock = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
-const downloadJson = (name, obj) => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+const downloadBlob = (name, content, mime) => {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
   const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 };
-const downloadCsvText = (name, csvText) => {
-  const url = URL.createObjectURL(new Blob([csvText], { type: 'text/csv' }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
-};
+const downloadJson = (name, obj) => downloadBlob(name, JSON.stringify(obj, null, 2), 'application/json');
+const downloadCsvText = (name, csvText) => downloadBlob(name, csvText, 'text/csv');
+
+function buildMarkdownReport({ mode, overall, summary, selectedInt, rec, baRows, criteria, p7, edgeComparison }) {
+  const lines = [
+    `# TORQVA Recovery Verification Report (${mode})`,
+    '',
+    `- **Verdict:** ${overall?.verdict || 'UNKNOWN'} — ${overall?.label || ''}`,
+    `- **Record ID:** ${rec?.recovery_id || '—'}`,
+    `- **Intervention:** ${selectedInt?.intervention_id || 'None'} (${selectedInt?.action_description || '—'})`,
+    `- **Incident:** ${rec?.incident_id || '—'}`,
+    `- **Comparability:** ${rec?.comparability?.classification || 'PENDING'}`,
+    '',
+    '## Summary',
+    `- **What:** ${summary?.what || '—'}`,
+    `- **Why:** ${summary?.why || '—'}`,
+    `- **Observed changes:** ${summary?.changed || '—'}`,
+    `- **Next step:** ${summary?.next || '—'}`,
+    '',
+    '## Before & After Measurements',
+    '| Signal | Before (med) | After (med) | Delta | Reference | Gap closure |',
+    '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ...(baRows || []).map((r) => `| ${r.label} (${r.unit}) | ${numFmt(r.before?.median, r.signal === 'rpm' ? 0 : 2)} | ${numFmt(r.after?.median, r.signal === 'rpm' ? 0 : 2)} | ${r.abs_delta_median != null ? numFmt(r.abs_delta_median, 3) : '—'} | ${r.reference_median != null ? numFmt(r.reference_median, 2) : '—'} | ${r.gap_closure != null ? `${numFmt(r.gap_closure * 100, 1)}%` : '—'} |`),
+    '',
+    '## Recovery Criteria',
+    ...(criteria || []).map((c) => `- **${c.name}** [${c.status}]: ${c.rationale || ''}`),
+    ...(edgeComparison ? [
+      '',
+      '## Edge Neural Acoustic Comparison (Advisory Context Only)',
+      `- **Status:** ${edgeComparison.verdict || 'not_assessable'}`,
+      ...(edgeComparison.before != null && edgeComparison.after != null
+        ? [`- **Score (before → after):** ${numFmt(edgeComparison.before, 2)} → ${numFmt(edgeComparison.after, 2)}`]
+        : [`- **Note:** ${edgeComparison.reason || 'Not assessable (stopped motor or unusable input is not recovery).'}`]),
+    ] : []),
+    '',
+    '## Learning Handover Provenance',
+    `- **Suitability:** ${p7?.learning_suitability || '—'}`,
+    `- **Digest:** ${p7?.evidence_digest || rec?.evidence_digest || '—'}`,
+  ];
+  return lines.join('\n');
+}
 
 export function RecoveryVerificationPage({
   mode = 'PHYSICAL',
@@ -96,31 +142,24 @@ export function RecoveryVerificationPage({
   const ctl = canControl(role);
   const cp = useCopilot();
 
-  const [level, setLevel] = useState(() => localStorage.getItem('torqva.rec6.level') || 'operator');
   const [state, setState] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
   const [pickIntId, setPickIntId] = useState('');
+  const [inspectedRec, setInspectedRec] = useState(null);
   const [sigTab, setSigTab] = useState('current');
   const [selCrit, setSelCrit] = useState(null);
-  const [matCell, setMatCell] = useState(null);
-  const [bottomTab, setBottomTab] = useState('history');
   const [histFilter, setHistFilter] = useState('');
   const [histVerdict, setHistVerdict] = useState('');
-  const [reportPreview, setReportPreview] = useState(null);
   const [winStart, setWinStart] = useState('');
   const [winEnd, setWinEnd] = useState('');
+  const [recTab, setRecTab] = useState('verdict');
 
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
-
-  const changeLevel = (lvl) => {
-    setLevel(lvl);
-    try { localStorage.setItem('torqva.rec6.level', lvl); } catch { /* ignore */ }
-  };
 
   const load = useCallback(async () => {
     try {
@@ -153,6 +192,30 @@ export function RecoveryVerificationPage({
     : (d?.status?.t != null);
   const online = state ? !!state.online : snapOnline;
 
+  // Inspect an existing record without mutating or firing POST /recovery/verify
+  const inspectInterventionRecord = async (intId) => {
+    if (!intId) {
+      setInspectedRec(null);
+      return;
+    }
+    if (state?.current_record?.intervention_id === intId) {
+      setInspectedRec(null);
+      return;
+    }
+    const match = (state?.history || []).find((h) => h.intervention_id === intId);
+    if (!match?.recovery_id) {
+      setInspectedRec(null);
+      return;
+    }
+    try {
+      const fetched = await api.recoveryRecord(mode, match.recovery_id);
+      if (alive.current && fetched) setInspectedRec(fetched);
+    } catch {
+      if (alive.current) setInspectedRec(match);
+    }
+  };
+
+  // Explicit user-triggered verification POST (never called on <select> change)
   const verifyNow = async (overrideIntId = null, customWindow = null) => {
     if (!ctl) return;
     setBusy('verify');
@@ -167,6 +230,7 @@ export function RecoveryVerificationPage({
       const res = await api.recoveryVerify(mode, body);
       if (alive.current) {
         setState(res);
+        setInspectedRec(null);
         setErr(null);
         if (res.selected_intervention_id) setPickIntId(res.selected_intervention_id);
       }
@@ -182,31 +246,14 @@ export function RecoveryVerificationPage({
     setBusy(`reeval-${rid}`);
     try {
       const res = await api.recoveryReevaluate(mode, rid, { note: 'Manual historical policy check' });
-      if (alive.current) setState(res);
+      if (alive.current) {
+        setState(res);
+        setInspectedRec(null);
+      }
     } catch (e) {
       if (alive.current) setErr(e);
     } finally {
       if (alive.current) setBusy(null);
-    }
-  };
-
-  const exportReport = async (fmtType = 'json') => {
-    try {
-      const rid = state?.current_record?.recovery_id || '';
-      const out = await api.recoveryReport(mode, { recovery_id: rid, format: fmtType });
-      if (fmtType === 'pdf' && out?.pdf_base64) {
-        const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i);
-        const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename; a.click(); URL.revokeObjectURL(url);
-      } else if (fmtType === 'csv' && out?.csv) {
-        downloadCsvText(out.filename || `torqva-recovery-${mode.toLowerCase()}.csv`, out.csv);
-      } else {
-        setReportPreview(out);
-        if (fmtType === 'json') {
-          downloadJson(`torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.json`, out);
-        }
-      }
-    } catch (e) {
-      if (alive.current) setErr(e);
     }
   };
 
@@ -219,14 +266,24 @@ export function RecoveryVerificationPage({
   };
   const summary = state?.summary || { what: 'Awaiting intervention context', why: 'Passive recovery monitoring active', changed: '—', next: 'Record or select an intervention', comparability: '—' };
   const interventions = state?.interventions || [];
-  const selectedInt = state?.selected_intervention || interventions.find((x) => x.intervention_id === state?.selected_intervention_id) || null;
-  const rec = state?.current_record || null;
+  const selectedInt = useMemo(() => {
+    if (pickIntId) {
+      const picked = interventions.find((x) => x.intervention_id === pickIntId);
+      if (picked) return picked;
+    }
+    return state?.selected_intervention || interventions.find((x) => x.intervention_id === state?.selected_intervention_id) || null;
+  }, [pickIntId, interventions, state]);
+
+  const currentRec = state?.current_record || null;
+  const inspectingOther = Boolean(pickIntId && currentRec?.intervention_id && pickIntId !== currentRec.intervention_id);
+  const rec = (inspectingOther && inspectedRec) ? inspectedRec : currentRec;
+
   const invSnap = state?.investigation_snapshot || null;
   const baRows = state?.before_after || [];
   const threeWay = state?.three_way_comparison || { available: false, signals: [] };
   const criteria = state?.criteria || [];
-  const mat = state?.heatmap || { rows: [], columns: [], values: [], cell_notes: [] };
   const pva = state?.predicted_vs_actual || { available: false, rows: [] };
+  const edgeComparison = rec?.edge_comparison || state?.edge_comparison || null;
   const stability = state?.stability || { available: false, windows: [] };
   const histRows = useMemo(() => {
     const q = histFilter.trim().toLowerCase();
@@ -239,14 +296,69 @@ export function RecoveryVerificationPage({
   const revisions = state?.revisions || [];
   const p7 = state?.page7_handover || null;
 
+  const exportReport = async (fmtType = 'json') => {
+    try {
+      const rid = rec?.recovery_id || '';
+      if (fmtType === 'markdown') {
+        let reportData = null;
+        try {
+          reportData = await api.recoveryReport(mode, { recovery_id: rid, format: 'json' });
+        } catch { reportData = null; }
+        const md = buildMarkdownReport({ mode, overall, summary, selectedInt, rec, baRows, criteria, p7, edgeComparison, reportData });
+        downloadBlob(`torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.md`, md, 'text/markdown');
+        return;
+      }
+      const out = await api.recoveryReport(mode, { recovery_id: rid, format: fmtType });
+      if (fmtType === 'pdf' && out?.pdf_base64) {
+        const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename; a.click(); URL.revokeObjectURL(url);
+      } else if (fmtType === 'csv' && out?.csv) {
+        downloadCsvText(out.filename || `torqva-recovery-${mode.toLowerCase()}.csv`, out.csv);
+      } else {
+        downloadJson(`torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.json`, out);
+      }
+    } catch (e) {
+      if (alive.current) setErr(e);
+    }
+  };
+
+  const [analysisCtx, setAnalysisCtx] = useAnalysisContext(mode);
+  useEffect(() => {
+    if (!state) return;
+    const patch = {};
+    if (rec?.incident_id && analysisCtx?.incidentId !== rec.incident_id) patch.incidentId = rec.incident_id;
+    if (state.session_id && analysisCtx?.sessionId !== state.session_id) patch.sessionId = state.session_id;
+    if (selectedInt?.intervention_id) {
+      const focus = `Intervention: ${selectedInt.intervention_id}`;
+      if (analysisCtx?.focusLabel !== focus) patch.focusLabel = focus;
+    }
+    if (analysisCtx?.sourcePage !== 'recovery') patch.sourcePage = 'recovery';
+    if (Object.keys(patch).length > 0) setAnalysisCtx(patch);
+  }, [state, rec?.incident_id, selectedInt?.intervention_id, analysisCtx?.incidentId, analysisCtx?.sessionId, analysisCtx?.focusLabel, analysisCtx?.sourcePage, setAnalysisCtx]);
+
   const tIntSeries = physical
     ? (selectedInt?.actual_intervention_at || rec?.pre_window?.end_t || null)
     : (selectedInt?.actual_intervention_sim_t ?? rec?.pre_window?.end_t ?? (rec?.actual_intervention_at != null && rec.actual_intervention_at < 1e7 ? rec.actual_intervention_at : null));
 
-  // Build time-series comparison traces cleanly preserving missing gaps and reference band
+  const hasPhysVibRms = useMemo(() => {
+    if (!physical) return true;
+    return baRows.some((r) => r.signal === 'vib_rms')
+      || (state?.series || []).some((row) => row?.vib_rms != null && Number.isFinite(Number(row.vib_rms)));
+  }, [physical, baRows, state?.series]);
+  const motKey = hasPhysVibRms ? 'vib_rms' : 'accel_variability';
+  const hasAcoustic = useMemo(() => {
+    if (!physical) return false;
+    return baRows.some((r) => r.signal === 'sound_dbfs')
+      || (state?.series || []).some((row) => row?.sound_dbfs != null && Number.isFinite(Number(row.sound_dbfs)));
+  }, [physical, baRows, state?.series]);
+  const signalTabs = useMemo(() => [
+    ...SIGNAL_CHOICES,
+    ['motion', hasPhysVibRms ? (physical ? 'Vib RMS (400 Hz)' : 'Vib RMS') : 'Accel Var', 'g', 3],
+    ...(hasAcoustic ? [['sound_dbfs', 'Acoustic (dBFS)', 'dBFS', 1]] : []),
+  ], [hasPhysVibRms, physical, hasAcoustic]);
+
   const chartSeries = useMemo(() => {
     const raw = state?.series || [];
-    const motKey = physical ? 'accel_variability' : 'vib_rms';
     const validK = sigTab === 'motion' ? motKey : sigTab;
     const prePts = [];
     const postPts = [];
@@ -257,17 +369,18 @@ export function RecoveryVerificationPage({
       else if (tIntSeries != null) postPts.push(pt);
       else prePts.push(pt);
     });
-    const sigInfo = SIGNAL_CHOICES.find((x) => x[0] === sigTab) || ['motion', physical ? 'Accel Variability' : 'Vibration RMS', 'g', 3];
+    const sigInfo = signalTabs.find((x) => x[0] === sigTab) || ['motion', hasPhysVibRms ? (physical ? 'Vibration RMS (400 Hz FIFO)' : 'Vibration RMS') : 'Accel Variability', 'g', 3];
     const unitStr = sigInfo[2];
+    const srcKind = physical ? (['power', 'vib_rms', 'accel_variability'].includes(validK) ? 'DERIVED' : 'MEASURED') : 'SIMULATED';
     const rv = (threeWay.signals || []).find((s) => s.signal === validK) || (baRows.find((r) => r.signal === validK));
     const refMed = rv?.reference_median ?? null;
     const refTol = rv?.reference_tol ?? (refMed != null ? Math.abs(refMed) * 0.08 : null);
     const out = [];
     if (prePts.length) {
-      out.push({ id: 'pre', label: `Pre-intervention ${sigInfo[1]}`, unit: unitStr, source: physical ? 'MEASURED' : 'SIMULATED', color: 'var(--tq-warn)', data: prePts, gapSeconds: 4 });
+      out.push({ id: 'pre', label: `Pre-intervention ${sigInfo[1]}`, unit: unitStr, source: srcKind, color: 'var(--tq-warn)', data: prePts, gapSeconds: 4 });
     }
     if (postPts.length) {
-      out.push({ id: 'post', label: `Post-intervention ${sigInfo[1]}`, unit: unitStr, source: physical ? 'MEASURED' : 'SIMULATED', color: 'var(--tq-ok)', data: postPts, gapSeconds: 4 });
+      out.push({ id: 'post', label: `Post-intervention ${sigInfo[1]}`, unit: unitStr, source: srcKind, color: 'var(--tq-ok)', data: postPts, gapSeconds: 4 });
     }
     if (refMed != null && (prePts.length || postPts.length)) {
       const allT = [...prePts, ...postPts].map((p) => p[0]);
@@ -286,7 +399,7 @@ export function RecoveryVerificationPage({
       });
     }
     return out;
-  }, [state, sigTab, tIntSeries, physical, threeWay, baRows]);
+  }, [state, sigTab, tIntSeries, physical, motKey, signalTabs, hasPhysVibRms, threeWay, baRows]);
 
   const chartEvents = useMemo(() => {
     const out = [];
@@ -299,7 +412,7 @@ export function RecoveryVerificationPage({
   const stabSeries = useMemo(() => {
     const wins = stability.windows || [];
     if (!wins.length) return [];
-    const sk = sigTab === 'motion' ? (physical ? 'accel_variability' : 'vib_rms') : sigTab;
+    const sk = sigTab === 'motion' ? motKey : sigTab;
     const medPts = [];
     const loPts = [];
     const hiPts = [];
@@ -312,21 +425,22 @@ export function RecoveryVerificationPage({
     });
     if (!medPts.length) return [];
     return [{ id: 'stab', label: `Rolling median ± MAD (${sk})`, unit: '', source: physical ? 'DERIVED' : 'SIMULATED', color: 'var(--tq-accent)', data: medPts, lower: loPts, upper: hiPts }];
-  }, [stability, sigTab, physical]);
+  }, [stability, sigTab, physical, motKey]);
+
+  const stageRows = [
+    ['Immediate (Ack & Settling)', rec?.immediate_assessment || state?.stages?.immediate],
+    ['Sustained Stability', rec?.sustained_assessment || state?.stages?.sustained],
+    ['Long-Term Confirmation', rec?.long_term_assessment || state?.stages?.long_term],
+  ];
 
   return (
     <>
       <PageHead
         title="Recovery Verification"
-        sub="Evidence-based corrective effectiveness, pre/post/reference comparison, sustained stability & Page 7 learning readiness"
+        sub="Before & after intervention comparison, mandatory recovery criteria & sustained stability confirmation"
         right={(
           <div className="tq-rec6-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
-            <div className="tq-rec6-seg" role="group" aria-label="Explanation detail level">
-              {LEVELS.map(([k, lbl]) => (
-                <button key={k} type="button" aria-pressed={level === k} onClick={() => changeLevel(k)} data-testid={`rec6-level-${k}`}>{lbl}</button>
-              ))}
-            </div>
             {interventions.length > 0 && (
               <>
                 <label className="tq-sr" htmlFor="rec6-int-sel">Select intervention</label>
@@ -337,7 +451,7 @@ export function RecoveryVerificationPage({
                   onChange={(e) => {
                     const id = e.target.value;
                     setPickIntId(id);
-                    if (ctl) verifyNow(id);
+                    inspectInterventionRecord(id);
                   }}
                   data-testid="rec6-int-select"
                 >
@@ -357,17 +471,22 @@ export function RecoveryVerificationPage({
               data-testid="rec6-verify-now"
             >
               {busy === 'verify' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
-              Verify Recovery
+              Verify recovery now
             </button>
-            <button type="button" className="tq-btn" onClick={() => exportReport('json')} data-testid="rec6-export-json">
-              <Download size={14} /> Report JSON
-            </button>
-            <button type="button" className="tq-btn" onClick={() => exportReport('csv')} data-testid="rec6-export-csv">
-              <Download size={14} /> CSV
-            </button>
-            <button type="button" className="tq-btn" onClick={() => exportReport('pdf')} data-testid="rec6-export-pdf">
-              <Download size={14} /> PDF
-            </button>
+            <div className="tq-rec6-meta-row" role="group" aria-label="Export recovery report">
+              <button type="button" className="tq-btn" onClick={() => exportReport('json')} data-testid="rec6-export-json">
+                <Download size={14} /> JSON
+              </button>
+              <button type="button" className="tq-btn" onClick={() => exportReport('markdown')} data-testid="rec6-export-md">
+                <Download size={14} /> Markdown
+              </button>
+              <button type="button" className="tq-btn" onClick={() => exportReport('csv')} data-testid="rec6-export-csv">
+                <Download size={14} /> CSV
+              </button>
+              <button type="button" className="tq-btn" onClick={() => exportReport('pdf')} data-testid="rec6-export-pdf">
+                <Download size={14} /> PDF
+              </button>
+            </div>
             {cp && (
               <AskCopilot
                 selection={{ kind: 'page', page: 'recovery', label: 'Recovery Verification overview', summary: summary.what, detail: summary.why }}
@@ -397,108 +516,284 @@ export function RecoveryVerificationPage({
         {err && !state && <ErrorBox title="Recovery Verification backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying latest captured recovery state.</AlertPanel>}
 
-        <AlertPanel
-          tone={physical ? 'info' : 'sim'}
-          icon={physical ? ShieldCheck : FlaskConical}
-          title={physical ? 'Passive Evidence-Based Recovery Verification — Zero Device Writes' : 'Simulation Recovery Verification — Never Physical Proof'}
-        >
-          {physical
-            ? 'Evaluates pre/post measured windows around recorded interventions without fabricating improvements. Unconfirmed or stopped-motor data never passes operational recovery.'
-            : 'Evaluates simulated interventions and legacy simulator outcomes on software runs only. Simulator recoveries never substitute for real motor validation.'}
-        </AlertPanel>
+        {inspectingOther && (
+          <AlertPanel tone="info" title={`Inspecting intervention ${pickIntId}`} testid="rec6-inspect-notice">
+            {inspectedRec
+              ? `Showing recorded verification ${inspectedRec.recovery_id} (${inspectedRec.verdict}) without modifying live state. Click "Verify recovery now" to run a fresh verification.`
+              : `Intervention ${pickIntId} has no matching verification record yet. Click "Verify recovery now" to evaluate it.`}
+          </AlertPanel>
+        )}
 
-        {/* Overview KPI Grid (No fake overall percentage!) */}
-        <StatGrid label="Recovery verification summary">
-          <StatTile
-            icon={ShieldCheck}
-            tone={VERDICT_TONE[overall.verdict] || 'info'}
-            label="Recovery verdict"
-            value={title(overall.verdict)}
-            sub={overall.attribution_scope ? `Scope: ${overall.attribution_scope.replaceAll('_', ' ')}` : 'Passive evaluation'}
-            testid="rec6-tile-verdict"
-          />
-          <StatTile
-            icon={Compass}
-            tone={selectedInt ? 'info' : 'off'}
-            label="Selected intervention"
-            value={selectedInt ? selectedInt.intervention_id : 'None recorded'}
-            sub={selectedInt ? `${selectedInt.execution_state} · ${selectedInt.execution_provenance}` : 'Optional: manual controls stay unblocked'}
-            testid="rec6-tile-int"
-          />
-          <StatTile
-            icon={ListChecks}
-            tone={overall.criteria_evaluated > 0 && overall.criteria_passed === overall.criteria_evaluated ? 'ok' : (overall.criteria_passed > 0 ? 'warn' : 'info')}
-            label="Criteria satisfied"
-            value={`${overall.criteria_passed ?? 0} / ${overall.criteria_evaluated ?? 0}`}
-            sub={rec?.comparability ? `Regime: ${rec.comparability.classification.replaceAll('_', ' ').toLowerCase()}` : 'Awaiting evaluation window'}
-            testid="rec6-tile-criteria"
-          />
-          <StatTile
-            icon={Clock}
-            tone={rec && rec.post_coverage_s >= 20 ? ((overall.verdict === 'RECOVERED' || overall.verdict === 'IMPROVED') ? 'ok' : 'info') : 'wait'}
-            label="Observation duration"
-            value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
-            sub={rec ? `n=${rec.post_n_samples} samples · n_eff=${numFmt(rec.post_n_eff, 1)}` : 'Time duration (not recovery probability)'}
-            testid="rec6-tile-duration"
-          />
-        </StatGrid>
+        <ConclusionBanner
+          tone={toConclusionTone(VERDICT_TONE[overall.verdict] || overall.tone)}
+          headline={`${title(overall.verdict)}${overall.label ? ` — ${overall.label}` : ''}`}
+          what={summary.what}
+          why={`${summary.why}${summary.changed && summary.changed !== '—' ? ` · ${summary.changed}` : ''}`}
+          reliability={rec
+            ? `Sustained stage: ${rec.sustained_assessment?.state || state?.stages?.sustained?.state || 'MONITORING'} · Comparability: ${rec.comparability?.classification || 'PENDING'} · Healthy ref: ${threeWay.available ? (threeWay.reference_provenance === 'MEASURED' || physical ? 'Validated hardware baseline' : 'Simulated baseline') : 'Not validated'}`
+            : (online ? 'Waiting for a recorded intervention window to evaluate sustained recovery.' : 'Telemetry offline — historical recovery records remain reviewable.')}
+          next={summary.next}
+          testId="rec6-conclusion-banner"
+          extra={rec?.incident_id ? <Pill tone="warn">Incident {rec.incident_id}</Pill> : null}
+        />
+        {physical && <AcousticLevelsNote mode={mode} context="recovery" />}
 
-        {/* Section C: Plain-Language Verdict & Cross-Page Handovers */}
-        <Card
-          title="Did the corrective intervention work?"
-          icon={FileSearch}
-          sub="Plain-language verification combining Page 4 interventions, Page 5 frozen investigation snapshots & Page 2 recurrence"
-          right={<Pill tone={VERDICT_TONE[overall.verdict] || 'info'}>{overall.verdict}</Pill>}
+        {/* Section C: Concise 4-Tile KPI Strip */}
+        <WorkspaceSection
+          stepLabel="Section C · Key Metrics"
+          title="Recovery snapshot"
+          helpTerm="recovery_sustained"
+          compact
         >
-          <div className="tq-rec6-summary">
-            <div>
-              <p className="tq-rec6-what" data-testid="rec6-summary-what">{summary.what}</p>
-              <p className="tq-small"><strong>Assessment:</strong> {summary.why}</p>
-              <p className="tq-small tq-muted"><strong>Observed changes:</strong> {summary.changed}</p>
-              {state?.contract_mismatches?.length > 0 && (
-                <p className="tq-small" style={{ color: 'var(--tq-crit)' }}><strong>Contract mismatch:</strong> {state.contract_mismatches.join(' · ')}</p>
+          <StatGrid label="Recovery verification summary">
+            <StatTile
+              icon={ShieldCheck}
+              tone={VERDICT_TONE[overall.verdict] || 'info'}
+              label="Recovery verdict"
+              value={title(overall.verdict)}
+              sub={overall.attribution_scope ? `Scope: ${overall.attribution_scope.replaceAll('_', ' ')}` : 'Passive evaluation'}
+              testid="rec6-tile-verdict"
+            />
+            <StatTile
+              icon={Compass}
+              tone={selectedInt ? 'info' : 'off'}
+              label="Selected intervention"
+              value={selectedInt ? selectedInt.intervention_id : 'None recorded'}
+              sub={selectedInt ? `${selectedInt.execution_state} · ${selectedInt.execution_provenance}` : 'Optional: manual controls stay unblocked'}
+              testid="rec6-tile-int"
+            />
+            <StatTile
+              icon={ListChecks}
+              tone={overall.criteria_evaluated > 0 && overall.criteria_passed === overall.criteria_evaluated ? 'ok' : (overall.criteria_passed > 0 ? 'warn' : 'info')}
+              label="Criteria satisfied"
+              value={`${overall.criteria_passed ?? 0} / ${overall.criteria_evaluated ?? 0}`}
+              sub={rec?.comparability ? `Regime: ${rec.comparability.classification.replaceAll('_', ' ').toLowerCase()}` : 'Awaiting evaluation window'}
+              testid="rec6-tile-criteria"
+            />
+            <StatTile
+              icon={Clock}
+              tone={rec && rec.post_coverage_s >= 20 ? ((overall.verdict === 'RECOVERED' || overall.verdict === 'IMPROVED') ? 'ok' : 'info') : 'wait'}
+              label="Observation duration"
+              value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
+              sub={rec ? `${rec.post_n_samples} post samples` : 'Time duration (not recovery probability)'}
+              testid="rec6-tile-duration"
+            />
+          </StatGrid>
+        </WorkspaceSection>
+
+        <Tabs
+          label="Recovery Verification views"
+          idBase="tq-rec6"
+          value={recTab}
+          onChange={setRecTab}
+          tabs={[
+            { key: 'verdict', label: 'Verdict & Comparison', icon: ShieldCheck },
+            { key: 'history', label: 'History & Timeline', icon: History, count: histRows.length || undefined },
+          ]}
+        />
+
+        {recTab === 'verdict' && (
+          <TabPanel tab="verdict" idBase="tq-rec6">
+            <WorkspaceSection
+              title="Before & after comparison & verification checklist"
+              helpTerm="reference_calibration"
+              compact
+            >
+              <div className="tq-rec6-grid2">
+                <Card
+                  title="Before & after trend comparison"
+                  icon={ArrowLeftRight}
+                  sub="Gaps preserved across missing data; dashed target shows validated reference"
+                >
+                  <div className="tq-rec6-tabs-sig" role="group" aria-label="Select comparison signal">
+                    {signalTabs.map(([k, lbl]) => (
+                      <button key={k} type="button" className="tq-rec6-chip" aria-pressed={sigTab === k} onClick={() => setSigTab(k)} data-testid={`rec6-sig-${k}`}>{lbl}</button>
+                    ))}
+                  </div>
+
+                  <TimeSeriesChart
+                    title={`Pre vs. Post Intervention (${sigTab})`}
+                    description={selectedInt ? `Vertical marker at ${clock(selectedInt.actual_intervention_at)}` : 'Passive baseline observation'}
+                    series={chartSeries}
+                    events={chartEvents}
+                    height={320}
+                state={!chartSeries.length ? (online ? 'empty' : 'unavailable') : 'ready'}
+                stateMessage={!online ? 'Waiting for live/historical telemetry around intervention.' : undefined}
+                askCopilot={cp ? (sel) => cp.ask({ selection: { kind: 'three_way_signal', page: 'recovery', signal: sigTab, ...sel }, incident: rec?.incident_id || undefined }, `Compare before and after values for ${sigTab}.`) : undefined}
+                filename={`torqva-recovery-${sigTab}`}
+              />
+              <ChartGuide
+                title="How to read the three-way trace"
+                shows={`Pre-intervention readings (amber), post-intervention readings (green), and the validated healthy reference band (dashed) for ${sigTab}.`}
+                howToRead="Look for post-intervention readings settling from the amber pre-intervention level into the dashed healthy reference band without drifting back up."
+                reading={selectedInt ? `Tracking ${selectedInt.intervention_id} · Verdict: ${overall.verdict}` : 'Passive baseline monitoring'}
+                limitations="Gaps show missing telemetry (never interpolated). Non-comparable speed/load regimes prevent valid gap closure."
+                onExplain={cp ? () => cp.ask(
+                  { selection: { kind: 'three_way_signal', page: 'recovery', signal: sigTab }, incident: rec?.incident_id || undefined },
+                  `Explain the pre-intervention, post-intervention, and healthy reference curves for ${sigTab}.`,
+                ) : undefined}
+              />
+
+              {baRows.length > 0 && (
+                <div className="tq-table-wrap" style={{ marginTop: 12 }}>
+                  <table className="tq-table tq-small" data-testid="rec6-ba-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Signal</th>
+                        <th scope="col" className="tq-th-num">Before (med)</th>
+                        <th scope="col" className="tq-th-num">After (med)</th>
+                        <th scope="col" className="tq-th-num">Delta</th>
+                        <th scope="col" className="tq-th-num">Ref</th>
+                        <th scope="col" className="tq-th-num">Gap closure</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {baRows.map((r) => (
+                        <tr key={r.signal}>
+                          <th scope="row">
+                            {r.label} <span className="tq-muted">({r.unit}{r.signal === 'sound_dbfs' ? ' · uncalibrated' : (r.signal === 'vib_rms' && physical ? ' · 400 Hz FIFO' : '')})</span>
+                          </th>
+                          <td className="tq-num tq-td-num">{numFmt(r.before?.median, r.signal === 'rpm' ? 0 : 2)}</td>
+                          <td className="tq-num tq-td-num">{numFmt(r.after?.median, r.signal === 'rpm' ? 0 : 2)}</td>
+                          <td className="tq-num tq-td-num">
+                            {r.abs_delta_median != null ? `${r.abs_delta_median > 0 ? '+' : ''}${numFmt(r.abs_delta_median, r.signal === 'rpm' ? 0 : 3)}` : '—'}
+                            {!r.near_zero_denominator && r.pct_delta_median != null && (
+                              <span className="tq-muted"> ({r.pct_delta_median > 0 ? '+' : ''}{numFmt(r.pct_delta_median, 1)}%)</span>
+                            )}
+                          </td>
+                          <td className="tq-num tq-td-num">{r.reference_median != null ? numFmt(r.reference_median, r.signal === 'rpm' ? 0 : 2) : '—'}</td>
+                          <td className="tq-num tq-td-num">{r.gap_closure != null ? `${numFmt(r.gap_closure * 100, 1)}%` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
-              <div className="tq-rec6-meta-row" style={{ marginTop: 10 }}>
-                {rec?.incident_id && <Pill tone="warn">Incident {rec.incident_id}</Pill>}
-                {invSnap?.snapshot_id && <Pill tone="info">Page 5 snapshot {invSnap.snapshot_id} ({invSnap.confirmation_provenance})</Pill>}
-                {p7 && <Pill tone={p7.eligible_for_physical_model_training ? 'ok' : 'wait'}>Page 7: {p7.learning_suitability}</Pill>}
-                {go && (
-                  <>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('diagnostics')}>View anomaly detection</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('interventions')}>View action recommendations</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('tests')}>View diagnostic investigation</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('learning')}>View continuous intelligence <ArrowRight size={13} /></button>
-                  </>
-                )}
-              </div>
-            </div>
-            <div className="tq-rec6-side">
-              <strong style={{ fontSize: 12 }}>Next recommended check &amp; boundaries</strong>
-              <p className="tq-small" style={{ margin: 0 }}>{summary.next}</p>
-              <p className="tq-small tq-muted" style={{ margin: 0 }}>
-                <strong>Healthy reference:</strong> {threeWay.available ? `${threeWay.reference_version} (${threeWay.reference_provenance || (physical ? 'MEASURED' : 'SIMULATED')})` : (threeWay.note || 'No validated physical reference active.')}
-              </p>
-              {rec?.limitations?.length > 0 && (
-                <p className="tq-small tq-muted" style={{ margin: 0 }}><strong>Limitations:</strong> {rec.limitations[0]}</p>
+            </Card>
+
+            <Card
+              title="Verification checklist"
+              icon={CheckCircle2}
+              sub="Immediate settling, sustained stability, long-term confirmation & fault-specific criteria"
+              right={<Pill tone={VERDICT_TONE[overall.verdict] || 'info'}>{overall.criteria_evaluated ? `${overall.criteria_passed ?? 0}/${overall.criteria_evaluated} passed` : 'Waiting'}</Pill>}
+            >
+              {(rec || state?.stages) && (
+                <div className="tq-rec6-stages" style={{ marginBottom: 12 }} data-testid="rec6-stages">
+                  {stageRows.map(([lbl, stg]) => (
+                    <div key={lbl} className="tq-rec6-stage-box">
+                      <div className="tq-rec6-stage-head">
+                        <span>{lbl}</span>
+                        <Pill tone={STAGE_TONE[stg?.state] || 'info'}>{stg?.state || 'WAITING'}</Pill>
+                      </div>
+                      <div className="tq-small tq-muted">{stg?.detail || '—'}</div>
+                    </div>
+                  ))}
+                </div>
               )}
-            </div>
+
+              {!criteria.length ? (
+                <Empty>No active intervention criteria yet. Record or verify an intervention to evaluate fault-specific criteria.</Empty>
+              ) : (
+                <ul className="tq-rec6-crit-list" data-testid="rec6-criteria-list">
+                  {criteria.map((c) => {
+                    const isSel = selCrit?.criterion_id === c.criterion_id;
+                    return (
+                      <li key={c.criterion_id}>
+                        <button
+                          type="button"
+                          className={`tq-rec6-crit-item ${isSel ? 'is-selected' : ''}`}
+                          onClick={() => setSelCrit(c)}
+                          data-testid={`rec6-crit-${c.criterion_id}`}
+                          aria-pressed={isSel}
+                        >
+                          <div className="tq-rec6-crit-head">
+                            <span><strong>{c.name}</strong> {c.mandatory && <Pill tone="info">mandatory</Pill>}</span>
+                            <Pill tone={CRIT_TONE[c.status] || 'info'}>{c.status}</Pill>
+                          </div>
+                          <div className="tq-small tq-muted">{c.rationale}</div>
+                          <div className="tq-small tq-num">
+                            Before {c.observed_before ?? '—'} → After {c.observed_after ?? '—'} {c.unit} · Duration {numFmt(c.observed_duration_s, 0)}/{numFmt(c.required_duration_s, 0)} s
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {selCrit && (
+                <div className="tq-rec6-inspect" style={{ marginTop: 10 }} data-testid="rec6-crit-detail">
+                  <div>
+                    <strong>{selCrit.criterion_id}: {selCrit.name}</strong> · <Pill tone={CRIT_TONE[selCrit.status] || 'info'}>{selCrit.status}</Pill>
+                    <div className="tq-muted tq-small">Policy {selCrit.policy_version} · Missing: {selCrit.missing_info || 'None'}</div>
+                  </div>
+                  {cp && (
+                    <AskCopilot
+                      selection={{ kind: 'recovery_criterion', page: 'recovery', criterion_id: selCrit.criterion_id, label: selCrit.name, status: selCrit.status, signal: selCrit.target_measurement }}
+                      incident={rec?.incident_id || undefined}
+                      label="Explain criterion"
+                      testid="rec6-ask-crit"
+                    />
+                  )}
+                </div>
+              )}
+            </Card>
           </div>
-        </Card>
 
-        {/* Section E & F: Three-Way Chart + Dynamic Recovery Criteria */}
-        <div className="tq-rec6-grid2">
-          <Card
-            title="Before, after & healthy-reference comparison"
-            icon={ArrowLeftRight}
-            sub="Gaps preserved across missing data; dashed target shows active validated reference when comparable"
-          >
-            <div className="tq-rec6-tabs-sig" role="group" aria-label="Select comparison signal">
-              {[...SIGNAL_CHOICES, ['motion', physical ? 'Accel Var' : 'Vib RMS', 'g', 3]].map(([k, lbl]) => (
-                <button key={k} type="button" className="tq-rec6-chip" aria-pressed={sigTab === k} onClick={() => setSigTab(k)} data-testid={`rec6-sig-${k}`}>{lbl}</button>
-              ))}
-            </div>
+          <div className="tq-rec6" style={{ marginTop: 12 }}>
+            <EdgeEvidence mode={mode} variant="recovery" comparison={edgeComparison} />
+            {edgeComparison && (
+              <Card
+                title="Edge Neural Acoustic Comparison (advisory)"
+                icon={Activity}
+                sub="Pre/post acoustic unfamiliarity score around intervention (never alters the recovery verdict)"
+                right={(
+                  <Pill tone={edgeComparison.verdict === 'higher' || edgeComparison.verdict === 'not_comparable' ? 'warn' : (edgeComparison.verdict === 'not_assessable' ? 'off' : 'info')}>
+                    {title(edgeComparison.verdict || 'not_assessable')}
+                  </Pill>
+                )}
+              >
+                <div data-testid="rec6-edge-comparison">
+                  {['lower', 'higher', 'similar'].includes(edgeComparison.verdict) && edgeComparison.before != null && edgeComparison.after != null ? (
+                    <div className="tq-small">
+                      <p style={{ margin: '0 0 6px' }}>
+                        <strong>Before:</strong> {numFmt(edgeComparison.before, 2)} ({edgeComparison.before_state}, n={edgeComparison.pre_samples})
+                        {' → '}
+                        <strong>After:</strong> {numFmt(edgeComparison.after, 2)} ({edgeComparison.after_state}, n={edgeComparison.post_samples})
+                        {edgeComparison.delta != null && ` · Δ ${edgeComparison.delta > 0 ? '+' : ''}${numFmt(edgeComparison.delta, 2)}`}
+                        {' '}
+                        <span className="tq-muted">(1.0 = healthy-reference limit for this speed)</span>
+                      </p>
+                      <p className="tq-muted" style={{ margin: 0 }}>
+                        {edgeComparison.note || 'Supporting acoustic neural context only; it does not change the recovery verdict.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="tq-small" data-testid="rec6-edge-not-assessable">
+                      <p style={{ margin: '0 0 4px' }}>
+                        <strong>{edgeComparison.verdict === 'not_comparable' ? 'Not comparable' : 'Not assessable'}:</strong>{' '}
+                        {edgeComparison.reason || 'No comparable before/after Edge Neural score is available for this window.'}
+                      </p>
+                      <p className="tq-muted" style={{ margin: 0 }}>
+                        A stopped motor or unusable microphone input is never reported as recovery.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </Card>
+            )}
+          </div>
+        </WorkspaceSection>
+
+        {/* Demoted Advanced Diagnostics: Custom Window, Rolling Stability MAD, n_eff table, Predicted vs Actual */}
+        <AdvancedDisclosure
+          title="Advanced stability diagnostics, custom window & predicted-vs-actual check"
+          summary="Exploratory time window, rolling MAD stability, autocorrelation n_eff statistics & forecast comparison"
+          testId="rec6-advanced-diagnostics"
+        >
+          <div className="tq-rec6">
             {rec && (
-              <div className="tq-rec6-filters" style={{ marginBottom: 8 }} data-testid="rec6-window-bar">
+              <div className="tq-rec6-filters" data-testid="rec6-window-bar">
                 <Pill tone={rec.verification_method === 'custom_window_exploratory' ? 'warn' : 'info'}>
                   {rec.verification_method === 'custom_window_exploratory'
                     ? 'Exploratory custom window'
@@ -509,9 +804,9 @@ export function RecoveryVerificationPage({
                 {ctl && selectedInt && (
                   <>
                     <label className="tq-sr" htmlFor="rec6-win-start">Custom window start timestamp</label>
-                    <input id="rec6-win-start" className="tq-input" style={{ maxWidth: 115 }} placeholder="Start t" value={winStart} onChange={(e) => setWinStart(e.target.value)} data-testid="rec6-win-start" />
+                    <input id="rec6-win-start" className="tq-input" style={{ maxWidth: 125 }} placeholder="Start t" value={winStart} onChange={(e) => setWinStart(e.target.value)} data-testid="rec6-win-start" />
                     <label className="tq-sr" htmlFor="rec6-win-end">Custom window end timestamp</label>
-                    <input id="rec6-win-end" className="tq-input" style={{ maxWidth: 115 }} placeholder="End t" value={winEnd} onChange={(e) => setWinEnd(e.target.value)} data-testid="rec6-win-end" />
+                    <input id="rec6-win-end" className="tq-input" style={{ maxWidth: 125 }} placeholder="End t" value={winEnd} onChange={(e) => setWinEnd(e.target.value)} data-testid="rec6-win-end" />
                     <button
                       type="button"
                       className="tq-btn tq-btn-sm"
@@ -535,271 +830,41 @@ export function RecoveryVerificationPage({
                 )}
               </div>
             )}
-            <TimeSeriesChart
-              title={`Pre vs. Post Intervention (${sigTab})`}
-              description={selectedInt ? `Vertical marker at ${clock(selectedInt.actual_intervention_at)}` : 'Passive baseline observation'}
-              series={chartSeries}
-              events={chartEvents}
-              state={!chartSeries.length ? (online ? 'empty' : 'unavailable') : 'ready'}
-              stateMessage={!online ? 'Waiting for live/historical telemetry around intervention.' : undefined}
-              askCopilot={cp ? (sel) => cp.ask({ selection: { kind: 'three_way_signal', page: 'recovery', signal: sigTab, ...sel }, incident: rec?.incident_id || undefined }, `Compare before and after values for ${sigTab}.`) : undefined}
-              filename={`torqva-recovery-${sigTab}`}
-            />
 
-            {baRows.length > 0 && (
-              <div className="tq-table-wrap" style={{ marginTop: 12 }}>
-                <table className="tq-table tq-small" data-testid="rec6-ba-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Signal</th>
-                      <th scope="col" className="tq-th-num">Before (med)</th>
-                      <th scope="col" className="tq-th-num">After (med)</th>
-                      <th scope="col" className="tq-th-num">Delta</th>
-                      <th scope="col" className="tq-th-num">Ref</th>
-                      <th scope="col" className="tq-th-num">Gap closure</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {baRows.map((r) => (
-                      <tr key={r.signal}>
-                        <th scope="row">{r.label} <span className="tq-muted">({r.unit})</span></th>
-                        <td className="tq-num tq-td-num">{numFmt(r.before?.median, r.signal === 'rpm' ? 0 : 2)}</td>
-                        <td className="tq-num tq-td-num">{numFmt(r.after?.median, r.signal === 'rpm' ? 0 : 2)}</td>
-                        <td className="tq-num tq-td-num">
-                          {r.abs_delta_median != null ? `${r.abs_delta_median > 0 ? '+' : ''}${numFmt(r.abs_delta_median, r.signal === 'rpm' ? 0 : 3)}` : '—'}
-                          {!r.near_zero_denominator && r.pct_delta_median != null && level !== 'beginner' && (
-                            <span className="tq-muted"> ({r.pct_delta_median > 0 ? '+' : ''}{numFmt(r.pct_delta_median, 1)}%)</span>
-                          )}
-                        </td>
-                        <td className="tq-num tq-td-num">{r.reference_median != null ? numFmt(r.reference_median, r.signal === 'rpm' ? 0 : 2) : '—'}</td>
-                        <td className="tq-num tq-td-num">{r.gap_closure != null ? `${numFmt(r.gap_closure * 100, 1)}%` : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-
-          <Card
-            title="Fault-specific recovery criteria"
-            icon={CheckCircle2}
-            sub="Missing sensors become UNAVAILABLE and never pass mandatory checks"
-            right={<Pill tone={VERDICT_TONE[overall.verdict] || 'info'}>{overall.criteria_evaluated ? `${overall.criteria_passed ?? 0}/${overall.criteria_evaluated} passed` : 'Waiting'}</Pill>}
-          >
-            {!criteria.length ? (
-              <Empty>No active intervention criteria yet. Record or verify an intervention to evaluate fault-specific criteria.</Empty>
-            ) : (
-              <ul className="tq-rec6-crit-list" data-testid="rec6-criteria-list">
-                {criteria.map((c) => {
-                  const isSel = selCrit?.criterion_id === c.criterion_id;
-                  return (
-                    <li key={c.criterion_id}>
-                      <button
-                        type="button"
-                        className={`tq-rec6-crit-item ${isSel ? 'is-selected' : ''}`}
-                        onClick={() => setSelCrit(c)}
-                        data-testid={`rec6-crit-${c.criterion_id}`}
-                        aria-pressed={isSel}
-                      >
-                        <div className="tq-rec6-crit-head">
-                          <span><strong>{c.name}</strong> {c.mandatory && <Pill tone="info">mandatory</Pill>}</span>
-                          <Pill tone={CRIT_TONE[c.status] || 'info'}>{c.status}</Pill>
-                        </div>
-                        <div className="tq-small tq-muted">{c.rationale}</div>
-                        <div className="tq-small tq-num">
-                          Before {c.observed_before ?? '—'} → After {c.observed_after ?? '—'} {c.unit} · Duration {numFmt(c.observed_duration_s, 0)}/{numFmt(c.required_duration_s, 0)} s
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            {selCrit && (
-              <div className="tq-rec6-inspect" style={{ marginTop: 10 }} data-testid="rec6-crit-detail">
-                <div>
-                  <strong>{selCrit.criterion_id}: {selCrit.name}</strong> · <Pill tone={CRIT_TONE[selCrit.status] || 'info'}>{selCrit.status}</Pill>
-                  <div className="tq-muted tq-small">Policy {selCrit.policy_version} · Missing: {selCrit.missing_info || 'None'}</div>
-                </div>
-                {cp && (
-                  <AskCopilot
-                    selection={{ kind: 'recovery_criterion', page: 'recovery', criterion_id: selCrit.criterion_id, label: selCrit.name, status: selCrit.status, signal: selCrit.target_measurement }}
-                    incident={rec?.incident_id || undefined}
-                    label="Explain criterion"
-                    testid="rec6-ask-crit"
-                  />
-                )}
-              </div>
-            )}
-          </Card>
-        </div>
-
-        {/* Section G: Interactive Recovery Evidence Heatmap */}
-        <Card
-          title="Recovery evidence matrix"
-          icon={Layers}
-          sub={mat.scale_note || 'Pre/post effect size, healthy reference gap closure, statistical stability, and coverage'}
-        >
-          {!(mat.rows?.length && (mat.values || []).some((row) => (row || []).some((v) => v != null))) ? (
-            <Empty>Verify or collect post-intervention telemetry to populate the recovery evidence matrix.</Empty>
-          ) : (
-            <div data-testid="rec6-heatmap">
-              <Heatmap
-                title="Signal & criterion recovery matrix"
-                description={mat.scale_note}
-                rows={mat.rows || []}
-                columns={mat.columns || []}
-                values={mat.values || []}
-                unit=""
-                domain={[-1, 1]}
-                center={0}
-                scale={SCALES.puor}
-                state="ready"
-                provenance={physical ? 'MEASURED' : 'SIMULATED'}
-                filename="torqva-recovery-matrix"
-                onSelect={(cell) => {
-                  const rIdx = (mat.rows || []).indexOf(cell.row);
-                  const cIdx = (mat.columns || []).indexOf(cell.column);
-                  const note = rIdx >= 0 && cIdx >= 0 ? mat.cell_notes?.[rIdx]?.[cIdx] : '';
-                  setMatCell({ ...cell, note });
-                }}
-                askCopilot={cp ? (cell) => cp.ask(
-                  { selection: { kind: 'recovery_heatmap_cell', page: 'recovery', ...cell }, incident: rec?.incident_id || undefined },
-                  `Explain recovery heatmap cell "${cell.row} / ${cell.column}" (score ${cell.value ?? 'unavailable'}).`,
-                ) : undefined}
-              />
-              {matCell && (
-                <div className="tq-rec6-inspect" style={{ marginTop: 10 }} data-testid="rec6-matrix-detail">
-                  <span><strong>{matCell.row}</strong> · {matCell.column}: {matCell.value != null ? numFmt(matCell.value, 2) : 'Unavailable (—)'}{matCell.note ? ` — ${matCell.note}` : ''}</span>
-                </div>
-              )}
-            </div>
-          )}
-        </Card>
-
-        {/* Section H, I & J: Immediate/Sustained/Long-term Stages + Predicted-vs-Actual + Statistical Stability */}
-        {rec && (
-          <Card title="Verification horizon stages" icon={Activity} sub="Immediate, sustained, and long-term verification remain distinct; short windows never auto-promote">
-            <div className="tq-rec6-stages" data-testid="rec6-stages">
-              {[
-                ['Level 1 · Immediate', rec.immediate_assessment],
-                ['Level 2 · Sustained', rec.sustained_assessment],
-                ['Level 3 · Long-term', rec.long_term_assessment],
-              ].map(([lbl, stg]) => (
-                <div key={lbl} className="tq-rec6-stage-box">
-                  <div className="tq-rec6-stage-head">
-                    <span>{lbl}</span>
-                    <Pill tone={STAGE_TONE[stg?.state] || 'info'}>{stg?.state || 'WAITING'}</Pill>
-                  </div>
-                  <div className="tq-small tq-muted">{stg?.detail || '—'}</div>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
-
-        <div className="tq-rec6-equal2">
-          <Card title="Statistical stability &amp; autocorrelation" icon={Activity} sub="Rolling non-overlapping medians ± MAD with Bartlett n_eff adjustment">
-            {stabSeries.length > 0 ? (
-              <TimeSeriesChart
-                title={`Rolling stability (${sigTab})`}
-                description={`Window size ${stability.window_size} samples`}
-                series={stabSeries}
-                height={240}
-                filename={`torqva-stability-${sigTab}`}
-              />
-            ) : (
-              <Empty>Collecting at least 6 valid post-intervention observations to render rolling stability segments.</Empty>
-            )}
-            {level === 'engineer' && baRows.length > 0 && (
-              <div className="tq-table-wrap" style={{ marginTop: 10 }} data-testid="rec6-engineer-stats">
-                <table className="tq-table tq-small">
-                  <thead><tr><th scope="col">Signal</th><th scope="col" className="tq-th-num">n / n_eff</th><th scope="col" className="tq-th-num">Lag-1 r</th><th scope="col" className="tq-th-num">Slope/min</th><th scope="col" className="tq-th-num">Effect (MAD)</th></tr></thead>
-                  <tbody>
-                    {baRows.map((r) => (
-                      <tr key={r.signal}>
-                        <th scope="row">{r.label}</th>
-                        <td className="tq-num tq-td-num">{r.after ? `${r.after.n} / ${r.after.n_eff}` : '—'}</td>
-                        <td className="tq-num tq-td-num">{r.after ? numFmt(r.after.lag1_r, 2) : '—'}</td>
-                        <td className="tq-num tq-td-num">{r.after?.slope_per_min != null ? numFmt(r.after.slope_per_min, 3) : '—'}</td>
-                        <td className="tq-num tq-td-num">{r.effect_size_mad != null ? numFmt(r.effect_size_mad, 2) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-
-          <Card title="Predicted vs. actual outcome" icon={FlaskConical} sub={pva.thermal_coverage_note || 'Predictions are contextual only, never proof of recovery'}>
-            {!pva.rows?.length ? (
-              <Empty>{pva.reason || 'No directly comparable Page 3/4 prediction bound matches this intervention.'}</Empty>
-            ) : (
-              <div className="tq-table-wrap" data-testid="rec6-pva-table">
-                <table className="tq-table tq-small">
-                  <thead><tr><th scope="col">Signal</th><th scope="col" className="tq-th-num">Predicted</th><th scope="col" className="tq-th-num">Interval</th><th scope="col" className="tq-th-num">Actual post</th><th scope="col">Inside band</th></tr></thead>
-                  <tbody>
-                    {pva.rows.map((p, i) => (
-                      <tr key={i}>
-                        <th scope="row">{p.signal}</th>
-                        <td className="tq-num tq-td-num">{numFmt(p.predicted, 2)} {p.unit}</td>
-                        <td className="tq-num tq-td-num">{Array.isArray(p.band) ? `${numFmt(p.band[0], 1)}–${numFmt(p.band[1], 1)}` : '—'}</td>
-                        <td className="tq-num tq-td-num">{numFmt(p.observed_after ?? p.observed, 2)}</td>
-                        <td><Pill tone={p.inside_band ? 'ok' : 'warn'}>{p.inside_band ? 'yes' : 'no'}</Pill></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-        </div>
-
-        {/* Bottom Workspace Tabs: History + Revisions | Auditable Report | Page 7 Handover */}
-        <Tabs
-          label="Recovery workspace tabs"
-          idBase="rec6-tabs"
-          value={bottomTab}
-          onChange={setBottomTab}
-          tabs={[
-            { key: 'history', label: 'Recovery History & Timeline', count: histRows.length || undefined },
-            { key: 'report', label: 'Auditable Recovery Report (Sections A–G)' },
-            { key: 'learning', label: 'Page 7 Learning Evidence Handover' },
-          ]}
-        />
-
-        {bottomTab === 'history' && (
-          <TabPanel tab="history" idBase="rec6-tabs">
-            <div className="tq-rec6-hist-grid">
-              <Card title="Recovery verification records" icon={History}>
-                <div className="tq-rec6-filters">
-                  <input className="tq-input" placeholder="Search records…" value={histFilter} onChange={(e) => setHistFilter(e.target.value)} data-testid="rec6-hist-search" />
-                  <select className="tq-input" value={histVerdict} onChange={(e) => setHistVerdict(e.target.value)} data-testid="rec6-hist-verdict">
-                    <option value="">All verdicts</option>
-                    {Object.keys(VERDICT_TONE).map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
-                </div>
-                {!histRows.length ? (
-                  <Empty>No historical recovery records match the current filter.</Empty>
+            <div className="tq-rec6-equal2">
+              <Card title="Statistical stability &amp; autocorrelation" icon={Activity} sub="Rolling non-overlapping medians ± MAD with Bartlett n_eff adjustment">
+                {stabSeries.length > 0 ? (
+                  <>
+                    <TimeSeriesChart
+                      title={`Rolling stability (${sigTab})`}
+                      description={`Window size ${stability.window_size} samples`}
+                      series={stabSeries}
+                      height={300}
+                      filename={`torqva-stability-${sigTab}`}
+                    />
+                    <ChartGuide
+                      title="How to read rolling stability"
+                      shows={`Non-overlapping post-intervention segment medians ± MAD spread for ${sigTab}.`}
+                      howToRead="Flat medians with narrow MAD shading indicate settled, stable recovery without recurrence drift."
+                      reading={`${stability.windows?.length || 0} stability segment(s) evaluated`}
+                      limitations="Effective sample size (n_eff) is adjusted downward when readings are autocorrelated."
+                    />
+                  </>
                 ) : (
-                  <div className="tq-table-wrap" data-testid="rec6-hist-table">
+                  <Empty>Collecting at least 6 valid post-intervention observations to render rolling stability segments.</Empty>
+                )}
+                {baRows.length > 0 && (
+                  <div className="tq-table-wrap" style={{ marginTop: 10 }} data-testid="rec6-engineer-stats">
                     <table className="tq-table tq-small">
-                      <thead><tr><th scope="col">ID</th><th scope="col">Verdict</th><th scope="col">Intervention</th><th scope="col">Re-evaluate</th></tr></thead>
+                      <thead><tr><th scope="col">Signal</th><th scope="col" className="tq-th-num">n / n_eff</th><th scope="col" className="tq-th-num">Lag-1 r</th><th scope="col" className="tq-th-num">Slope/min</th><th scope="col" className="tq-th-num">Effect (MAD)</th></tr></thead>
                       <tbody>
-                        {histRows.slice(0, 12).map((h) => (
-                          <tr key={h.recovery_id}>
-                            <th scope="row">{h.recovery_id} <span className="tq-muted">v{h.record_version || 1}</span></th>
-                            <td><Pill tone={VERDICT_TONE[h.verdict] || 'info'}>{h.verdict}</Pill></td>
-                            <td>{h.intervention_id} · {numFmt(h.post_coverage_s, 0)}s</td>
-                            <td>
-                              {ctl && (
-                                <button type="button" className="tq-btn tq-btn-sm" onClick={() => reevaluate(h.recovery_id)} disabled={busy === `reeval-${h.recovery_id}`}>
-                                  Re-evaluate
-                                </button>
-                              )}
-                            </td>
+                        {baRows.map((r) => (
+                          <tr key={r.signal}>
+                            <th scope="row">{r.label}</th>
+                            <td className="tq-num tq-td-num">{r.after ? `${r.after.n} / ${r.after.n_eff}` : '—'}</td>
+                            <td className="tq-num tq-td-num">{r.after ? numFmt(r.after.lag1_r, 2) : '—'}</td>
+                            <td className="tq-num tq-td-num">{r.after?.slope_per_min != null ? numFmt(r.after.slope_per_min, 3) : '—'}</td>
+                            <td className="tq-num tq-td-num">{r.effect_size_mad != null ? numFmt(r.effect_size_mad, 2) : '—'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -808,81 +873,182 @@ export function RecoveryVerificationPage({
                 )}
               </Card>
 
-              <Card title="Verification event timeline &amp; revisions" icon={Clock}>
-                {!(state?.timeline?.length || revisions.length) ? (
-                  <Empty>No recovery events recorded yet.</Empty>
+              <Card
+                title="Predicted vs. actual outcome"
+                icon={FlaskConical}
+                sub={pva.thermal_coverage_note || 'Predictions are contextual only, never proof of recovery'}
+                right={<TermHelp term="prediction_interval" />}
+              >
+                {!pva.rows?.length ? (
+                  <Empty>{pva.reason || 'No directly comparable prediction bound matches this intervention.'}</Empty>
                 ) : (
-                  <ul className="tq-rec6-timeline" data-testid="rec6-timeline-list">
-                    {revisions.slice(0, 6).map((r) => (
-                      <li key={r.revision_id} className="tq-rec6-ev">
-                        <span><strong>{r.revision_id}</strong> ({clock(r.at)}, {r.trigger}): {r.from_verdict || 'INIT'} → <strong>{r.to_verdict}</strong></span>
-                        <Pill tone={VERDICT_TONE[r.to_verdict] || 'info'}>{r.recovery_id}</Pill>
-                      </li>
-                    ))}
-                    {(state?.timeline || []).slice(-6).reverse().map((ev, i) => (
-                      <li key={i} className="tq-rec6-ev">
-                        <span><strong>{clock(ev.at)}</strong> · {ev.summary}</span>
-                        <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="tq-table-wrap" data-testid="rec6-pva-table">
+                    <table className="tq-table tq-small">
+                      <thead><tr><th scope="col">Signal</th><th scope="col" className="tq-th-num">Predicted</th><th scope="col" className="tq-th-num">Interval</th><th scope="col" className="tq-th-num">Actual post</th><th scope="col">Inside band</th></tr></thead>
+                      <tbody>
+                        {pva.rows.map((p, i) => (
+                          <tr key={i}>
+                            <th scope="row">{p.signal}</th>
+                            <td className="tq-num tq-td-num">{numFmt(p.predicted, 2)} {p.unit}</td>
+                            <td className="tq-num tq-td-num">{Array.isArray(p.band) ? `${numFmt(p.band[0], 1)}–${numFmt(p.band[1], 1)}` : '—'}</td>
+                            <td className="tq-num tq-td-num">{numFmt(p.observed_after ?? p.observed, 2)}</td>
+                            <td><Pill tone={p.inside_band ? 'ok' : 'warn'}>{p.inside_band ? 'yes' : 'no'}</Pill></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </Card>
             </div>
-          </TabPanel>
-        )}
 
-        {bottomTab === 'report' && (
-          <TabPanel tab="report" idBase="rec6-tabs">
-            <Card
-              title="Internal Recovery Verification Report (Sections A–G)"
-              icon={FileSearch}
-              sub="Digest verifies internal record consistency; never constitutes a legal safety certificate"
-              right={(
-                <div className="tq-rec6-meta-row">
-                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => exportReport('json')}>Load / Download JSON</button>
-                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => exportReport('csv')}>Download CSV</button>
-                </div>
-              )}
+            <AlertPanel
+              tone={physical ? 'info' : 'sim'}
+              icon={physical ? ShieldCheck : FlaskConical}
+              title={physical ? 'Passive Evidence-Based Recovery Verification — Zero Device Writes' : 'Simulation Recovery Verification — Never Physical Proof'}
             >
-              {reportPreview ? (
-                <pre className="tq-small" style={{ overflowX: 'auto', maxHeight: 360 }} data-testid="rec6-report-pre">{JSON.stringify(reportPreview, null, 2)}</pre>
-              ) : (
-                <pre className="tq-small" style={{ overflowX: 'auto', maxHeight: 360 }} data-testid="rec6-report-pre">{JSON.stringify({ record: rec, page4_contract: state?.engine_meta?.page4_contract, page5_contract: state?.engine_meta?.page5_contract, digest: rec?.evidence_digest }, null, 2)}</pre>
+              {physical
+                ? 'Evaluates pre/post measured windows around recorded interventions without fabricating improvements. Unconfirmed or stopped-motor data never passes operational recovery.'
+                : 'Evaluates simulated interventions and simulator outcomes on software runs only. Simulator recoveries never substitute for real motor validation.'}
+            </AlertPanel>
+          </div>
+        </AdvancedDisclosure>
+
+        {/* Demoted Learning Suitability, Provenance Metadata & Page 7 Handover */}
+        <AdvancedDisclosure
+          title="Continuous intelligence learning handover & provenance metadata"
+          summary={p7 ? `Suitability: ${p7.learning_suitability}` : 'Learning eligibility gates, investigation snapshot & evidence digest'}
+          testId="rec6-learning-disclosure"
+        >
+          {!p7 ? (
+            <Empty>No learning evidence handover generated yet.</Empty>
+          ) : (
+            <div className="tq-rec6-inspect" data-testid="rec6-p7-handover">
+              <div>
+                <p className="tq-small" style={{ margin: '0 0 6px' }}>
+                  <strong>Suitability:</strong> <Pill tone={p7.eligible_for_physical_model_training ? 'ok' : 'wait'}>{p7.learning_suitability}</Pill>{' '}
+                  · <strong>Physical model training eligible:</strong> {String(p7.eligible_for_physical_model_training)}{' '}
+                  · <strong>Candidate healthy ref eligible:</strong> {String(p7.eligible_candidate_healthy_reference)}{' '}
+                  · <strong>Auto-retrain permitted:</strong> {String(p7.auto_retrain_permitted)}
+                </p>
+                <p className="tq-small tq-muted" style={{ margin: 0 }}>
+                  Snapshot {p7.investigation_snapshot_id || invSnap?.snapshot_id || '—'} ({p7.confirmation_provenance}) · Digest {p7.evidence_digest || rec?.evidence_digest || '—'} · Policy {p7.policy_version}
+                </p>
+                {p7.post_intervention_evidence?.motion_acoustic_deltas && (
+                  <p className="tq-small tq-muted" style={{ margin: '4px 0 0' }} data-testid="rec6-p7-motion-acoustic">
+                    <strong>Motion &amp; acoustic deltas:</strong>{' '}
+                    {Object.entries(p7.post_intervention_evidence.motion_acoustic_deltas).map(([k, d_]) => (
+                      `${k}: ${d_.abs_delta_median != null ? `${d_.abs_delta_median > 0 ? '+' : ''}${numFmt(d_.abs_delta_median, k === 'sound_dbfs' ? 1 : 4)}` : '—'} ${d_.unit || ''}${d_.uncalibrated ? ' (uncalibrated)' : ''}`
+                    )).join(' · ')}
+                  </p>
+                )}
+                {p7.eligibility_reasons?.length > 0 && (
+                  <p className="tq-small tq-muted" style={{ margin: '4px 0 0' }}>
+                    <strong>Calibration readiness gate:</strong> {p7.eligibility_reasons[0]}
+                  </p>
+                )}
+              </div>
+              {go && (
+                <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('learning')} data-testid="rec6-open-learning">
+                  Open Continuous Intelligence <ArrowRight size={13} aria-hidden="true" />
+                </button>
               )}
-            </Card>
+            </div>
+          )}
+        </AdvancedDisclosure>
+
+            {!physical && simWorkbenchNode && (
+              <AdvancedDisclosure
+                title="Simulator orchestrator recovery outcomes"
+                summary="Simulated pipeline outcomes & before/after checks"
+                testId="rec6-sim-outcomes-disclosure"
+              >
+                {simWorkbenchNode}
+              </AdvancedDisclosure>
+            )}
           </TabPanel>
         )}
 
-        {bottomTab === 'learning' && (
-          <TabPanel tab="learning" idBase="rec6-tabs">
-            <Card title="Page 7 Continuous Intelligence Handover (page7-recovery-learning-evidence-v1)" icon={Layers} sub="Unverified physical observations & operator-reported notes never become automatic training references">
-              {!p7 ? (
-                <Empty>No learning evidence handover generated yet.</Empty>
-              ) : (
-                <div className="tq-rec6-inspect" data-testid="rec6-p7-handover">
-                  <div>
-                    <p className="tq-small" style={{ margin: '0 0 6px' }}>
-                      <strong>Suitability:</strong> <Pill tone={p7.eligible_for_physical_model_training ? 'ok' : 'wait'}>{p7.learning_suitability}</Pill>{' '}
-                      · <strong>Physical model training eligible:</strong> {String(p7.eligible_for_physical_model_training)}{' '}
-                      · <strong>Candidate healthy ref eligible:</strong> {String(p7.eligible_candidate_healthy_reference)}{' '}
-                      · <strong>Auto-retrain permitted:</strong> {String(p7.auto_retrain_permitted)}
-                    </p>
-                    <p className="tq-small tq-muted" style={{ margin: 0 }}>
-                      Snapshot {p7.investigation_snapshot_id || '—'} ({p7.confirmation_provenance}) · Digest {p7.evidence_digest || '—'} · Policy {p7.policy_version}
-                    </p>
+        {recTab === 'history' && (
+          <TabPanel tab="history" idBase="tq-rec6">
+            <WorkspaceSection
+              title="Recovery history & verification timeline"
+              summary="Review historical recovery verdicts, re-evaluate policy rules, and trace state transitions."
+              compact
+            >
+              <div className="tq-rec6-hist-grid">
+                <Card title="Recovery verification records" icon={History}>
+                  <div className="tq-rec6-filters">
+                    <input className="tq-input" placeholder="Search records…" value={histFilter} onChange={(e) => setHistFilter(e.target.value)} data-testid="rec6-hist-search" />
+                    <select className="tq-input" value={histVerdict} onChange={(e) => setHistVerdict(e.target.value)} data-testid="rec6-hist-verdict">
+                      <option value="">All verdicts</option>
+                      {Object.keys(VERDICT_TONE).map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
                   </div>
-                </div>
-              )}
-            </Card>
+                  {!histRows.length ? (
+                    <Empty>No historical recovery records match the current filter.</Empty>
+                  ) : (
+                    <div className="tq-table-wrap" data-testid="rec6-hist-table">
+                      <table className="tq-table tq-small">
+                        <thead><tr><th scope="col">ID</th><th scope="col">Verdict</th><th scope="col">Intervention</th><th scope="col">Re-evaluate</th></tr></thead>
+                        <tbody>
+                          {histRows.slice(0, 12).map((h) => (
+                            <tr key={h.recovery_id}>
+                              <th scope="row">{h.recovery_id} <span className="tq-muted">v{h.record_version || 1}</span></th>
+                              <td><Pill tone={VERDICT_TONE[h.verdict] || 'info'}>{h.verdict}</Pill></td>
+                              <td>{h.intervention_id} · {numFmt(h.post_coverage_s, 0)}s</td>
+                              <td>
+                                {ctl && (
+                                  <button type="button" className="tq-btn tq-btn-sm" onClick={() => reevaluate(h.recovery_id)} disabled={busy === `reeval-${h.recovery_id}`}>
+                                    Re-evaluate
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+
+                <Card title="Verification event timeline &amp; revisions" icon={Clock}>
+                  {!(state?.timeline?.length || revisions.length) ? (
+                    <Empty>No recovery events recorded yet.</Empty>
+                  ) : (
+                    <ul className="tq-rec6-timeline" data-testid="rec6-timeline-list">
+                      {revisions.slice(0, 6).map((r) => (
+                        <li key={r.revision_id} className="tq-rec6-ev">
+                          <span><strong>{r.revision_id}</strong> ({clock(r.at)}, {r.trigger}): {r.from_verdict || 'INIT'} → <strong>{r.to_verdict}</strong></span>
+                          <Pill tone={VERDICT_TONE[r.to_verdict] || 'info'}>{r.recovery_id}</Pill>
+                        </li>
+                      ))}
+                      {(state?.timeline || []).slice(-6).reverse().map((ev, i) => (
+                        <li key={i} className="tq-rec6-ev">
+                          <span><strong>{clock(ev.at)}</strong> · {ev.summary}</span>
+                          <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              </div>
+            </WorkspaceSection>
           </TabPanel>
         )}
 
-        {!physical && simWorkbenchNode && (
-          <Disclosure summary="Legacy Simulator Recovery Outcomes & Prediction Checks" meta="Simulated orchestrator records only">
-            {simWorkbenchNode}
-          </Disclosure>
-        )}
+        <RelatedPagesBar
+          mode={mode}
+          currentRoute="recovery"
+          go={go}
+          maxLinks={3}
+          summary="Continue across root-cause investigation, anomaly/edge evidence, and continuous intelligence."
+          links={[
+            { route: 'tests', label: 'Diagnostic Investigation' },
+            { route: 'edgeai', label: 'Edge Neural AI' },
+            { route: 'learning', label: 'Continuous Intelligence', primary: true },
+          ]}
+        />
       </div>
     </>
   );

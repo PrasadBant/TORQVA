@@ -11,10 +11,14 @@
 #include "control/testexec.h"
 #include "communication/protocol.h"
 #include "safety/interlock.h"
+#include "sensors/vibration.h"
+#include "edge_ai/edge_types.h"
 #include "communication/auth.h"
 #include "safety/runtime_config.h"
 #include "communication/ota.h"
 #include "communication/wifi_trial.h"
+#include "sensors/acoustic.h"
+#include "sensors/rfid_auth.h"
 
 namespace torqva {
 
@@ -23,17 +27,24 @@ struct DeviceConfig {
     const char* wiring_id;
     const char* mode;            // "SIM" | "HW"
     char key[32];                // shared secret expected in command field "k"
-    bool control_enabled;        // false: motor commands rejected (default on real hardware until Phase 8)
+    bool control_enabled;        // false: motor commands rejected
     float kp, ki;
-    // Start interlocks (see interlock.h). Zero-initialised = STRICT: motor-energising commands are refused until a human approves the limits and an
-    // independent E-stop input is wired and declared. Only host simulation (SimPlant / fitl / tests) sets relaxed_interlocks.
-    bool limits_approved;
-    bool estop_input_wired;
+    // Start gate (see interlock.h). relaxed_interlocks is for host simulation only (SimPlant / fitl / tests): no authenticated session is required there.
     const char* device_id;       // optional identity echoed in every acknowledgement ("dev"); the backend can require it. NOT a secret and NOT authentication by itself
     bool accel_supported;        // an ADXL345 is read by this build: "accel" frames are emitted (ok=0 when the reading is invalid). False in host simulation: no frames, nothing invented
+    bool vib_supported;          // the ADXL345 FIFO acquisition runs in this build: "vib" frames are emitted (ok=0 when no valid window). False when zero-initialised
+    bool audio_supported;        // an INMP441 microphone is read by this build: "audio" frames are emitted (ok=0 when invalid/muted). False when zero-initialised
+    bool audio_spec_supported;   // also emit the compact acoustic spectrum "asp" (every 2 s, only for a new valid window). False when zero-initialised
+    bool ext_hw_supported;       // emits "hw" frame (5 sensor-health states, RFID, Wi-Fi, capability mask, nominal 3000 RPM). False when zero-initialised
+    uint16_t hw_caps_mask;
+    float nominal_max_rpm;       // 0 -> 3000.0f
     bool transport_secured;      // declared by the deployment: the command link is an AUTHENTICATED USB link (per-device key, HMAC, replay protection, expiry). NOT encrypted. Valid only for a direct USB link to a local PC. (was: the serial/TCP protocol itself has a plaintext shared key and no challenge, so this stays false until a secured channel exists
     bool relaxed_interlocks;
-    bool direct_mode;            // true: zero blockers, zero interlocks, zero E-stop latches or trip cuts
+    bool direct_mode;            // direct operator commands: no AI/diagnostic/workflow prerequisites; authenticated motion and essential equipment gates still apply
+    const char* build_elf_sha;   // running-image identity for "cfgx": hex prefix of the ELF SHA-256 (nullptr on host)
+    const char* build_stamp;     // compile date and time
+    const char* src_hash;        // source fingerprint stamped by the build
+    ClosedLoopConfig closed_loop; // Feedforward + pulse-gated PI configuration (default ff_enabled=false preserves baseline PI)
     // Authenticated session (auth.h). auth_enabled = a per-device key was provisioned. Without it no session can exist and motion commands are refused (NO_SECURE_SESSION).
     bool auth_enabled;
     uint8_t auth_key[32];
@@ -59,6 +70,16 @@ struct DeviceConfig {
     bool (*on_wifi_stage)(const char* ssid, const char* pass, const char* base, uint32_t trial_s, void* ctx);
     bool (*on_wifi_commit)(void* ctx);
     bool (*on_wifi_scan)(void* ctx);
+    // Edge Neural AI (advisory): the build runs the acoustic neural detector and reports it in optional "edge" frames. Zero-initialised = no such frames, so existing
+    // builds and the backend are unaffected. Nothing in the motor, safety or command paths reads the Edge AI result.
+    bool edge_supported;
+    // Bounded raw acoustic capture for future dataset collection (edge_ai/edge_capture.h). Zero-initialised = the frames "cap_start" / "cap_stop" are refused (CAPTURE_UNSUPPORTED)
+    // and no capture line is ever emitted. cap_start returns nullptr when armed, otherwise the rejection reason. cap_stop(operator, why) ends a capture; it is also called with
+    // operator=false when the authenticated session ends. cap_next_line writes at most one line per call. None of these touch the drive, the safety monitor or any command.
+    bool capture_supported;
+    const char* (*cap_start)(const char* cid, uint32_t windows, uint32_t every, uint32_t now_ms, void* ctx);
+    void (*cap_stop)(bool operator_cancel, const char* why, uint32_t now_ms, void* ctx);
+    size_t (*cap_next_line)(char* buf, size_t cap, uint32_t seq, uint32_t ts_ms, void* ctx);
 };
 
 // Sensor / input snapshot supplied by the platform (real HAL or SimPlant).
@@ -67,15 +88,25 @@ struct HalIn {
     float current_a;  bool current_valid;
     float voltage_v;  bool voltage_valid;
     float housing_c;  bool housing_valid;
-    float ambient_c;  bool ambient_valid;
     float rpm;        bool rpm_valid;
     bool  pulse_recent;
+    bool  rpm_new_pulse;         // true on cycles where a fresh Hall period sample arrived
+    // Diagnostics only (zero = not provided, e.g. host simulation): raw Hall data and loop timing for the "ctl" frame. Never read by the control or safety logic.
+    uint32_t hall_per_us[3]; uint32_t hall_acc, hall_rej, hall_rej_recheck, hall_age_ms;
+    float rpm_raw, rpm_win;      // 1/median(3 periods) before smoothing; counts-over-window RPM
+    bool hall_unconfirmed;       // true: the speed rests on fewer than 3 consistent consecutive Hall periods; the OVERSPEED check ignores it (the controller does not). Zero = confirmed/not provided.
+    uint32_t loop_exec_us, loop_period_us;   // execution time of the previous control cycle; measured period between cycle starts
     float vib_rms_g;  bool vib_valid;
     float acc_x_g, acc_y_g, acc_z_g, acc_mag_g;   // raw acceleration per axis and total magnitude (gravity included; NOT vibration RMS)
     bool  acc_valid;
     bool  button_pressed;        // local acknowledge button, level
-    bool  external_estop;        // sensed E-stop / relay feedback if wired
-    uint8_t estop_state;         // reported only: 0 not monitored, 1 asserted (pressed / open circuit), 2 released (circuit healthy), 3 unknown (not yet read / debounce)
+    struct RfidKeysInfo { uint8_t n; bool enrolling, save_failed; uint16_t left_s; char hash[8][17]; } rfid_keys;   // registered keys and enrolment window, from the RFID controller
+    VibrationFeatures vib;       // ADXL345 windowed vibration features (valid=false if absent/fault)
+    AcousticFeatures audio;      // INMP441 acoustic summary (valid=false if absent/fault)
+    uint8_t sensor_states[5];    // [hall, temp, accel, current_ina, mic]: 0 unknown, 1 ok, 2 fault
+    uint8_t rfid_health;         // 0 unknown, 1 ok, 2 fault
+    bool wifi_ok;                // wireless transport connected
+    EdgeSnapshot edge;           // latest Edge Neural AI result (zero = not present in this build); reported only, never a decision input
 };
 
 // Actuator demands for the platform to apply. Fail-safe values are all-off.
@@ -105,8 +136,8 @@ public:
     // motor is energised stops it (like a STOP), so a dropped or hijacked link cannot leave motion running. Never true after construction (a reboot has no session).
     void set_secure_session(bool v);
     bool secure_session() const { return session_active_; }
-    // Runtime limits. restore_runtime_limits() loads a STORED configuration so the safety trips use the approved numbers, but does NOT approve motion: only an authenticated cfg message
-    // received in this boot does (cfg_version() > 0).
+    // Runtime limits. restore_runtime_limits() loads a STORED configuration so safety uses the approved numbers. Strict commissioning still requires an authenticated cfg message in this
+    // boot (cfg_version() > 0); direct operator mode may use the valid stored configuration, but still requires an authenticated live session and every essential equipment gate.
     void restore_runtime_limits(const RuntimeLimits& r);
     uint16_t cfg_version() const { return cfg_runtime_valid_ ? cfg_ver_ : 0; }
     const Limits& limits() const { return lim_; }
@@ -115,11 +146,18 @@ public:
     bool begin_session(const char* sid);
     // Snapshot for the local display (OLED): last sensor values, validity and safety state. Read-only; never used for any decision.
     struct DisplayInfo {
-        float rpm, current_a, voltage_v, housing_c, acc_mag_g;
-        bool rpm_valid, current_valid, voltage_valid, housing_valid, acc_valid, have_data;
+        float rpm, current_a, voltage_v, housing_c, acc_mag_g, dbfs, duty_pct;
+        bool rpm_valid, current_valid, voltage_valid, housing_valid, acc_valid, audio_valid, have_data;
+        uint8_t sensor_states[5];
+        uint8_t rfid_health;
+        bool wifi_ok;
         SafetyState state; TripReason reason; const char* start_block; const char* drive;
     };
     void display_info(DisplayInfo* d, uint32_t now_ms) const;
+    // Submit an evaluated RFID event into the authoritative command/telemetry path (START uses DriveController::set_speed, never bypassing safety latches).
+    void submit_rfid_tap(const RfidEvent& ev, float target_rpm = RFID_DEFAULT_TARGET_RPM);
+    void report_rfid_health(uint8_t rfid_health, uint32_t now_ms);
+    bool extended_mode() const { return extended_mode_; }
     // Latch a fault detected before the control loop starts (reset reason). Cleared only by the normal intentional reset (authorised RESET_ESTOP + local button).
     void latch_boot_fault(TripReason r) { safety_.latch_external(r); }
     // Whether a motor-energising command would currently be permitted, and if not why (static string). Same logic the command path uses.
@@ -139,7 +177,6 @@ public:
     // Facts the first-boot self-test reads (the commanded outputs are the only thing apply() writes, so they are the state of the driver pins).
     bool outputs_off() const { return !last_out_.driver_enable && last_out_.duty_pct == 0.0f && !last_out_.relay_on; }
     bool watchdog_active() const { return watchdog_active_; }
-    uint8_t estop_state() const { return have_in_ ? last_in_.estop_state : (uint8_t)3; }
     // Facts about this boot, set once by the platform (reported in "ota_info").
     void set_ota_boot(const char* running, uint32_t inactive_size, bool pending_verify, const char* last_result, const char* last_ver);
     // The first-boot self-test outcome (pending_verify cleared on CONFIRMED).
@@ -153,7 +190,17 @@ private:
     void emit_frames(const HalIn& in);
     // Returns nullptr on success, else a static reason the execution layer refused the (already validated) command.
     void cancel_test_for_manual_command();
+    bool protective_fault_clear(uint32_t now_ms) const;           // every latched cause (fault mask) is physically clear
+    bool cause_clear(TripReason r, uint32_t now_ms) const;
+    // host_required=false: standalone RFID start in direct mode (no host session / heartbeat needed); every other gate still applies.
+    const char* start_gate_reason(uint32_t now_ms, bool host_required) const;
     const char* execute(const Command& c, uint32_t now_ms);
+public:
+    // RFID management requests set by authenticated commands; the platform applies them to its controller and persistent store and reports the result.
+    // kind: 0 none, 1 begin enrolment (arg seconds), 2 cancel enrolment, 3 remove slot (arg 1-8, 0 = all)
+    bool take_rfid_request(uint8_t* kind, float* arg) { if (!rfid_req_kind_) return false; *kind = rfid_req_kind_; *arg = rfid_req_arg_; rfid_req_kind_ = 0; return true; }
+private:
+    uint8_t rfid_req_kind_ = 0; float rfid_req_arg_ = 0; uint32_t last_keys_ms_ = 0, last_keys_sig_ = 0;
     CommandContext ctx() const;
 
     DeviceConfig cfg_;
@@ -171,23 +218,36 @@ private:
     const char* ota_running_; uint32_t ota_psz_; const char* ota_last_; const char* ota_last_ver_;
     uint32_t last_ota_info_ms_;
     uint32_t last_wifi_state_ms_;
+    bool extended_mode_ = false;          // operating mode, RAM only: REGULAR at every boot, never persisted
     bool wifi_trial_; uint32_t wifi_left_s_; char wifi_act_[36];
     void handle_wifi_frame(const char* ty, const char* line, uint32_t now_ms);
+    void handle_capture_frame(const char* ty, const char* line, uint32_t now_ms);
+    void handle_renew(const char* line, uint32_t now_ms);
 
     HalIn last_in_; bool have_in_; bool watchdog_active_; bool session_active_; char session_sid_[33];
     uint32_t last_step_ms_; bool stepped_;
     uint32_t last_hb_ms_; bool hb_seen_;
+    bool rfid_drive_;
     uint32_t seq_;
-    uint32_t last_fast_ms_, last_slow_ms_, last_status_ms_, last_accel_ms_;
+    uint32_t last_fast_ms_, last_slow_ms_, last_status_ms_, last_accel_ms_, last_audio_ms_, last_hw_ms_, last_vib_ms_;
+    uint32_t last_vib_ts_ = 0, last_vsp_ms_ = 0;
+    // "ctl"/"cfgx" diagnostics windows (observation only)
+    uint32_t last_ctl_ms_ = 0, last_cfgx_ms_ = 0, diag_lx_max_ = 0, diag_lp_max_ = 0;
+    float diag_rmin_ = 0.0f, diag_rmax_ = 0.0f; bool diag_win_open_ = false;
+    bool nvs_restored_ = false;
+    uint32_t last_edge_ms_ = 0, last_edge_n_ = 0;
+    uint32_t last_asp_ms_ = 0, last_asp_ts_ = 0, last_edm_ms_ = 0;
     SafetyState last_state_; TripReason last_reason_;
     uint32_t test_cmd_id_; bool test_cmd_valid_;
     const char* stop_reason_ = "NONE";
     uint32_t reset_cmd_id_; bool reset_pending_; uint32_t reset_deadline_ms_;
+    bool auto_clear_armed_ = false; uint32_t auto_clear_since_ms_ = 0;     // a protective stop clears itself once every cause has been gone for kAutoClearMs (the drive stays stopped)
     HalOut last_out_;
     float last_dt_s_;
 
     static const int kQ = 24;
-    static const int kLine = 288;
+    static const int kCapQueueMax = 8;                   // raw capture lines are queued only while at most this many lines are waiting
+    static const int kLine = 320;
     char q_[kQ][kLine];
     int q_head_, q_tail_, q_count_;
     uint32_t dropped_;

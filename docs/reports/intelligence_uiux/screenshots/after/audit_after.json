@@ -1,0 +1,155 @@
+{
+  "phase": "after",
+  "routes": {
+    "sim_light_01_workflow": {
+      "ms": 929,
+      "h2": "Diagnostic Workflow",
+      "overflow": false,
+      "cards": 0,
+      "bodyHeight": 900
+    },
+    "sim_light_02_anomaly": {
+      "ms": 1731,
+      "h2": "Anomaly Detection",
+      "overflow": false,
+      "cards": 15,
+      "bodyHeight": 4635
+    },
+    "sim_light_03_prediction": {
+      "ms": 908,
+      "h2": "Failure Prediction",
+      "overflow": false,
+      "cards": 16,
+      "bodyHeight": 3347
+    },
+    "sim_light_04_recommendations": {
+      "ms": 1772,
+      "h2": "Action Recommendations",
+      "overflow": false,
+      "cards": 13,
+      "bodyHeight": 5097
+    },
+    "sim_light_05_investigation": {
+      "ms": 866,
+      "h2": "Diagnostic Investigation",
+      "overflow": false,
+      "cards": 13,
+      "bodyHeight": 2934
+    },
+    "sim_light_06_recovery": {
+      "ms": 1885,
+      "h2": "Recovery Verification",
+      "overflow": false,
+      "cards": 22,
+      "bodyHeight": 4760
+    },
+    "sim_light_07_continuous": {
+      "ms": 952,
+      "h2": "Continuous Intelligence",
+      "overflow": false,
+      "cards": 5,
+      "bodyHeight": 2336
+    },
+    "sim_light_08_evaluation": {
+      "ms": 1612,
+      "h2": "Performance Evaluation",
+      "overflow": false,
+      "cards": 8,
+      "bodyHeight": 3357
+    },
+    "sim_light_09_edge_ai": {
+      "ms": 826,
+      "h2": "Edge Neural AI",
+      "overflow": false,
+      "cards": 5,
+      "bodyHeight": 1279
+    }
+  },
+  "consoleErrors": [],
+  "failedApis": [],
+  "overflowIssues": [],
+  "interactiveChecks": {
+    "begText": " Level 1 · Summary view: plain-language takeaway and key status",
+    "opText": " Level 2 · Default workspace: active metrics, primary charts, and next actions",
+    "engText": " Level 3 · Technical view: thresholds, calibration residuals, provenance, and raw internals",
+    "popVisible": true,
+    "guideOpen": "true"
+  },
+  "responsiveChecks": [
+    {
+      "viewport": "1280x720",
+      "slug": "01_workflow",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x720",
+      "slug": "02_anomaly",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x720",
+      "slug": "03_prediction",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x720",
+      "slug": "05_investigation",
+      "overflow": false
+    },
+    {
+      "viewport": "1280x720",
+      "slug": "09_edge_ai",
+      "overflow": false
+    },
+    {
+      "viewport": "1536x864",
+      "slug": "01_workflow",
+      "overflow": false
+    },
+    {
+      "viewport": "1536x864",
+      "slug": "02_anomaly",
+      "overflow": false
+    },
+    {
+      "viewport": "1536x864",
+      "slug": "03_prediction",
+      "overflow": false
+    },
+    {
+      "viewport": "1536x864",
+      "slug": "05_investigation",
+      "overflow": false
+    },
+    {
+      "viewport": "1536x864",
+      "slug": "09_edge_ai",
+      "overflow": false
+    },
+    {
+      "viewport": "1920x1080",
+      "slug": "01_workflow",
+      "overflow": false
+    },
+    {
+      "viewport": "1920x1080",
+      "slug": "02_anomaly",
+      "overflow": false
+    },
+    {
+      "viewport": "1920x1080",
+      "slug": "03_prediction",
+      "overflow": false
+    },
+    {
+      "viewport": "1920x1080",
+      "slug": "05_investigation",
+      "overflow": false
+    },
+    {
+      "viewport": "1920x1080",
+      "slug": "09_edge_ai",
+      "overflow": false
+    }
+  ]
+}

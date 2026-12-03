@@ -1,0 +1,146 @@
+{
+ "summary": {
+  "queries": 10,
+  "chunks": 854,
+  "build_s": 0.059,
+  "hit_at_1": 0.2,
+  "hit_at_3": 0.5,
+  "search_ms_median": 1.48,
+  "search_ms_max": 1.58,
+  "semantic_retrieval": "not evaluated (no embedding model installed)"
+ },
+ "rows": [
+  {
+   "q": "how do I provision Wi-Fi on the board",
+   "expect": [
+    "WIFI_SETUP_GUIDE.md"
+   ],
+   "top3": [
+    "docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md",
+    "docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md",
+    "README.md"
+   ],
+   "hit1": false,
+   "hit3": false
+  },
+  {
+   "q": "INA219 bus voltage rating and motor supply protection",
+   "expect": [
+    "INA219_SUPPLY_PROTECTION.md"
+   ],
+   "top3": [
+    "docs/reports/INA219_SUPPLY_PROTECTION.md",
+    "docs/reports/TORQVA_FINAL_ERROR_CORRECTION_REPORT.md",
+    "docs/reports/INA219_SUPPLY_PROTECTION.md"
+   ],
+   "hit1": true,
+   "hit3": true
+  },
+  {
+   "q": "why does the Wi-Fi link drop and how is a slow send retried",
+   "expect": [
+    "WIFI_LINK_RELIABILITY.md"
+   ],
+   "top3": [
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/WIFI_LINK_RELIABILITY.md",
+    "docs/reports/WIFI_LINK_RELIABILITY.md"
+   ],
+   "hit1": false,
+   "hit3": true
+  },
+  {
+   "q": "trace of a direct manual START command through the system",
+   "expect": [
+    "DIRECT_CONTROL_REPORT.md",
+    "CONTROL_ARCHITECTURE.md"
+   ],
+   "top3": [
+    "README.md",
+    "docs/architecture/CONTROL_ARCHITECTURE.md",
+    "README.md"
+   ],
+   "hit1": false,
+   "hit3": true
+  },
+  {
+   "q": "inventory of safety protections",
+   "expect": [
+    "SAFETY_INVENTORY.md"
+   ],
+   "top3": [
+    "docs/README.md",
+    "README.md",
+    "docs/architecture/CONTROL_ARCHITECTURE.md"
+   ],
+   "hit1": false,
+   "hit3": false
+  },
+  {
+   "q": "hardware readiness checklist before applying motor power",
+   "expect": [
+    "TORQVA_HARDWARE_READINESS.md"
+   ],
+   "top3": [
+    "README.md",
+    "docs/reports/TORQVA_PROGRESS.md",
+    "README.md"
+   ],
+   "hit1": false,
+   "hit3": false
+  },
+  {
+   "q": "gap audit of what is not yet verified",
+   "expect": [
+    "TORQVA_GAP_AUDIT.md"
+   ],
+   "top3": [
+    "docs/README.md",
+    "docs/reports/PAGE_1_DIAGNOSTIC_WORKFLOW_V2.md",
+    "docs/README.md"
+   ],
+   "hit1": false,
+   "hit3": false
+  },
+  {
+   "q": "repository structure and where each package lives",
+   "expect": [
+    "REPOSITORY_STRUCTURE.md"
+   ],
+   "top3": [
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/architecture/REPOSITORY_STRUCTURE.md",
+    "docs/architecture/PROJECT_OVERVIEW.md"
+   ],
+   "hit1": false,
+   "hit3": true
+  },
+  {
+   "q": "how the control path is layered from website to firmware",
+   "expect": [
+    "CONTROL_ARCHITECTURE.md"
+   ],
+   "top3": [
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "README.md",
+    "docs/reports/TORQVA_FINAL_ERROR_CORRECTION_REPORT.md"
+   ],
+   "hit1": false,
+   "hit3": false
+  },
+  {
+   "q": "what is the ESP32 pin map and is it verified",
+   "expect": [
+    "TORQVA_HARDWARE_READINESS.md",
+    "pinmap"
+   ],
+   "top3": [
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/hardware/hardware.md",
+    "docs/hardware/HARDWARE_WIRING.md"
+   ],
+   "hit1": true,
+   "hit3": true
+  }
+ ]
+}

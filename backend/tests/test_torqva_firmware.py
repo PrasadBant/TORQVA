@@ -772,7 +772,7 @@ def test_a_bench_device_refuses_every_motor_command_but_stop(api):
     tr = connect_device(svc, info=ota_info(prof="ota_led_bench"))
     b = svc.bridge
     assert b.device_profile() == "ota_led_bench"
-    assert b.control_blockers() == []
+    assert "control_blockers" not in b.snapshot()          # the backend publishes no blocker list
     for action, params in (("START", {"duty_pct": 10}), ("SET_SPEED", {"rpm": 1000})):
         rec = b.request_command(action, params, "adam", Role.ADMIN)
         assert rec.state.value == "SENT" and rec.reasons == [], (action, rec.reasons)

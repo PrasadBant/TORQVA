@@ -4,6 +4,7 @@ import { PerformanceEvaluationPage } from '../evaluation/PerformanceEvaluationPa
 import { PhysicalEvaluationHonest } from './honest.jsx';
 
 export function PhysicalEvaluation({ simView, role, go, stale = false, banner = null, physicalMode = true }) {
+  const simNode = React.isValidElement(simView) ? React.cloneElement(simView, { embedded: true }) : simView;
   return (
     <PerformanceEvaluationPage
       mode={physicalMode ? 'PHYSICAL' : 'SIMULATION'}
@@ -12,7 +13,7 @@ export function PhysicalEvaluation({ simView, role, go, stale = false, banner = 
       stale={stale}
       banner={banner}
       legacyLabel={physicalMode ? 'Measured statistics' : 'Simulation benchmark'}
-      legacyNode={physicalMode ? <PhysicalEvaluationHonest /> : simView}
+      legacyNode={physicalMode ? <PhysicalEvaluationHonest embedded /> : simNode}
     />
   );
 }

@@ -6,8 +6,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--tq-bg, #F4F6FA);
-  color: var(--tq-text, #0E1A2B);
+  background: var(--tq-bg, #F1F4F9);
+  color: var(--tq-text, #0F172A);
   font-family: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -25,4 +25,4 @@ img, svg { display: inline-block; vertical-align: middle; }
 ::-webkit-scrollbar-thumb { background: var(--tq-border-strong, #CAD3E0); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--tq-faint, #8A96A8); }
 
-::selection { background: color-mix(in srgb, var(--tq-accent, #2B57E0) 22%, transparent); }
+::selection { background: color-mix(in srgb, var(--tq-accent, #1D4ED8) 22%, transparent); }

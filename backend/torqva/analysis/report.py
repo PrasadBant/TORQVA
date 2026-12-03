@@ -145,7 +145,7 @@ def generate_html_report(session_id: str, base_dir: Optional[Path | str] = None)
       </div>
       <div class="tile">
         <div class="tile-label">Data Quality</div>
-        <div class="tile-val" style="color:var(--ok);">{summary.get("data_quality_pct", 100)}%</div>
+        <div class="tile-val" style="color:var(--ok);">{(str(summary.get("data_quality_pct")) + "%") if summary.get("data_quality_pct") is not None else "N/A"}</div>
         <div class="tile-label">Valid frames</div>
       </div>
     </div>

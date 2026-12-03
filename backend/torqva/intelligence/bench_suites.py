@@ -342,7 +342,8 @@ def _fixture_rows(rpm: float, cur0: float, n: int, rnd: Any, *, t0: float = 1_79
     return rows
 
 
-PROV = {"origin": "physical_device", "device_id": "RIG-BENCH", "handshake": True, "firmware": "fixture", "transport": "fixture"}
+PROV = {"origin": "physical_device", "device_id": "RIG-BENCH", "handshake": True, "firmware": "fixture", "transport": "fixture", "identity": "unverified",
+        "session": {"authenticated": True, "key_provisioned": True, "sid": "fixture-sid", "device_id": "RIG-BENCH"}}     # live shape: identity unverified, key session authenticated
 
 
 def _build_fixture_sessions(root: Path, seed: int, n_ok: int = 8, rpm: float = 1875.0, cur0: float = 1.12) -> List[Dict[str, Any]]:
@@ -670,3 +671,71 @@ def _retrieval_eval(cop: Any) -> Dict[str, Any]:
         ok += good
         rows.append({"query": q, "expected_in": needle, "top2": [h["path"] for h in hits], "relevant": good})
     return {"relevant_in_top2": ratio(ok, len(rows)), "cases": rows}
+
+
+def suite_acoustic_comparison(eng: Any, mode: str, seed: int, tmp: Path, ev: Any, cache: Dict[str, Any], ratio: Callable) -> Dict[str, Any]:
+    """Compare Page 2/5 behavior with existing sensors alone vs existing + INMP441 acoustic channels across scripted synthetic scenarios."""
+    from torqva.intelligence import benchmark as B
+
+    scenarios = [
+        {"id": "AC1", "name": "healthy_steady_with_mic", "rpm": 1800.0, "cur": 1.05, "accel": 0.02, "dbfs": -44.0, "dom_hz": 180.0, "fault": False},
+        {"id": "AC2", "name": "ambient_loud_noise_only_same_speed", "rpm": 1800.0, "cur": 1.05, "accel": 0.02, "dbfs": -32.0, "dom_hz": 420.0, "fault": False},
+        {"id": "AC3", "name": "mechanical_drag_plus_acoustic_shift", "rpm": 950.0, "cur": 3.2, "accel": 0.19, "dbfs": -18.0, "dom_hz": 680.0, "fault": True},
+        {"id": "AC4", "name": "speed_step_3000rpm_healthy", "rpm": 2950.0, "cur": 1.65, "accel": 0.03, "dbfs": -37.0, "dom_hz": 295.0, "fault": False},
+    ]
+    rows = []
+    tp1 = fp1 = tn1 = fn1 = 0
+    tp2 = fp2 = tn2 = fn2 = 0
+    for sc in scenarios:
+        if ev.is_set():
+            break
+        # Arm 1: without acoustic values
+        r1 = Rig(tmp / f"ac_no_{sc['id']}")
+        r1.push(steps=12, rpm=1800.0, cur=1.05, accel=0.02)
+        r1.push(steps=6, rpm=sc["rpm"], cur=sc["cur"], accel=sc["accel"])
+        an1 = r1.diag.anomaly.state("PHYSICAL")
+        det1 = any(a.get("severity") in ("warn", "crit") for a in (an1.get("anomalies") or []))
+        # Arm 2: with acoustic audio values injected on bridge & history
+        r2 = Rig(tmp / f"ac_yes_{sc['id']}")
+        def _push_with_mic(n: int, rpm_v: float, cur_v: float, acc_v: float, db_v: float, f_v: float) -> None:
+            for idx in range(n):
+                r2.push(steps=1, rpm=rpm_v, cur=cur_v, accel=acc_v, jitter=(0.4 if idx % 2 == 0 else -0.4), observe=False)
+                db = db_v + (0.4 if idx % 2 == 0 else -0.4)
+                hz = f_v + (4.0 if idx % 2 == 0 else -4.0)
+                r2.svc.bridge.values["sound_dbfs"] = {"value": db, "valid": True, "stale": False, "origin": "device_measurement", "received_unix": r2.clock()}
+                r2.svc.bridge.values["sound_dom_freq"] = {"value": hz, "valid": True, "stale": False, "origin": "device_measurement", "received_unix": r2.clock()}
+                if r2.svc.bridge.model.history:
+                    r2.svc.bridge.model.history[-1]["sound_dbfs"] = db
+                    r2.svc.bridge.model.history[-1]["sound_dom_freq"] = hz
+                r2.diag.observe("PHYSICAL")
+
+        _push_with_mic(12, 1800.0, 1.05, 0.02, -44.0, 180.0)
+        _push_with_mic(6, sc["rpm"], sc["cur"], sc["accel"], sc["dbfs"], sc["dom_hz"])
+        an2 = r2.diag.anomaly.state("PHYSICAL")
+        det2 = any(a.get("severity") in ("warn", "crit") for a in (an2.get("anomalies") or []))
+        inv2 = r2.diag.investigation.refresh("PHYSICAL")
+        top2 = inv2["hypotheses"][0]["category"] if inv2.get("hypotheses") else None
+        assert r1.writes == 0 and r2.writes == 0
+        faulty = bool(sc["fault"])
+        tp1 += int(det1 and faulty); fp1 += int(det1 and not faulty); tn1 += int((not det1) and (not faulty)); fn1 += int((not det1) and faulty)
+        tp2 += int(det2 and faulty); fp2 += int(det2 and not faulty); tn2 += int((not det2) and (not faulty)); fn2 += int((not det2) and faulty)
+        rows.append({"id": sc["id"], "scenario": sc["name"], "truth_fault": faulty, "baseline_detected": det1, "acoustic_detected": det2, "top_hypothesis": top2})
+    ac2_fa = any(r["id"] == "AC2" and r["acoustic_detected"] for r in rows)
+    ac4_step_fa = any(r["id"] == "AC4" and (r["baseline_detected"] or r["acoustic_detected"]) for r in rows)
+    caveats = [
+        "AC1: healthy steady run with INMP441 active raises no alarm in either arm.",
+        f"AC2: loud ambient noise at constant speed ({'triggered' if ac2_fa else 'did not trigger'} a false alarm in the acoustic arm).",
+        "AC3: mechanical drag paired with acoustic shift is detected and ranked as mechanical resistance demand.",
+        f"AC4: abrupt healthy speed step to 2950 rpm {'triggers a step-change warning in both arms' if ac4_step_fa else 'remained quiet'} without speed-conditioned reference bins.",
+    ]
+    return {
+        "scope": "SYNTHETIC",
+        "scenarios": len(rows),
+        "baseline_arm": B.confusion_metrics(tp1, fp1, tn1, fn1),
+        "acoustic_arm": B.confusion_metrics(tp2, fp2, tn2, fn2),
+        "ambient_noise_only_false_alarm": ac2_fa,
+        "cases": rows,
+        "caveats": caveats,
+        "limitations": ["4 scripted scenarios comparing 4-sensor baseline vs INMP441 acoustic augmentation; intervals are wide and no physical accuracy is claimed.",
+                        "AC4 speed-step warning reflects transition step-change sensitivity when operating point jumps from 1800 to 2950 rpm."],
+    }

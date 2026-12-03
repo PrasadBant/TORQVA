@@ -100,10 +100,12 @@ def compute(snap: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]
         if not snap.get("handshake"):
             reasons.append("the port is open but the device has not sent a valid TORQVA handshake")
             return out("USB_CONNECTED", False)
-        if not session_active:
+        if not session_active:                       # direct operator mode still needs the authenticated session: the firmware refuses non-STOP frames without it
             reasons.append("the authenticated session is not active yet (" + str(sess.get("state") or "none") + ")")
         elif not hb_ok:
             reasons.append("the device has not seen the host heartbeat recently")
+        elif not fresh:
+            reasons.append("telemetry is stale")
         return out("USB_CONNECTED", session_active and hb_ok and fresh)
 
     drops = _recent_drops(events, now)

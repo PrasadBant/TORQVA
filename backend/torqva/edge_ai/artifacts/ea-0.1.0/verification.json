@@ -1,0 +1,404 @@
+{
+ "version": "ea-0.1.0",
+ "generated_at": "2026-12-02T06:58:19Z",
+ "kind": "software verification (host + compiler); no hardware involved",
+ "parity_python_vs_firmware_c": {
+  "features": {
+   "windows": 301,
+   "max_abs_overall": 0.003991064092133456,
+   "max_rel_overall": 0.0005967782915331769,
+   "quality_agreement": 1.0,
+   "per_feature": {
+    "dbfs": {
+     "max_abs": 6.980874077910926e-06,
+     "max_rel": 1.2042016239105324e-06,
+     "mean_abs": 2.047620111662684e-06
+    },
+    "crest": {
+     "max_abs": 2.7653746847988714e-06,
+     "max_rel": 7.913336292398794e-07,
+     "mean_abs": 5.847337269303056e-07
+    },
+    "zcr": {
+     "max_abs": 1.3922776154196015e-08,
+     "max_rel": 5.6485294135671617e-08,
+     "mean_abs": 4.660635941500641e-09
+    },
+    "kurtosis": {
+     "max_abs": 1.677968245594741e-05,
+     "max_rel": 0.0005967782915331769,
+     "mean_abs": 2.7467793987629007e-06
+    },
+    "centroid_hz": {
+     "max_abs": 0.003991064092133456,
+     "max_rel": 2.115116486988343e-06,
+     "mean_abs": 0.000861313700315321
+    },
+    "flatness": {
+     "max_abs": 6.328413283851475e-06,
+     "max_rel": 1.8866735721684752e-05,
+     "mean_abs": 1.3890092361811604e-06
+    },
+    "entropy": {
+     "max_abs": 1.4234089864562094e-06,
+     "max_rel": 1.7924711372357208e-06,
+     "mean_abs": 4.302115690508993e-07
+    },
+    "rolloff_hz": {
+     "max_abs": 0.0,
+     "max_rel": 0.0,
+     "mean_abs": 0.0
+    },
+    "band0_db": {
+     "max_abs": 7.308749786716362e-06,
+     "max_rel": 9.902897255126659e-08,
+     "mean_abs": 2.16908711073225e-06
+    },
+    "band1_db": {
+     "max_abs": 5.7960729691330926e-06,
+     "max_rel": 9.660379126210544e-08,
+     "mean_abs": 1.9264655964820124e-06
+    },
+    "band2_db": {
+     "max_abs": 8.6527367244571e-06,
+     "max_rel": 1.089091231861711e-07,
+     "mean_abs": 2.2995824165861618e-06
+    },
+    "band3_db": {
+     "max_abs": 7.128937539846447e-06,
+     "max_rel": 1.0794538739519466e-07,
+     "mean_abs": 1.725779487286496e-06
+    },
+    "band4_db": {
+     "max_abs": 5.7917195164236546e-06,
+     "max_rel": 8.638031458969594e-08,
+     "mean_abs": 2.1543553474353673e-06
+    },
+    "band5_db": {
+     "max_abs": 6.742039616369766e-06,
+     "max_rel": 9.254257702466926e-08,
+     "mean_abs": 2.010071535758178e-06
+    },
+    "band6_db": {
+     "max_abs": 6.305243587689802e-06,
+     "max_rel": 1.1471030237749656e-07,
+     "mean_abs": 2.1561079809760637e-06
+    },
+    "band7_db": {
+     "max_abs": 6.0903578429361005e-06,
+     "max_rel": 8.801070711970006e-08,
+     "mean_abs": 2.1277583072652414e-06
+    },
+    "band8_db": {
+     "max_abs": 6.111861580393452e-06,
+     "max_rel": 9.904512047537792e-08,
+     "mean_abs": 2.147368098572442e-06
+    },
+    "band9_db": {
+     "max_abs": 5.7411977820720494e-06,
+     "max_rel": 1.0974526378617515e-07,
+     "mean_abs": 1.8342274229237236e-06
+    },
+    "band10_db": {
+     "max_abs": 6.568316265997964e-06,
+     "max_rel": 9.861532468282157e-08,
+     "mean_abs": 2.083009154930313e-06
+    },
+    "band11_db": {
+     "max_abs": 6.825917580499663e-06,
+     "max_rel": 1.2042452598792684e-07,
+     "mean_abs": 2.059758304861125e-06
+    },
+    "band12_db": {
+     "max_abs": 6.157560150654717e-06,
+     "max_rel": 1.1414924963174551e-07,
+     "mean_abs": 1.9956772447572507e-06
+    },
+    "band13_db": {
+     "max_abs": 7.183278668776438e-06,
+     "max_rel": 1.2587454716257358e-07,
+     "mean_abs": 2.0315214180183725e-06
+    }
+   },
+   "reference_precision": "float64 (numpy)",
+   "firmware_precision": "float32"
+  },
+  "model": {
+   "vectors": 3000,
+   "accumulators_bit_identical": 3000,
+   "max_rel_mse_diff": 3.7382112731152554e-07,
+   "median_rel_mse_diff": 3.167739919414019e-09
+  },
+  "model_identity": {
+   "firmware_model_version": "ea-0.1.0",
+   "firmware_feature_version": "edge_feat_v1",
+   "firmware_model_hash": "5d6b6f06276a2a35",
+   "firmware_quantization": "int8",
+   "firmware_model_loaded": true,
+   "python_compiled_model_hash": "5d6b6f06276a2a3509efddfe242341d98d34c72f552a6af4218d1a1e6527fec2",
+   "python_model_hash": "5d6b6f06276a2a35",
+   "match": true
+  },
+  "state_machine": {
+   "windows": 5500,
+   "state_mismatches": 0,
+   "states_seen": [
+    2,
+    3,
+    4
+   ]
+  }
+ },
+ "waveform_parity": {
+  "windows": 217,
+  "compared": 212,
+  "classes": {
+   "tone": 33,
+   "noise": 10,
+   "mixed": 4,
+   "dc": 2,
+   "impulse": 2,
+   "square": 1,
+   "ramp": 1,
+   "clipping": 7,
+   "silence": 4,
+   "extreme": 3,
+   "random": 150
+  },
+  "quality_mismatches": 0,
+  "wrong_length_rejected": true,
+  "per_feature": {
+   "dbfs": {
+    "measured_max_abs": 4.606550898245132e-05,
+    "asserted_tolerance": 0.0002,
+    "worst_case_waveform": "one_clipped_sample"
+   },
+   "crest": {
+    "measured_max_abs": 0.00015514529066251725,
+    "asserted_tolerance": 0.001,
+    "worst_case_waveform": "one_clipped_sample"
+   },
+   "zcr": {
+    "measured_max_abs": 0.000977517087390023,
+    "asserted_tolerance": 0.0025,
+    "worst_case_waveform": "clipped_sine_x1.01"
+   },
+   "kurtosis": {
+    "measured_max_abs": 0.014808965537667973,
+    "asserted_tolerance": 0.06,
+    "worst_case_waveform": "one_clipped_sample"
+   },
+   "centroid_hz": {
+    "measured_max_abs": 0.011723133985924505,
+    "asserted_tolerance": 0.05,
+    "worst_case_waveform": "random_105"
+   },
+   "flatness": {
+    "measured_max_abs": 0.00010340233377070795,
+    "asserted_tolerance": 0.0005,
+    "worst_case_waveform": "tone_31.25Hz_a0.001"
+   },
+   "entropy": {
+    "measured_max_abs": 2.685501539617663e-06,
+    "asserted_tolerance": 3e-05,
+    "worst_case_waveform": "tone_31.25Hz_a0.5"
+   },
+   "rolloff_hz": {
+    "measured_max_abs": 0.0,
+    "asserted_tolerance": 1e-06,
+    "worst_case_waveform": ""
+   },
+   "band0_db": {
+    "measured_max_abs": 0.002831198415165659,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "random_13"
+   },
+   "band1_db": {
+    "measured_max_abs": 0.003065573319602777,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "clipped_sine_x20.0"
+   },
+   "band2_db": {
+    "measured_max_abs": 0.003613841553885777,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "random_93"
+   },
+   "band3_db": {
+    "measured_max_abs": 0.005326488514782568,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "clipped_sine_x1.2"
+   },
+   "band4_db": {
+    "measured_max_abs": 0.010817724582778965,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "random_136"
+   },
+   "band5_db": {
+    "measured_max_abs": 0.0027542893592595874,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_31.25Hz_a0.5"
+   },
+   "band6_db": {
+    "measured_max_abs": 0.0069361661957714205,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_47.0Hz_a0.5"
+   },
+   "band7_db": {
+    "measured_max_abs": 0.004725639031562423,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_1234.5Hz_a0.5"
+   },
+   "band8_db": {
+    "measured_max_abs": 0.005604556988842546,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "random_147"
+   },
+   "band9_db": {
+    "measured_max_abs": 0.0025263870744680617,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_2500.0Hz_a0.5"
+   },
+   "band10_db": {
+    "measured_max_abs": 0.008794869916869175,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_440.0Hz_a0.5"
+   },
+   "band11_db": {
+    "measured_max_abs": 0.0032546443598135966,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_6000.0Hz_a0.5"
+   },
+   "band12_db": {
+    "measured_max_abs": 0.002426186064624858,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_2500.0Hz_a0.5"
+   },
+   "band13_db": {
+    "measured_max_abs": 0.004167640387720439,
+    "asserted_tolerance": 0.04,
+    "worst_case_waveform": "tone_4000.0Hz_a0.5"
+   }
+  },
+  "arithmetic": "firmware code built with strict single-precision SSE and no fused multiply-add on the host; the ESP32-S3 FPU has a fused MADD.S that the host cannot reproduce"
+ },
+ "reproducibility": {
+  "retrained_twice_from_the_recorded_seed": true,
+  "onnx_bytes_identical_to_registered": true,
+  "header_identical_to_registered": true,
+  "compiled_model_hash_identical_to_registered": true,
+  "int8_weights_identical": true,
+  "normalizer_identical": true,
+  "thresholds_identical": true,
+  "checkpoint_state_sha256": "0ac0222224971b10ddf1a957b13777e7ef600c8061bea1accc1699cb9cf1ef8b",
+  "two_runs_agree": true
+ },
+ "schema": {
+  "feature_version": "edge_feat_v1",
+  "fingerprint": "5ca24b1fe932ebbb90d609c626d3113511bec9deb38b64811dca6ae47c675e0a",
+  "artifact_fingerprint": "5ca24b1fe932ebbb90d609c626d3113511bec9deb38b64811dca6ae47c675e0a",
+  "header_feature_version": "edge_feat_v1",
+  "enforced_by": "registry.load refuses an artifact whose fingerprint differs"
+ },
+ "not_measured": [
+  "inference latency on the ESP32-S3",
+  "feature extraction time on the ESP32-S3",
+  "runtime heap, internal RAM and PSRAM use",
+  "task stack high-water mark",
+  "worst-case processing time under load",
+  "dropped audio windows on hardware",
+  "offline inference with Wi-Fi/USB/backend disconnected",
+  "microphone-to-score behaviour with real sound",
+  "detection accuracy on the physical motor"
+ ],
+ "workflow_on_fixtures": {
+  "fixture_sessions": 46,
+  "stages": [
+   {
+    "stage": "qualification",
+    "ok": true,
+    "categories": {
+     "synthetic": 46
+    }
+   },
+   {
+    "stage": "promotion_guard",
+    "ok": true,
+    "usable": 46
+   },
+   {
+    "stage": "training_and_validation",
+    "ok": true,
+    "windows": 510,
+    "healthy_windows": 210,
+    "fault_windows": 300,
+    "auroc_int8": 0.9659,
+    "auroc_fp32": 0.9698,
+    "false_positive_rate": 0.0571,
+    "recall": 0.8267
+   },
+   {
+    "stage": "onnx_operators",
+    "ok": true,
+    "operators": [
+     "Gemm",
+     "Relu"
+    ]
+   },
+   {
+    "stage": "firmware_build_host",
+    "ok": true,
+    "vectors": 510,
+    "accumulators_bit_identical": 510,
+    "max_rel_mse_diff": 2.613402018925507e-07,
+    "median_rel_mse_diff": 3.31997632070376e-09
+   },
+   {
+    "stage": "firmware_build_esp32s3",
+    "ok": true,
+    "env": "esp32s3_edge_ai",
+    "success": true,
+    "seconds": 94.1,
+    "static_ram_bytes": 94352,
+    "flash_bytes": 1020525,
+    "flashed": false
+   }
+  ],
+  "deployable": false,
+  "categories": {
+   "synthetic": 46
+  },
+  "note": "isolated synthetic fixtures; none promoted; written only to a temporary directory; the registered artifact and firmware header were not touched"
+ },
+ "firmware_builds": {
+  "baseline": {
+   "env": "esp32s3",
+   "success": true,
+   "seconds": 91.7,
+   "static_ram_bytes": 71464,
+   "static_ram_total": 327680,
+   "flash_bytes": 1007813,
+   "flash_total": 3342336
+  },
+  "edge_ai": {
+   "env": "esp32s3_edge_ai",
+   "success": true,
+   "seconds": 90.5,
+   "static_ram_bytes": 94352,
+   "static_ram_total": 327680,
+   "flash_bytes": 1020525,
+   "flash_total": 3342336
+  },
+  "wireless_edge_ai": {
+   "env": "esp32s3_wireless_edge_ai",
+   "success": true,
+   "seconds": 66.1,
+   "static_ram_bytes": 100480,
+   "static_ram_total": 327680,
+   "flash_bytes": 1090785,
+   "flash_total": 3342336
+  },
+  "added_static_ram_bytes": 22888,
+  "added_flash_bytes": 12712,
+  "note": "linker figures at compile time; not runtime heap, stack or PSRAM measurements"
+ }
+}

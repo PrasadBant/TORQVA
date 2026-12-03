@@ -340,3 +340,21 @@ def test_a_mode_only_sees_its_own_runs(diag):
         eng.export(r["id"], "json", "PHYSICAL")
     with pytest.raises(BenchmarkError):
         eng.cancel(r["id"], "t", "PHYSICAL")
+
+
+def test_acoustic_feature_comparison_exports_json_csv_pdf(diag):
+    eng = PerformanceEvaluationEngine(diag, store_path=None)
+    r = run_to_end(eng, suite_ids=["acoustic_feature_comparison"], seed=42)
+    ac = r["results"]["acoustic_feature_comparison"]
+    assert ac["scenarios"] == 4 and ac["ambient_noise_only_false_alarm"] is False
+    assert [c["id"] for c in ac["cases"]] == ["AC1", "AC2", "AC3", "AC4"]
+    assert ac["caveats"]
+    j = eng.export(r["id"], "json")
+    assert "acoustic_feature_comparison" in j["report"]["run"]["results"]
+    c = eng.export(r["id"], "csv")
+    assert "acoustic_feature_comparison,baseline_detected,AC2:ambient_loud_noise_only_same_speed,False" in c["csv"]
+    assert "acoustic_feature_comparison,acoustic_detected,AC3:mechanical_drag_plus_acoustic_shift,True" in c["csv"]
+    p = eng.export(r["id"], "pdf")
+    import base64
+    raw_pdf = base64.b64decode(p["pdf_base64"])
+    assert raw_pdf.startswith(b"%PDF-1.4") and b"ACOUSTIC FEATURE COMPARISON" in raw_pdf and b"AC2" in raw_pdf

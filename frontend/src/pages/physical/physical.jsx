@@ -1,8 +1,9 @@
 import { MotionPanel } from '../../control/MotionPanel.jsx';
-import { isLive } from '../../telemetry/devicePresentation.js';
+import { isLive, classifyOperatingSeverity, SEVERITY_TIER_TONE, getOperatingMode } from '../../telemetry/devicePresentation.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { Usb, Activity, FlaskConical, Unplug, Hourglass, Bell, BellOff, Gauge, Zap, Thermometer, Plug, Move3d, HeartPulse, History, Wrench, Sparkles } from 'lucide-react';
+import { Usb, Activity, FlaskConical, Unplug, Hourglass, Bell, BellOff, Gauge, Zap, Thermometer, Plug, Move3d, HeartPulse, History, Wrench, Sparkles, Waves, Volume2, Brain } from 'lucide-react';
 import { Card, Empty, Pill, ProvBadge, fmt, title, useNavContext, PageHead, StatTile, StatGrid, AlertPanel, LinkButton, DataTable, SourceTag, ConditionBanner } from '../../components/components.jsx';
+import { api } from '../../shared/api.js';
 import { DeviceLive } from '../../telemetry/DeviceLive.jsx';
 import { STATE_TONE, readingOf, ago, clock, transportOf, isOverrideActive } from '../../telemetry/devicePresentation.js';
 import { TEST_SPECS } from '../../shared/diagnostics.js';
@@ -11,26 +12,26 @@ import { useAlarmContext } from '../../safety/alarmContext.jsx';
 const WAITING = 'WAITING FOR VALID PHYSICAL TELEMETRY';
 
 // ── Speed classification ─────────────────────────────────────────────────────
-// Nominal operating point: 1300 rpm
-//   IDLE     : motor stopped / ready (drive === 'IDLE' and rpm < 50) → silence
-//   NORMAL   : 1100 – 1500 rpm (~1300 rpm nominal)                  → optimal, silence
-//   WARNING  : 700–1099 rpm or 1501–1900 rpm                        → 1 beep every 3 s
-//   CRITICAL : < 700 rpm (stall/overload) or > 1900 rpm (overspeed) → 3 rapid beeps every 1.5 s
-//   UNKNOWN  : the drive is active but the Hall reading is invalid or missing → the speed is unknown, never 0 (1 beep every 3 s)
-export function classifyRpm(rpm, isRunning) {
+// While running (display only, never limits a command): below 1100 rpm LOW, 1100–2000 NORMAL, above 2000 CRITICAL.
+// The backend envelope (low_rpm_below / critical_rpm_above) overrides the defaults.
+export function classifyRpm(rpm, isRunning, opts = {}) {
   if (!isRunning) return 'IDLE';
   if (rpm === null || rpm === undefined || !Number.isFinite(Number(rpm))) return 'UNKNOWN';
   const r = Number(rpm);
-  if (r >= 1100 && r <= 1500) return 'NORMAL';
-  if ((r >= 700 && r < 1100) || (r > 1500 && r <= 1900)) return 'WARNING';
-  return 'CRITICAL';
+  const lowBelow = Number.isFinite(Number(opts?.lowBelow)) && opts?.lowBelow != null ? Number(opts.lowBelow) : 1100;
+  const critAbove = Number.isFinite(Number(opts?.criticalAbove)) && opts?.criticalAbove != null ? Number(opts.criticalAbove) : 2000;
+  if (opts?.safetyState === 'EMERGENCY_STOP' || r > critAbove) return 'CRITICAL';
+  if (r < lowBelow) return 'LOW';
+  if (opts?.pwmSaturated || opts?.voltageSag || opts?.rpmDeviation) return 'WARNING';
+  return 'NORMAL';
 }
 
 export const ZONE_META = {
   IDLE: { label: 'IDLE', color: 'var(--tq-accent)', desc: 'Motor stopped or ready — no alert active' },
-  NORMAL: { label: 'NORMAL', color: 'var(--tq-ok)', desc: 'Speed in optimal range (~1300 rpm nominal: 1100–1500 rpm)' },
-  WARNING: { label: 'WARNING', color: 'var(--tq-warn)', desc: 'Speed deviating from 1300 rpm normal range (700–1099 or 1501–1900 rpm)' },
-  CRITICAL: { label: 'CRITICAL', color: 'var(--tq-crit)', desc: 'Speed advisory: operating outside nominal band (<700 or >1900 rpm) — warning only, does not stop motor' },
+  LOW: { label: 'LOW', color: 'var(--tq-warn)', desc: 'Low speed (<1100 rpm) while running' },
+  NORMAL: { label: 'NORMAL', color: 'var(--tq-ok)', desc: 'Speed in the normal band (1100–2000 rpm)' },
+  WARNING: { label: 'WARNING', color: 'var(--tq-warn)', desc: 'PWM saturation, supply sag or speed deviation' },
+  CRITICAL: { label: 'CRITICAL', color: 'var(--tq-crit)', desc: 'Speed above 2000 rpm, or a latched protective trip' },
   UNKNOWN: { label: 'SPEED UNAVAILABLE', color: 'var(--tq-warn)', desc: 'The drive is active but the Hall speed reading is invalid or missing: the speed is unknown, not zero' },
 };
 
@@ -103,10 +104,10 @@ function useAlarm(zone) {
 }
 
 // ── Speed Status banner ───────────────────────────────────────────────────────
-export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute }) {
+export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, modeName }) {
   const alarm = useAlarmContext();
   const isMuted = propMuted !== undefined ? (propMuted || alarm.muted) : alarm.muted;
-  const zone = classifyRpm(rpm, isRunning);
+  const zone = classifyRpm(rpm, isRunning, { mode: modeName });
   const known = zone !== 'UNKNOWN' && rpm !== null && rpm !== undefined;
   const noPulsesSeen = isRunning && rpm !== null && rpm !== undefined && Number(rpm) === 0;
 
@@ -137,11 +138,11 @@ export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute }) 
         <span className="tq-speed-desc">
           {noPulsesSeen
             ? 'Motor drive active — waiting for Hall speed pulses (warning only — motor is not stopped by speed)'
-            : (alarm.active || (zone === 'CRITICAL' && Number(rpm) > 1900))
+            : (alarm.active || (zone === 'CRITICAL' && Number(rpm) > 3300))
               ? `Speed advisory: ${Number(rpm).toFixed(0)} rpm (advisory limit ${alarm.threshold} rpm; clears < ${alarm.clearThreshold} rpm)`
               : meta.desc}
         </span>
-        <span className="tq-speed-bands">{'Normal 1100–1500 · Warn 700–1099/1501–1900 · Crit <700/>1900'}</span>
+        <span className="tq-speed-bands">{'Low <1100 · Normal 1100–2000 · Critical >2000 rpm (while running)'}{modeName ? ` · Mode ${modeName}` : ''}</span>
         <button type="button" className="tq-btn tq-ghost" onClick={handleMuteToggle} aria-pressed={isMuted} title={isMuted ? 'Unmute alarms' : 'Mute alarms for 10 seconds'}>
           {isMuted ? <><BellOff size={14} aria-hidden="true" /> {alarm.muteRemaining > 0 ? `Muted (${alarm.muteRemaining}s)` : 'Muted'}</> : <><Bell size={14} aria-hidden="true" /> Alarm on</>}
         </button>
@@ -213,28 +214,25 @@ const SENSOR_DISPLAY_NAME = {
   current: 'Current',
   housing: 'Motor temperature',
   acceleration: 'Accelerometer',
-  ambient: 'Ambient temperature',
   vibration_rms: 'Vibration RMS',
   duty: 'Drive duty',
   setpoint: 'Setpoint',
 };
-// Operational sensors: primary physical channels plus optional secondary sensors when fitted
+// Operational sensors: the primary physical channels
 function sensorSummary(sens) {
   const e = Object.entries(sens || {});
   // vibration_rms is an uncomputed simulator metric (physical hardware measures dynamic acceleration via ADXL345)
-  // ambient is an optional secondary sensor ("if fitted"); unfitted or unavailable is not an operational fault
   const bad = e.filter(([k, s]) => {
     if (s === 'valid') return false;
     if (k === 'vibration_rms') return false;
-    if (k === 'ambient' && (s === 'unavailable' || s === 'invalid')) return false;
     return true;
   });
-  const operational = e.filter(([k]) => k !== 'vibration_rms' && (k !== 'ambient' || sens[k] === 'valid'));
+  const operational = e.filter(([k]) => k !== 'vibration_rms');
   const validCount = operational.filter(([, s]) => s === 'valid').length;
   return { total: operational.length, valid: validCount, bad };
 }
 
-const ZONE_TONE = { IDLE: 'info', NORMAL: 'ok', WARNING: 'warn', CRITICAL: 'crit', UNKNOWN: 'warn' };
+const ZONE_TONE = { IDLE: 'info', LOW: 'warn', NORMAL: 'ok', WARNING: 'warn', CRITICAL: 'crit', UNKNOWN: 'warn' };
 const isRunningOf = (snap, rpm) => isLive(snap) && (snap?.drive ? snap.drive !== 'IDLE' : Number(rpm) > 50);
 
 /** Headline status of the physical device as four tiles: device link, measured speed, sensors and faults.
@@ -243,19 +241,30 @@ export function StatusStrip({ snap, go }) {
   const live = isLive(snap);
   const override = isOverrideActive(snap);
   const ss = sensorSummary(snap?.sensor_status);
+  const opClass = live ? classifyOperatingSeverity(snap) : { tier: 'UNAVAILABLE', tone: 'off', reasons: [] };
   const fault = !live
     ? ['off', 'fault state unknown']
-    : ['ok', 'no active fault'];
+    : opClass.tier === 'CRITICAL'
+      ? ['crit', opClass.reasons?.[0] || 'critical fault active']
+      : opClass.tier === 'WARNING'
+        ? ['warn', opClass.reasons?.[0] || 'operating warning']
+        : ['ok', 'no active fault'];
 
   const connTone = live ? ((snap?.telemetry_fresh || override) ? 'ok' : 'warn') : snap?.connection === 'ERROR' ? 'crit' : snap?.handshake ? 'warn' : 'off';
   const via = transportOf(snap);
   const connWord = live ? ((snap?.telemetry_fresh || override) ? (via ? `Connected — ${via}` : 'Connected') : 'Telemetry stale') : snap?.handshake ? 'Firmware simulation' : snap?.connection === 'CONNECTING' ? 'Connecting' : snap?.connection === 'ERROR' ? 'Connection error' : 'Disconnected';
   const rpmV = snap?.values?.rpm;
   const rpm = live ? readingOf(rpmV) : null;            // an invalid reading is unknown, never 0
-  const zone = classifyRpm(rpm, isRunningOf(snap, rpm));
-  const rpmTone = !live ? 'off' : rpm === null ? 'warn' : (rpmV?.stale && !override) ? 'warn' : ZONE_TONE[zone];
+  const zone = classifyRpm(rpm, isRunningOf(snap, rpm), {
+    pwmSaturated: Boolean(snap?.command_status?.pwm_saturated),
+    safetyState: snap?.safety_state,
+    mode: getOperatingMode(snap).mode,
+    lowBelow: snap?.operating_classification?.envelope?.low_rpm_below,
+    criticalAbove: snap?.operating_classification?.envelope?.critical_rpm_above,
+  });
+  const rpmTone = !live ? 'off' : rpm === null ? 'warn' : (rpmV?.stale && !override) ? 'warn' : (opClass.tier === 'WARNING' && zone === 'NORMAL' ? 'warn' : ZONE_TONE[zone]);
   const rpmSub = !live ? 'no live telemetry' : rpm === null ? (zone === 'UNKNOWN' ? 'SPEED UNAVAILABLE: the drive is active but the Hall reading is invalid or missing' : 'Hall reading invalid or missing')
-    : (rpmV?.stale && !override) ? 'STALE: last reading, not live' : `${ZONE_META[zone].label} · measured (Hall sensor)`;
+    : (rpmV?.stale && !override) ? 'STALE: last reading, not live' : `${ZONE_META[zone].label}${opClass.zoneLabel ? ` · ${opClass.zoneLabel}` : ''} · ${getOperatingMode(snap).mode === 'EXTENDED' ? 'Extended' : 'Regular'} mode · measured (Hall sensor)`;
   const healthTone = !live ? 'off' : fault[0] !== 'ok' ? fault[0] : (ss.bad.length && !override) ? 'warn' : 'ok';
   return (
     <section className="tq-mon-status" data-testid="status-strip" aria-label="Device status">
@@ -275,6 +284,11 @@ export function StatusStrip({ snap, go }) {
       {live && snap?.config?.confirmed && snap?.config?.limits && (
         <p className="tq-status-limits tq-small tq-muted" data-testid="accepted-limits">
           Accepted limits: {snap.config.limits.max_current_a} A · {snap.config.limits.max_temp_c} °C · {snap.config.limits.max_rpm} rpm · {snap.config.limits.max_duty_pct} % duty
+        </p>
+      )}
+      {live && snap?.config && !snap.config.confirmed && (
+        <p className="tq-status-limits tq-small tq-muted" data-testid="limits-unconfirmed">
+          Operating limits are not confirmed on the device: it is running its built-in defaults until the approved configuration is accepted over a provisioned, authenticated session.
         </p>
       )}
       {live && !override && ss.bad.length > 0 && (
@@ -305,8 +319,8 @@ const TILES = [
   ['power', 'Motor Power', 'W', 1],
   ['acceleration', 'Total acceleration (incl. gravity)', 'g', 3],
 ];
-const TILE_ICON = { rpm: Gauge, current: Zap, housing: Thermometer, ambient: Thermometer, voltage: Plug, power: Zap, acceleration: Move3d };
-const TILE_COLOR = { rpm: 'var(--tq-sig-rpm)', current: 'var(--tq-sig-current)', housing: 'var(--tq-sig-temp)', ambient: 'var(--tq-sig-temp)', voltage: 'var(--tq-sig-voltage)', power: 'var(--tq-sig-power)', acceleration: 'var(--tq-sig-vib)' };
+const TILE_ICON = { rpm: Gauge, current: Zap, housing: Thermometer, voltage: Plug, power: Zap, acceleration: Move3d };
+const TILE_COLOR = { rpm: 'var(--tq-sig-rpm)', current: 'var(--tq-sig-current)', housing: 'var(--tq-sig-temp)', voltage: 'var(--tq-sig-voltage)', power: 'var(--tq-sig-power)', acceleration: 'var(--tq-sig-vib)' };
 
 function Tile({ label, unit, d, v, sensorKey }) {
   const I = TILE_ICON[sensorKey] || Activity;
@@ -316,9 +330,9 @@ function Tile({ label, unit, d, v, sensorKey }) {
   const faultLabel = !v
     ? 'UNAVAILABLE'
     : v.origin === 'unavailable'
-      ? (sensorKey === 'ambient' ? 'NOT FITTED' : 'NOT CONNECTED')
+      ? 'NOT CONNECTED'
       : !v.valid
-        ? (sensorKey === 'ambient' ? 'NOT FITTED' : 'SENSOR FAULT')
+        ? 'SENSOR FAULT'
         : v.stale
           ? 'STALE'
           : 'UNAVAILABLE';
@@ -353,14 +367,20 @@ function Tile({ label, unit, d, v, sensorKey }) {
 
 const EVENT_BAD = /error|disconnected|fault|timed|unknown|rejected/;
 /** Device commands and pushed device events of this session, newest first (command_* events are the same facts as the command records). */
-function recentEvents(commands, events, override = false) {
+function recentEvents(commands, events, override = false, rfidEvents = []) {
   return [
     ...(commands || []).map((c) => ({
       k: `c${c.id}`, t: c.created_unix, tone: STATE_TONE[c.state] || 'info', level: title(c.state),
-      text: `${title(c.action)} (#${c.id}) by ${c.requested_by || '—'}${(c.reasons || []).length ? `: ${c.reasons.join(' · ')}` : c.ack_reason ? `: ${c.ack_reason}` : ''}`
+      text: `${title(c.action)} (#${c.id}) by Website (${c.requested_by || '—'})${(c.reasons || []).length ? `: ${c.reasons.join(' · ')}` : c.ack_reason ? `: ${c.ack_reason}` : ''}`
+    })),
+    ...(rfidEvents || []).map((r, i) => ({
+      k: `r${r.device_ts_ms || r.received_unix || i}-${r.action}`, t: r.received_unix,
+      tone: r.action === 'DENIED' ? 'warn' : 'info',
+      level: r.action === 'DENIED' ? 'Denied' : title(r.action || 'RFID'),
+      text: `RFID ${r.action}${r.target_rpm > 0 ? ` (${Math.round(r.target_rpm)} rpm)` : ''} · ${r.tag_hash || 'key'}${r.reason ? ` — ${r.reason}` : ''}`
     })),
     ...(events || []).filter((e) => {
-      if (String(e.name).startsWith('command_')) return false;
+      if (String(e.name).startsWith('command_') || e.name === 'rfid_event') return false;
       if (override && /protocol_error|auth_failed|ota_info|ota_status|heartbeat_gap|wdt_reset/i.test(e.name)) return false;
       return true;
     }).map((e) => ({
@@ -376,6 +396,22 @@ export function physHealth(snap) {
   if (snap?.connection === 'ERROR') return { status: 'Unavailable', why: `Connection error${snap?.error?.message ? `: ${snap.error.message}` : ''}.`, next: ['connection', 'Check the connection'] };
   if (!isLive(snap) && !override) return { status: 'Unavailable', why: snap?.handshake ? 'The board reports firmware simulation mode, not physical readings.' : 'No device is connected, so there are no physical readings.', next: ['connection', 'Connect a device'] };
   if (!snap?.telemetry_fresh && !override) return { status: 'Unavailable', why: 'Device telemetry is stale.', next: ['connection', 'Check the connection'] };
+  // "Normal" is only said when nothing the device reports contradicts it: a latched protective trip and a failed operational sensor are never "Normal".
+  if (snap?.safety_state === 'EMERGENCY_STOP') {
+    return { status: 'Critical', why: `Protective trip latched${snap.trip_reason && snap.trip_reason !== 'NONE' ? `: ${snap.trip_reason}` : ''}. The motor is stopped; clear the fault in Direct Manual Control once the cause is resolved.`, next: null };
+  }
+  const bad = override ? [] : sensorSummary(snap?.sensor_status).bad;
+  if (bad.length) {
+    const names = bad.map(([k]) => SENSOR_DISPLAY_NAME[k] || k.replaceAll('_', ' ')).join(', ');
+    return { status: 'Investigation Required', why: `${names}: no valid reading. Readings from that sensor are unavailable, not zero.`, next: ['live', 'Watch Live Monitor'] };
+  }
+  const opClass = classifyOperatingSeverity(snap);
+  if (opClass.tier === 'CRITICAL') {
+    return { status: 'Critical', why: opClass.reasons?.[0] || 'Critical motor condition detected.', next: ['live', 'Watch Live Monitor'] };
+  }
+  if (opClass.tier === 'WARNING') {
+    return { status: 'Investigation Required', why: opClass.reasons?.[0] || 'Operating condition warning.', next: ['live', 'Watch Live Monitor'] };
+  }
   return { status: 'Normal', why: 'Motor is healthy and ready for direct operation.', next: ['live', 'Watch Live Monitor'] };
 }
 
@@ -552,6 +588,134 @@ export function ExperimentalPhysicalAiWidget({ vals, live, isRunning }) {
   );
 }
 
+/** Modality status badges for 400 Hz ADXL345 FIFO vibration and INMP441 I2S acoustic telemetry (strictly from device snapshot). */
+function PhysicalModalityBadges({ snap, vals, live, override }) {
+  const active = live || override;
+  const vib = snap?.vib;
+  const vibVal = vals?.vibration?.origin !== 'unavailable' ? vals?.vibration : vals?.vib_rms;
+  const vibLive = active && ((vib?.valid && !vib?.stale && vib?.rms_g != null) || (vibVal?.valid && !vibVal?.stale && vibVal?.origin !== 'unavailable' && vibVal?.value != null));
+  const vibStale = active && !vibLive && (vib?.stale || vibVal?.stale);
+  const vibRms = vib?.rms_g ?? vibVal?.value;
+
+  const aud = snap?.audio;
+  const audVal = vals?.sound_dbfs;
+  const audLive = active && ((aud?.valid && !aud?.stale && aud?.dbfs != null) || (audVal?.valid && !audVal?.stale && audVal?.origin !== 'unavailable' && audVal?.value != null));
+  const audStale = active && !audLive && (aud?.stale || audVal?.stale);
+  const audDbfs = aud?.dbfs ?? audVal?.value;
+
+  return (
+    <div className="tq-row tq-mt-xs" style={{ gap: '8px', flexWrap: 'wrap', alignItems: 'center' }} data-testid="phys-modality-badges">
+      <Pill tone={vibLive ? 'ok' : vibStale ? 'warn' : 'off'} data-testid="badge-vib-400hz">
+        <Waves size={12} aria-hidden="true" />{' '}
+        {vibLive ? `400 Hz Vibration: ${fmt(vibRms, 4)} g RMS` : vibStale ? '400 Hz Vibration: STALE' : '400 Hz Vibration: UNAVAILABLE'}
+      </Pill>
+      <Pill tone={audLive ? 'ok' : audStale ? 'warn' : 'off'} data-testid="badge-inmp441">
+        <Volume2 size={12} aria-hidden="true" />{' '}
+        {audLive ? `INMP441 Acoustic: ${fmt(audDbfs, 1)} dBFS (uncalibrated)` : audStale ? 'INMP441 Acoustic: STALE' : 'INMP441 Acoustic: UNAVAILABLE'}
+      </Pill>
+    </div>
+  );
+}
+
+/** Honest physical intelligence readiness summary: verified count, active model state, calibration readiness and sensor modalities. */
+function PhysicalIntelligenceSummary({ snap, vals, live, override, go }) {
+  const [intel, setIntel] = useState({ ov: null, cont: null });
+
+  useEffect(() => {
+    let alive = true;
+    const pull = () => {
+      Promise.all([
+        api.dgOverview('PHYSICAL').catch(() => null),
+        api.continuousState('PHYSICAL').catch(() => null),
+      ]).then(([ov, cont]) => {
+        if (!alive) return;
+        setIntel({
+          ov: ov && !Array.isArray(ov) && Array.isArray(ov.readiness) ? ov : null,
+          cont: cont && !Array.isArray(cont) && cont.readiness ? cont : null,
+        });
+      });
+    };
+    pull();
+    const id = setInterval(pull, 15000);
+    return () => { alive = false; clearInterval(id); };
+  }, [live]);
+
+  const { ov, cont } = intel;
+  const verifiedCount = cont?.copilot_context?.verified_physical_sessions
+    ?? cont?.qualification?.class_counts?.VERIFIED_PHYSICAL
+    ?? ov?.learning?.verified_physical_sessions
+    ?? 0;
+  const activeModel = cont?.active_model?.id || ov?.learning?.active_model?.id || null;
+  const refReady = ov?.readiness?.find((r) => r.key === 'reference');
+  const readyTasks = (cont?.calibration_plan?.tasks || []).filter((t) => ['READY', 'ACTIVE'].includes(t.status)).length;
+  const totalTasks = (cont?.calibration_plan?.tasks || []).length;
+  const calDone = refReady?.state === 'REFERENCE_VALIDATED' || Boolean(activeModel);
+  const calValue = calDone
+    ? 'Reference validated'
+    : totalTasks > 0
+      ? `CALIBRATION_PENDING (${readyTasks}/${totalTasks})`
+      : 'CALIBRATION_PENDING';
+  const calSub = calDone
+    ? 'Active physical reference available'
+    : refReady?.detail || 'Uncalibrated on hardware — awaiting verified physical evidence';
+  const vibOk = (live || override) && ((snap?.vib?.valid && !snap?.vib?.stale) || (vals?.vibration?.valid && !vals?.vibration?.stale && vals?.vibration?.origin !== 'unavailable'));
+  const audOk = (live || override) && ((snap?.audio?.valid && !snap?.audio?.stale) || (vals?.sound_dbfs?.valid && !vals?.sound_dbfs?.stale && vals?.sound_dbfs?.origin !== 'unavailable'));
+
+  return (
+    <Card
+      title="Physical intelligence readiness"
+      id="p-intel"
+      icon={Brain}
+      sub="Provenance, active model state and calibration readiness (physical mode only)"
+      right={<Pill tone="info">PHYSICAL</Pill>}
+      foot={go ? (
+        <>
+          <LinkButton onClick={() => go('workflow')}>Open Diagnostic Workflow</LinkButton>
+          <LinkButton onClick={() => go('learning')}>Open Continuous Intelligence</LinkButton>
+          <LinkButton onClick={() => go('evaluation')}>Open Performance Evaluation</LinkButton>
+        </>
+      ) : null}
+      className="tq-mt"
+      testid="phys-intel-summary"
+    >
+      <StatGrid label="Physical intelligence readiness">
+        <StatTile
+          icon={History}
+          tone={verifiedCount > 0 ? 'ok' : 'off'}
+          label="Verified physical data"
+          value={`${verifiedCount} VERIFIED_PHYSICAL`}
+          sub={verifiedCount === 0 ? 'Physical model training requires VERIFIED_PHYSICAL recordings' : 'Verified physical recordings available'}
+          testid="phys-ov-verified"
+        />
+        <StatTile
+          icon={Brain}
+          tone={activeModel ? 'ok' : 'off'}
+          label="Active physical model"
+          value={activeModel || 'Unavailable'}
+          sub={activeModel ? 'Validated physical reference model active' : 'No validated physical model active'}
+          testid="phys-ov-model"
+        />
+        <StatTile
+          icon={Sparkles}
+          tone={calDone ? 'ok' : 'warn'}
+          label="Calibration readiness"
+          value={calValue}
+          sub={calSub}
+          testid="phys-ov-calibration"
+        />
+        <StatTile
+          icon={Waves}
+          tone={vibOk && audOk ? 'ok' : (vibOk || audOk) ? 'info' : 'off'}
+          label="400 Hz & INMP441 channels"
+          value={`Vib ${vibOk ? 'LIVE' : 'UNAVAILABLE'} · Mic ${audOk ? 'LIVE' : 'UNAVAILABLE'}`}
+          sub="400 Hz ADXL345 FIFO vibration & INMP441 I2S acoustic (dBFS)"
+          testid="phys-ov-modalities"
+        />
+      </StatGrid>
+    </Card>
+  );
+}
+
 export function PhysicalOverview({ stream, go, role }) {
   const { snap, commands, events } = stream;
   const [alarmMuted, setAlarmMuted] = useState(false);
@@ -561,7 +725,7 @@ export function PhysicalOverview({ stream, go, role }) {
   const vals = snap.values || {};
   const rpm = live ? readingOf(vals.rpm) : null;   // an invalid reading is unknown, never 0
   const isRunning = isRunningOf(snap, rpm);
-  const ev = recentEvents(commands, events, override);
+  const ev = recentEvents(commands, events, override, snap?.rfid?.events || []);
   return (
     <>
       <PageHead title="Overview" sub="Physical device" />
@@ -580,7 +744,7 @@ export function PhysicalOverview({ stream, go, role }) {
         <div className="tq-stack">
         {/* Speed status — zone, alarm and the Hall-sensor note. It sits beside the motor controls it describes (and above the live readings),
             which also brings STOP up the page: with this band above the grid the STOP button started below the fold on a 1366x768 screen. */}
-        {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} /></div>}
+        {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} modeName={getOperatingMode(snap).mode} /></div>}
         <Card title="Live telemetry" id="p-meas" icon={Activity} sub={(live || override) ? 'Last 2 minutes; gaps are invalid readings' : 'No physical readings'}
           right={<><SourceTag kind={(!live && !override) ? 'UNKNOWN' : (snap?.telemetry_fresh || override) ? 'PHYSICAL' : 'STALE'} /></>}
           foot={<><LinkButton onClick={() => go('live')}>Open live charts</LinkButton><LinkButton onClick={() => go('twin')}>See the sensors on the Digital Twin</LinkButton></>}>
@@ -588,9 +752,8 @@ export function PhysicalOverview({ stream, go, role }) {
             {TILES.map(([k, l, u, d]) => (
               <Tile key={k} sensorKey={k} label={l} unit={u} d={d} v={(live || override) ? vals[k] : null} />
             ))}
-            {/* Ambient sensor — not charted, but always visible with its status when the device reports it */}
-            {(live || override) && vals.ambient && <Tile sensorKey="ambient" label="Ambient temperature" unit="°C" d={1} v={vals.ambient} />}
           </div>
+          <PhysicalModalityBadges snap={snap} vals={vals} live={live} override={override} />
         </Card>
         {/* Recent events sit under the telemetry: the motor panel beside them is much taller, and this column would otherwise be blank below the tiles. */}
         <Card title="Recent events" id="p-events" icon={History} sub="This session" foot={<LinkButton onClick={() => go('control')}>View all</LinkButton>}>
@@ -600,6 +763,7 @@ export function PhysicalOverview({ stream, go, role }) {
         </div>
       </div>
 
+      <PhysicalIntelligenceSummary snap={snap} vals={vals} live={live} override={override} go={go} />
       {live && <div className="tq-mt"><ExperimentalPhysicalAiWidget vals={vals} live={live} isRunning={isRunning} /></div>}
     </>
   );
@@ -658,9 +822,9 @@ export function PhysicalAiPage({ stream, layer, go }) {
     ? (connected ? 'info' : 'off')
     : l.status === WAITING || l.status === 'NOT AVAILABLE'
       ? 'warn'
-      : ['ACTIVE', 'READY', 'AVAILABLE', 'VERIFIED'].includes(l.status)
+      : ['ACTIVE', 'READY', 'AVAILABLE', 'VERIFIED', 'DIRECT CONTROL ACTIVE'].includes(l.status)
         ? 'ok'
-        : 'info';
+        : 'info';           // PARTIALLY AVAILABLE, MONITORING, AWAITING REFERENCE / INTERVENTION / DATA, INSUFFICIENT EVIDENCE are states, not faults
 
   const statusMsg = l?.status || (connected ? WAITING : 'DEVICE DISCONNECTED');
   const reasonMsg = l?.reason
@@ -675,7 +839,7 @@ export function PhysicalAiPage({ stream, layer, go }) {
       <PageHead title={t} sub={sub} right={<Pill tone={live ? 'ok' : 'off'}>physical data basis: {l?.basis || 'none'}</Pill>} />
       <AlertPanel tone={LAYER_TONE[statusTone]} icon={statusTone === 'ok' ? undefined : LayerIcon} title={statusMsg} testid={`layer-${layer}`} action={action}>
         <p>{reasonMsg}</p>
-        {a?.missing_inputs?.length > 0 && <p>Inputs the physical device cannot supply: {a.missing_inputs.join(', ')}.</p>}
+        {a?.missing_inputs?.length > 0 && <p>Measured signals not currently available: {a.missing_inputs.join(', ')}.</p>}
       </AlertPanel>
       {live && (
         <Card title="Live physical telemetry" id={`p-${layer}-live`} className="tq-mt" icon={Activity}

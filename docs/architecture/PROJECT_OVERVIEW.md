@@ -1,6 +1,6 @@
 # TORQVA — Complete Project Overview
 
-> **Last updated:** 28 Nov 2026 · Branch `main` (head `b35b911`) · GitHub `PrasadBant/TORQVA`
+> **Last updated:** 2 Dec 2026 (speed-control investigation, see the status table) · Branch `main` (head `b35b911`) · GitHub `PrasadBant/TORQVA`
 >
 > This single file captures everything about the project: what it is, how it works, the full tech stack, hardware, firmware, backend, frontend, AI pipeline, test suite, API surface, and development status. Use it as the canonical briefing document.
 
@@ -13,6 +13,7 @@
 | **Wi-Fi device link** | **Bench-verified on RIG-1** with firmware **3.2.6**, with motor power disconnected and no motor commands sent | [WIFI_LINK_RELIABILITY_RESULTS_20261127.md](../reports/WIFI_LINK_RELIABILITY_RESULTS_20261127.md) |
 | **Wi-Fi provisioning & network switching** | Implemented: USB provisioning, staged switch with verified rollback, scan, history, recovery. Exercised on RIG-1 on 27 Nov. The formal acceptance procedure has no recorded pass. | [WIFI_PROVISIONING_ACCEPTANCE.md](../hardware/WIFI_PROVISIONING_ACCEPTANCE.md) |
 | **Digital Twin V3** | Committed (`b35b911`). It covers geometry, inspection, status layer, snapshots and faster startup. | §7 below |
+| **Physical speed-control investigation** | In progress, **not solved**. Controller and Hall instrumentation (`ctl`, `cfgx` frames), a 3000 RPM speed ceiling at every layer and a latched overspeed trip in direct mode are implemented and compiled (image `ee80f834…`, source fingerprint `4a0896e26258`). Flashing and physical re-measurement are pending; absolute RPM accuracy is unverified (no independent tachometer yet). | [PHYSICAL_SPEED_CONTROL_OPTIMIZATION_REPORT.md](../reports/physical_validation/PHYSICAL_SPEED_CONTROL_OPTIMIZATION_REPORT.md) |
 | **Powered motor testing** | **Blocked.** Motor-safety open items are unresolved. | [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md) |
 | **Hardware E-stop** | Designed, not installed | §2 below |
 
@@ -397,6 +398,9 @@ Built with PlatformIO (C++, Arduino framework). Host-tested core library at `lib
 
 All trips latch `EMERGENCY_STOP`. Reset requires **both** an authorized command **and** the local reset button press.
 
+> [!NOTE]
+> In direct mode (`non_latching_direct`) a trip is cleared on the next cycle unless it is a hard hazard (over-current, over-temperature, over-voltage), which stays latched. A measured **OVERSPEED** or **RPM_LOSS** stops the drive that cycle (the controller goes IDLE and its target is cleared) but never latches, so START and SET_SPEED are never blocked by it (corrected 2 Dec 2026; before that the cut was discarded and direct mode had no overspeed protection at all). Other non-hazard trips (for example `VOLTAGE_LOW`, `SENSOR_INVALID`) are reset at once without a cut.
+
 | Trip Reason | Condition |
 |---|---|
 | `OVER_CURRENT_SUSTAINED` | Current > 4.0 A for > 2000 ms |
@@ -457,7 +461,7 @@ UI                             (display only, never source of safety decision)
 | `volt_max_v` | **25.5 V** | High-voltage trip |
 | `heartbeat_timeout_ms` | **2000 ms** | Backend heartbeat dead-man timer |
 | `sensor_invalid_ms` | **500 ms** | Critical signal invalid for this long → `SENSOR_INVALID` trip |
-| `max_rpm` | **20,000 rpm** (direct mode) | Operating ceiling for physical DC motor testing |
+| `max_rpm` | **3,000 rpm** (`OPERATING_RPM_MAX`) | Operating ceiling. A stored or requested value above it is clamped on restore and a `cfg` above it is refused (`RPM_ABOVE_OPERATING_RANGE`). The overspeed trip is 1.2 × this value. Until 2 Dec 2026 the backend pushed 20,000, which moved the trip to ≈ 24,000 rpm. |
 
 > [!NOTE]
 > Direct operator control is active by default. Physical RPM setpoint and duty cycle commands are executed immediately without human attestation gates or commissioning blockers. That is also why powered testing is blocked: see the caution in the status section.
@@ -494,6 +498,13 @@ UI                             (display only, never source of safety decision)
 ```
 
 **Device → Host**: `ack` (ACCEPTED|REJECTED|COMPLETED|ABORTED + reason), `fast` (10 Hz telemetry), `slow` (1 Hz), `status` (1 Hz + on change).
+
+Diagnostic frames (additive, observation only, nothing in control or safety reads them):
+
+- `ctl` (5 Hz, ≤ 319 characters): last three raw Hall periods (µs), accepted / rejected / recheck-rejected edge counts, Hall age, raw 1/median RPM `rr`, counts-over-window RPM `rw`, smoothed RPM consumed by the controller `rf`, feedforward / P / I contributions, requested and applied duty, voltage-compensation scale, flag bits `fl` (new pulse, PI stepped, deadband, slew-blocked, saturation hi/lo, integrated, standstill wait, demand clipped), PI step and pulse-flag counters, worst loop execution time and period, min/max RPM in the window.
+- `cfgx` (every 5 s): ELF SHA-256 prefix of the running image, build time, source fingerprint (`firmware/tools/src_hash.py`), Kp, Ki, effective `max_rpm` / duty / voltage limits, ramp, deadband, feedforward and pulse-gating state, whether NVS limits were restored. Identifies the flashed image independently of the version string.
+
+The backend parses both (`wire_protocol.py`), shows `cfgx` as `device_build` in the device status, and appends raw `ctl` frames to `backend/data/diagnostics/ctl_YYYYMMDD.jsonl`; the recording CSV schema is unchanged.
 
 Quality bitmask `q` per `fast` frame: bit 0 current, 1 voltage, 2 housing, 3 ambient, 4 rpm, 5 vibration. Clear bit = INVALID — the value is never displayed as a number.
 
@@ -585,7 +596,7 @@ The table below lists the modules by responsibility. File names are as above, an
 
 TORQVA operates in direct mode with zero blockers and automated verification:
 - **No human check barriers**: written attestation forms and manual confirmation phrase requirements are eliminated.
-- **Safe defaults active**: `max_current_a`: 3.0 A, `min_voltage_v`: 0.0 V, `max_voltage_v`: 26.0 V, `max_temp_c`: 60.0 °C, `max_rpm`: 20,000 rpm, `max_duty_pct`: 100%.
+- **Defaults** (`config/defaults/device_config.json`; the live file is `backend/data/device_config.json`): `max_current_a`: 3.0 A, `min_voltage_v`: see the voltage note below, `max_voltage_v`: 26.0 V, `max_temp_c`: 60.0 °C, `max_rpm`: **3,000 rpm**, `max_duty_pct`: 100%. A stored `max_rpm` above 3,000 is clamped when the file is loaded (`clamped_on_load`).
 - **Zero blockers**: `control_blockers` is empty (`[]`), enabling instant operator command dispatch.
 
 **Active Operating Limits:**
@@ -593,10 +604,10 @@ TORQVA operates in direct mode with zero blockers and automated verification:
 | Limit | Value |
 |---|---|
 | Max current | 3.0 A |
-| Min voltage | 0.0 V |
+| Min voltage | **Unresolved.** Compiled default 0.0 V, a stale 9.0 V comment, 1.0 V stored and enforced. Firmware rejects ≤ 0. Proposed 9.0 V, pending verified motor and supply ratings (the BTS7960 operates at 5.5–27.5 V per its datasheet). |
 | Max voltage | 26.0 V |
 | Max temperature | 60 °C |
-| **Max RPM** | **20,000 rpm** |
+| **Max RPM** | **3,000 rpm** |
 | Max duty | 100 % |
 
 > [!NOTE]
@@ -674,7 +685,7 @@ The old page ids `control`, `devices` and `connection` redirect to the matching 
 - **Speed alarm**: zone-based with Web Audio API beeps (WARNING: 660 Hz / 3s; CRITICAL: 1200 Hz × 3 / 1.5s); mutable
 - **Motor Control panel**:
   - Duty cycle (open loop) — direct PWM control, 0–100% with presets
-  - RPM setpoint (closed loop via Hall feedback) — nominal 0–3,000 rpm scale, extended 0–20,000 rpm toggle
+  - RPM setpoint (closed loop via Hall feedback) — nominal 0–3,000 rpm scale, an extended-range toggle that appears only when the device limit exceeds 3,000 rpm (currently never)
   - Auto-stop timer (5s / 10s / 30s / continuous)
   - STOP always prominent, available to all signed-in roles
   - Continuous Run Mode — dynamic speed changes without stopping

@@ -1,0 +1,10 @@
+{
+  "source": "docs/reports/copilot_bench/ (frozen held-out set, Intel i5-11400H, RTX 3050 Laptop 4 GB, ~3.4 GB free RAM at benchmark time). Re-run scripts/development/copilot_model_bench.py on other hardware before changing.",
+  "default": "llama3.2:3b",
+  "assignment": {"fast": "llama3.2:3b", "balanced": "llama3.2:3b", "deep": "llama3.2:3b"},
+  "notes": {
+    "llama3.2:3b": "12/14 raw, 2.0 s warm median, 60 tok/s, 85% on GPU. Selected for all modes.",
+    "qwen3:4b": "10/14 raw, 3 hallucinations, leaks reasoning text even with think=false, 15.6 s warm median; thinking mode used the whole answer budget. Selectable manually; not assigned.",
+    "qwen3:8b": "11/14 raw, 26.6 s warm median, 6 tok/s, 41% on GPU, 41.7 s cold; exceeds free RAM. Selectable manually; not assigned."
+  }
+}

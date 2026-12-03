@@ -15,7 +15,28 @@ export const EXPLODE = {
   rearBell: [-48, 0, 0], can: [0, 64, 0], stator: [0, 64, 0], rotor: [0, 0, 0], disc: [50, 0, 0], hall: [84, 0, 0],
   accel: [0, 100, 0], temp: [0, 92, -22], base: [0, 0, 0], bracket: [0, 0, 0],
   driver: [0, 36, 0], ina: [0, 44, 0], controller: [0, 40, 0], oled: [0, 52, 0], psu: [0, 26, 0], harness: [0, 0, 0],
+  rfid: [0, 44, 0], rfidKey: [0, 44, 0], mic: [0, 60, 0], leds: [0, 48, 0], buzzer: [0, 48, 0],
 };
+
+// GPIO assignments of the current firmware (firmware/lib/torqva_core/drivers/pinmap.h). The inventory tests parse that header and compare, so this table
+// cannot drift from it silently. `bus` groups the signals of one interface for the wiring view; `net` is the signal name on the board.
+export const PINS = {
+  driver: [['R_EN', 18, 'digital'], ['L_EN', 21, 'digital'], ['RPWM', 38, 'pwm'], ['LPWM', 39, 'pwm (not driven: forward only)']],
+  hall: [['HALL_INPUT', 9, 'digital']],
+  ina: [['INA_SDA', 7, 'i2c-1'], ['INA_SCL', 8, 'i2c-1']],
+  temp: [['TEMP_DATA', 6, '1-wire']],
+  accel: [['ADXL_SDA', 16, 'i2c-0'], ['ADXL_SCL', 17, 'i2c-0']],
+  oled: [['OLED_SDA', 4, 'i2c-oled'], ['OLED_SCL', 5, 'i2c-oled']],
+  leds: [['LED_MOTOR', 10, 'digital'], ['LED_TEMP', 11, 'digital'], ['LED_ACCEL', 12, 'digital'], ['LED_INA', 13, 'digital'], ['LED_MIC', 42, 'digital']],
+  buzzer: [['BUZZER', 14, 'digital']],
+  rfid: [['RFID_SS', 1, 'spi'], ['RFID_SCK', 2, 'spi'], ['RFID_MOSI', 3, 'spi'], ['RFID_MISO', 40, 'spi'], ['RFID_RST', 41, 'digital']],
+  mic: [['MIC_BCLK', 47, 'i2s'], ['MIC_WS', 48, 'i2s'], ['MIC_DIN', 46, 'i2s']],
+};
+/** Offset (mm) the RFID key slides by, from its resting place beside the reader to just above the reader, while an RFID event is shown. */
+export const KEY_PRESENT = [0, 14, -55];
+/** Order of the five sensor-status LEDs (LED1..LED5) as the firmware reports them in `sensor_health_leds`, with the sensor each one belongs to. */
+export const LED_ORDER = [['ledHall', 'LED1', 'hall', 'Hall speed sensor'], ['ledTemp', 'LED2', 'temp', 'DS18B20 temperature'], ['ledAccel', 'LED3', 'accel', 'ADXL345 accelerometer'],
+  ['ledIna', 'LED4', 'ina', 'INA219 voltage / current'], ['ledMic', 'LED5', 'mic', 'INMP441 microphone']];
 
 // kind: sensor | actuator | controller | structure | power | wiring. `node` is the scene node whose explode offset moves the anchor.
 // anchor: where the marker sits on the part; normal: its outward direction (used to dim markers on the far side of the model).
@@ -24,10 +45,10 @@ export const COMPONENTS = [
     role: 'Switches once per revolution as the magnet in the disc passes, so the firmware can time the pulses and report shaft speed (rpm).',
     placement: 'On a post facing the disc face, a few millimetres from the magnet path (build notes: 2–5 mm gap). Not measured on the rig.' },
   { id: 'temp', kind: 'sensor', name: 'Housing temperature', part: 'DS18B20 one-wire probe', node: 'temp', anchor: [-14, AXIS.y + 17.5, AXIS.z - 17.5], normal: [0, 0.7, -0.7],
-    role: 'Digital temperature probe held against the motor can; a second probe, if fitted, would read ambient.',
+    role: 'Digital temperature probe held against the motor can; reports the motor housing temperature.',
     placement: 'Strapped to the can. The real position is not documented; drawn on the upper quarter facing the electronics.' },
   { id: 'accel', kind: 'sensor', name: 'Accelerometer', part: 'ADXL345 accelerometer', node: 'accel', anchor: [10, AXIS.y + 23.6, AXIS.z], normal: [0, 1, -0.15],
-    role: 'Reports raw 3-axis acceleration including gravity (about 1 g at rest). The firmware computes no vibration RMS.',
+    role: 'Reports raw 3-axis acceleration including gravity (about 1 g at rest). The firmware also computes a windowed vibration RMS of the gravity-removed signal from its 400 Hz FIFO samples.',
     placement: 'Mounting position not verified; drawn on top of the can.' },
   { id: 'ina', kind: 'sensor', name: 'Voltage and current', part: 'INA219 current / voltage monitor', node: 'ina', anchor: [-47, 8, -69], normal: [0, 1, -0.3],
     role: 'High-side monitor in the 24 V motor supply: bus voltage and shunt current. The firmware computes power from the two.',
@@ -36,8 +57,26 @@ export const COMPONENTS = [
     role: 'H-bridge that drives the motor from the PWM duty the firmware commands. Forward only: the firmware never drives LPWM.',
     placement: 'On the base beside the motor; wiring from pinmap.h, not verified.' },
   { id: 'controller', kind: 'controller', name: 'Controller', part: 'ESP32-S3 with SH1106 OLED', node: 'controller', anchor: [84, 12, -82], normal: [0, 1, -0.3],
-    role: 'Runs the TORQVA firmware: reads the sensors, enforces the safety monitor and talks to the backend over USB serial. The OLED is annunciation only.',
-    placement: 'ESP32-S3 DevKitC-1 class board on stand-offs, OLED on a small stand. Layout illustrative.' },
+    role: 'Runs the TORQVA firmware (ESP32-S3 N16R8): reads the sensors, enforces the independent safety monitor and talks to the backend over USB serial or the Wi-Fi link.',
+    placement: 'ESP32-S3 DevKitC-1 class board on stand-offs. Layout illustrative.' },
+  { id: 'oled', kind: 'indicator', name: 'OLED display', part: 'SH1106 128×64 OLED', node: 'oled', anchor: [122, 22, -43], normal: [0, 0.3, 1],
+    role: 'Local status annunciation on the board (software I²C). It is not a control surface. The firmware does not transmit the screen contents, so the twin can only show a reconstruction from telemetry.',
+    placement: 'Small stand beside the controller. Position illustrative.', related: ['controller'] },
+  { id: 'leds', kind: 'indicator', name: 'Sensor status LEDs', part: 'Five sensor-health LEDs (GPIO 10, 11, 12, 13, 42)', node: 'leds', anchor: [64, 5, -58], normal: [0, 1, 0],
+    role: 'One LED per sensor: Hall speed, DS18B20 temperature, ADXL345 accelerometer, INA219 power, INMP441 microphone. Lit state is the firmware-reported health (sensor_health_leds); the twin never lights one itself.',
+    placement: 'Strip board beside the controller. LED colours are representative: the colours of the real LEDs are not documented.', related: ['controller'] },
+  { id: 'buzzer', kind: 'indicator', name: 'Buzzer', part: 'Sensor-fault buzzer (GPIO 14)', node: 'buzzer', anchor: [92, 8, -58], normal: [0, 1, 0],
+    role: 'Sounds for two seconds on a sensor fault. The twin shows only a visual indicator and never plays sound.',
+    placement: 'On the LED strip board. Position illustrative.', related: ['controller'] },
+  { id: 'rfid', kind: 'sensor', name: 'RFID reader', part: 'RC522 RFID reader (SPI)', node: 'rfid', anchor: [60, 12, 88], normal: [0, 1, 0.4],
+    role: 'Reads the registered key. A registered key starts the motor at 1500 RPM or stops it, through the same firmware command path as the website; an unregistered key does nothing. Key identifiers are shown pseudonymised.',
+    placement: 'Flat on stand-offs at the back of the base. Layout illustrative: the real mounting is not documented.', related: ['rfidKey', 'controller'] },
+  { id: 'rfidKey', kind: 'accessory', name: 'RFID key', part: 'Registered RFID key', node: 'rfidKey', anchor: [-60, 6, 88], normal: [0, 1, 0.3],
+    role: 'The physical key presented to the reader. Its drawn position is illustrative: the twin does not know where the real key is. It moves to the reader only to show a reported RFID event (or a labelled simulation event) and never sends a command.',
+    placement: 'Drawn at rest beside the reader.', related: ['rfid'] },
+  { id: 'mic', kind: 'sensor', name: 'Microphone', part: 'INMP441 I²S MEMS microphone', node: 'mic', anchor: [-30, 36, 72], normal: [0.3, 0.8, -0.3],
+    role: 'Digital microphone: the firmware analyses 1024-point FFT frames and reports a relative level in dBFS (uncalibrated, not dB SPL), RMS, peak, crest factor, dominant frequency and band energies.',
+    placement: 'On a short post facing the motor. Position illustrative: the real mounting is not documented.' },
   { id: 'motor', kind: 'structure', name: 'DC motor', part: 'RS-775 24 V brushed DC motor', node: 'can', anchor: [-24, AXIS.y + 15, AXIS.z - 15], normal: [0, 0.7, -0.7],
     role: 'Permanent-magnet brushed motor: steel can with two ferrite magnets, a wound armature, commutator and carbon brushes in the rear end bell.',
     placement: 'Bolted through its front face to an angle bracket on the base. Internals are drawn from the motor type, not from this unit.', related: ['hall', 'ina', 'temp', 'accel'] },
@@ -51,14 +90,14 @@ export const COMPONENTS = [
     role: 'Separate, current-limited 24 V supply for the motor. Logic is powered from USB. Not monitored by the twin except through the INA219.',
     placement: 'Drawn on the base for compactness; in practice a bench supply.', related: ['ina'] },
   { id: 'harness', kind: 'wiring', name: 'Wiring', part: 'Power and signal wiring', node: 'harness', anchor: [-75, 3, -20], normal: [0, 1, -0.3],
-    role: 'Power: supply → INA219 (high side) → BTS7960 → motor terminals. Signals: each sensor and the driver to the ESP32-S3.',
-    placement: 'Routes are drawn for readability. The wiring of the real rig is not verified; it is hidden in the exploded view.', related: ['ina', 'driver', 'controller'] },
+    role: 'Power: supply → INA219 (high side) → BTS7960 → motor terminals. Signals: each sensor and the driver to the ESP32-S3; the RC522 on the SPI bus (GPIO 1, 2, 3, 40, 41) and the INMP441 on the I²S bus (GPIO 47, 48, 46).',
+    placement: 'Routes are a representative layout drawn for readability: the pin assignments follow pinmap.h, the cable paths, colours and connectors of the real rig are not documented and not verified. Hidden in the exploded view; the Wiring switch hides it.', related: ['ina', 'driver', 'controller', 'rfid', 'mic'] },
 ];
 
 export const COMPONENT = Object.fromEntries(COMPONENTS.map((c) => [c.id, c]));
-/** Components that carry no sensor reading of their own (selectable for identification only). */
-export const STRUCTURE_IDS = COMPONENTS.filter((c) => !['sensor', 'actuator', 'controller'].includes(c.kind)).map((c) => c.id);
-export const KIND_LABEL = { sensor: 'Sensor', actuator: 'Actuator (motor driver)', controller: 'Controller', structure: 'Mechanical part', power: 'Power supply', wiring: 'Wiring' };
+/** Components that carry no sensor reading of their own (selectable for identification only). Indicators (LEDs, OLED, buzzer) are supplied by the mode mapping with their reported state. */
+export const STRUCTURE_IDS = COMPONENTS.filter((c) => !['sensor', 'actuator', 'controller', 'indicator'].includes(c.kind)).map((c) => c.id);
+export const KIND_LABEL = { sensor: 'Sensor', actuator: 'Actuator (motor driver)', controller: 'Controller', structure: 'Mechanical part', power: 'Power supply', wiring: 'Wiring', indicator: 'Indicator', accessory: 'Accessory' };
 
 /** Where a component's marker is at explode factor `f` (0 assembled, 1 fully exploded). */
 export function anchorAt(id, f = 0) {

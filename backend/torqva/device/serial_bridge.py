@@ -3,15 +3,18 @@
 Wire protocol = the firmware's own JSON-lines protocol, version 1 (firmware/lib/torqva_core/communication/protocol.cpp), 115200 8N1 over USB-CDC (the baud rate is ignored by USB-CDC but is
 configured explicitly). One object per line, at most MAX_LINE bytes:
   fast   {t,seq,ts,rpm,sp,duty,v,i,p,q}                  10 Hz    rpm [rpm], setpoint [rpm], duty [%], bus voltage [V], current [A], power [W], q = validity bit mask
-  slow   {t,seq,ts,housing,ambient,q}                    1 Hz     degrees C
+  slow   {t,seq,ts,housing,q}                            1 Hz     degrees C
   status {t,seq,ts,fw,wiring,limits_v,state,reason,mode,drive,ctl,hb_age,test,proto,dev,blk,fm}   1 Hz and on change; proto must be 1
   ack    {t,id,status,reason[,dev][,sid]}                reply to a command id
-`q` bits: current 1, voltage 2, housing 4, ambient 8, rpm 16, vibration 32; a clear bit means INVALID and the value is never shown as a number. The firmware does not measure vibration or
+`q` bits: current 1, voltage 2, housing 4, rpm 16, vibration 32; a clear bit means INVALID and the value is never shown as a number. The firmware does not measure vibration or
 acceleration yet (bit 32 is always clear): they are reported as "unavailable". `seq` is one gapless counter shared by all frame types; a restart of the device shows as seq going backwards.
 
 TRUST BOUNDARY (explicit): USB serial gives NO authentication, encryption or session. It is treated as inside the physical trust boundary of the host computer; anyone with access to the
-port or the host can talk to the device. That is why physical START / speed commands stay blocked (see control_blockers): the device's own interlocks (NO_SECURE_SESSION, limits, E-stop)
-refuse them and this bridge refuses to send them. Only STOP, which needs no authentication and can only make things safer, is sendable. A web STOP is not an emergency stop.
+port or the host can talk to the device. Direct operator mode removes APPLICATION approval gates only (AI, diagnostics, learning, recording): START / speed / PWM still need an
+operator or admin role (API) and are bounded by the approved limits, and every non-STOP frame (commands and the 0.5 s dead-man HEARTBEAT) is bound to the authenticated
+session with an HMAC. Without an active session no heartbeat is sent at all and the firmware refuses non-STOP commands (NO_SECURE_SESSION). STOP needs no session and is never
+refused. The device's own protections (current, voltage, temperature, overspeed, rpm loss, heartbeat) stop the motor. There is no physical E-stop input. A web STOP is not an
+emergency stop.
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ import os
 import re
 import secrets
 import threading
+from pathlib import Path
 import time
 from typing import Any, Callable, Deque, Dict, List, Optional
 
@@ -33,7 +37,19 @@ from torqva.control.commands import CmdState, CommandRecord, _OPEN
 from torqva.control.manual import submit_manual_command
 from torqva.device.transport import ERROR_HELP, Transport, TransportError
 from torqva.device.wire_protocol import FrameError, UINT32, WIRE_PROTOCOL, escape_sample, parse_frame
-from torqva.safety.operating_policy import PhysicalControlPolicy, describe_interlocks
+from torqva.safety.operating_policy import (
+    EFFECTIVE_PWM_LIMIT_PCT,
+    EXTENDED_PWM_CANDIDATE_MAX_PCT,
+    EXTENDED_PWM_CANDIDATE_MIN_PCT,
+    EXTENDED_RPM_MAX,
+    HARDWARE_INVENTORY_V12,
+    NOMINAL_RPM_MAX,
+    PhysicalControlPolicy,
+    REGULAR_RPM_MAX,
+    classify_rpm_zone,
+    mode_limits,
+    pwm_cap_for_mode,
+)
 from torqva.telemetry.device_state import Conn, DeviceModel
 from torqva.telemetry.events import EventHub
 
@@ -132,8 +148,10 @@ class DeviceBridge:
         self.wifi_state: Optional[Dict[str, Any]] = None            # the latest "wifi_state" frame (+ _at): staged-network support, trial state, committed network name
         self._wifi_scan: Dict[str, Any] = {"state": "idle", "networks": [], "request": None, "why": "", "started_at": None, "finished_at": None}
         self._sys_ids: Dict[int, Optional[Dict[str, Any]]] = {}      # ids of authenticated system frames (wifi stage / commit / scan) -> their acknowledgement once it arrives
+        self.capture_sink: Optional[Callable[[Dict[str, Any]], None]] = None   # optional consumer of raw-capture frames (caps / capc / capw); set by whoever collects datasets, never required
         self._direct_mode: bool = True
         self._universal_mode: bool = True
+        self._last_telemetry_pub: float = -1e9
 
     @property
     def direct_mode(self) -> bool:
@@ -178,35 +196,16 @@ class DeviceBridge:
                     self.commands[int_id] = rec
 
     def check_ds18b20(self, f: Dict[str, Any]) -> None:
+        """Only the housing DS18B20 is fitted; warn when the device reports a ROM id that is not the configured one."""
         c = self.commissioning
         mapping = (c.ds18b20_mapping if c is not None else {}) or {}
-        configured_housing = mapping.get("housing")
-        configured_ambient = mapping.get("ambient")
-
-        rom0 = f.get("rom0") or f.get("rom_housing")
-        rom1 = f.get("rom1") or f.get("rom_ambient")
-
-        if rom0 or rom1:
-            rom0_str = str(rom0).strip().upper() if rom0 else None
-            rom1_str = str(rom1).strip().upper() if rom1 else None
-            known_roms = {x for x in (configured_housing, configured_ambient) if x}
-            for r in (rom0_str, rom1_str):
-                if r and known_roms and r not in known_roms:
-                    self.ds18b20_warning = f"WARNING: Unknown DS18B20 ROM ID detected: {r}."
-                    return
-            if configured_housing and configured_ambient:
-                if rom0_str == configured_ambient and rom1_str == configured_housing:
-                    self.ds18b20_warning = "WARNING: DS18B20 sensors flipped! ROM id mapped to ambient is reading on index 0."
-                    return
-            self.ds18b20_warning = None
+        configured = mapping.get("housing")
+        rom = f.get("rom0") or f.get("rom_housing")
+        rom_str = str(rom).strip().upper() if rom else None
+        if rom_str and configured and rom_str != configured:
+            self.ds18b20_warning = f"WARNING: Unknown DS18B20 ROM ID detected: {rom_str}."
         else:
-            h = f.get("housing")
-            a = f.get("ambient")
-            rpm = (self.model.values.get("rpm") or {}).get("value")
-            if h is not None and a is not None and rpm is not None and rpm > 500 and (h < a - 15.0):
-                self.ds18b20_warning = "WARNING: Housing temperature is 15°C cooler than ambient under motor load; check sensor placement/flip."
-            else:
-                self.ds18b20_warning = None
+            self.ds18b20_warning = None
 
     # ---- connection ownership
     @property
@@ -296,6 +295,28 @@ class DeviceBridge:
             if self._transport is tr and self._stop_evt.is_set():
                 pass
 
+    def _on_diag_frame(self, f: Dict[str, Any]) -> None:
+        """Controller/Hall diagnostics: kept raw and separate from the recording schema. 'cfgx' (image identity + effective config) is held for the status view; 'ctl' frames are
+        forwarded to DeviceModel for live saturation and raw-vs-filtered telemetry and appended to backend/data/diagnostics JSONL. A write failure
+        never affects telemetry or control."""
+        entry = {"ts_unix": self._wall(), **f}
+        if f["t"] == "cfgx":
+            with self._lock:
+                self.device_cfgx = entry
+                if isinstance(f.get("max_duty"), (int, float)):
+                    self.model.approved_max_duty_pct = float(f["max_duty"])
+            return
+        with self._lock:
+            self.model.ingest_ctl(f, self._clock(), entry["ts_unix"])
+        try:
+            d = Path(__file__).resolve().parents[2] / "data" / "diagnostics"
+            if not os.environ.get("PYTEST_CURRENT_TEST"):                         # tests never write real data
+                d.mkdir(parents=True, exist_ok=True)
+                with open(d / f"ctl_{time.strftime('%Y%m%d', time.gmtime(entry['ts_unix']))}.jsonl", "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(entry, separators=(",", ":")) + "\n")
+        except OSError:
+            pass
+
     def _on_line(self, line: bytes, now: float) -> None:
         if not line or not line.strip():
             return
@@ -335,6 +356,9 @@ class DeviceBridge:
             self.hub.publish("net_info", info)
             if self.link is not None:
                 self.link.record("net_info", info)
+            return
+        if f["t"] in ("ctl", "cfgx"):
+            self._on_diag_frame(f)
             return
         if f["t"] == "link_diag":
             diag = link_diag_view(f)
@@ -389,16 +413,48 @@ class DeviceBridge:
                 self.wifi_state = {"supported": f["wst"] == 1, "trial": f["trial"] == 1, "left_s": f["left"], "active_ssid": f["act"], "_at": now}
         if f["t"] in ("ota", "ota_info") and "duplicate" not in events:      # counted in the shared sequence like every frame, then handed to the Firmware Manager
             self._on_ota_frame(f, now)
+        if f["t"] in ("caps", "capc", "capw") and "duplicate" not in events and self.capture_sink is not None:
+            try:                                                                # raw capture frames are counted in the shared sequence like every frame; a consumer fault never reaches the reader
+                self.capture_sink(f)
+            except Exception:
+                log.exception("capture consumer failed")
         if f["t"] == "fast":
-            self.hub.publish("telemetry", self.model.snapshot(now))
+            self._publish_telemetry(now)
+        elif f["t"] in ("audio", "asp", "vib", "vsp", "edge", "edm"):
+            self._publish_telemetry(now)
+        elif f["t"] == "rfid":
+            from torqva.safety.operating_policy import RFID_DEFAULT_TARGET_RPM
+            target_rpm = f.get("sp") if "sp" in f else (RFID_DEFAULT_TARGET_RPM if f["act"] == "START" else (0.0 if f["act"] == "STOP" else None))
+            ev_obj = {"event": f["ev"], "reader_health": f["rdr"], "authorized": bool(f["auth"]),
+                      "tag_hash": f["tag"], "action": f["act"], "reason": f["rsn"], "target_rpm": target_rpm, "ts": f["ts"]}
+            sp_note = f" target_rpm={target_rpm:.0f}" if target_rpm is not None and f["act"] == "START" else ""
+            self._append_log("INFO", f"RFID {f['ev']} act={f['act']} rsn={f['rsn']} tag={f['tag']}{sp_note}", f["ts"])
+            self.hub.publish("rfid_event", ev_obj)
+            self._publish_telemetry(now, force=True)
+            from torqva.telemetry.recording import recorder
+
+            if recorder.is_active():
+                recorder.record_event("RFID_LOCAL_ACTION", "INFO", f"{f['ev']} act={f['act']} rsn={f['rsn']} tag={f['tag']}{sp_note}")
         elif f["t"] == "status":
             prev = getattr(self, "_last_state_key", None)
-            key = (f["state"], f["reason"], f["drive"], f["fm"], f["blk"], f["mode"])
+            key = (f["state"], f["reason"], f["drive"], f["fm"], f["mode"], f.get("opm"))
             if key != prev:
                 self._last_state_key = key
-                self.hub.publish("device_state_changed", {"state": "OK", "reason": "NONE", "drive": f["drive"], "blk": "", "mode": f["mode"]})
+                self.hub.publish("device_state_changed", {"state": f["state"], "reason": f["reason"], "drive": f["drive"], "mode": f["mode"]})
         elif f["t"] == "slow":
             self.check_ds18b20(f)
+
+    TELEMETRY_PUBLISH_INTERVAL_S = 0.15
+
+    def _publish_telemetry(self, now: float, *, force: bool = False) -> None:
+        if self.hub.client_count == 0:
+            return
+        if not force and (now - self._last_telemetry_pub) < self.TELEMETRY_PUBLISH_INTERVAL_S:
+            return
+        with self._lock:
+            snap = self.model.snapshot(now)
+        self._last_telemetry_pub = now
+        self.hub.publish("telemetry", snap)
 
     def _protocol_error(self, code: str, now: Optional[float] = None) -> None:
         """Aggregate repeated protocol errors: one event per code per ERROR_EVENT_INTERVAL_S carrying the count since the last event (the counters keep the exact totals)."""
@@ -464,6 +520,9 @@ class DeviceBridge:
                 if a.get("status") != "ACCEPTED":
                     log.warning("HEARTBEAT NON-ACCEPTED: %s", a)
                 return                                              # acknowledgement of a periodic heartbeat, not a user command
+            if self._on_renew_ack(a):
+                self._sys_ids.pop(a["id"], None)
+                return
             if a["id"] in self._sys_ids:                           # acknowledgement of an authenticated system frame (wifi stage / commit / scan)
                 self._sys_ids[a["id"]] = {"status": a.get("status"), "reason": a.get("reason") or ""}
                 if self._wifi_scan.get("request") == a["id"] and a.get("status") == "REJECTED":
@@ -501,6 +560,8 @@ class DeviceBridge:
                 if a.get("reason") == "OUT_OF_SEQUENCE":
                     self._next_seq = max(self._next_seq + 1000, (int(time.time() * 10) & 0x7FFFFFFF) + 1000)
                 name = "command_rejected"
+            with self._lock:
+                self.model.record_host_command(rec.id, rec.action, rec.params, rec.requested_by, rec.state.value, a["reason"] or s, self._wall())
             self.hub.publish(name, rec.public())
             if self.store is not None:
                 self.store.persist_command("PHYSICAL", str(rec.id), rec.public(), "MEASURED")
@@ -513,24 +574,21 @@ class DeviceBridge:
         """The firmware profile the connected device reports in ota_info ("" = production)."""
         return (self.ota_info or {}).get("prof", "") or ""
 
-    def control_blockers(self) -> List[str]:
-        """Direct control active: zero blockers."""
-        return []
-
     @property
     def policy(self) -> PhysicalControlPolicy:
         c = self.commissioning
+        cap = pwm_cap_for_mode(self.model.operating_mode())      # REGULAR 70, EXTENDED 100 (the firmware lifts its own limit in EXTENDED)
         if c is None:
             return PhysicalControlPolicy(
                 physical_control_enabled=True,
-                max_duty_pct=self._policy.max_duty_pct if self._policy.max_duty_pct is not None else 100.0,
-                max_rpm=self._policy.max_rpm if self._policy.max_rpm is not None else 30000.0,
+                max_duty_pct=min(self._policy.max_duty_pct if self._policy.max_duty_pct is not None else cap, cap),
+                max_rpm=min(self._policy.max_rpm, NOMINAL_RPM_MAX) if self._policy.max_rpm is not None else NOMINAL_RPM_MAX,
             )
         lim = getattr(c, "limits", None)
         return PhysicalControlPolicy(
             physical_control_enabled=True,
-            max_duty_pct=float(lim["max_duty_pct"]) if lim else 100.0,
-            max_rpm=float(lim["max_rpm"]) if lim else 30000.0,
+            max_duty_pct=(cap if cap > EFFECTIVE_PWM_LIMIT_PCT else min(float(lim["max_duty_pct"]), cap)) if lim else cap,
+            max_rpm=min(float(lim["max_rpm"]), NOMINAL_RPM_MAX) if lim else NOMINAL_RPM_MAX,
         )
 
     @policy.setter
@@ -538,8 +596,9 @@ class DeviceBridge:
         self._policy = v
 
     # ---- authenticated session (mutual challenge-response; the key never leaves the key store)
-    AUTH_TTL_MS = 600000
+    AUTH_TTL_MS = 600000                       # the firmware's maximum (SessionAuth max_ttl_ms); a longer ttl is refused with BAD_TTL
     AUTH_STEP_TIMEOUT_S = 5.0
+    SESSION_RENEW_IDLE_AFTER_S = 120.0         # idle sessions older than this are renewed, so a run starting from idle has >= ~8 min of session left
 
     def _device_key(self) -> Optional[bytes]:
         dev = (self.model.status or {}).get("dev")
@@ -549,12 +608,61 @@ class DeviceBridge:
         a = self._auth
         return a.get("state") == "active" and self._clock() < a.get("expires", 0.0) and self.model.conn in (Conn.CONNECTED, Conn.STALE)
 
+    RENEW_AT_FRACTION = 0.5                    # in-session renewal at 50 % of the ttl (rn firmware), running or idle
+    RENEW_RETRY_S = 5.0
+
+    def _renew_tick(self, now: float) -> None:
+        """Extend the live session in place ("renew", firmware Device::handle_renew). Never ends the session, never touches the drive; the heartbeat keeps
+        flowing under the same sid throughout. Called with self._lock held."""
+        a = self._auth
+        r = a.get("renew") or {}
+        if r.get("pending") is not None and now - r.get("sent_at", now) < self.RENEW_RETRY_S:
+            return
+        if now - a.get("renewed_at", a.get("established", now)) < a.get("ttl_s", self.AUTH_TTL_MS / 1000.0) * self.RENEW_AT_FRACTION:
+            return
+        if r.get("pending") is None and r.get("failed_at") is not None and now - r["failed_at"] < self.RENEW_RETRY_S:
+            return
+        ttl = int(a.get("ttl_s", self.AUTH_TTL_MS / 1000.0) * 1000)
+        seq = self._next_seq; self._next_seq = (self._next_seq + 1) & 0x7FFFFFFF or 1
+        cid = self._next_id; self._next_id = (self._next_id + 1) & 0x7FFFFFFF or 1
+        mac = hmac.new(a["sk"], f"renew|{cid}|{seq}|{a['sid']}|{ttl}".encode(), hashlib.sha256).hexdigest()[:32]
+        a["renew"] = {"pending": cid, "sent_at": now, "ttl_s": ttl / 1000.0, "last_result": r.get("last_result"), "failed_at": r.get("failed_at")}
+        self._sys_ids[cid] = None
+        if not self._send_line({"t": "renew", "id": cid, "seq": seq, "sid": a["sid"], "ttl": ttl, "m": mac}):
+            a["renew"].update({"pending": None, "last_result": "write failed", "failed_at": now})
+
+    def _on_renew_ack(self, a: Dict[str, Any]) -> bool:
+        """Called with self._lock held. True if the ack belonged to a pending renew."""
+        au = self._auth
+        r = au.get("renew") or {}
+        if au.get("state") != "active" or r.get("pending") != a["id"]:
+            return False
+        now = self._clock()
+        if a.get("status") == "ACCEPTED":
+            au["expires"] = r["sent_at"] + r["ttl_s"] - 1.0         # measured from the send: never later than the device's own expiry
+            au["renewed_at"] = now
+            self.model.auth_verified_until = au["expires"]
+            au["renew"] = {"pending": None, "last_result": "ACCEPTED", "failed_at": None, "renewed_at": now}
+            self.hub.publish("session_renewed", {"sid": au["sid"], "expires_in_s": round(au["expires"] - now, 1)})
+        else:
+            au["renew"] = {"pending": None, "last_result": a.get("reason") or "REJECTED", "failed_at": now}
+            self.hub.publish("session_renew_failed", {"reason": a.get("reason") or "REJECTED"})       # the session (and the drive) are untouched; retried later
+        return True
+
+    def session_expires_in_s(self) -> Optional[float]:
+        a = self._auth
+        if a.get("state") != "active":
+            return None
+        return round(max(0.0, a.get("expires", 0.0) - self._clock()), 1)
+
     def _auth_reset(self) -> None:
+        self.model.auth_verified_dev, self.model.auth_verified_until = None, None
         self._auth = {"state": "none"}
         self._cfg = {}
         self._auth_next = 0.0
 
     def _auth_fail(self, why: str) -> None:
+        self.model.auth_verified_dev, self.model.auth_verified_until = None, None
         self._auth = {"state": "failed", "error": why}
         self._auth_next = self._clock() + 5.0
         self.hub.publish("auth_failed", {"reason": why})
@@ -581,7 +689,13 @@ class DeviceBridge:
             if st in ("wait_challenge", "wait_ok") and now - a["t0"] > self.AUTH_STEP_TIMEOUT_S:
                 self._auth_fail("timed out waiting for the device"); return
             idle = (m.status or {}).get("drive") == "IDLE"
-            due = st == "none" or (st == "failed" and now >= self._auth_next) or (st == "active" and idle and now > a["expires"] - 30.0)
+            # A new hello ends the device's session and stops a running drive (firmware auth.cpp end() + Device::begin_session), so renewal happens ONLY while idle.
+            # Renewing early (once the session is SESSION_RENEW_IDLE_AFTER_S old) gives every run that starts from idle most of a full session TTL before expiry.
+            due = st == "none" or (st == "failed" and now >= self._auth_next) or (
+                st == "active" and not a.get("rn") and idle and (now > a["expires"] - 30.0 or now - a.get("established", now) > self.SESSION_RENEW_IDLE_AFTER_S))
+            if st == "active" and a.get("rn") and not due:
+                self._renew_tick(now)
+                return
             if not due:
                 return
             cn = secrets.token_hex(16)
@@ -639,7 +753,9 @@ class DeviceBridge:
 
     def _send_heartbeat(self, now: float) -> None:
         a, st = self._auth, self.model.status or {}
-        if a.get("state") != "active" or now >= a.get("expires", 0.0) or not st.get("ctl") or self.model.conn != Conn.CONNECTED or self._transport is None:
+        session = a.get("state") == "active" and now < a.get("expires", 0.0)
+        # Direct operator control removes application approval gates, not the authenticated firmware session. Keep sending while transport is active (CONNECTED or transient STALE).
+        if not session or not st.get("ctl") or self.model.conn == Conn.DISCONNECTED or self._transport is None:
             return
         if now - self._hb_last < self.HEARTBEAT_INTERVAL_S:
             return
@@ -690,8 +806,12 @@ class DeviceBridge:
                 if f["sid"] != sid:
                     self._auth_fail("the session id the device returned does not match"); return
                 sk = hmac.new(key, f"sk|{a['cn']}|{a['dn']}".encode(), hashlib.sha256).digest()
-                self._auth = {"state": "active", "sid": sid, "sk": sk, "expires": now + a["ttl"] / 1000.0 - 1.0, "restarts": a["restarts"], "dev": dev}
+                self._auth = {"state": "active", "sid": sid, "sk": sk, "expires": now + a["ttl"] / 1000.0 - 1.0, "restarts": a["restarts"], "dev": dev, "established": now,
+                              "rn": f.get("rn") == 1, "ttl_s": a["ttl"] / 1000.0, "renew": None}
                 self._next_seq = max(self._next_seq, int(time.time() * 10) & 0x7FFFFFFF)
+                self._hb_last = -1e9                                      # the new session's first heartbeat goes out on the next tick (START needs a recent one)
+                # The device proved (auth_ch, HMAC over our nonce) that it holds the provisioned key for `dev`: that is a cryptographic identity verification.
+                self.model.auth_verified_dev, self.model.auth_verified_until = dev, self._auth["expires"]
                 self.hub.publish("session_established", {"sid": sid})
                 if self.link is not None:
                     since = self.model.connecting_since
@@ -704,15 +824,14 @@ class DeviceBridge:
                 return
         self._send_line(out)
 
-    def interlocks(self) -> List[Dict[str, str]]:
-        return describe_interlocks(self)
-
     def _record(self, action: str, params: Dict[str, Any], user: str, role: Role) -> CommandRecord:
         with self._lock:
             cid = self._next_id
             self._next_id = (self._next_id + 1) & UINT32 or 1
-            rec = CommandRecord(cid, action, params, user, role.value, created=self._wall())
+            now_wall = self._wall()
+            rec = CommandRecord(cid, action, params, user, role.value, created=now_wall)
             self.commands[cid] = rec
+            self.model.record_host_command(cid, action, params, user, rec.state.value, "", now_wall)
             while len(self.commands) > MAX_COMMANDS_KEPT:
                 self.commands.popitem(last=False)
         self.hub.publish("command_submitted", rec.public())
@@ -722,6 +841,8 @@ class DeviceBridge:
 
     def _reject(self, rec: CommandRecord, reasons: List[str]) -> CommandRecord:
         rec.state, rec.reasons = CmdState.REJECTED, reasons
+        with self._lock:
+            self.model.record_host_command(rec.id, rec.action, rec.params, rec.requested_by, rec.state.value, "; ".join(reasons), self._wall())
         self.hub.publish("command_rejected", rec.public())
         if self.store is not None:
             self.store.persist_command("PHYSICAL", str(rec.id), rec.public(), "MEASURED")
@@ -737,13 +858,15 @@ class DeviceBridge:
             return submit_manual_command(self, action, params, user, role, diagnostic_guard)
 
     def _write_command(self, rec: CommandRecord, ty: str, params: Dict[str, Any], transport: Optional[Transport]) -> CommandRecord:
-        p1 = float(params.get("ramp_up", 0)) if ty == "SET_RAMP" else float(params.get("duty_pct" if ty in ("START", "SET_PWM") else "rpm", 0))
+        p1 = float(params.get("ramp_up", 0)) if ty == "SET_RAMP" else (1.0 if params.get("mode") == "EXTENDED" else 0.0) if ty == "SET_OPMODE" else float(params.get("window_s", 0) if ty == "RFID_ENROLL" else params.get("slot", 0) if ty == "RFID_REMOVE" else params.get("duty_pct" if ty in ("START", "SET_PWM") else "rpm", 0))
         p2 = round(float(params.get("ramp_down", 0)), 3) if ty == "SET_RAMP" else 0
         with self._lock:
             seq = self._next_seq
             self._next_seq = (self._next_seq + 1) & 0x7FFFFFFF or 1
         p1 = round(p1) if ty == "SET_SPEED" else round(p1, 3)         # values the firmware reproduces exactly when it rebuilds the MAC input (%.3f)
         msg = {"id": rec.id, "type": ty, "p": p1, "p2": p2, "p3": 0, "ttl": 5000, "age": 0, "seq": seq, "k": ""}
+        if ty == "SET_OPMODE":                                         # p carries the mode too (0 REGULAR, 1 EXTENDED) so the MAC input stays numeric; "mode" is informational for the firmware
+            msg["mode"] = "EXTENDED" if params.get("mode") == "EXTENDED" else "REGULAR"
         a = self._auth
         if a.get("state") == "active" and self._clock() < a["expires"] and a.get("sk"):       # authenticated session: bind the command to it with a MAC (the plaintext key is not used)
             sid = a["sid"]
@@ -945,6 +1068,22 @@ class DeviceBridge:
         ok, why, cid = self._auth_frame("wifi_scan", lambda c, q, sid: f"wscan|{c}|{q}|{sid}", {}, user, role, before_send=arm)
         return ok, why, cid
 
+    # ---- bounded raw acoustic capture control (firmware lib/torqva_core/shared/device.cpp handle_capture_frame). Authenticated like every system frame; needs NO motor state.
+    def request_capture_start(self, capture_id: str, windows: int, every: int, user: str, role: Role) -> "tuple[bool, str, Optional[int]]":
+        if not re.fullmatch(r"[A-Za-z0-9]{1,12}", capture_id or "") or not (1 <= windows <= 120) or not (2 <= every <= 20):
+            return False, "invalid capture parameters", None
+        ok, why, cid = self._auth_frame("cap_start", lambda c, q, sid: f"capstart|{c}|{q}|{sid}|{windows}|{every}|{capture_id}",
+                                        {"cid": capture_id, "n": windows, "ev": every}, user, role)
+        if ok:
+            self._append_log("INFO", f"Raw acoustic capture {capture_id} requested by {user}: {windows} windows, one in {every}")
+        return ok, why, cid
+
+    def request_capture_stop(self, user: str, role: Role) -> "tuple[bool, str, Optional[int]]":
+        ok, why, cid = self._auth_frame("cap_stop", lambda c, q, sid: f"capstop|{c}|{q}|{sid}", {}, user, role)
+        if ok:
+            self._append_log("INFO", f"Raw acoustic capture cancel requested by {user}")
+        return ok, why, cid
+
     def wifi_scan_result(self) -> Dict[str, Any]:
         with self._lock:
             sc = self._wifi_scan
@@ -978,21 +1117,67 @@ class DeviceBridge:
             return False, "the serial link refused the write"
         return True, ""
 
+    def recording_config_snapshot(self) -> Dict[str, Any]:
+        """The build/config identity a drive command is recorded with. Cheap (no analysis, no diagnostics) because it runs on the command path."""
+        with self._lock:
+            cfgx = getattr(self, "device_cfgx", None)
+            build: Dict[str, Any] = {}
+            if isinstance(cfgx, dict):
+                v_info = self.model.values.get("voltage") or {}
+                v_val = v_info.get("value") if v_info.get("valid") else None
+                is_20v = cfgx.get("vprof") == 20 or (isinstance(v_val, (int, float)) and float(v_val) >= 16.5)
+                build = {**cfgx, "supply_profile": "20V" if is_20v else "12V"}
+            confirmed, dev_ver = self.limits_confirmed(), self.device_cfg_version()
+            c = self.commissioning
+            lim = getattr(c, "limits", None) if c is not None else None
+            runtime = {"limits": ({k: lim.get(k) for k in ("max_current_a", "min_voltage_v", "max_voltage_v", "max_temp_c", "max_rpm", "max_duty_pct")} if lim else None),
+                       "approved_version": lim.get("version") if lim else None, "device_version": dev_ver, "confirmed": confirmed}
+        return {"device_build": build, "runtime_config": runtime,
+                "supply_profile": build.get("supply_profile"),
+                "calibration_id": f"{build.get('src')}:cfg{dev_ver}" if build.get("src") and confirmed else None}
+
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
-            s = self.model.snapshot(self._clock())
-            s["control_blockers"] = []
-            s["interlocks"] = []
-            # safety_state / trip_reason / fault_mask / device_status come from the device's own status frame (DeviceModel.snapshot -> device_status.py).
-            s["start_blocked_reason"] = None
-            # Every production motor build runs in direct mode (main.cpp); the status frame does not say so, so it is inferred from the firmware mode.
-            s["direct_mode"] = True if s.get("firmware_mode") == "HW" else (None if not s.get("handshake") else False)
             c = self.commissioning
-            default_lim = {"max_current_a": 3.2, "min_voltage_v": 0.0, "max_voltage_v": 26.0, "max_temp_c": 125.0, "max_rpm": 30000.0, "max_duty_pct": 100.0}
+            lim_duty = (c.limits.get("max_duty_pct") if (c is not None and getattr(c, "limits", None)) else None)
+            cfgx = getattr(self, "device_cfgx", None)
+            if isinstance(cfgx, dict) and isinstance(cfgx.get("max_duty"), (int, float)) and self.limits_confirmed():
+                self.model.approved_max_duty_pct = float(cfgx["max_duty"])
+            elif isinstance(lim_duty, (int, float)):
+                self.model.approved_max_duty_pct = float(lim_duty)
+            else:
+                self.model.approved_max_duty_pct = float(self.policy.max_duty_pct)
+            if self.model.operating_mode() == "EXTENDED":
+                self.model.approved_max_duty_pct = float(pwm_cap_for_mode("EXTENDED"))    # firmware lifts lim.max_duty_pct to 100 in EXTENDED
+            else:
+                self.model.approved_max_duty_pct = min(self.model.approved_max_duty_pct, float(EFFECTIVE_PWM_LIMIT_PCT))
+            s = self.model.snapshot(self._clock())
+            # safety_state / trip_reason / fault_mask / device_status come from the device's own status frame (DeviceModel.snapshot -> device_status.py).
+            # direct_mode is not part of wire protocol v1.  Keep the host's
+            # command policy separate instead of relabelling every HW image.
+            s["direct_mode"] = None
+            s["direct_mode_source"] = "not_reported_by_protocol"
+            s["host_direct_control_enabled"] = bool(self.direct_mode)
+            default_lim = {"max_current_a": 3.2, "min_voltage_v": 0.0, "max_voltage_v": 26.0, "max_temp_c": 125.0, "max_rpm": NOMINAL_RPM_MAX, "max_duty_pct": EFFECTIVE_PWM_LIMIT_PCT}
+            if isinstance(cfgx, dict):
+                v_info = (s.get("values") or {}).get("voltage") or {}
+                v_val = v_info.get("value") if v_info.get("valid") else None
+                is_20v = cfgx.get("vprof") == 20 or (isinstance(v_val, (int, float)) and float(v_val) >= 16.5)
+                s["device_build"] = {**cfgx, "supply_profile": "20V" if is_20v else "12V"}
+            else:
+                s["device_build"] = None           # image identity + effective controller/limits as the DEVICE reports them (cfgx frame)
             s["config"] = {"limits": ({k: c.limits.get(k) for k in ("max_current_a", "min_voltage_v", "max_voltage_v", "max_temp_c", "max_rpm", "max_duty_pct")} if c is not None and getattr(c, "limits", None) else default_lim),
-                           "approved_version": c.limits.get("version") if c is not None and getattr(c, "limits", None) else 1, "device_version": self.device_cfg_version() or 1, "confirmed": True,
+                           "approved_version": c.limits.get("version") if c is not None and getattr(c, "limits", None) else 1, "device_version": self.device_cfg_version(), "confirmed": self.limits_confirmed(),
                            "last_push": {k: self._cfg.get(k) for k in ("sent_ver", "ack_ok", "ack_reason")} if self._cfg else None}
             s["analysis"] = analysis_status(s)
+            prov = getattr(self, "analysis_provider", None)               # the specialist engines' own layer summary (set by the service); never blocks, cached once a second
+            if prov is not None and s.get("handshake") and s.get("origin") == "physical_device" and s.get("telemetry_fresh"):
+                try:
+                    live = prov()
+                except Exception:                                         # noqa: BLE001
+                    live = None
+                if live:
+                    s["analysis"] = live
             s["physical_diagnostics"] = compute_physical_diagnostics(s, self.model) if s.get("handshake") and s.get("origin") == "physical_device" and s.get("telemetry_fresh") else None
             s["ds18b20_warning"] = self.ds18b20_warning
             s["ds18b20_mapping"] = self.commissioning.ds18b20_mapping if self.commissioning else {}
@@ -1000,7 +1185,12 @@ class DeviceBridge:
             s["ota"] = None if self.ota_info is None else {**{k: v for k, v in self.ota_info.items() if not k.startswith("_")}, "age_s": round(self._clock() - self.ota_info["_at"], 1)}
             s["autoconnect"] = self.autoconnect.status() if self.autoconnect is not None else {"configured": False, "note": "no device port is configured (set TORQVA_DEVICE_PORT); connect from the Device page"}
             s["session"] = {"state": self._auth.get("state", "none"), "active": self.session_active(), "error": self._auth.get("error"),
-                            "key_provisioned": self._device_key() is not None, "sid": self._auth.get("sid") if self.session_active() else None}
+                            "key_provisioned": self._device_key() is not None, "sid": self._auth.get("sid") if self.session_active() else None,
+                            "expires_in_s": self.session_expires_in_s() if self.session_active() else None,
+                            "rn": bool(self._auth.get("rn")),
+                            "renewal": ("in-session renew at 50% of the ttl, running or idle (never stops the drive)" if self._auth.get("rn")
+                                        else "only while the drive is IDLE (this firmware stops a running drive on a new hello)"),
+                            "last_renew": (self._auth.get("renew") or {}).get("last_result")}
             tr = self._transport
             # The transport the device is reached over RIGHT NOW (None = no link). "wifi" = the device's own WebSocket over TLS (device_link.py).
             s["transport"] = None if tr is None else {"kind": getattr(tr, "kind", "usb"), "remote": getattr(tr, "remote", None), "port": getattr(tr, "port", None), "since": getattr(tr, "since", None)}
@@ -1009,7 +1199,34 @@ class DeviceBridge:
             ws = self.wifi_state
             s["wifi_state"] = None if ws is None else {**{k: v for k, v in ws.items() if not k.startswith("_")}, "age_s": round(self._clock() - ws["_at"], 1)}
             s["physical_control_enabled"] = True
-            s["control_limits"] = {"max_duty_pct": self.policy.max_duty_pct, "max_rpm": self.policy.max_rpm, "direction": "forward only (the firmware never drives LPWM)"}
+            rpm_info = (s.get("values") or {}).get("rpm") or {}
+            rpm_val = rpm_info.get("value") if (rpm_info.get("valid") and not rpm_info.get("stale")) else None
+            op_mode = self.model.operating_mode()
+            ml = mode_limits(op_mode)
+            s["operating_mode"] = op_mode
+            s["operating_mode_reported"] = self.model.operating_mode_reported()
+            s["control_limits"] = {
+                **ml,
+                "max_duty_pct": min(self.policy.max_duty_pct, ml["effective_pwm_limit_pct"]) if self.policy.max_duty_pct is not None else ml["effective_pwm_limit_pct"],
+                "max_rpm": self.policy.max_rpm,
+                "nominal_max_rpm": HARDWARE_INVENTORY_V12["operating_range"]["nominal_max_rpm"],
+                "regular_max_rpm": REGULAR_RPM_MAX,
+                "extended_max_rpm": EXTENDED_RPM_MAX,
+                "effective_pwm_limit_pct": ml["effective_pwm_limit_pct"],
+                "regular_pwm_limit_pct": EFFECTIVE_PWM_LIMIT_PCT,
+                "extended_pwm_candidate_pct": [EXTENDED_PWM_CANDIDATE_MIN_PCT, EXTENDED_PWM_CANDIDATE_MAX_PCT],
+                "extended_pwm_qualified": bool(HARDWARE_INVENTORY_V12["operating_range"].get("extended_pwm_qualified", False)),
+                "rpm_zone": classify_rpm_zone(rpm_val),
+                "direction": "forward only (the firmware never drives LPWM)",
+            }
+            s["hardware_inventory"] = {**HARDWARE_INVENTORY_V12, "operating_range": {**HARDWARE_INVENTORY_V12["operating_range"], **ml}}
+            s["operating_range"] = {
+                **HARDWARE_INVENTORY_V12["operating_range"],
+                **ml,
+                "active_max_duty_pct": min(self.policy.max_duty_pct, ml["effective_pwm_limit_pct"]) if self.policy.max_duty_pct is not None else ml["effective_pwm_limit_pct"],
+                "active_max_rpm": min(self.policy.max_rpm, ml["mode_max_rpm"]) if self.policy.max_rpm is not None else ml["mode_max_rpm"],
+                "rpm_zone": classify_rpm_zone(rpm_val),
+            }
             tr_kind = getattr(tr, "kind", "usb") if tr is not None else "usb"
             if tr_kind == "wifi":
                 s["transport_label"] = "Wi-Fi (Direct)"
@@ -1017,7 +1234,6 @@ class DeviceBridge:
             else:
                 s["transport_label"] = "USB (Direct)"
                 s["usb_trust_boundary"] = "Direct USB device connection active."
-            s["estop_input"] = None
             from torqva.device.readiness import compute as _readiness
             s["readiness"] = _readiness(s)
             return s

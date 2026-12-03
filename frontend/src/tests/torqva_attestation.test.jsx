@@ -12,7 +12,7 @@ const CHECKS = [
 const brief = (o = {}) => ({ id: 'C-0001', state: 'ELIGIBLE', rev: 1, session: 'S1', created_by: 'olga', captured_sim_t: 70, n: 60,
   failed_checks: [], reasons: [], warnings: [], reference_version: null, setpoint_rpm: 1650, ...o });
 const detail = (o = {}) => ({ ...brief(), evidence_hash: 'abc123', versions: { detector_class: 'AdaptiveBaselineDetector', detector_version: 1, attestation_config: 'cfg1' },
-  summary: { n: 60, t_start: 11, t_end: 70, setpoint_rpm_mean: 1650, rpm_mean: 1648, rpm_cv: 0.004, ambient_c_mean: 22, ambient_c_std: 0.01,
+  summary: { n: 60, t_start: 11, t_end: 70, setpoint_rpm_mean: 1650, rpm_mean: 1648, rpm_cv: 0.004,
     voltage_v_mean: 23.5, voltage_v_std: 0.03, current_a_mean: 1.2, housing_c_mean: 25, vib_rms_g_mean: 0.07 },
   checks: CHECKS.map((c) => ({ ...c, passed: true })), history: [{ event: 'candidate_captured', from: 'ELIGIBLE', to: 'ELIGIBLE', by: 'olga', role: 'operator', reason: '' }], ...o });
 
@@ -43,6 +43,7 @@ async function openTab(role = 'operator', opts) {
   render(<TorqvaApp pollMs={100000} />);
   await screen.findByText(/tester · /);
   fireEvent.click(screen.getByRole('button', { name: /^Continuous Intelligence/ }));
+  fireEvent.click(await screen.findByRole('tab', { name: /Models & Validation/i }));
   await screen.findByText('Candidate warm-up sessions');
   return calls;
 }

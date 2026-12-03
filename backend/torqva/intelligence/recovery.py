@@ -26,7 +26,14 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
+from torqva.telemetry.device_state import (
+    NOMINAL_RPM_MAX,
+    OVERSPEED_PROTECT_RPM,
+    classify_operating_severity,
+    operating_envelope_dict,
+)
 
 ENGINE_VERSION = "page6-rec-v2"
 POLICY_VERSION = "torqva-rec-policy-v2"
@@ -89,7 +96,7 @@ LEARNING_SUITABILITY = (
 )
 
 HEALTHY_NOMINAL = {"rpm": 1800.0, "current": 1.0, "voltage": 24.0, "housing": 32.0, "duty": 50.0, "vib_rms": 0.04, "accel_variability": 0.03}
-PRACTICAL_TOLERANCES = {"rpm": 45.0, "current": 0.25, "voltage": 0.6, "housing": 1.5, "power": 5.0, "vib_rms": 0.02, "accel_variability": 0.02}
+PRACTICAL_TOLERANCES = {"rpm": 45.0, "current": 0.25, "voltage": 0.6, "housing": 1.5, "power": 5.0, "vib_rms": 0.02, "vib_o1": 0.02, "accel_variability": 0.02, "sound_dbfs": 3.0}
 
 # Explicitly documented configurable provisional policies (distinct from multi-session empirically validated standards)
 WINDOW_POLICY = {
@@ -275,6 +282,92 @@ def _extract_series(rows: Sequence[Dict[str, Any]], key: str) -> List[Tuple[floa
     return out
 
 
+_EDGE_STATE_BY_CODE: Dict[int, str] = {
+    0: "UNAVAILABLE",
+    1: "NOT_RUNNING",
+    2: "NORMAL",
+    3: "SUSPECT",
+    4: "ANOMALY",
+}
+_EDGE_VALID_STATES = frozenset(_EDGE_STATE_BY_CODE.values())
+_EDGE_BAD_QUALITIES = frozenset({"NO_SIGNAL", "CLIPPED", "NO_SPEED_CONTEXT", "BAD_FEATURES"})
+
+
+def _edge_recovery_comparison_safe(
+    before: Optional[float],
+    after: Optional[float],
+    after_state: str,
+    same_regime: bool,
+) -> Dict[str, Any]:
+    """Call `torqva.edge_ai.evidence.recovery_comparison` when available, failing soft cleanly."""
+    try:
+        from torqva.edge_ai.evidence import recovery_comparison as _rc
+        return _rc(before, after, after_state, same_regime)
+    except Exception:  # noqa: BLE001
+        if after_state in ("NOT_RUNNING", "UNAVAILABLE"):
+            return {"verdict": "not_assessable", "reason": "the after-action result is a stopped motor or an unusable input; that is not recovery"}
+        if not same_regime or before is None or after is None:
+            return {"verdict": "not_comparable", "reason": "before and after were not measured under compatible speed regimes"}
+        return {"verdict": "lower" if after < before * 0.8 else ("higher" if after > before * 1.2 else "similar"), "before": before, "after": after}
+
+
+def _normalize_edge_row(row: Any) -> Optional[Dict[str, Any]]:
+    """Normalize an Edge Neural history entry from DeviceModel, EdgeAiService, or measurements."""
+    if not isinstance(row, dict):
+        return None
+    t = row.get("t")
+    if not _fin(t):
+        for tk in ("sim_t", "received_unix", "edge_window_timestamp"):
+            if _fin(row.get(tk)):
+                t = row.get(tk)
+                break
+        else:
+            return None
+
+    raw_state = row.get("state_code")
+    if raw_state is None:
+        raw_state = row.get("edge_state_code")
+    if raw_state is None:
+        raw_state = row.get("state")
+    if raw_state is None:
+        raw_state = row.get("edge_anomaly_state")
+
+    if isinstance(raw_state, int) and not isinstance(raw_state, bool):
+        state = _EDGE_STATE_BY_CODE.get(raw_state, "UNAVAILABLE")
+    elif isinstance(raw_state, str):
+        cand = raw_state.strip().upper()
+        state = cand if cand in _EDGE_VALID_STATES else "UNAVAILABLE"
+    else:
+        state = "UNAVAILABLE"
+
+    qual = row.get("quality")
+    if qual is None:
+        qual = row.get("edge_input_quality")
+    if qual is None:
+        qual = row.get("quality_code")
+
+    if qual in ("MOTOR_STOPPED", 4) or row.get("motor_stopped") is True:
+        state = "NOT_RUNNING"
+    elif (isinstance(qual, str) and qual.strip().upper() in _EDGE_BAD_QUALITIES) or qual in (1, 2, 3, 5) or row.get("mic_invalid") is True or row.get("valid") is False:
+        state = "UNAVAILABLE"
+
+    raw_score = row.get("score") if row.get("score") is not None else row.get("edge_anomaly_score")
+    score = float(raw_score) if (_fin(raw_score) and state in ("NORMAL", "SUSPECT", "ANOMALY")) else None
+    raw_rpm = row.get("rpm") if row.get("rpm") is not None else row.get("edge_rpm")
+    rpm = float(raw_rpm) if _fin(raw_rpm) else None
+    raw_thr = row.get("threshold") if row.get("threshold") is not None else row.get("edge_anomaly_threshold")
+    threshold = float(raw_thr) if _fin(raw_thr) else None
+
+    return {
+        "t": float(t),
+        "score": score,
+        "state": state,
+        "rpm": rpm,
+        "threshold": threshold,
+        "quality": str(qual) if qual is not None else None,
+    }
+
+
 class _ModeRecStore:
     def __init__(self) -> None:
         self.records: List[Dict[str, Any]] = []
@@ -377,10 +470,7 @@ class RecoveryVerificationEngine:
         try:
             self.store_path.parent.mkdir(parents=True, exist_ok=True)
             data = {"schema_version": ENGINE_VERSION, "policy_version": POLICY_VERSION, "saved_at": self.wall(), "modes": {m: s.to_dict() for m, s in self._modes.items()}}
-            fd, tmp = tempfile.mkstemp(prefix="torqva_rec6_", suffix=".tmp", dir=str(self.store_path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2, default=str)
-            os.replace(tmp, self.store_path)
+            write_json_atomic(self.store_path, data, prefix="torqva_rec6_")
         except OSError:
             pass
 
@@ -431,15 +521,22 @@ class RecoveryVerificationEngine:
         del st.events[:-MAX_EVENTS_PER_MODE]
 
     # ------------------------------------------------------------------ Shared Data Gathering (No Device Writes)
-    def _read_upstream(self, mode: str) -> Dict[str, Any]:
+    def _read_upstream(self, mode: str, *, include_heavy: bool = True) -> Dict[str, Any]:
         meas = self.diag.measurements(mode)
         anom = self.diag.anomaly.state(mode) if hasattr(self.diag, "anomaly") else {}
-        pred = self.diag.prediction.state(mode, horizon_s=60) if hasattr(self.diag, "prediction") else {}
-        rec_state = self.diag.recommendation.state(mode) if hasattr(self.diag, "recommendation") else {}
-        inv_state = self.diag.investigation.state(mode) if hasattr(self.diag, "investigation") else {}
         open_incs = self.diag.registry.list(mode, open_only=True, limit=40) if hasattr(self.diag, "registry") else []
         all_incs = self.diag.registry.list(mode, open_only=False, limit=60) if hasattr(self.diag, "registry") else []
+        if include_heavy:
+            pred = self.diag.prediction.state(mode, horizon_s=60) if hasattr(self.diag, "prediction") else {}
+            rec_state = self.diag.recommendation.state(mode) if hasattr(self.diag, "recommendation") else {}
+            inv_state = self.diag.investigation.state(mode) if hasattr(self.diag, "investigation") else {}
+        else:
+            pred = {}
+            rec_state = {}
+            inv_state = {}
+        snap = self.diag.snapshot() if (mode == "PHYSICAL" and hasattr(self.diag, "snapshot")) else {}
         return {
+            "op_class": (snap.get("operating_classification") if isinstance(snap, dict) else None) or None,
             "meas": meas,
             "anom": anom,
             "pred": pred,
@@ -449,6 +546,53 @@ class RecoveryVerificationEngine:
             "all_incs": all_incs,
         }
 
+    @staticmethod
+    def _slim_history_record(r: Dict[str, Any]) -> Dict[str, Any]:
+        """Keep summary fields for state()['history'] without duplicating large per-signal nested arrays."""
+        comp = r.get("comparability") or {}
+        return {
+            "recovery_id": r.get("recovery_id"),
+            "record_version": r.get("record_version"),
+            "parent_recovery_id": r.get("parent_recovery_id"),
+            "is_custom_exploratory": r.get("is_custom_exploratory"),
+            "exploratory_label": r.get("exploratory_label"),
+            "mode": r.get("mode"),
+            "intervention_id": r.get("intervention_id"),
+            "recommendation_id": r.get("recommendation_id"),
+            "investigation_id": r.get("investigation_id"),
+            "investigation_snapshot_id": r.get("investigation_snapshot_id"),
+            "incident_id": r.get("incident_id"),
+            "device_id": r.get("device_id"),
+            "session_id": r.get("session_id"),
+            "action_description": r.get("action_description"),
+            "execution_state": r.get("execution_state"),
+            "execution_provenance": r.get("execution_provenance"),
+            "actual_intervention_at": r.get("actual_intervention_at"),
+            "pre_window": r.get("pre_window"),
+            "post_window": r.get("post_window"),
+            "post_coverage_s": r.get("post_coverage_s"),
+            "post_n_samples": r.get("post_n_samples"),
+            "post_n_eff": r.get("post_n_eff"),
+            "healthy_reference_version": r.get("healthy_reference_version"),
+            "policy_version": r.get("policy_version"),
+            "verification_method": r.get("verification_method"),
+            "stopped_motor_guard": r.get("stopped_motor_guard"),
+            "attribution_scope": r.get("attribution_scope"),
+            "comparability": {"classification": comp.get("classification"), "comparable": comp.get("comparable")},
+            "verdict": r.get("verdict"),
+            "verdict_reason": r.get("verdict_reason"),
+            "evidence_digest": r.get("evidence_digest"),
+            "created_at": r.get("created_at"),
+            "evaluated_at": r.get("evaluated_at"),
+        }
+
+    @staticmethod
+    def _compact_series(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            out.append({k: (round(v, 4) if isinstance(v, float) and k != "t" else v) for k, v in r.items() if v is not None})
+        return out
+
     def _window_rows(self, mode: str) -> List[Dict[str, Any]]:
         """Read normalized historical telemetry rows from the authoritative buffer (PHYSICAL) or simulator."""
         if mode == "PHYSICAL":
@@ -457,6 +601,29 @@ class RecoveryVerificationEngine:
             for ts, mag in (acc or []):
                 if _fin(ts) and _fin(mag):
                     acc_map.setdefault(int(ts), []).append(float(mag))
+            model = getattr(self.diag._bridge(), "model", None) if hasattr(self.diag, "_bridge") else getattr(getattr(self.diag, "service", None), "bridge", None)
+            if hasattr(model, "model"):
+                model = getattr(model, "model", None)
+            vib_map: Dict[int, Dict[str, float]] = {}
+            for vh in (getattr(model, "vib_history", None) or ()):
+                vt = vh.get("t") if isinstance(vh, dict) else None
+                if not _fin(vt):
+                    continue
+                bucket = vib_map.setdefault(int(vt), {})
+                if _fin(vh.get("vib_rms")):
+                    bucket["vib_rms"] = float(vh["vib_rms"])
+                if _fin(vh.get("vib_o1")):
+                    bucket["vib_o1"] = float(vh["vib_o1"])
+            aud_map: Dict[int, Dict[str, float]] = {}
+            for ah in (getattr(model, "audio_history", None) or ()):
+                at = ah.get("t") if isinstance(ah, dict) else None
+                if not _fin(at):
+                    continue
+                bucket = aud_map.setdefault(int(at), {})
+                if _fin(ah.get("sound_dbfs")):
+                    bucket["sound_dbfs"] = float(ah["sound_dbfs"])
+                if _fin(ah.get("sound_dom_freq")):
+                    bucket["sound_dom_freq"] = float(ah["sound_dom_freq"])
             rows: List[Dict[str, Any]] = []
             for idx, r in enumerate(hist or []):
                 ts = r.get("t") if _fin(r.get("t")) else (r.get("received_unix") if _fin(r.get("received_unix")) else None)
@@ -472,6 +639,12 @@ class RecoveryVerificationEngine:
                     if len(pts) >= 3:
                         m = sum(pts) / len(pts)
                         av = math.sqrt(sum((x - m) ** 2 for x in pts) / len(pts))
+                vb = vib_map.get(int(ts)) or {}
+                ab = aud_map.get(int(ts)) or {}
+                v_rms = r.get("vib_rms") if _fin(r.get("vib_rms")) else vb.get("vib_rms")
+                v_o1 = r.get("vib_o1") if _fin(r.get("vib_o1")) else vb.get("vib_o1")
+                s_db = r.get("sound_dbfs") if _fin(r.get("sound_dbfs")) else ab.get("sound_dbfs")
+                s_f0 = r.get("sound_dom_freq") if _fin(r.get("sound_dom_freq")) else ab.get("sound_dom_freq")
                 rows.append({
                     "t": float(ts),
                     "rpm": r.get("rpm") if _fin(r.get("rpm")) else None,
@@ -481,7 +654,11 @@ class RecoveryVerificationEngine:
                     "power": pwr,
                     "duty": r.get("duty") if _fin(r.get("duty")) else None,
                     "setpoint": r.get("setpoint") if _fin(r.get("setpoint")) else None,
+                    "vib_rms": float(v_rms) if _fin(v_rms) else None,
+                    "vib_o1": float(v_o1) if _fin(v_o1) else None,
                     "accel_variability": av if _fin(av) else None,
+                    "sound_dbfs": float(s_db) if _fin(s_db) else None,
+                    "sound_dom_freq": float(s_f0) if _fin(s_f0) else None,
                     "valid": any(_fin(r.get(k)) for k in ("rpm", "current", "voltage", "housing")),
                 })
             return rows
@@ -525,6 +702,159 @@ class RecoveryVerificationEngine:
                 "valid": bool(s.get("valid", True)),
             })
         return out
+
+    def _edge_rows(self, mode: str, meas: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Safely gather normalized Edge Neural acoustic history rows without importing control code."""
+        raw_sources: List[Any] = []
+        svc = getattr(self.diag, "service", None)
+
+        if mode == "PHYSICAL" and hasattr(self.diag, "_bridge"):
+            try:
+                model = getattr(self.diag._bridge(), "model", None)
+                if hasattr(model, "model"):
+                    model = getattr(model, "model", None)
+                eh = getattr(model, "edge_history", None)
+                if eh is not None:
+                    for _ in range(3):
+                        try:
+                            raw_sources.extend(list(eh))
+                            break
+                        except RuntimeError:
+                            continue
+            except Exception:  # noqa: BLE001
+                pass
+
+        if svc is not None:
+            try:
+                svc_eh = getattr(svc, "edge_history", None)
+                if isinstance(svc_eh, dict):
+                    svc_eh = svc_eh.get(mode)
+                elif callable(svc_eh):
+                    try:
+                        svc_eh = svc_eh(mode)
+                    except TypeError:
+                        svc_eh = svc_eh()
+                if svc_eh is not None:
+                    raw_sources.extend(list(svc_eh))
+            except Exception:  # noqa: BLE001
+                pass
+
+            try:
+                edge_ai = getattr(svc, "edge_ai", None)
+                if edge_ai is not None and hasattr(edge_ai, "history"):
+                    res = edge_ai.history(mode, 600)
+                    if isinstance(res, dict) and res.get("available") and isinstance(res.get("rows"), list):
+                        raw_sources.extend(res["rows"])
+            except Exception:  # noqa: BLE001
+                pass
+
+        if isinstance(meas, dict):
+            try:
+                m_series = meas.get("edge_series") or meas.get("edge_history")
+                if isinstance(m_series, (list, tuple)):
+                    raw_sources.extend(m_series)
+                elif isinstance(m_series, dict) and isinstance(m_series.get("rows"), list):
+                    raw_sources.extend(m_series["rows"])
+                if isinstance(meas.get("edge"), dict):
+                    raw_sources.append(meas["edge"])
+            except Exception:  # noqa: BLE001
+                pass
+
+        by_t: Dict[float, Dict[str, Any]] = {}
+        for item in raw_sources:
+            norm = _normalize_edge_row(item)
+            if norm is not None:
+                by_t[round(norm["t"], 3)] = norm
+        return [by_t[k] for k in sorted(by_t)]
+
+    @staticmethod
+    def _compute_edge_comparison(
+        *,
+        online: bool,
+        t_int: float,
+        settle_cut: float,
+        is_custom_win: bool,
+        window_start_t: Optional[float],
+        window_end_t: Optional[float],
+        comp: Dict[str, Any],
+        edge_rows: Sequence[Dict[str, Any]],
+        pre_edge_cached: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Compute pre/post Edge Neural acoustic comparison via `recovery_comparison` (advisory only)."""
+        note = "Supporting acoustic neural context only (unfamiliarity vs healthy reference); never alters the recovery verdict or confirms mechanical repair."
+        pre_rows = [r for r in edge_rows if (t_int - 60.0) <= r["t"] <= t_int] or [r for r in edge_rows if r["t"] <= t_int][-40:]
+        pre_valid = [r["score"] for r in pre_rows if r["score"] is not None and r["state"] in ("NORMAL", "SUSPECT", "ANOMALY")]
+
+        if pre_edge_cached and int(pre_edge_cached.get("pre_samples") or 0) > 0 and _fin(pre_edge_cached.get("before_score")):
+            before: Optional[float] = float(pre_edge_cached["before_score"])
+            before_state = str(pre_edge_cached.get("before_state") or "UNAVAILABLE")
+            pre_n = int(pre_edge_cached["pre_samples"])
+        else:
+            before = _percentile(sorted(pre_valid), 0.5) if pre_valid else None
+            before_state = pre_rows[-1]["state"] if pre_rows else "UNAVAILABLE"
+            pre_n = len(pre_valid)
+
+        if is_custom_win and window_start_t is not None and window_end_t is not None:
+            post_rows = [r for r in edge_rows if float(window_start_t) <= r["t"] <= float(window_end_t)]
+        else:
+            post_raw = [r for r in edge_rows if r["t"] > t_int]
+            post_rows = [r for r in post_raw if r["t"] >= settle_cut] or post_raw
+
+        post_valid: List[float] = []
+        if comp.get("motor_stopped"):
+            after_state = "NOT_RUNNING"
+            after: Optional[float] = None
+        elif not online or comp.get("classification") == "INVALID_MEASUREMENT_WINDOW":
+            after_state = "UNAVAILABLE"
+            after = None
+        elif not post_rows:
+            after_state = "UNAVAILABLE"
+            after = None
+        else:
+            latest_post = post_rows[-1]
+            if latest_post["state"] in ("NOT_RUNNING", "UNAVAILABLE"):
+                after_state = latest_post["state"]
+                after = None
+            else:
+                post_valid = [r["score"] for r in post_rows if r["score"] is not None and r["state"] in ("NORMAL", "SUSPECT", "ANOMALY")]
+                if not post_valid:
+                    after_state = "UNAVAILABLE"
+                    after = None
+                else:
+                    after_state = latest_post["state"]
+                    after = _percentile(sorted(post_valid), 0.5)
+
+        same_regime = bool(
+            comp.get("comparable", False)
+            and not comp.get("demand_changed", False)
+            and not comp.get("motor_stopped", False)
+        )
+        b_arg = _r(before, 4) if _fin(before) else None
+        a_arg = _r(after, 4) if _fin(after) else None
+        cmp_res = _edge_recovery_comparison_safe(b_arg, a_arg, after_state, same_regime)
+        verdict = str(cmp_res.get("verdict") or "not_assessable")
+        b_out = _r(before, 3) if _fin(before) else None
+        a_out = _r(after, 3) if _fin(after) else None
+        comparable_verdict = verdict in ("lower", "higher", "similar")
+        delta = _r(a_out - b_out, 3) if (comparable_verdict and b_out is not None and a_out is not None) else None
+        ratio = _r(a_out / b_out, 3) if (comparable_verdict and b_out is not None and b_out > 1e-6 and a_out is not None) else None
+
+        return {
+            "available": bool(pre_n > 0 or post_rows),
+            "advisory": True,
+            "verdict": verdict,
+            "reason": cmp_res.get("reason"),
+            "before": b_out,
+            "after": a_out,
+            "before_state": before_state,
+            "after_state": after_state,
+            "same_regime": same_regime,
+            "pre_samples": pre_n,
+            "post_samples": len(post_valid),
+            "delta": delta,
+            "ratio": ratio,
+            "note": note,
+        }
 
     def _collect_interventions(self, mode: str, up: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Gather recorded interventions from Page 4 `page6-intervention-contract-v1`, IncidentRegistry & simulator outcomes."""
@@ -950,7 +1280,13 @@ class RecoveryVerificationEngine:
         """Before-vs-after deltas + honest three-way reference gap closure without clamping regressions."""
         rows: List[Dict[str, Any]] = []
         ref_vals = ref_info.get("values") or {}
-        signals = ("current", "rpm", "voltage", "housing", "power", "vib_rms" if mode == "SIMULATION" else "accel_variability")
+        signals: Tuple[str, ...] = ("current", "rpm", "voltage", "housing", "power")
+        if mode == "SIMULATION":
+            signals = signals + ("vib_rms",)
+        else:
+            for extra_k in ("vib_rms", "vib_o1", "accel_variability", "sound_dbfs"):
+                if extra_k in pre_stats or extra_k in post_stats:
+                    signals = signals + (extra_k,)
         pre_dists: List[float] = []
         post_dists: List[float] = []
         ref_rows: List[Dict[str, Any]] = []
@@ -967,7 +1303,7 @@ class RecoveryVerificationEngine:
             a_mean = a.get("mean") if a else None
             abs_delta = (a_med - b_med) if (_fin(a_med) and _fin(b_med)) else None
             # Guard near-zero denominator against explosive percentages
-            near_zero_floor = 0.05 if sk in ("vib_rms", "accel_variability") else 0.5
+            near_zero_floor = 0.05 if sk in ("vib_rms", "vib_o1", "accel_variability") else 0.5
             pct_delta = (100.0 * abs_delta / abs(b_med)) if (abs_delta is not None and _fin(b_med) and abs(b_med) >= near_zero_floor) else None
             eff_size = None
             if abs_delta is not None and b and a:
@@ -1010,7 +1346,7 @@ class RecoveryVerificationEngine:
                 "signal": sk,
                 "label": _sig_label(sk),
                 "unit": unit,
-                "provenance": "SIMULATED" if mode == "SIMULATION" else ("DERIVED" if sk in ("power", "accel_variability") else "MEASURED"),
+                "provenance": "SIMULATED" if mode == "SIMULATION" else ("DERIVED" if sk in ("power", "accel_variability", "vib_rms", "vib_o1") else "MEASURED"),
                 "before": b,
                 "after": a,
                 "abs_delta_median": _r(abs_delta, 4),
@@ -1061,6 +1397,7 @@ class RecoveryVerificationEngine:
         ref_info: Dict[str, Any],
         post_duration_s: float,
         stability: Optional[Dict[str, Any]] = None,
+        v_bounds: Optional[Tuple[float, float, float]] = None,
     ) -> List[Dict[str, Any]]:
         ba_map = {r["signal"]: r for r in ba_rows}
         anom = up["anom"] or {}
@@ -1133,7 +1470,7 @@ class RecoveryVerificationEngine:
             if sig_missing(sig) or r is None or r.get("after") is None:
                 add_crit(cid, name, sig, direction, M.UNITS_OK.get(sig, ""), req_dur, mandatory, "UNAVAILABLE", f"Post-intervention {sig} telemetry unavailable/stale; cannot pass missing evidence.")
                 return
-            if sig in ("current", "rpm", "vib_rms", "accel_variability") and r["after"].get("flatlined"):
+            if sig in ("current", "rpm", "vib_rms", "vib_o1", "accel_variability") and r["after"].get("flatlined"):
                 add_crit(cid, name, sig, direction, r["unit"], req_dur, mandatory, "UNAVAILABLE", f"Flatlined/frozen {sig} signal detected (zero variance across {r['after']['n']} samples); stuck sensor cannot confirm recovery.")
                 return
             if sig in active_sensor_anom_sigs:
@@ -1161,7 +1498,7 @@ class RecoveryVerificationEngine:
             elif cat == "temperature_sensor_issue" or "temp" in desc_l or "housing" in desc_l:
                 target_sig = "housing"
             elif cat == "accelerometer_issue" or "accel" in desc_l or "vib" in desc_l:
-                target_sig = "vib_rms" if mode == "SIMULATION" else "accel_variability"
+                target_sig = "vib_rms" if (mode == "SIMULATION" or (ba_map.get("vib_rms") or {}).get("after") is not None) else "accel_variability"
             elif cat == "electrical_sensor_issue" or "current" in desc_l or "ina219" in desc_l:
                 target_sig = "current"
             else:
@@ -1187,6 +1524,8 @@ class RecoveryVerificationEngine:
                 ref_ok = (rv is not None and a <= rv + 0.30)
                 if b <= 1.45 and a <= 1.45 and abs(drop) < 0.25:
                     return ("PASSED", f"Current remained normal ({a:.2f} A; Δ={-drop:+.2f} A).", 0.25)
+                if rv is None and drop >= 0.25 and a > 1.60:
+                    return ("FAILED", f"Current improved ({b:.2f} → {a:.2f} A), but stays elevated ({a:.2f} A > 1.60 A) with no active healthy reference confirming full recovery.", 0.25)
                 if drop >= 0.25 or ref_ok:
                     return ("PASSED" if not comp["demand_changed"] else "INCONCLUSIVE",
                             f"Current reduced {b:.2f} → {a:.2f} A (Δ={-drop:+.2f} A)" + (" [operating demand changed]" if comp["demand_changed"] else "."), 0.25)
@@ -1203,6 +1542,13 @@ class RecoveryVerificationEngine:
                 a = r["after"]["median"]
                 b_mad = (r.get("before") or {}).get("mad")
                 a_mad = r["after"].get("mad")
+                # Check overspeed recovery back into nominal 0–3000 RPM envelope
+                if a >= OVERSPEED_PROTECT_RPM:
+                    return ("FAILED", f"Shaft speed reached overspeed protection limit ({a:.0f} rpm >= {OVERSPEED_PROTECT_RPM:.0f} rpm).", 100.0)
+                if b is not None and b > NOMINAL_RPM_MAX and a <= NOMINAL_RPM_MAX:
+                    return ("PASSED" if not comp["demand_changed"] else "INCONCLUSIVE", f"Shaft speed recovered within nominal ceiling ({b:.0f} → {a:.0f} rpm).", 100.0)
+                if b is not None and b > NOMINAL_RPM_MAX and a > NOMINAL_RPM_MAX:
+                    return ("FAILED", f"Shaft speed remained above nominal ceiling ({b:.0f} → {a:.0f} rpm; limit {NOMINAL_RPM_MAX:.0f} rpm).", 100.0)
                 # Check recovery of depressed speed OR failure to restore depressed speed
                 if b is not None and b < 1500.0 and a - b >= 80.0:
                     return ("PASSED" if not comp["demand_changed"] else "INCONCLUSIVE", f"Shaft speed recovered {b:.0f} → {a:.0f} rpm.", 80.0)
@@ -1240,29 +1586,50 @@ class RecoveryVerificationEngine:
 
         # Supply voltage criteria
         if "supply" in cat or "voltage" in cat or "power" in cat:
+            v_min, v_max, _ = v_bounds if v_bounds is not None else M.resolve_voltage_bounds(meas=up.get("meas"), ref_summary=ref_vals)
+
             def eval_volt(r):
                 a = r["after"]["median"]
                 mad = r["after"].get("mad") or 0.0
-                if 20.0 <= a <= 25.5 and mad <= 0.8:
-                    return ("PASSED", f"Bus voltage inside nominal [20.0, 25.5] V ({a:.2f} V, MAD {mad:.2f} V).", 0.8)
-                return ("FAILED", f"Bus voltage {a:.2f} V (MAD {mad:.2f} V) remains outside nominal stability band.", 0.8)
+                if v_min <= a <= v_max and mad <= 0.8:
+                    return ("PASSED", f"Bus voltage inside nominal [{v_min:.1f}, {v_max:.1f}] V ({a:.2f} V, MAD {mad:.2f} V).", 0.8)
+                return ("FAILED", f"Bus voltage {a:.2f} V (MAD {mad:.2f} V) remains outside nominal [{v_min:.1f}, {v_max:.1f}] V band.", 0.8)
 
             running_check("CRIT-BUS-VOLT", "Supply voltage within nominal band", "voltage", "inside_band", 15.0, True, eval_volt)
 
-        # Motion criteria (uses supported vib_rms or accel_variability honestly)
-        mot_k = "vib_rms" if mode == "SIMULATION" else "accel_variability"
+        # Motion criteria (uses 400 Hz FIFO vib_rms when live, else coarse accel_variability)
+        vals_m = (up.get("meas") or {}).get("values") or {}
+        mot_k = M.motion_key(mode, vals_m)
+        if mode == "PHYSICAL" and mot_k == "accel_variability" and (ba_map.get("vib_rms") or {}).get("after") is not None:
+            mot_k = "vib_rms"
         if any(k in cat for k in ("imbalance", "looseness", "vibration", "alignment", "motion")):
             def eval_mot(r):
                 b = (r.get("before") or {}).get("median")
                 a = r["after"]["median"]
-                thr = 0.09 if mode == "SIMULATION" else 0.08
+                thr = 0.09 if mode == "SIMULATION" else (0.06 if mot_k == "vib_rms" else 0.08)
+                src_note = "400 Hz FIFO vibration RMS" if (mode == "PHYSICAL" and mot_k == "vib_rms") else ("total acceleration variability proxy" if mode == "PHYSICAL" else "simulated vibration RMS")
                 if b is not None and (b - a >= 0.04 or a <= thr):
-                    return ("PASSED", f"Motion metric improved ({b:.3f} → {a:.3f} g); does not independently confirm internal bearing repair.", thr)
+                    return ("PASSED", f"Motion metric ({src_note}) improved ({b:.3f} → {a:.3f} g); does not independently confirm internal bearing repair.", thr)
                 if b is not None and a > b + 0.03:
-                    return ("FAILED", f"Motion worsened ({b:.3f} → {a:.3f} g).", thr)
-                return ("FAILED", f"Motion deviation persisted ({a:.3f} g vs pre {b or 0:.3f} g).", thr)
+                    return ("FAILED", f"Motion ({src_note}) worsened ({b:.3f} → {a:.3f} g).", thr)
+                return ("FAILED", f"Motion deviation ({src_note}) persisted ({a:.3f} g vs pre {b or 0:.3f} g).", thr)
 
             running_check("CRIT-MOTION", "Supported motion variability reduction", mot_k, "decrease", 20.0, True, eval_mot)
+
+        # Optional comparable-speed acoustic shift check (when INMP441 microphone data exists in pre & post)
+        if mode == "PHYSICAL" and "sound_dbfs" in ba_map and any(k in cat for k in ("mechanical", "imbalance", "looseness", "vibration", "alignment", "acoustic", "sound")):
+            def eval_sound(r):
+                b = (r.get("before") or {}).get("median")
+                a = r["after"]["median"]
+                if b is None:
+                    return ("INCONCLUSIVE", f"Post acoustic level {a:.1f} dBFS (uncalibrated context only; pre baseline missing).", 3.0)
+                if comp["demand_changed"]:
+                    return ("INCONCLUSIVE", f"Acoustic level {b:.1f} → {a:.1f} dBFS (not comparable across operating demand change).", 3.0)
+                if a <= b - 2.5:
+                    return ("PASSED", f"Acoustic level decreased {b:.1f} → {a:.1f} dBFS (uncalibrated relative check in comparable regime; not standalone repair proof).", 3.0)
+                return ("INCONCLUSIVE", f"Acoustic level {b:.1f} → {a:.1f} dBFS (uncalibrated; contextual check only).", 3.0)
+
+            running_check("CRIT-ACOUSTIC", "Comparable-speed acoustic energy check (uncalibrated dBFS)", "sound_dbfs", "context_only", 15.0, False, eval_sound)
 
         # Authoritative Page 2 recurrence criterion
         if recurring:
@@ -1727,6 +2094,23 @@ class RecoveryVerificationEngine:
 
         pre_sum = {r["signal"]: r["before"] for r in (rec.get("before_after") or []) if r.get("before")}
         post_sum = {r["signal"]: r["after"] for r in (rec.get("before_after") or []) if r.get("after")}
+        motion_acoustic_deltas: Dict[str, Any] = {}
+        for r in (rec.get("before_after") or []):
+            sk = r.get("signal")
+            if sk in ("vib_rms", "vib_o1", "accel_variability", "sound_dbfs") and (r.get("before") or r.get("after")):
+                entry: Dict[str, Any] = {
+                    "unit": r.get("unit"),
+                    "provenance": r.get("provenance"),
+                    "before_median": (r.get("before") or {}).get("median"),
+                    "after_median": (r.get("after") or {}).get("median"),
+                    "abs_delta_median": r.get("abs_delta_median"),
+                    "pct_delta_median": r.get("pct_delta_median"),
+                }
+                if sk == "sound_dbfs":
+                    entry["uncalibrated"] = True
+                motion_acoustic_deltas[sk] = entry
+        if motion_acoustic_deltas:
+            post_sum["motion_acoustic_deltas"] = motion_acoustic_deltas
 
         ho = {
             "contract_version": CONTRACT_PAGE7_OUT,
@@ -1788,14 +2172,14 @@ class RecoveryVerificationEngine:
         trigger: str = "passive_monitor",
     ) -> Dict[str, Any]:
         mode = self._mode(mode)
+        up = self._read_upstream(mode, include_heavy=False)  # upstream reads before the engine lock
         with self._mu:
             st = self._modes[mode]
             now = self.wall()
-            up = self._read_upstream(mode)
             meas = up["meas"]
             vals = meas.get("values") or {}
             online = bool(meas.get("handshake") and meas.get("telemetry_fresh") and vals) if mode == "PHYSICAL" else bool(meas.get("running") and meas.get("sim_t") is not None)
-            stamp = meas.get("last_rx_unix") if mode == "PHYSICAL" else meas.get("sim_t")
+            stamp = meas.get("analysis_stamp", meas.get("last_rx_unix")) if mode == "PHYSICAL" else meas.get("sim_t")
             sess_now = self._session_id(mode)
 
             if mode == "SIMULATION" and sess_now and st.last_session_id and sess_now != st.last_session_id:
@@ -1810,9 +2194,16 @@ class RecoveryVerificationEngine:
             is_custom_win = bool(_fin(window_start_t) and _fin(window_end_t))
 
             ref_ver_key = getattr(getattr(getattr(self.diag, "service", None), "references", None), "active_version", None) if mode == "PHYSICAL" else None
-            cache_key = (mode, online, stamp, sess_now, target_iv_id, len(ivs), len(st.records), len((up["anom"] or {}).get("anomalies") or []), ref_ver_key)
+            edge_rows = self._edge_rows(mode, meas)
+            edge_sig = (len(edge_rows), edge_rows[-1]["t"] if edge_rows else None, edge_rows[-1]["state"] if edge_rows else None)
+            cache_key = (mode, online, stamp, sess_now, target_iv_id, len(ivs), len(st.records), len((up["anom"] or {}).get("anomalies") or []), ref_ver_key, edge_sig)
             if not force and not is_custom_win and st.cache_key == cache_key and st.cache_value is not None:
-                return copy.deepcopy(st.cache_value)
+                return clone(st.cache_value)
+
+            if iv is not None:
+                up["pred"] = self.diag.prediction.state(mode, horizon_s=60) if hasattr(self.diag, "prediction") else {}
+                up["rec_state"] = self.diag.recommendation.state(mode) if hasattr(self.diag, "recommendation") else {}
+                up["inv_state"] = self.diag.investigation.state(mode) if hasattr(self.diag, "investigation") else {}
 
             rows = self._window_rows(mode)
             anom = up["anom"] or {}
@@ -1823,21 +2214,34 @@ class RecoveryVerificationEngine:
             # If no intervention is recorded, still build passive observational summary cleanly
             if iv is None:
                 ref_info = self._healthy_reference(mode, {"device_id": meas.get("device_id")}, up)
+                obs_keys = ("rpm", "current", "voltage", "housing", "power", "vib_rms", "accel_variability", "vib_o1", "sound_dbfs") if mode == "PHYSICAL" else ("rpm", "current", "voltage", "housing", "power", "vib_rms")
                 obs_stats = {
                     sk: _signal_stats(_extract_series(rows[-60:], sk))
-                    for sk in ("rpm", "current", "voltage", "housing", "power", "vib_rms" if mode == "SIMULATION" else "accel_variability")
+                    for sk in obs_keys
                 }
                 obs_stats = {k: v for k, v in obs_stats.items() if v is not None}
+                vals_now = (meas or {}).get("values") or {}
+                cmd_now = (meas or {}).get("command_status") or {}
+                op_class = up.get("op_class") or (anom or {}).get("operating_classification") or classify_operating_severity(
+                    rpm=(vals_now.get("rpm") or {}).get("value"),
+                    requested_rpm=cmd_now.get("requested_rpm"),
+                    pwm_saturated=bool(cmd_now.get("pwm_saturated")),
+                    stop_reason=(meas or {}).get("stop_reason"),
+                    online=bool(online),
+                )
                 payload = {
                     "mode": mode,
                     "generated_at": now,
                     "online": online,
                     "device_id": meas.get("device_id") if mode == "PHYSICAL" else "SIMULATOR",
                     "session_id": sess_now,
+                    "operating_envelope": operating_envelope_dict(),
+                    "operating_classification": op_class,
                     "overall": {
                         "verdict": "WAITING_FOR_INTERVENTION",
                         "label": "Waiting for recorded intervention — passive monitoring active",
-                        "tone": "info" if online else "off",
+                        "tone": op_class["tone"] if op_class["tier"] in ("WARNING", "CRITICAL") else ("info" if online else "off"),
+                        "severity_tier": op_class["tier"],
                         "attribution_scope": "observational_only",
                     },
                     "summary": {
@@ -1855,10 +2259,26 @@ class RecoveryVerificationEngine:
                     "criteria": [],
                     "heatmap": {"rows": [], "columns": [], "values": [], "cell_notes": []},
                     "predicted_vs_actual": {"available": False, "rows": [], "reason": "No linked intervention."},
+                    "edge_comparison": {
+                        "available": bool(edge_rows),
+                        "advisory": True,
+                        "verdict": "not_assessable",
+                        "reason": "No linked intervention recorded yet.",
+                        "before": None,
+                        "after": None,
+                        "before_state": edge_rows[-1]["state"] if edge_rows else "UNAVAILABLE",
+                        "after_state": "UNAVAILABLE",
+                        "same_regime": False,
+                        "pre_samples": 0,
+                        "post_samples": 0,
+                        "delta": None,
+                        "ratio": None,
+                        "note": "Supporting acoustic neural context only (unfamiliarity vs healthy reference); never alters the recovery verdict or confirms mechanical repair.",
+                    },
                     "stability": {"available": False, "windows": []},
-                    "series": rows[-120:],
+                    "series": self._compact_series(rows[-120:]),
                     "timeline": st.events[-40:],
-                    "history": list(reversed(st.records[-25:])),
+                    "history": [self._slim_history_record(r) for r in reversed(st.records[-25:])],
                     "revisions": list(reversed(st.revisions[-30:])),
                     "healthy_reference": ref_info,
                     "page7_handover": None,
@@ -1866,7 +2286,7 @@ class RecoveryVerificationEngine:
                     "engine_meta": {"version": ENGINE_VERSION, "policy_version": POLICY_VERSION, "page4_contract": CONTRACT_PAGE4_IN, "page5_contract": CONTRACT_PAGE5_IN, "page7_contract": CONTRACT_PAGE7_OUT, "physical_autonomy_enabled": False},
                 }
                 st.cache_key = cache_key
-                st.cache_value = copy.deepcopy(payload)
+                st.cache_value = clone(payload)
                 return payload
 
             iid = iv["intervention_id"]
@@ -1892,17 +2312,21 @@ class RecoveryVerificationEngine:
                     # Synthesize point summary from Page 4's frozen handover contract if telemetry buffer scrolled
                     pw = ho4["pre_intervention_window"]
                     pre_stats = {}
-                    for sk in ("rpm", "current", "voltage", "housing", "power"):
+                    for sk in ("rpm", "current", "voltage", "housing", "power", "vib_rms", "accel_variability", "vib_o1", "sound_dbfs"):
                         sv = (pw.get("signals") or {}).get(sk) or {}
                         if _fin(sv.get("mean")):
                             pre_stats[sk] = {"n": int(pw.get("sample_count") or 1), "n_eff": 1.0, "span_s": 0.0, "mean": float(sv["mean"]), "median": float(sv["mean"]), "std": float(sv.get("std") or 0.0), "mad": float(sv.get("std") or 0.0)}
                 else:
                     pre_rows_w = [r for r in pre_rows if r["t"] >= t_int - 60.0] or pre_rows[-40:]
+                    stat_keys = ("rpm", "current", "voltage", "housing", "power", "duty", "vib_rms", "accel_variability", "vib_o1", "sound_dbfs") if mode == "PHYSICAL" else ("rpm", "current", "voltage", "housing", "power", "duty", "vib_rms")
                     pre_stats = {
                         sk: _signal_stats(_extract_series(pre_rows_w, sk))
-                        for sk in ("rpm", "current", "voltage", "housing", "power", "duty", "vib_rms" if mode == "SIMULATION" else "accel_variability")
+                        for sk in stat_keys
                     }
                     pre_stats = {k: v for k, v in pre_stats.items() if v is not None}
+                pre_edge_all = [r for r in edge_rows if r["t"] <= t_int]
+                pre_edge_w = [r for r in pre_edge_all if r["t"] >= t_int - 60.0] or pre_edge_all[-40:]
+                pre_edge_scores = [r["score"] for r in pre_edge_w if r["score"] is not None and r["state"] in ("NORMAL", "SUSPECT", "ANOMALY")]
                 pre_cached = {
                     "frozen_at": now,
                     "t_int": t_int,
@@ -1910,6 +2334,11 @@ class RecoveryVerificationEngine:
                     "window_start_t": pre_rows[0]["t"] if pre_rows else (ho4.get("pre_intervention_telemetry_refs") or {}).get("window_start_t"),
                     "window_end_t": t_int,
                     "stats": pre_stats,
+                    "edge_pre": {
+                        "before_score": _r(_percentile(sorted(pre_edge_scores), 0.5), 4) if pre_edge_scores else None,
+                        "before_state": pre_edge_w[-1]["state"] if pre_edge_w else "UNAVAILABLE",
+                        "pre_samples": len(pre_edge_scores),
+                    },
                 }
                 st.pre_snapshots[iid] = copy.deepcopy(pre_cached)
 
@@ -1930,16 +2359,22 @@ class RecoveryVerificationEngine:
 
             if is_custom_win:
                 post_rows = [r for r in rows if float(window_start_t) <= r["t"] <= float(window_end_t)]
+                settle_cut_edge = float(window_start_t)
             else:
                 # Strict causal post window: ONLY samples after intervention timestamp + settle check (clock-rollback safe)
                 post_raw = [r for r in rows if r["t"] > t_int]
                 span_raw = (post_raw[-1]["t"] - t_int) if (post_raw and post_raw[-1]["t"] >= post_raw[0]["t"]) else 0.0
+                if span_raw <= 0.0 and edge_rows:
+                    edge_post_raw = [r for r in edge_rows if r["t"] > t_int]
+                    span_raw = (edge_post_raw[-1]["t"] - t_int) if (edge_post_raw and edge_post_raw[-1]["t"] >= edge_post_raw[0]["t"]) else 0.0
                 settle_cut = t_int + (settle_target_s if span_raw >= WINDOW_POLICY["settle_activation_span_s"] else 0.0)
+                settle_cut_edge = settle_cut
                 post_rows = [r for r in post_raw if r["t"] >= settle_cut] or post_raw
 
+            post_stat_keys = ("rpm", "current", "voltage", "housing", "power", "duty", "vib_rms", "accel_variability", "vib_o1", "sound_dbfs") if mode == "PHYSICAL" else ("rpm", "current", "voltage", "housing", "power", "duty", "vib_rms")
             post_stats = {
                 sk: _signal_stats(_extract_series(post_rows, sk))
-                for sk in ("rpm", "current", "voltage", "housing", "power", "duty", "vib_rms" if mode == "SIMULATION" else "accel_variability")
+                for sk in post_stat_keys
             }
             post_stats = {k: v for k, v in post_stats.items() if v is not None}
 
@@ -1967,10 +2402,24 @@ class RecoveryVerificationEngine:
                 mode, online, iv, pre_stats, post_stats, inv_mismatches, overlaps,
                 up=up, pre_op_state=pre_cached.get("operating_state"), post_coverage_pct=post_coverage_pct,
             )
+            v_bounds = M.resolve_voltage_bounds(meas=up.get("meas"), history=rows, ref_summary=ref_info.get("values"))
+            v_min, v_max, _ = v_bounds
             ba_rows, three_way = self._compute_before_after_and_threeway(mode, pre_stats, post_stats, ref_info, comp)
-            stability = self._stability_series(post_rows, ("current", "rpm", "voltage", "housing", "vib_rms" if mode == "SIMULATION" else "accel_variability"))
-            criteria = self._evaluate_criteria(mode, iv, inv_snap, up, comp, ba_rows, ref_info, post_dur, stability=stability)
+            stab_mot = "vib_rms" if (mode == "SIMULATION" or "vib_rms" in post_stats) else "accel_variability"
+            stability = self._stability_series(post_rows, ("current", "rpm", "voltage", "housing", stab_mot))
+            criteria = self._evaluate_criteria(mode, iv, inv_snap, up, comp, ba_rows, ref_info, post_dur, stability=stability, v_bounds=v_bounds)
             pva = self._predicted_vs_actual(mode, iv, up, post_stats, comp=comp)
+            edge_comp = self._compute_edge_comparison(
+                online=online,
+                t_int=t_int,
+                settle_cut=settle_cut_edge,
+                is_custom_win=is_custom_win,
+                window_start_t=window_start_t,
+                window_end_t=window_end_t,
+                comp=comp,
+                edge_rows=edge_rows,
+                pre_edge_cached=pre_cached.get("edge_pre"),
+            )
 
             verdict, verdict_reason, st_imm, st_sust, st_long, attr_scope = self._determine_verdict(
                 mode, online, iv, comp, criteria, three_way, ba_rows, post_dur, post_neff, up,
@@ -1989,13 +2438,15 @@ class RecoveryVerificationEngine:
                 eff = r.get("effect_size_mad")
                 imp_v = None
                 if eff is not None:
-                    if sk in ("current", "housing", "power", "vib_rms", "accel_variability"):
+                    if sk in ("current", "housing", "power", "vib_rms", "vib_o1", "accel_variability"):
                         imp_v = round(_clamp(-eff / 3.0, -1.0, 1.0), 2)
                     elif sk == "rpm":
                         b_m = (r.get("before") or {}).get("median")
                         imp_v = round(_clamp((eff / 3.0) if (b_m is not None and b_m < 1400.0) else (0.5 if abs(eff) < 1.0 else -abs(eff) / 4.0), -1.0, 1.0), 2)
-                    else:
-                        imp_v = round(_clamp(0.4 if 20.0 <= (r.get("after") or {}).get("median", 0) <= 25.5 else -0.6, -1.0, 1.0), 2)
+                    elif sk == "voltage":
+                        imp_v = round(_clamp(0.4 if v_min <= (r.get("after") or {}).get("median", 0) <= v_max else -0.6, -1.0, 1.0), 2)
+                    elif sk == "sound_dbfs":
+                        imp_v = None
                 gc = _clamp(r["gap_closure"], -1.0, 1.0) if r.get("gap_closure") is not None else None
                 stab_v = 1.0 if (r.get("after") and (r["after"].get("lag1_r", 0) is not None) and r["after"]["n_eff"] >= 3 and not comp["motor_stopped"]) else (0.2 if r.get("after") else None)
                 cov_v = round(_clamp(post_dur / 30.0, -1.0, 1.0), 2) if r.get("after") else None
@@ -2059,6 +2510,7 @@ class RecoveryVerificationEngine:
                 "before_after": ba_rows,
                 "three_way_comparison": three_way,
                 "predicted_vs_actual": pva,
+                "edge_comparison": edge_comp,
                 "stability": stability,
                 "immediate_assessment": st_imm,
                 "sustained_assessment": st_sust,
@@ -2110,12 +2562,29 @@ class RecoveryVerificationEngine:
 
             st.selected_record_id = record_body["recovery_id"]
             p7_ho = self._build_p7_handover(mode, st, record_body, inv_snap, ref_info)
-            if need_new_ver:
+            if need_new_ver and trigger not in ("manual_verify", "historical_reevaluation"):
                 self._flush()
 
             tone_map = {"RECOVERED": "ok", "IMPROVED": "ok", "EARLY_IMPROVEMENT": "info", "MONITORING": "info", "PARTIAL_RECOVERY": "warn", "NOT_RECOVERED": "crit", "DETERIORATED": "crit", "RECURRING": "crit", "INCONCLUSIVE": "warn", "NOT_COMPARABLE": "warn", "MONITORING_INTERRUPTED": "off"}
             passed_cnt = sum(1 for c in criteria if c["status"] == "PASSED")
             eval_cnt = sum(1 for c in criteria if c["status"] != "NOT_APPLICABLE")
+            vals_now = (meas or {}).get("values") or {}
+            cmd_now = (meas or {}).get("command_status") or {}
+            op_class = up.get("op_class") or classify_operating_severity(
+                rpm=(vals_now.get("rpm") or {}).get("value"),
+                requested_rpm=cmd_now.get("requested_rpm"),
+                pwm_saturated=bool(cmd_now.get("pwm_saturated")),
+                stop_reason=(meas or {}).get("stop_reason"),
+                online=bool(online),
+            )
+            if verdict in ("NOT_RECOVERED", "DETERIORATED", "RECURRING") or op_class["tier"] == "CRITICAL":
+                sev_tier = "CRITICAL"
+            elif verdict in ("PARTIAL_RECOVERY", "INCONCLUSIVE", "NOT_COMPARABLE") or op_class["tier"] == "WARNING":
+                sev_tier = "WARNING"
+            elif not online and verdict == "MONITORING_INTERRUPTED":
+                sev_tier = "UNAVAILABLE"
+            else:
+                sev_tier = "NORMAL"
 
             payload = {
                 "mode": mode,
@@ -2123,10 +2592,13 @@ class RecoveryVerificationEngine:
                 "online": online,
                 "device_id": iv.get("device_id") or (meas.get("device_id") if mode == "PHYSICAL" else "SIMULATOR"),
                 "session_id": sess_now,
+                "operating_envelope": operating_envelope_dict(),
+                "operating_classification": op_class,
                 "overall": {
                     "verdict": verdict,
                     "label": verdict_reason,
                     "tone": tone_map.get(verdict, "info"),
+                    "severity_tier": sev_tier,
                     "attribution_scope": attr_scope,
                     "criteria_passed": passed_cnt,
                     "criteria_evaluated": eval_cnt,
@@ -2159,10 +2631,11 @@ class RecoveryVerificationEngine:
                     "scale_note": "Signed effect & reference gap [-1.0 deteriorated, 0 neutral/insufficient, +1.0 improved]; '—' denotes unavailable telemetry/reference.",
                 },
                 "predicted_vs_actual": pva,
+                "edge_comparison": edge_comp,
                 "stability": stability,
-                "series": rows[-140:],
+                "series": self._compact_series(rows[-120:]),
                 "timeline": st.events[-40:],
-                "history": list(reversed(st.records[-25:])),
+                "history": [self._slim_history_record(r) for r in reversed(st.records[-25:])],
                 "revisions": list(reversed(st.revisions[-30:])),
                 "healthy_reference": ref_info,
                 "page7_handover": copy.deepcopy(p7_ho),
@@ -2179,7 +2652,7 @@ class RecoveryVerificationEngine:
                 },
             }
             st.cache_key = cache_key
-            st.cache_value = copy.deepcopy(payload)
+            st.cache_value = clone(payload)
             return payload
 
     def verify_manual(
@@ -2286,11 +2759,16 @@ class RecoveryVerificationEngine:
 
     def page7_handover(self, mode: str, recovery_id: Optional[str] = None) -> Dict[str, Any]:
         mode = self._mode(mode)
+        with self._mu:
+            st = self._modes[mode]
+            if recovery_id and recovery_id in st.handovers_p7:
+                return clone(st.handovers_p7[recovery_id])
         st_data = self.state(mode)
-        st = self._modes[mode]
-        if recovery_id and recovery_id in st.handovers_p7:
-            return copy.deepcopy(st.handovers_p7[recovery_id])
-        return copy.deepcopy(st_data.get("page7_handover") or {
+        with self._mu:
+            st = self._modes[mode]
+            if recovery_id and recovery_id in st.handovers_p7:
+                return clone(st.handovers_p7[recovery_id])
+        return clone(st_data.get("page7_handover") or {
             "contract_version": CONTRACT_PAGE7_OUT,
             "mode": mode,
             "learning_suitability": "not_suitable_for_learning",
@@ -2338,6 +2816,7 @@ class RecoveryVerificationEngine:
                 "before_after": rec.get("before_after") or [],
                 "three_way_comparison": rec.get("three_way_comparison") or {},
                 "predicted_vs_actual": rec.get("predicted_vs_actual") or {},
+                "edge_comparison": rec.get("edge_comparison") or st_data.get("edge_comparison") or {},
                 "criteria": rec.get("criteria") or [],
                 "stability": rec.get("stability") or {},
             },

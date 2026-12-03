@@ -11,15 +11,46 @@ Auto-starts on first motor drive command or via explicit operator start.
 from __future__ import annotations
 
 import csv
+import re
 import hashlib
 import io
 import json
 import os
+import queue
+import tempfile
+import threading
 import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Sequence
+
+from torqva.intelligence.snapshots import write_json_atomic
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_ABSOLUTE_TIME = 1e9          # device frames are stamped with Unix time; the simulator stamps seconds since its start
+
+
+def device_config_snapshot(snap: Dict[str, Any]) -> Dict[str, Any]:
+    """Recording context from a device status snapshot: firmware build fingerprints, the device-confirmed runtime configuration, supply profile
+    and calibration identity. Fields the device has not reported stay empty (never guessed)."""
+    build = snap.get("device_build") if isinstance(snap.get("device_build"), dict) else {}
+    runtime_cfg = snap.get("config") if isinstance(snap.get("config"), dict) else {}
+    supply = build.get("supply_profile") if build.get("supply_profile") in ("12V", "20V") else None
+    return {
+        "device_build": build,
+        "runtime_config": runtime_cfg,
+        "supply_profile": supply,
+        "calibration_id": f"{build.get('src')}:cfg{runtime_cfg.get('device_version')}" if build.get("src") and runtime_cfg.get("confirmed") else None,
+    }
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _num(v: Any) -> Optional[float]:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 READINGS_HEADER = [
@@ -34,14 +65,41 @@ READINGS_HEADER = [
     "power_valid",
     "housing_temp[C]",
     "housing_temp_valid",
-    "ambient_temp[C]",
-    "ambient_temp_valid",
     "duty[%]",
     "duty_valid",
     "vib_rms[g]",
     "vib_rms_valid",
     "score",
     "score_status",
+    "sound_dbfs[dBFS]",
+    "sound_rms",
+    "sound_dom_freq[Hz]",
+    "sound_centroid[Hz]",
+    "sound_valid",
+    "comm_interruptions",
+    "accel_x[g]",
+    "accel_y[g]",
+    "accel_z[g]",
+    "accel_mag[g]",
+    "accel_valid",
+    "dyn_accel[g]",
+    "vib_peak[g]",
+    "vib_crest",
+    "vib_dom_freq[Hz]",
+    "vib_o1[g]",
+    "vib_o2[g]",
+    "vib_o3[g]",
+    "vib_fs[Hz]",
+    "setpoint[rpm]",
+    "setpoint_valid",
+    # INMP441 frame detail (appended; readers use header names). Uncalibrated relative values, recorded only while the audio frame is fresh.
+    "sound_peak",
+    "sound_crest",
+    "sound_band_low[%]",
+    "sound_band_mid[%]",
+    "sound_band_high[%]",
+    "sound_clipping",
+    "sound_quality",
 ]
 
 EVENTS_HEADER = [
@@ -63,13 +121,35 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+class _ReadingsFileProxy:
+    """Thread-safe proxy so external flush() calls drain the background writer queue before reading."""
+
+    def __init__(self, fh, recorder: "SessionRecorder") -> None:
+        self._fh = fh
+        self._rec = recorder
+
+    def flush(self) -> None:
+        self._rec._drain_readings()
+
+    def fileno(self) -> int:
+        return self._fh.fileno()
+
+    def close(self) -> None:
+        self._fh.close()
+
+
 class SessionRecorder:
-    def __init__(self, base_dir: Path | str | None = None) -> None:
+    MAX_WRITE_QUEUE = 4096
+
+    def __init__(self, base_dir: Path | str | None = None, extra_dirs: Optional[Sequence[Path | str]] = None) -> None:
         # An explicit directory wins; otherwise TORQVA_SESSIONS_DIR (keeps a review or test backend's recordings out of the real folder); otherwise
         # ./sessions, which is relative to the working directory.
+        self._explicit_base_dir = base_dir is not None
+        self._explicit_extra_dirs = [Path(d) for d in extra_dirs] if extra_dirs is not None else None
         self.base_dir = Path(base_dir if base_dir is not None else (os.environ.get("TORQVA_SESSIONS_DIR") or "sessions"))
         self.active_provenance: Dict[str, Any] = {}
         self.active_trigger: Optional[str] = None
+        self._idle_since: Optional[float] = None
         # Called at session start with the mode; returns the provenance block stored in session.json (device id, firmware, origin, transport, handshake).
         self.provenance_provider = None
         self.active_session_id: Optional[str] = None
@@ -77,13 +157,68 @@ class SessionRecorder:
         self.active_dir: Optional[Path] = None
         self.start_wall: Optional[float] = None
         self.config_snapshot: Dict[str, Any] = {}
+        self._raw_readings_file = None
         self._readings_file = None
         self._readings_writer = None
         self._events_file = None
         self._events_writer = None
+        self._edge_file = None                       # optional Edge Neural AI sidecar (edge.csv): created only in a session whose device reports Edge AI frames
+        self._edge_writer = None
         self.sample_count: int = 0
         self.event_count: int = 0
+        self.rejected_foreign_rows: int = 0          # rows on a different clock from the session's first row (simulator rows into a device recording, or the reverse)
+        self._clock_kind: Optional[str] = None
         self._last_flush_wall: float = 0.0
+        self._workspace = None
+        self._write_q: Optional[queue.SimpleQueue] = None
+        self._write_thread: Optional[threading.Thread] = None
+        self._write_io_lock = threading.Lock()
+        self._writer_active = False
+
+    def all_dirs(self) -> List[Path]:
+        """Primary write directory plus any distinct read-only legacy/workspace session directories."""
+        primary = Path(self.base_dir)
+        out: List[Path] = [primary]
+        seen = {str(primary.resolve())}
+
+        candidates: List[Path] = []
+        if self._explicit_extra_dirs is not None:
+            candidates.extend(self._explicit_extra_dirs)
+        elif not self._explicit_base_dir and not os.environ.get("TORQVA_SESSIONS_DIR"):
+            repo_sessions = _REPO_ROOT / "sessions"
+            backend_sessions = _BACKEND_ROOT / "sessions"
+            primary_res = primary.resolve()
+            if primary_res == repo_sessions.resolve():
+                candidates.append(backend_sessions)
+            elif primary_res == backend_sessions.resolve():
+                candidates.append(repo_sessions)
+
+        for cand in candidates:
+            try:
+                res = str(cand.resolve())
+            except OSError:
+                continue
+            if res not in seen and cand.is_dir():
+                seen.add(res)
+                out.append(cand)
+        return out
+
+    def resolve_session_dir(self, session_id: str) -> Optional[Path]:
+        """Find a session folder safely across base_dir and indexed workspace directories."""
+        if not session_id or not re.fullmatch(r"[A-Za-z0-9_.-]+", session_id) or ".." in session_id:
+            return None
+        for d in self.all_dirs():
+            cand = d / session_id
+            if cand.is_dir() and ((cand / "session.json").is_file() or (cand / "readings.csv").is_file() or self.active_session_id == session_id):
+                return cand
+        return None
+
+    def workspace(self):
+        """Return the RecordingWorkspace helper bound to this recorder."""
+        if self._workspace is None:
+            from torqva.telemetry.recording_workspace import RecordingWorkspace
+            self._workspace = RecordingWorkspace(self)
+        return self._workspace
 
     def _provenance(self, mode: str) -> Dict[str, Any]:
         """Who produced this recording. Without a provider (or when it fails) the block says so; it is never filled with a guess."""
@@ -118,14 +253,19 @@ class SessionRecorder:
         self.active_trigger = trigger
         self.sample_count = 0
         self.event_count = 0
+        self.rejected_foreign_rows = 0
+        self._clock_kind = None
 
         # Open readings.csv (crash-safe flush on row)
         readings_path = session_dir / "readings.csv"
-        self._readings_file = open(readings_path, "w", newline="", encoding="utf-8")
-        self._readings_writer = csv.writer(self._readings_file)
+        self._raw_readings_file = open(readings_path, "w", newline="", encoding="utf-8")
+        self._readings_writer = csv.writer(self._raw_readings_file)
         self._readings_writer.writerow(READINGS_HEADER)
-        self._readings_file.flush()
-        os.fsync(self._readings_file.fileno())
+        self._raw_readings_file.flush()
+        os.fsync(self._raw_readings_file.fileno())
+        self._readings_file = _ReadingsFileProxy(self._raw_readings_file, self)
+        self._last_flush_wall = time.time()
+        self._start_writer()
 
         # Open events.csv
         events_path = session_dir / "events.csv"
@@ -146,6 +286,7 @@ class SessionRecorder:
             "trigger": trigger,
             "provenance": self.active_provenance,
             "config_snapshot": self.config_snapshot,
+            "feature_schema": "torqva-csv-v2",
             "sample_count": 0,
             "event_count": 0,
             "duration_s": 0.0,
@@ -156,18 +297,95 @@ class SessionRecorder:
         self.record_event("SESSION_START", "INFO", f"Recording session started in {self.active_mode} mode (trigger: {trigger})")
         return session_id
 
-    def record_reading(self, reading: Dict[str, Any]) -> None:
-        """Write one telemetry row with explicit quality flags."""
-        if not self.is_active() or self._readings_writer is None:
-            return
+    def _start_writer(self) -> None:
+        q: queue.SimpleQueue = queue.SimpleQueue()
+        self._write_q = q
+        self._writer_active = True
+        t = threading.Thread(
+            target=self._writer_loop,
+            args=(q, self._raw_readings_file, self._readings_writer),
+            name="torqva-rec-writer",
+            daemon=True,
+        )
+        self._write_thread = t
+        t.start()
 
-        t = reading.get("t")
-        if t is None:
-            t = time.time() - (self.start_wall or time.time())
-        t_fmt = f"{float(t):.3f}"
+    def _drain_readings(self) -> None:
+        q = self._write_q
+        t = self._write_thread
+        if q is not None and t is not None and t.is_alive() and threading.current_thread() is not t:
+            evt = threading.Event()
+            q.put(("flush", evt))
+            evt.wait(timeout=10.0)
+        elif self._raw_readings_file is not None:
+            with self._write_io_lock:
+                try:
+                    self._raw_readings_file.flush()
+                except OSError:
+                    pass
+
+    def _stop_writer(self) -> None:
+        self._writer_active = False
+        q = self._write_q
+        t = self._write_thread
+        if q is not None and t is not None and t.is_alive():
+            evt = threading.Event()
+            q.put(("stop", evt))
+            evt.wait(timeout=10.0)
+            t.join(timeout=2.0)
+        self._write_q = None
+        self._write_thread = None
+
+    def _writer_loop(self, q: queue.SimpleQueue, fh, writer) -> None:
+        written = 0
+        last_flush_wall = time.time()
+        while True:
+            item = q.get()
+            kind = item[0]
+            if kind == "reading":
+                _, t_val, reading = item
+                try:
+                    row = self._format_reading_row(t_val, reading)
+                    with self._write_io_lock:
+                        writer.writerow(row)
+                        written += 1
+                        now_w = time.time()
+                        # Buffer disk writes: flush & fsync every 25 samples (~2.5s at 10 Hz) or every 2.0s wall clock
+                        if written % 25 == 0 or (now_w - last_flush_wall) >= 2.0:
+                            fh.flush()
+                            try:
+                                os.fsync(fh.fileno())
+                            except OSError:
+                                pass
+                            last_flush_wall = now_w
+                except Exception:
+                    pass
+            elif kind == "flush":
+                evt = item[1]
+                try:
+                    with self._write_io_lock:
+                        fh.flush()
+                except Exception:
+                    pass
+                finally:
+                    evt.set()
+            elif kind == "stop":
+                evt = item[1]
+                try:
+                    with self._write_io_lock:
+                        fh.flush()
+                except Exception:
+                    pass
+                finally:
+                    if evt is not None:
+                        evt.set()
+                return
+
+    @staticmethod
+    def _format_reading_row(t_val: float, reading: Dict[str, Any]) -> List[str]:
+        t_fmt = f"{float(t_val):.3f}"
 
         def get_val(key: str, valid_key: Optional[str] = None) -> tuple[str, str]:
-            # Returns (value_str, valid_str)
             raw = reading.get(key)
             if isinstance(raw, dict):
                 val = raw.get("value")
@@ -183,11 +401,13 @@ class SessionRecorder:
                 return ("", "0")
             try:
                 f_val = float(val)
-                if key in ("current", "power", "vib_rms"):
+                if key in ("current", "power"):
                     v_str = f"{f_val:.3f}"
-                elif key in ("voltage", "housing", "ambient", "duty"):
+                elif key in ("vib_rms", "vib_peak", "vib_o1", "vib_o2", "vib_o3"):
+                    v_str = f"{f_val:.4f}"
+                elif key in ("voltage", "housing", "duty"):
                     v_str = f"{f_val:.2f}"
-                elif key == "rpm":
+                elif key in ("rpm", "setpoint"):
                     v_str = f"{f_val:.1f}"
                 else:
                     v_str = f"{f_val:.2f}"
@@ -196,43 +416,156 @@ class SessionRecorder:
                 return ("", "0")
 
         rpm_v, rpm_q = get_val("rpm", "rpm_valid")
+        sp_v, sp_q = get_val("setpoint", "setpoint_valid")
         cur_v, cur_q = get_val("current", "current_valid")
         volt_v, volt_q = get_val("voltage", "voltage_valid")
         pwr_v, pwr_q = get_val("power", "power_valid")
         temp_v, temp_q = get_val("housing", "housing_valid")
-        amb_v, amb_q = get_val("ambient", "ambient_valid")
         duty_v, duty_q = get_val("duty", "duty_valid")
         vib_v, vib_q = get_val("vib_rms", "vib_rms_valid")
+        snd_db, snd_q = get_val("sound_dbfs", "sound_valid")
+        snd_rms, _ = get_val("sound_rms", "sound_valid")
+        snd_f0, _ = get_val("sound_dom_freq", "sound_valid")
+        snd_fc, _ = get_val("sound_centroid", "sound_valid")
+        comm_int = str(int(reading.get("comm_interruptions") or 0))
+        acc = reading.get("accel") if isinstance(reading.get("accel"), dict) else None
+        acc_ok = bool(acc and acc.get("valid"))
+        acc_cols = [f"{float(acc[k]):.4f}" if acc_ok and acc.get(k) is not None else "" for k in ("x_g", "y_g", "z_g", "magnitude_g")] if acc else ["", "", "", ""]
+        vib_cols = [get_val(k)[0] for k in ("vib_peak", "vib_crest", "vib_dom_freq", "vib_o1", "vib_o2", "vib_o3")] + [f"{float(reading['vib_fs']):.1f}" if reading.get("vib_fs") else ""]
+        dyn = reading.get("dynamic_acceleration") if isinstance(reading.get("dynamic_acceleration"), dict) else None
+        dyn_s = f"{float(dyn['value']):.4f}" if dyn and dyn.get("valid") and dyn.get("value") is not None else ""
+
+        aud = reading.get("audio") if isinstance(reading.get("audio"), dict) else {}
+        snd_ok = snd_q == "1" or bool(aud.get("valid"))
+
+        def snd(key: str, audio_key: str, fmt: str) -> str:
+            v = reading.get(key)
+            v = v.get("value") if isinstance(v, dict) else v
+            if v is None:
+                v = aud.get(audio_key)
+            try:
+                return format(float(v), fmt) if (snd_ok and v is not None) else ""
+            except (TypeError, ValueError):
+                return ""
+        clip = reading.get("sound_clipping", aud.get("clipping"))
+        qual = reading.get("sound_quality")
+        if qual is None:
+            qual = aud.get("quality") if aud.get("quality") is not None else aud.get("quality_code")
+        snd_cols = [snd("sound_peak", "peak", ".5f"), snd("sound_crest", "crest_factor", ".3f"), snd("sound_band_low", "band_low_pct", ".1f"),
+                    snd("sound_band_mid", "band_mid_pct", ".1f"), snd("sound_band_high", "band_high_pct", ".1f"),
+                    ("1" if clip else "0") if (snd_ok and clip is not None) else "", str(qual) if (snd_ok and qual is not None) else ""]
 
         score = reading.get("score")
         score_str = f"{float(score):.3f}" if score is not None else ""
         score_status = str(reading.get("score_status") or "")
 
-        row = [
+        return [
             t_fmt,
             rpm_v, rpm_q,
             cur_v, cur_q,
             volt_v, volt_q,
             pwr_v, pwr_q,
             temp_v, temp_q,
-            amb_v, amb_q,
             duty_v, duty_q,
             vib_v, vib_q,
             score_str,
             score_status,
+            snd_db,
+            snd_rms,
+            snd_f0,
+            snd_fc,
+            snd_q,
+            comm_int,
+            *acc_cols, "1" if acc_ok else "0", dyn_s,
+            *vib_cols,
+            sp_v, sp_q,
+            *snd_cols,
         ]
 
-        self._readings_writer.writerow(row)
+    def record_reading(self, reading: Dict[str, Any]) -> None:
+        """Enqueue one telemetry row for background CSV formatting and disk write."""
+        if not self.is_active() or not self._writer_active or self._write_q is None:
+            return
+        t = reading.get("t")
+        if t is None:
+            t = time.time() - (self.start_wall or time.time())
+        # Defence in depth: one recording holds rows on one clock only. Device frames are Unix-stamped, the simulator stamps seconds since its start;
+        # once a session has its first row, a row on the other clock comes from a different source (for example a simulation stepped while a physical
+        # recording is active, the cause of the mixed 20261201_192509_physical session) and is never written.
+        kind = "unix" if float(t) >= _ABSOLUTE_TIME else "relative"
+        if self._clock_kind is None:
+            self._clock_kind = kind
+        if kind != self._clock_kind:
+            self.rejected_foreign_rows += 1
+            if self.rejected_foreign_rows == 1:
+                self.record_event("FOREIGN_ROWS_REJECTED", "WARN", f"A row stamped {float(t):.3f} is not on this {self.active_mode} session's {self._clock_kind} clock and was not recorded "
+                                                                 "(rows from another source are never mixed into a recording)")
+            return
+        q = self._write_q
+        if q.qsize() >= self.MAX_WRITE_QUEUE:
+            return
         self.sample_count += 1
-        now_w = time.time()
-        # Buffer disk writes: flush & fsync every 25 samples (~2.5s at 10 Hz) or every 2.0s wall clock
-        if self.sample_count % 25 == 0 or (now_w - self._last_flush_wall) >= 2.0:
-            self._readings_file.flush()
-            try:
-                os.fsync(self._readings_file.fileno())
-            except OSError:
-                pass
-            self._last_flush_wall = now_w
+        q.put(("reading", float(t), dict(reading)))
+        self._idle_autostop(reading, float(t))
+
+    # A recording that a drive command started stops itself after the drive has been stopped this long, so it is finalized (checksums, stopped_at)
+    # and can qualify for learning without a manual Stop. Operator-started (manual) sessions are never auto-stopped. Qualification gates are unchanged.
+    IDLE_AUTOSTOP_S = 120.0
+
+    @staticmethod
+    def _scalar(v: Any) -> Optional[float]:
+        if isinstance(v, dict):
+            v = v.get("value")
+        try:
+            return None if v is None else float(v)
+        except (TypeError, ValueError):
+            return None
+
+    def _idle_autostop(self, reading: Dict[str, Any], t: float) -> None:
+        if self.active_trigger != "drive_command":
+            return
+        rpm, duty = self._scalar(reading.get("rpm")), self._scalar(reading.get("duty"))
+        if rpm is None or duty is None:
+            return                                           # an unknown drive state never counts as idle
+        if rpm > 5.0 or duty > 0.5:
+            self._idle_since = None
+            return
+        if getattr(self, "_idle_since", None) is None:
+            self._idle_since = t
+        elif t - self._idle_since >= self.IDLE_AUTOSTOP_S:
+            self._idle_since = None
+            threading.Thread(target=self._autostop_worker, args=(self.active_session_id,), daemon=True, name="recording-autostop").start()
+
+    def _autostop_worker(self, sid: Optional[str]) -> None:
+        if sid is not None and self.active_session_id == sid:
+            self.record_event("SESSION_AUTOSTOP", "INFO", f"drive idle for {self.IDLE_AUTOSTOP_S:.0f} s; recording finalized")
+            self.stop_session()
+
+    EDGE_HEADER = ["time_s", "edge_state", "edge_score", "edge_threshold", "edge_severity", "edge_quality", "edge_rpm", "edge_model_version", "edge_execution_source"]
+
+    def record_edge(self, row: Dict[str, Any]) -> None:
+        """Append one Edge Neural AI result to the optional edge.csv sidecar.
+
+        Additive and backward compatible: readings.csv and events.csv are untouched, the file exists only for sessions in which the device reported Edge AI,
+        and a failure here never affects the recording. The score is an unfamiliarity measure (not a fault probability); blank cells mean "no value", never zero.
+        """
+        if not self.is_active() or self.active_dir is None:
+            return
+        try:
+            if self._edge_writer is None:
+                self._edge_file = open(self.active_dir / "edge.csv", "w", newline="", encoding="utf-8")
+                self._edge_writer = csv.writer(self._edge_file)
+                self._edge_writer.writerow(self.EDGE_HEADER)
+
+            def f(k, fmt):
+                v = row.get(k)
+                return "" if v is None else format(float(v), fmt)
+            t = float(row.get("t") or time.time()) - (self.start_wall or time.time())
+            self._edge_writer.writerow([f"{t:.3f}", row.get("state") or "", f("score", ".4f"), f("threshold", ".6f"), "" if row.get("severity") is None else int(row["severity"]),
+                                        row.get("quality") or "", f("rpm", ".1f"), row.get("model_version") or "", row.get("execution_source") or ""])
+            self._edge_file.flush()
+        except Exception:
+            pass
 
     def record_event(self, event_type: str, level: str, details: str) -> None:
         """Write one event record to events.csv."""
@@ -252,9 +585,8 @@ class SessionRecorder:
             pass
 
     def notify_drive_command(self, mode: str, action: str, params: Dict[str, Any], config: Optional[Dict[str, Any]] = None) -> None:
-        """Auto-start recording on the first drive command if not already recording."""
-        if action in ("START", "SET_SPEED"):
-            # Check if non-zero drive requested
+        """Auto-start recording on the first non-zero drive command and log all drive transitions."""
+        if action in ("START", "SET_SPEED", "SET_PWM", "STOP"):
             duty = params.get("duty_pct", params.get("duty", 0))
             rpm = params.get("rpm", params.get("target_rpm", 0))
             try:
@@ -265,10 +597,34 @@ class SessionRecorder:
                 f_rpm = float(rpm or 0)
             except (ValueError, TypeError):
                 f_rpm = 0.0
-            if f_duty > 0 or f_rpm > 0:
+            if self.is_active() and str(mode).upper() != (self.active_mode or ""):
+                # A drive command of another mode (a simulation started during a physical recording) is not part of this recording.
+                self.record_event("FOREIGN_DRIVE_COMMAND", "INFO", f"{str(mode).upper()} {action} ignored: this recording is {self.active_mode}")
+                return
+            if action in ("START", "SET_SPEED", "SET_PWM") and (f_duty > 0 or f_rpm > 0):
                 if not self.is_active():
                     self.start_session(mode, config=config, trigger="drive_command")
+                else:
+                    self._adopt_config(config)
                 self.record_event("DRIVE_COMMAND", "COMMAND", f"Action: {action}, duty: {duty}%, rpm: {rpm}")
+            elif action == "STOP" and self.is_active():
+                self.record_event("DRIVE_COMMAND", "COMMAND", "Action: STOP, duty: 0%, rpm: 0")
+
+    def _adopt_config(self, config: Optional[Dict[str, Any]]) -> None:
+        """A recording started without device context (operator start before the first drive command) takes the context the first drive command
+        carries, so the session can later qualify. Context already recorded is never replaced."""
+        if not config or not self.is_active() or (self.config_snapshot or {}).get("device_build"):
+            return
+        if not isinstance(config.get("device_build"), dict) or not config["device_build"]:
+            return
+        self.config_snapshot = dict(config)
+        try:
+            meta = json.loads((self.active_dir / "session.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            return
+        meta["config_snapshot"] = self.config_snapshot
+        self._save_meta(meta)
+        self.record_event("CONTEXT_RECORDED", "INFO", "device build, configuration and calibration context recorded from the first drive command")
 
     def stop_session(self) -> Optional[Dict[str, Any]]:
         """Stop active session and finalize SHA-256 checksums in session.json."""
@@ -277,15 +633,28 @@ class SessionRecorder:
 
         self.record_event("SESSION_STOP", "INFO", "Recording session stopped by operator or system")
 
-        if self._readings_file:
-            self._readings_file.flush()
-            self._readings_file.close()
-            self._readings_file = None
+        self._stop_writer()
+
+        if self._raw_readings_file:
+            self._raw_readings_file.flush()
+            self._raw_readings_file.close()
+            self._raw_readings_file = None
+        self._readings_file = None
+        self._readings_writer = None
 
         if self._events_file:
             self._events_file.flush()
             self._events_file.close()
             self._events_file = None
+
+        if self._edge_file:
+            try:
+                self._edge_file.flush()
+                self._edge_file.close()
+            except Exception:
+                pass
+            self._edge_file = None
+            self._edge_writer = None
 
         now = datetime.now(timezone.utc)
         stopped_wall = time.time()
@@ -298,6 +667,8 @@ class SessionRecorder:
             "readings_sha256": _sha256_file(readings_path),
             "events_sha256": _sha256_file(events_path),
         }
+        if (self.active_dir / "edge.csv").is_file():
+            checksums["edge_sha256"] = _sha256_file(self.active_dir / "edge.csv")
 
         meta = {
             "session_id": self.active_session_id,
@@ -309,9 +680,11 @@ class SessionRecorder:
             "trigger": self.active_trigger,
             "provenance": self.active_provenance,
             "config_snapshot": self.config_snapshot,
+            "feature_schema": "torqva-csv-v2",
             "sample_count": self.sample_count,
             "event_count": self.event_count,
             "duration_s": round(duration_s, 2),
+            "rejected_foreign_rows": self.rejected_foreign_rows,
             "checksums": checksums,
         }
         self._save_meta(meta)
@@ -334,6 +707,7 @@ class SessionRecorder:
                 "mode": None,
                 "duration_s": 0.0,
                 "sample_count": 0,
+                "readings_count": 0,
                 "event_count": 0,
             }
         dur = time.time() - (self.start_wall or time.time())
@@ -343,32 +717,76 @@ class SessionRecorder:
             "mode": self.active_mode,
             "duration_s": round(dur, 1),
             "sample_count": self.sample_count,
+            "readings_count": self.sample_count,
             "event_count": self.event_count,
         }
 
     def list_sessions(self) -> List[Dict[str, Any]]:
-        """List all completed and active sessions."""
-        if not self.base_dir.exists():
-            return []
-        sessions = []
-        for path in sorted(self.base_dir.iterdir(), reverse=True):
-            if path.is_dir():
-                meta_path = path / "session.json"
-                if meta_path.is_file():
-                    try:
-                        with open(meta_path, "r", encoding="utf-8") as f:
-                            meta = json.load(f)
-                        sessions.append(meta)
-                    except Exception:
-                        pass
-        return sessions
+        """List all completed and active sessions across indexed directories using the incremental index."""
+        return self.workspace().list_indexed_sessions()
 
     def get_session_meta(self, session_id: str) -> Optional[Dict[str, Any]]:
-        meta_path = self.base_dir / session_id / "session.json"
+        session_dir = self.resolve_session_dir(session_id)
+        if session_dir is None:
+            return None
+        meta_path = session_dir / "session.json"
         if not meta_path.is_file():
             return None
         with open(meta_path, "r", encoding="utf-8") as f:
             return json.load(f)
+
+    def get_session_rows(self, session_id: str, max_points: int = 600) -> Optional[Dict[str, Any]]:
+        """Read-only replay data: the recorded rows (evenly thinned to at most `max_points`) and the recorded events of one session.
+
+        Nothing is derived or filled in. `columns` is the header the session was written with (an older schema simply has fewer columns, and a
+        column that is absent is absent from the result), a blank value is returned as None, and a value flagged invalid is returned as None as well.
+        """
+        d = self.resolve_session_dir(session_id)
+        if d is None:
+            return None
+        rp = d / "readings.csv"
+        if not rp.is_file():
+            return None
+        if self.active_session_id == session_id and self._readings_file:
+            self._readings_file.flush()
+        max_points = max(10, min(int(max_points), 5000))
+        with open(rp, "r", encoding="utf-8", newline="") as f:
+            rd = csv.reader(f)
+            header = next(rd, None) or []
+            raw = [r for r in rd if r]
+        step = max(1, -(-len(raw) // max_points))
+        rows: List[List[Optional[float]]] = []
+        for r in raw[::step]:
+            out: List[Optional[float]] = []
+            for i, cell in enumerate(r[: len(header)]):
+                try:
+                    out.append(float(cell) if cell != "" else None)
+                except ValueError:
+                    out.append(None)
+            rows.append(out)
+        # Some recordings stamp readings with the wall clock (epoch seconds) while events carry seconds since the session start. Both are returned on ONE axis,
+        # seconds from the first reading, so a replay shows an event at its own moment; the original first-row time is returned as `t0`.
+        t0 = rows[0][0] if rows and rows[0] and rows[0][0] is not None else None
+        epoch = t0 is not None and t0 > 1e8
+        if epoch:
+            for r in rows:
+                if r and r[0] is not None:
+                    r[0] = round(r[0] - t0, 3)
+        events: List[Dict[str, Any]] = []
+        ep = d / "events.csv"
+        if ep.is_file():
+            with open(ep, "r", encoding="utf-8", newline="") as f:
+                for row in list(csv.DictReader(f))[:2000]:
+                    et = _num(row.get("time_s"))
+                    if epoch:
+                        try:
+                            et = round(datetime.fromisoformat(row.get("timestamp_iso") or "").timestamp() - t0, 3)       # events carry an ISO wall time too: put them on the readings' axis
+                        except ValueError:
+                            pass
+                    events.append({"time_s": et, "type": row.get("event_type"), "level": row.get("level"), "details": row.get("details")})
+        meta = self.get_session_meta(session_id) or {}
+        return {"session": session_id, "mode": meta.get("mode"), "schema": meta.get("feature_schema"), "columns": header, "rows": rows, "samples_total": len(raw), "thinned_every": step,
+                "events": events, "provenance": meta.get("provenance"), "t0": t0, "time_axis": "seconds from the first reading"}
 
     def get_session_summary(self, session_id: Optional[str] = None) -> Dict[str, Any]:
         """Compute summary metrics (duration, peak rpm, peak current, max temp, data-quality %)."""
@@ -379,19 +797,19 @@ class SessionRecorder:
                 "peak_rpm": 0.0,
                 "peak_current_a": 0.0,
                 "max_temp_c": 0.0,
-                "data_quality_pct": 100.0,
+                "data_quality_pct": None,          # no samples: there is no quality to report (never a fabricated 100%)
                 "sample_count": 0,
             }
 
-        session_dir = self.base_dir / sid
-        readings_path = session_dir / "readings.csv"
-        if not readings_path.is_file():
+        session_dir = self.resolve_session_dir(sid)
+        readings_path = (session_dir / "readings.csv") if session_dir else None
+        if not readings_path or not readings_path.is_file():
             return {
                 "duration_s": 0.0,
                 "peak_rpm": 0.0,
                 "peak_current_a": 0.0,
                 "max_temp_c": 0.0,
-                "data_quality_pct": 100.0,
+                "data_quality_pct": None,          # no samples: there is no quality to report (never a fabricated 100%)
                 "sample_count": 0,
             }
 
@@ -468,43 +886,83 @@ class SessionRecorder:
             "sample_count": count,
         }
 
-    def export_session_zip(self, session_id: str) -> Optional[bytes]:
-        """Bundle readings.csv, events.csv, session.json and checksums.sha256 into a zip."""
-        session_dir = self.base_dir / session_id
-        if not session_dir.is_dir():
-            return None
-
-        # Ensure active session files flushed
+    def _prepare_zip_to_file(self, session_dir: Path, session_id: str, file_obj) -> None:
         if self.active_session_id == session_id:
             if self._readings_file:
                 self._readings_file.flush()
             if self._events_file:
                 self._events_file.flush()
 
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as z:
-            for fname in ("readings.csv", "events.csv", "session.json", "report.html"):
+        with zipfile.ZipFile(file_obj, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for fname in ("readings.csv", "events.csv", "edge.csv", "session.json", "report.html"):
                 fpath = session_dir / fname
                 if fpath.is_file():
                     z.write(fpath, arcname=fname)
 
-            # Add explicit checksums.sha256 file
             checksum_lines = []
-            for fname in ("readings.csv", "events.csv", "session.json"):
+            for fname in ("readings.csv", "events.csv", "edge.csv", "session.json"):
                 fpath = session_dir / fname
                 if fpath.is_file():
                     checksum_lines.append(f"{_sha256_file(fpath)}  {fname}")
             z.writestr("checksums.sha256", "\n".join(checksum_lines) + "\n")
 
+    def export_session_zip(self, session_id: str) -> Optional[bytes]:
+        """Bundle readings.csv, events.csv, session.json and checksums.sha256 into a zip."""
+        session_dir = self.resolve_session_dir(session_id)
+        if session_dir is None or not session_dir.is_dir():
+            return None
+
+        buf = io.BytesIO()
+        self._prepare_zip_to_file(session_dir, session_id, buf)
         buf.seek(0)
         return buf.getvalue()
+
+    def stream_session_zip(self, session_id: str, chunk_size: int = 65536) -> Optional[Iterator[bytes]]:
+        """Return a chunked streaming generator of the session ZIP archive (spooled above 2 MB)."""
+        session_dir = self.resolve_session_dir(session_id)
+        if session_dir is None or not session_dir.is_dir():
+            return None
+
+        spooled = tempfile.SpooledTemporaryFile(max_size=2 * 1024 * 1024)
+        try:
+            self._prepare_zip_to_file(session_dir, session_id, spooled)
+            spooled.seek(0)
+        except Exception:
+            spooled.close()
+            raise
+
+        def _gen() -> Iterator[bytes]:
+            try:
+                while chunk := spooled.read(chunk_size):
+                    yield chunk
+            finally:
+                spooled.close()
+
+        return _gen()
+
+    def stream_session_csv(self, session_id: str, chunk_size: int = 65536) -> Optional[Iterator[bytes]]:
+        """Return a chunked streaming generator of readings.csv."""
+        session_dir = self.resolve_session_dir(session_id)
+        if session_dir is None:
+            return None
+        rp = session_dir / "readings.csv"
+        if not rp.is_file():
+            return None
+        if self.active_session_id == session_id and self._readings_file:
+            self._readings_file.flush()
+
+        def _gen() -> Iterator[bytes]:
+            with open(rp, "rb") as f:
+                while chunk := f.read(chunk_size):
+                    yield chunk
+
+        return _gen()
 
     def _save_meta(self, meta: Dict[str, Any]) -> None:
         if not self.active_dir:
             return
         meta_path = self.active_dir / "session.json"
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2)
+        write_json_atomic(meta_path, meta, prefix="session.", indent=2)
 
 
 # Global singleton instance

@@ -241,7 +241,6 @@ void self_test() {
         s.identity_and_key = g_key_ok;
         s.host_link = link;
         s.safety_initialised = g_dev->safety().state() != SafetyState::EMERGENCY_STOP;
-        s.estop_input_read = g_dev->estop_state() != 3;
         s.outputs_disabled = g_dev->outputs_off();
         s.watchdog_active = g_dev->watchdog_active();
         s.ota_healthy = g_capable;
@@ -263,9 +262,9 @@ void self_test() {
     }
     if (!why) why = "CONFIRM_FAILED";
     char diag[160];
-    snprintf(diag, sizeof(diag), "OTA self-test FAILED (%s): ina=%d temp=%d key=%d link=%d safe=%d estop=%d out=%d wdt=%d ota=%d",
+    snprintf(diag, sizeof(diag), "OTA self-test FAILED (%s): ina=%d temp=%d key=%d link=%d safe=%d out=%d wdt=%d ota=%d",
              why, g_ina_ok ? 1 : 0, g_temp_ok ? 1 : 0, g_key_ok ? 1 : 0, link ? 1 : 0,
-             s.safety_initialised ? 1 : 0, s.estop_input_read ? 1 : 0, s.outputs_disabled ? 1 : 0,
+             s.safety_initialised ? 1 : 0, s.outputs_disabled ? 1 : 0,
              s.watchdog_active ? 1 : 0, s.ota_healthy ? 1 : 0);
     wifi_log("ERROR", diag);
     if (xSemaphoreTake(g_mu, portMAX_DELAY) == pdTRUE) { g_dev->ota_boot_result(OtaState::ROLLBACK, why); xSemaphoreGive(g_mu); }

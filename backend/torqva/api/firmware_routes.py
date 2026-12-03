@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal
-from torqva.device.firmware.compiler import CompilerError, FirmwareCompiler, docker_status
+from torqva.device.firmware.compiler import VALID_PROFILES, CompilerError, FirmwareCompiler, docker_status
 from torqva.device.firmware.firmware import FirmwareError, FirmwareManager
 from torqva.device.firmware.assistant import AssistantError, FirmwareAssistant
 from torqva.device.firmware.usb_flasher import UsbFlasher
@@ -129,7 +129,7 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
 
     @r.get("/firmware/workspace/templates")
     def firmware_templates(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
-        return {"templates": comp.templates(), "profiles": ["esp32s3_wireless", "esp32s3", "esp32s3_ota_led_v112"]}
+        return {"templates": comp.templates(), "profiles": list(VALID_PROFILES.keys())}
 
     @r.get("/firmware/workspace/files")
     def firmware_workspace_files(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:

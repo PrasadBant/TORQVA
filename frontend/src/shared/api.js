@@ -1,6 +1,6 @@
 import { getToken } from '../access/token.js';
 // TORQVA API client. Token is kept in sessionStorage only (cleared when the tab closes).
-import { plainify, plainText } from './plain.js';
+import { plainify, plainifyJson, plainText } from './plain.js';
 
 const BASE = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '';
 export class ApiError extends Error {
@@ -11,13 +11,32 @@ export class ApiError extends Error {
 // out: aborting a POST would not undo it on the server, it would only hide whether it happened.
 export const READ_TIMEOUT_MS = 20000;
 
+// Analyze-now calls only read evidence and record an assessment; aborting one that hangs cannot leave a half-applied change, so they time out like reads
+// and the button never stays loading forever.
+const PASSIVE_POST = /^\/(diagnostics|anomaly|prediction|recommendations|investigation|recovery)\/(analy[sz]e|refresh)(\?|$)/;
+
 const RAW = /^\/simulation\/workbench\/receipts/;
 // Network names, device ids and job text come from the user's router and the board, not from TORQVA's analysis layers. An SSID such as "C4 Lab" must never be
 // reworded into product language, so provisioning responses and their error messages are shown exactly as received.
 const VERBATIM = /^\/provisioning\//;
 
-async function req(path, { method = 'GET', body } = {}) {
-  const ctl = method === 'GET' && typeof AbortController !== 'undefined' ? new AbortController() : null;
+// Identical reads that are already in flight share one request. Pages poll on a timer and also refresh on every live frame, so while the backend
+// is busy the same URL used to be queued again and again, which made a slow answer slower. A shared read costs the backend nothing extra.
+const inflight = new Map();
+export const inflightReads = () => inflight.size;
+
+function req(path, opts = {}) {
+  if ((opts.method || 'GET') !== 'GET') return send(path, opts);
+  const key = `${getToken()}|${path}`;
+  const hit = inflight.get(key);
+  if (hit) return hit.p;                                                    // one URL has at most one in-flight GET; its own timeout releases every waiter
+  const p = send(path, opts).finally(() => { if (inflight.get(key)?.p === p) inflight.delete(key); });
+  inflight.set(key, { p });
+  return p;
+}
+
+async function send(path, { method = 'GET', body } = {}) {
+  const ctl = (method === 'GET' || PASSIVE_POST.test(path)) && typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), READ_TIMEOUT_MS) : null;
   let res;
   try {
@@ -41,7 +60,11 @@ async function req(path, { method = 'GET', body } = {}) {
   }
   // Prose from the backend is shown in product language (no internal layer ids). Decision summaries are kept exactly as recorded:
   // they carry a SHA-256 digest and are exported as JSON, so their text must match the record byte for byte.
-  return RAW.test(path) || VERBATIM.test(path) ? res.json() : res.json().then(plainify);
+  if (RAW.test(path) || VERBATIM.test(path)) return res.json();
+  if (typeof Response !== 'undefined' && res instanceof Response && typeof res.text === 'function') {
+    return res.text().then(plainifyJson);
+  }
+  return res.json().then(plainify);
 }
 
 /** Source or firmware upload (multipart) with real upload progress via XMLHttpRequest. */
@@ -137,10 +160,14 @@ export const api = {
   deviceStatus: () => req('/device/status'),
   deviceCommands: () => req('/device/commands'),
   deviceHistory: (signal, seconds) => req(`/device/history?signal=${encodeURIComponent(signal)}&seconds=${Number(seconds)}`),
+  deviceHistories: (signals, seconds) => req(`/device/histories?signals=${encodeURIComponent(Array.isArray(signals) ? signals.join(',') : signals)}&seconds=${Number(seconds)}`),
   devicePorts: () => req('/device/ports'),
   deviceConnect: (body) => req('/device/connect', { method: 'POST', body }),
   deviceDisconnect: () => req('/device/disconnect', { method: 'POST' }),
   deviceCommand: (body) => req('/device/commands', { method: 'POST', body }),
+  rfidEnroll: (window_s) => req('/device/rfid/enroll', { method: 'POST', body: { window_s } }),
+  rfidCancel: () => req('/device/rfid/cancel', { method: 'POST' }),
+  rfidRemove: (slot) => req('/device/rfid/remove', { method: 'POST', body: { slot } }),
   audit: () => req('/audit'),
   start: (body) => req('/simulation/start', { method: 'POST', body }),
   step: (seconds) => req('/simulation/step', { method: 'POST', body: { seconds } }),
@@ -206,12 +233,34 @@ export const api = {
   attPhysicalWarmup: () => req('/attestation/physical/warmup'),
   attPhysicalWarmupStart: (body) => req('/attestation/physical/warmup/start', { method: 'POST', body }),
   attPhysicalWarmupEnd: () => req('/attestation/physical/warmup/end', { method: 'POST' }),
+  // Edge Neural AI (read-only and advisory: nothing here can command the motor, deploy a model or train one)
+  edgeOverview: (mode = 'PHYSICAL') => req(`/edge-ai/overview?mode=${encodeURIComponent(mode)}`),
+  edgeEvidence: (mode = 'PHYSICAL') => req(`/edge-ai/evidence?mode=${encodeURIComponent(mode)}`),
+  edgeHistory: (mode = 'PHYSICAL', n = 240) => req(`/edge-ai/history?mode=${encodeURIComponent(mode)}&n=${n}`),
+  edgeSignal: (mode = 'PHYSICAL') => req(`/edge-ai/signal?mode=${encodeURIComponent(mode)}`),
+  // Progressive availability: live acoustic monitoring, classical features, training readiness, validated and embedded neural levels (each with its own status and reason)
+  edgeAcoustic: (mode = 'PHYSICAL', n = 240) => req(`/edge-ai/acoustic?mode=${encodeURIComponent(mode)}&n=${n}`),
+  edgeAcousticSummary: (mode = 'PHYSICAL') => req(`/edge-ai/acoustic?mode=${encodeURIComponent(mode)}&view=summary`),
+  edgeModels: () => req('/edge-ai/models'),
+  edgeModel: (version) => req(`/edge-ai/models/${encodeURIComponent(version)}`),
+  edgeEvaluation: (version) => req(`/edge-ai/evaluation/${encodeURIComponent(version)}`),
+  edgeDatasets: () => req('/edge-ai/datasets'),
+  edgeScenarios: () => req('/edge-ai/scenarios'),
+  edgeScenario: (id) => req(`/edge-ai/scenarios/${encodeURIComponent(id)}`),
+  edgeCaptureStart: ({ windows = 30, every = 2, capture_id } = {}) => req('/edge-ai/capture/start', {
+    method: 'POST',
+    body: { windows, every, ...(capture_id ? { capture_id } : {}) },
+  }),
+  edgeCaptureStop: () => req('/edge-ai/capture/stop', { method: 'POST' }),
+  edgeCaptureStatus: () => req('/edge-ai/capture/status'),
+  edgeCaptureSessions: () => req('/edge-ai/capture/sessions'),
   // Session recording (CSV recording, events, summary, export)
   recordingStatus: () => req('/recording/status'),
   recordingStart: (mode = 'PHYSICAL') => req(`/recording/start?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
   recordingStop: () => req('/recording/stop', { method: 'POST' }),
   recordingSessions: () => req('/recording/sessions'),
   recordingSession: (sid) => req(`/recording/sessions/${encodeURIComponent(sid)}`),
+  recordingRows: (sid, n = 600) => req(`/recording/sessions/${encodeURIComponent(sid)}/rows?max_points=${n}`),
   recordingSessionSummary: (sid) => req(`/recording/sessions/${encodeURIComponent(sid)}/summary`),
   recordingSummary: () => req('/recording/summary'),
   recordingExportUrl: (sid) => `${BASE}/recording/sessions/${encodeURIComponent(sid)}/export`,
@@ -302,6 +351,11 @@ export const api = {
   // Copilot (one assistant for every page). chat() streams NDJSON events; abort the signal to stop generating.
   copilotStatus: () => req('/copilot/status'),
   copilotFeedback: (body) => req('/copilot/feedback', { method: 'POST', body }),
+  // Model Manager and reports: these affect only the Copilot's own settings and read-only documents; no motor or control path is involved.
+  copilotModels: () => req('/copilot/models'),
+  copilotSelect: (body) => req('/copilot/models/select', { method: 'POST', body }),
+  copilotModelAction: (body) => req('/copilot/models/action', { method: 'POST', body }),
+  copilotReport: (body) => req('/copilot/report', { method: 'POST', body }),
   copilotChat: async (body, onEvent, signal) => {
     const res = await fetch(`${BASE}/api/torqva/copilot/chat`, {
       method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` }, body: JSON.stringify(body),

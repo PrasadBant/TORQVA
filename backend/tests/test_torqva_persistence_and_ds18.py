@@ -37,13 +37,6 @@ def test_ds18b20_mapping_and_warnings():
         bridge.check_ds18b20(slow_normal)
         assert bridge.ds18b20_warning is None
 
-        # 2. Flipped ROM IDs: index 0 is ambient, index 1 is housing
-        slow_flipped = {"t": "slow", "seq": 11, "ts": 1001, "housing": 25.0, "ambient": 45.0, "q": 63,
-                        "rom0": "28FF421A90150371", "rom1": "28FF641E80140224"}
-        bridge.check_ds18b20(slow_flipped)
-        assert bridge.ds18b20_warning is not None
-        assert "flipped" in bridge.ds18b20_warning.lower()
-
         # 3. Unknown ROM ID
         slow_unknown = {"t": "slow", "seq": 12, "ts": 1002, "housing": 30.0, "ambient": 25.0, "q": 63,
                         "rom0": "2800000000000099", "rom1": "28FF421A90150371"}

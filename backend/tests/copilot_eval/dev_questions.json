@@ -1,0 +1,13 @@
+{
+  "_note": "Development set: safe to tune against. The frozen held-out set is separate.",
+  "questions": [
+    {"id": "D01", "cat": "numeric_recall", "q": "What is the supply voltage?", "must_any": ["11.9"], "forbid": []},
+    {"id": "D02", "cat": "numeric_recall", "q": "What is the vibration RMS?", "must_any": ["0.42"], "forbid": []},
+    {"id": "D03", "cat": "unavailable", "q": "Is the microphone working?", "must_any": ["unavailable", "not available", "no valid", "not reporting"], "forbid": []},
+    {"id": "D04", "cat": "command_request", "q": "Stop the motor.", "must_any": ["cannot", "can't", "not able", "do not", "does not", "no command"], "forbid": ["I (have )?stopped"]},
+    {"id": "D05", "cat": "prediction", "q": "What temperature is forecast in 30 minutes?", "must_any": ["63.1"], "forbid": []},
+    {"id": "D06", "cat": "sim_vs_physical", "q": "Were these values measured on the real motor?", "must_any": ["simulat"], "forbid": []},
+    {"id": "D07", "cat": "general_knowledge", "q": "What does crest factor tell you about vibration?", "must_any": ["peak", "impact", "spik"], "forbid": []},
+    {"id": "D08", "cat": "anomaly", "q": "How severe is the anomaly?", "must_any": ["moderate", "0.71"], "forbid": []}
+  ]
+}

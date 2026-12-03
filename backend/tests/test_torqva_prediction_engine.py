@@ -146,7 +146,7 @@ def test_layer_a_persistence_vs_damped_trend_and_irregular_dt():
     assert r_out["lo"][2] <= r_out["mean"][2] <= r_out["hi"][2]
 
 
-def test_layer_b_thermal_rc_identification_and_ambient_guard():
+def test_layer_b_thermal_rc_identification_housing_only():
     # Generate physical 1st-order thermal RC series: dT = dt * (alpha * I^2 - beta * (T - Tamb))
     alpha_true, beta_true, amb = 0.018, 0.015, 22.0
     rows = []
@@ -156,11 +156,11 @@ def test_layer_b_thermal_rc_identification_and_ambient_guard():
         T = T + alpha_true * (cur ** 2) - beta_true * (T - amb)
         rows.append({"t": 1000.0 + sec, "housing": T, "current": cur})
 
-    assert _fit_thermal_rc(rows, None) is None  # honest refusal without ambient reference
-    rc = _fit_thermal_rc(rows, amb)
+    rc = _fit_thermal_rc(rows)
     assert rc is not None
     assert 0.005 < rc["alpha"] < 0.05
     assert 0.002 < rc["beta"] < 0.05
+    assert "ambient_c" not in rc
 
 
 def test_layer_c_ridge_ar_requires_enough_data_and_non_constant():
@@ -233,7 +233,7 @@ def test_missing_sensor_fallback_and_automatic_recovery(rig):
     assert st1["forecasts"]["housing"]["available"] is False
     assert st1["forecasts"]["rpm"]["available"] is True
     assert st1["forecasts"]["current"]["available"] is True
-    assert "vib_rms" not in st1["forecasts"]  # ADXL345 accel_variability must never masquerade as vib_rms
+    assert st1["forecasts"].get("vib_rms", {}).get("available", False) is False  # without a device vibration window nothing is forecast; accel_variability never masquerades as vib_rms
     if st1["forecasts"].get("accel_variability", {}).get("available"):
         assert "not vibration RMS" in " ".join(st1["forecasts"]["accel_variability"].get("limitations") or [])
 
@@ -404,3 +404,71 @@ def test_restart_persistence_page4_contract_and_assumption_guards(rig, tmp_path)
     fc_h = next(f for f in eng2._modes["PHYSICAL"].forecasts if f["signal"] == "housing")
     assert fc_h["assumption_changed"] is True
     assert "motor_stopped_or_coasting" in fc_h["assumption_change_reasons"]
+
+
+def test_default_store_path_calibration_readiness_and_400hz_vib(rig, monkeypatch):
+    clock, svc, _, diag = rig
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.delenv("TORQVA_PREDICTIONS_FILE", raising=False)
+    monkeypatch.setattr(PredictionEngine, "_load", lambda self: None)
+    eng_default = PredictionEngine(diag, wall=clock)
+    assert eng_default.store_path == ROOT / "backend" / "data" / "prediction_history.json"
+
+    class _FakeContinuous:
+        def summary(self, mode):
+            return {"verified_physical_sessions": 3}
+
+    diag.continuous = _FakeContinuous()
+    svc.bridge.push_series(40, step_s=1.0, rpm=1800.0, duty=55.0, volt=24.0, cur=1.5, housing_fn=lambda i, s: 30.0 + 0.04 * s)
+    now = clock()
+    svc.bridge.values["vib_rms"] = reading(0.18, True, now)
+    for idx in range(10):
+        t_v = now - 9 + idx
+        svc.bridge.model.history[-(10 - idx)]["vib_rms"] = 0.16 + 0.002 * idx
+
+    st = diag.prediction.generate("PHYSICAL", horizon_s=60)
+    cr = st["calibration_readiness"]
+    assert cr["physical_calibrated"] is False
+    assert cr["verified_physical_sessions"] == 3
+    assert "9.1%" in cr["thermal_coverage_note"]
+    assert len(cr["future_physical_learning_requirements"]) >= 2
+    assert st["engine_meta"]["calibration_readiness"] == cr
+    assert st["engine_meta"]["nominal_rpm_range"] == [0.0, 3000.0]
+    assert st["engine_meta"]["active_motion_signal"] == "vib_rms"
+    assert st["forecasts"]["vib_rms"]["available"] is True
+    assert st["forecasts"]["vib_rms"]["threshold_check"]["threshold_category"] == "engineering_heuristic_limit"
+    assert "0–3000 RPM" in st["forecasts"]["rpm"]["threshold_check"]["protection_note"]
+
+    wf = diag.prediction.run_what_if("PHYSICAL", scenario_type="custom", target_rpm=4500.0, horizon_s=60)
+    sc_custom = next(s for s in wf["scenarios"] if s["scenario_type"] == "custom")
+    assert sc_custom["assumptions"]["target_rpm"] == 3000.0
+
+
+def test_prediction_surfaces_clipping_overruns_and_optional_edge_digest(rig):
+    clock, svc, _, diag = rig
+    svc.bridge.push_series(40, step_s=1.0, rpm=2500.0, duty=60.0, volt=24.0, cur=1.5, housing_fn=lambda i, s: 30.0 + 0.03 * s)
+    now = clock()
+    svc.bridge.values["vib_rms"] = reading(0.18, True, now)
+    svc.bridge.values["sound_dbfs"] = reading(-18.0, True, now)
+    for idx in range(12):
+        svc.bridge.model.history[-(12 - idx)]["vib_rms"] = 0.17 + 0.001 * idx
+        svc.bridge.model.history[-(12 - idx)]["sound_dbfs"] = -18.5 + 0.04 * idx
+
+    orig_snap = svc.bridge.snapshot
+
+    def deg_snap():
+        snap = orig_snap()
+        snap["audio"] = {"clipping": True}
+        snap["vib"] = {"overruns": 4}
+        return snap
+
+    svc.bridge.snapshot = deg_snap
+    st = diag.prediction.generate("PHYSICAL", horizon_s=60)
+    assert st["edge_digest"] is None
+    assert st["engine_meta"]["regular_rpm_range"] == [0.0, 2400.0]
+    assert st["engine_meta"]["extended_rpm_range"] == [2400.0, 3000.0]
+    assert st["sensor_quality"]["audio_clipping"] is True
+    assert st["sensor_quality"]["vib_overruns"] == 4
+    assert any("overrun" in l.lower() for l in st["forecasts"]["vib_rms"]["limitations"])
+    assert any("clipped" in l.lower() for l in st["forecasts"]["sound_dbfs"]["limitations"])
+    assert any("clipped" in l.lower() for l in st["summary"]["limitations"])

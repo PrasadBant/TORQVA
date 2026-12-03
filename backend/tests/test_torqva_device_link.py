@@ -22,7 +22,7 @@ from torqva.access.auth import TokenAuth
 from torqva.access.device_keys import KeyStore
 from torqva.models.schemas import Role
 from torqva.telemetry.device_state import Conn
-from torqva.device.transport import MemoryTransport
+from torqva.device.transport import MemoryTransport, TransportError
 from torqva.service import SimulationService
 from test_torqva_p16_serial import ENTRIES, status, wait
 
@@ -166,8 +166,9 @@ def test_a_second_link_is_refused_while_a_device_is_connected(app, monkeypatch):
 def test_connection_attempts_are_rate_limited_per_address(app):
     svc, c = app
     with c.websocket_connect(LINK) as ws:
+        assert wait(lambda: svc.bridge.connected)               # attached before it is closed (closing earlier made "not connected" trivially true)
         ws.close()
-    wait(lambda: not svc.bridge.connected)
+    assert wait(lambda: not svc.bridge.connected)
     assert refusal(c) == 4409
     assert svc.bridge.snapshot()["wifi_link"]["events"][-1]["reason"] == "RATE_LIMITED"
 
@@ -212,7 +213,7 @@ def test_led_bench_usb_hands_over_to_wifi_but_production_usb_is_not_displaced(ap
                 assert b.snapshot()["readiness"]["wifi_standby"]["state"] == "READY"
                 b.disconnect("USB cable pulled")
                 assert wait(lambda: getattr(b._transport, "kind", None) == "wifi", 5.0)
-                assert b.link.standby is None and b.link.promotions == 1
+                assert wait(lambda: b.link.standby is None and b.link.promotions == 1)       # promotion swaps the transport first and clears the standby slot a moment later
                 d.boot(prof=prof); assert d.handshake()
                 assert wait(lambda: b.session_active())
             assert wait(lambda: not b.connected, 5.0)
@@ -249,3 +250,21 @@ def test_a_session_renewal_gap_does_not_close_the_link_but_a_lasting_absence_doe
             assert getattr(b._transport, "kind", None) == "wifi", "a renewal gap closed the link"
         gap["until"] = time.time() + 10.0                          # now a lasting absence: the link must be closed
         assert wait(lambda: b._transport is None, 6.0)
+
+
+def test_a_link_whose_event_loop_is_closed_is_reported_dead_instead_of_staying_connected():
+    """Deterministic (no sleeps, no load dependence): the handler's own cleanup cannot run once its event loop is gone, so the transport must say so itself.
+    Found while investigating a failure of test_connection_attempts_are_rate_limited_per_address under CPU saturation: the test client's loop was torn down
+    before the server handler finished, and the bridge kept a dead link marked connected."""
+    import asyncio
+    loop = asyncio.new_event_loop()
+    tr = dl.WsTransport(loop, "10.0.0.9")
+    assert tr.read_line(0.01) is None                          # a live loop with nothing to read: a normal timeout
+    loop.close()
+    with pytest.raises(TransportError) as e:
+        tr.read_line(0.01)
+    assert e.value.code == "LINK_CLOSED"
+    with pytest.raises(TransportError):                        # and it stays dead
+        tr.read_line(0.01)
+    with pytest.raises(TransportError):
+        tr.write(b"x\n")

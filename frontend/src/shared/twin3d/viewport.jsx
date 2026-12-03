@@ -3,13 +3,13 @@
 // motion, and it never fetches, computes a reading or sends a command. Markers and callouts are real DOM buttons, so every part stays reachable by
 // keyboard and screen reader; their positions are written straight to the DOM on each rendered frame (no React render per frame).
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { RotateCcw, Maximize, Tag, MapPin, Gauge, Scissors, Focus, Expand, Layers, PenTool, AlertTriangle, Box, Zap, Sparkles, Camera, Activity, Fullscreen, Minimize2, Undo2, FileImage } from 'lucide-react';
+import { RotateCcw, Maximize, Tag, MapPin, Gauge, Scissors, Focus, Expand, Layers, PenTool, AlertTriangle, Box, Zap, Sparkles, Camera, Activity, Fullscreen, Minimize2, Undo2, FileImage, Cable } from 'lucide-react';
 import { TwinEngine, PRESETS } from './engine.js';
 import { layoutCallouts } from './overlay.js';
 import { ProvBadge } from '../../components/components.jsx';
 
 const CARD_W = 170, CARD_H = 50;
-const PROV_TEXT = { SIMULATED: 'simulated', MEASURED: 'measured on hardware', DERIVED: 'derived', COMMAND: 'commanded', PREDICTED: 'model prediction', HUMAN_CONFIRMED: 'confirmed by a person' };
+const PROV_TEXT = { SIMULATED: 'simulated', MEASURED: 'measured on hardware', DERIVED: 'derived', COMMAND: 'commanded', DEVICE: 'reported by the device', PREDICTED: 'model prediction', HUMAN_CONFIRMED: 'confirmed by a person' };
 /** Data layer: what the part's own lead reading is, from the mode mapping only (status and provenance); mechanical parts have none. */
 export const layerTones = (list) => Object.fromEntries(list.filter((i) => i.sensor).map((i) => [i.id, layerStatus(i)]));
 export function layerStatus(i) {
@@ -24,6 +24,14 @@ export function layerStatus(i) {
 }
 const LAYER_LEGEND = [['live', 'Live reading (hardware)'], ['sim', 'Simulated reading'], ['derived', 'Derived or commanded value'], ['stale', 'Stale: last value received'],
   ['invalid', 'Invalid reading'], ['none', 'No current reading']];
+/** Scene views: presets over the existing display switches (progressive disclosure: one purpose at a time). */
+export const SCENE_VIEWS = {
+  standard: { label: 'Standard', hint: 'The complete rig, wiring shown, no overlays', opts: { markers: false, labels: false, overlays: false, layer: false, wiring: true, edges: false } },
+  wiring: { label: 'Wiring', hint: 'The representative cable layout with part labels', opts: { markers: false, labels: true, overlays: false, layer: false, wiring: true, edges: false } },
+  sensors: { label: 'Sensors', hint: 'Sensor positions, health colouring and live readouts', opts: { markers: true, labels: false, overlays: true, layer: true, wiring: false, edges: false } },
+  diagnostic: { label: 'Diagnostic', hint: 'Status colouring and evidence markers', opts: { markers: true, labels: true, overlays: false, layer: true, wiring: false, edges: false } },
+  telemetry: { label: 'Telemetry', hint: 'Measurement callouts only', opts: { markers: false, labels: false, overlays: true, layer: false, wiring: false, edges: false } },
+};
 const SECTION_LABEL = { axis: 'Motor axis', x: 'X', y: 'Y', z: 'Z' };
 const stamp = (d = new Date()) => { const z = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`; };
 /** Write an overlay element's visibility and position only when they change (no style work for a still camera or an unchanged value). */
@@ -55,20 +63,21 @@ function Tool({ on, onClick, icon: Icon, label, disabled, title, testid, short, 
  * items: [{ id, name, short, tone, value, summary, sensor, prov, tag, alert }] for every component; selected / onSelect: the shared selection;
  * motion: { spinning, rpm } as decided by the mode mapping; freshness: 'live' | 'stale' | 'none'; alerts: [{ part, tone, label }]; onFallback(reason).
  */
-export default function TwinViewport({ items, selected, onSelect, motion, freshness, source, alerts, onFallback }) {
+export default function TwinViewport({ items, selected, onSelect, motion, freshness, source, alerts, onFallback, indicators, replay }) {
   const wrapRef = useRef(null), hostRef = useRef(null), hoverRef = useRef(null);
   const markerRefs = useRef({}), cardRefs = useRef({}), lineRefs = useRef({}), axisRefs = useRef({});
   const engineRef = useRef(null), selRef = useRef(selected), optsRef = useRef(null), alertIdx = useRef(0), snapRef = useRef(null);
-  const motionRef = useRef(motion), alertsRef = useRef(alerts);
-  motionRef.current = motion; alertsRef.current = alerts;
+  const motionRef = useRef(motion), alertsRef = useRef(alerts), indRef = useRef(indicators);
+  motionRef.current = motion; alertsRef.current = alerts; indRef.current = indicators;
   const [status, setStatus] = useState('starting');
   const [gen, setGen] = useState(0);                     // bumped when a lost graphics context comes back: the engine is rebuilt
   const [hover, setHover] = useState(null);
   const [hint, setHint] = useState(false);
   const [preset, setPreset] = useState('iso');
+  const [scene, setScene] = useState(null);                 // the last scene view chosen (null: individual switches were used)
   const wide = typeof window === 'undefined' || window.innerWidth >= 760;
   const [opts, setOpts] = useState({ labels: !wide, markers: true, overlays: wide, isolate: false, explode: false, explodeAmount: 1, cutaway: false, section: 'axis', sectionPos: null,
-    sectionFlip: false, layer: false, edges: false, ortho: false, lowPower: false, ultra: false });
+    sectionFlip: false, layer: false, edges: false, ortho: false, lowPower: false, ultra: false, wiring: true });
   const [full, setFull] = useState(false);
   selRef.current = selected; optsRef.current = opts;
   const byId = Object.fromEntries(items.map((i) => [i.id, i]));
@@ -100,7 +109,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
         if (!clash) taken.push(r);
       }
     }
-    const cards = o.overlays ? layoutCallouts(pts.filter((p) => p.inView && itemsRef.current[p.id]?.sensor), { w, h: h - 34, cardW: CARD_W, cardH: CARD_H }) : [];   // keep clear of the status chips along the bottom
+    const cards = o.overlays ? layoutCallouts(pts.filter((p) => p.inView && itemsRef.current[p.id]?.sensor && itemsRef.current[p.id]?.hasReading !== false), { w, h: h - 34, cardW: CARD_W, cardH: CARD_H }) : [];   // keep clear of the status chips along the bottom
     const placed = new Set(cards.map((c) => c.id));
     for (const c of cards) {
       const el = cardRefs.current[c.id], ln = lineRefs.current[c.id];
@@ -140,9 +149,10 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     engine.setTheme(readTheme(wrapRef.current));
     if (gen > 0) {                                        // bring the replacement up to the current state at once
       engine.setSelection(selRef.current || null);
-      engine.setMotion(motionRef.current.spinning, motionRef.current.rpm);
+      engine.setMotion(motionRef.current.spinning, motionRef.current.rpm, motionRef.current.known !== false);
       engine.setStates(layerTones(Object.values(itemsRef.current)), Object.fromEntries(alertsRef.current.map((a) => [a.part, a.tone])));
       engine.setOptions({ ...optsRef.current, inset: optsRef.current.overlays ? Math.round(CARD_W * 0.62) : 0 });
+      engine.setIndicators(indRef.current?.leds, indRef.current?.key);
       engine.settle();
     }
     const mo = new MutationObserver(() => engine.setTheme(readTheme(wrapRef.current)));
@@ -151,7 +161,9 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
   }, [gen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { engineRef.current?.setSelection(selected || null); }, [selected]);
-  useEffect(() => { engineRef.current?.setMotion(motion.spinning, motion.rpm); }, [motion.spinning, motion.rpm]);
+  useEffect(() => { engineRef.current?.setMotion(motion.spinning, motion.rpm, motion.known !== false); }, [motion.spinning, motion.rpm, motion.known]);
+  const ledKey = JSON.stringify(indicators?.leds || {}), keyTone = indicators?.key || '';
+  useEffect(() => { engineRef.current?.setIndicators(indicators?.leds, indicators?.key); }, [ledKey, keyTone]); // eslint-disable-line react-hooks/exhaustive-deps
   const alertKey = alerts.map((a) => `${a.part}:${a.tone}`).join('|');
   const tones = layerTones(items);
   const toneKey = Object.entries(tones).map(([k, v]) => `${k}:${v}`).join('|');
@@ -174,7 +186,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     return () => { el.removeEventListener('wheel', onWheel, { capture: true }); clearTimeout(t); };
   }, []);
 
-  const set = (k) => setOpts((o) => ({ ...o, [k]: !o[k] }));
+  const set = (k) => { setScene(null); setOpts((o) => ({ ...o, [k]: !o[k] })); };
   const eng = () => engineRef.current;
   // Still images. The engine draws the current view at 2x, accumulated over sub-pixel-shifted frames, and returns a PNG; nothing is sent anywhere,
   // the file is saved locally. 'clean': the model only, transparent background (for presentations). 'annotated': on the page background with the
@@ -185,7 +197,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     const when = new Date();
     if (kind === 'clean') { const url = en.snapshot(2, { samples: 8, grid: false }); if (url) download(url, `torqva-twin-${stamp(when)}.png`); return; }
     const th = readTheme(wrapRef.current);
-    const list = items.filter((i) => i.sensor);
+    const list = items.filter((i) => i.sensor && i.hasReading !== false);
     const url = en.snapshot(2, { samples: 8, background: th.bg, decorate: (g, { pts, scale, width, height }) => {
       const s = scale, W = width / s, H = height / s;
       const inView = pts.filter((p) => p.inView && list.some((i) => i.id === p.id));
@@ -229,19 +241,20 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     };
     if (map[k]) { e.preventDefault(); map[k](); }
   };
+  const evParts = [...new Set(alerts.map((a) => a.part))];                 // one stop per part, however many evidence items name it
   const nextEvidence = () => {
-    if (!alerts.length) return;
-    const a = alerts[alertIdx.current % alerts.length]; alertIdx.current += 1;
-    onSelect(a.part); eng()?.focus(a.part);
+    if (!evParts.length) return;
+    const part = evParts[alertIdx.current % evParts.length]; alertIdx.current += 1;
+    onSelect(part); eng()?.focus(part);
   };
 
   const sensors = items.filter((i) => i.sensor);
   const hv = hover ? byId[hover] : null;
-  const banner = freshness === 'stale' ? 'Telemetry stale: the model shows the last values received, not live ones. The shaft is drawn still.'
+  const banner = replay ? 'HISTORICAL REPLAY: recorded values, not live. Nothing is sent to the device.' : freshness === 'stale' ? 'Telemetry stale: the model shows the last values received, not live ones. Shaft motion is UNKNOWN (frozen, not confirmed stopped).'
     : freshness === 'none' ? (source === 'SIMULATION' ? 'No simulation data: the model shows geometry only.' : 'No live device data: the model shows geometry only, not the state of the rig.') : null;
 
   return (
-    <div className={`tq-t3${full ? ' is-full' : ''}`} ref={wrapRef} data-testid="twin-model" data-renderer="webgl" data-status={status} data-spinning={motion.spinning ? 'yes' : 'no'} data-selected={selected || ''}
+    <div className={`tq-t3${full ? ' is-full' : ''}`} ref={wrapRef} data-testid="twin-model" data-renderer="webgl" data-status={status} data-spinning={motion.spinning ? 'yes' : 'no'} data-motion={motion.known === false ? 'unknown' : motion.spinning ? 'turning' : 'stopped'} data-wiring={opts.wiring ? 'on' : 'off'} data-key={indicators?.key || 'rest'} data-selected={selected || ''}
       data-explode={opts.explode ? 'on' : 'off'} data-cutaway={opts.cutaway ? 'on' : 'off'} data-section={opts.cutaway ? opts.section : 'off'} data-isolate={opts.isolate ? 'on' : 'off'} data-layer={opts.layer ? 'on' : 'off'}>
       <div className="tq-t3-toolbar" role="toolbar" aria-label="3D view tools">
         <div className="tq-t3-group" role="group" aria-label="Camera">
@@ -254,6 +267,12 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
           <Tool icon={Camera} label="Save a high-resolution image of the model (PNG, transparent background, no annotations)" short="Snapshot" onClick={() => saveSnapshot('clean')} disabled={status !== 'ready'} testid="t3-snapshot" iconOnly />
           <Tool icon={FileImage} label="Save an annotated engineering image (PNG with the sensor callouts, source, freshness and time)" short="Annotated" onClick={() => saveSnapshot('annotated')} disabled={status !== 'ready'} testid="t3-snapshot-annotated" iconOnly />
         </div>
+        <div className="tq-t3-group tq-t3-seg" role="group" aria-label="Scene view" data-testid="t3-scene">
+          {Object.entries(SCENE_VIEWS).map(([k, v]) => (
+            <button key={k} type="button" className={`tq-t3-seg-btn${scene === k ? ' is-on' : ''}`} aria-pressed={scene === k} title={v.hint}
+              onClick={() => { setScene(k); setOpts((o) => ({ ...o, ...v.opts })); }} data-testid={`t3-scene-${k}`}>{v.label}</button>
+          ))}
+        </div>
         <div className="tq-t3-group tq-t3-seg" role="group" aria-label="View presets">
           {Object.entries(PRESETS).map(([k, p]) => (
             <button key={k} type="button" className={`tq-t3-seg-btn${preset === k ? ' is-on' : ''}`} aria-pressed={preset === k} onClick={() => goPreset(k)} title={`${p.label} view`} data-testid={`t3-view-${k}`}>{k === 'side' ? 'Side' : k === 'left' ? 'Left' : p.label}</button>
@@ -264,6 +283,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
           <Tool icon={MapPin} label="Sensor markers" short="Markers" on={opts.markers} onClick={() => set('markers')} testid="t3-markers" />
           <Tool icon={Tag} label="Part labels" short="Labels" on={opts.labels} onClick={() => set('labels')} testid="t3-labels" />
           <Tool icon={Gauge} label="Measurement callouts" short="Readouts" on={opts.overlays} onClick={() => set('overlays')} testid="t3-overlays" />
+          <Tool icon={Cable} label="Wiring: the representative cable layout (hidden in the exploded view)" short="Wiring" on={opts.wiring} onClick={() => set('wiring')} testid="t3-wiring" />
           <Tool icon={PenTool} label="Technical edges" short="Edges" on={opts.edges} onClick={() => set('edges')} testid="t3-edges" iconOnly />
           <Tool icon={Activity} label="Data layer: colour the sensor parts by the status of their readings" short="Status" on={opts.layer} onClick={() => set('layer')} testid="t3-layer" />
           <Tool icon={Zap} label="Low-power mode (30 fps cap)" short="Low Power" on={opts.lowPower} onClick={() => setOpts((o) => ({ ...o, lowPower: !o.lowPower, ultra: false }))} testid="t3-lowpower" iconOnly />
@@ -274,7 +294,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
           <Tool icon={Expand} label="Exploded view" short="Explode" on={opts.explode} onClick={() => set('explode')} testid="t3-explode" />
           <Tool icon={Scissors} label="Section view (motor axis, or the whole assembly along X, Y or Z)" short="Section" on={opts.cutaway} onClick={() => set('cutaway')} testid="t3-cutaway" />
           <Tool icon={Undo2} label="Restore the complete assembly (no isolation, explode or section) and reset the view" short="Restore" disabled={!opts.isolate && !opts.explode && !opts.cutaway} onClick={restore} testid="t3-restore" />
-          {alerts.length > 0 && <Tool icon={AlertTriangle} label={`Inspect evidence (${alerts.length} part${alerts.length > 1 ? 's' : ''})`} short={`Evidence ${alerts.length}`} onClick={nextEvidence} testid="t3-evidence" />}
+          {alerts.length > 0 && <Tool icon={AlertTriangle} label={`Inspect evidence (${evParts.length} part${evParts.length > 1 ? 's' : ''})`} short={`Evidence ${evParts.length}`} onClick={nextEvidence} testid="t3-evidence" />}
         </div>
       </div>
       {(opts.explode || opts.cutaway || opts.layer) && (
@@ -341,6 +361,7 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
         ))}
         {hv && <div className="tq-t3-hover" ref={hoverRef} role="presentation"><strong>{hv.name}</strong>{hv.sensor ? <span className="tq-num">{hv.value}</span> : <span>{hv.part}</span>}</div>}
         {banner && <div className={`tq-t3-banner tq-${freshness === 'stale' ? 'warn' : 'off'}`} role="status" data-testid="t3-banner">{banner}</div>}
+        {indicators?.keyNote && <div className="tq-t3-banner tq-info tq-t3-keynote" role="status" data-testid="t3-keynote">{indicators.keyNote}</div>}
         {status === 'starting' && <div className="tq-t3-starting" role="status" data-testid="t3-starting"><span className="tq-t3-spinner" aria-hidden="true" />Preparing the 3D model…</div>}
         <svg className="tq-t3-axes" viewBox="-32 -32 64 64" aria-hidden="true" data-testid="t3-axes">
           <circle r="30" />

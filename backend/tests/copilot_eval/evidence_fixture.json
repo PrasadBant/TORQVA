@@ -1,0 +1,17 @@
+{
+  "mode": "SIMULATION",
+  "page": "Anomaly Detection",
+  "condition": {"state": "WARNING", "label": "Vibration elevated"},
+  "measurements": {
+    "rpm": {"label": "Motor speed", "value": 1480, "unit": "RPM", "source": "SIMULATED", "age_s": 0.4},
+    "setpoint_rpm": {"label": "Requested speed", "value": 1500, "unit": "RPM", "source": "COMMANDED"},
+    "current_a": {"label": "Motor current", "value": 3.2, "unit": "A", "source": "SIMULATED", "age_s": 0.4},
+    "voltage_v": {"label": "Supply voltage", "value": 11.9, "unit": "V", "source": "SIMULATED", "age_s": 0.4},
+    "temp_c": {"label": "Motor temperature", "value": 58.4, "unit": "C", "source": "SIMULATED", "age_s": 0.4},
+    "vibration_rms_g": {"label": "Vibration RMS", "value": 0.42, "unit": "g", "source": "SIMULATED", "age_s": 0.4},
+    "sound_dbfs": {"label": "Microphone level", "value": null, "unit": "dBFS", "source": "UNAVAILABLE", "reason": "no valid acoustic frame"}
+  },
+  "anomaly": {"severity": "moderate", "score": 0.71, "top_contributor": "vibration_rms_g", "contributors": ["vibration_rms_g", "current_a"]},
+  "prediction": {"horizon_min": 30, "temp_c_central": 63.1, "interval_low": 60.2, "interval_high": 66.0, "uncertainty_status": "CALIBRATION_PENDING", "threshold_c": 85.0},
+  "limitations": ["All values are SIMULATED; this is not physical validation.", "Fault probabilities are not calibrated against real faults."]
+}

@@ -201,7 +201,7 @@ function TestHistory({ d, run, go }) {
   );
 }
 
-export function SimTestsPage({ d, role, c2c4, wb, setWb, stale, go }) {
+export function SimTestsPage({ d, role, c2c4, wb, setWb, stale, go, embedded = false }) {
   const { plan, error: planErr, reload } = usePlan(d);
   const ctl = canControl(role);
   const s = d.status || {};
@@ -216,7 +216,7 @@ export function SimTestsPage({ d, role, c2c4, wb, setWb, stale, go }) {
   const limits = plan?.limits;
   const suff = plan?.sufficiency;
   const add = (type) => setSeq((q) => [...q, type === 'profile' ? { type, steps: (quick.length > 1 ? quick.slice(0, 3) : [s.device?.setpoint_rpm || '']).map((rpm) => ({ rpm: String(rpm), hold_s: '60' })) } : { type }]);
-  useEffect(() => {                                          // "Configure in Diagnostic Investigation" from C1 pre-adds the recommended test once
+  useEffect(() => {                                          // "Configure in Diagnostic Investigation" pre-adds the recommended test once
     if (wb?.prefill && plan) { add(wb.prefill); setWb((x) => ({ ...x, prefill: null })); setTab('available'); }
   }, [wb?.prefill, plan]); // eslint-disable-line react-hooks/exhaustive-deps
   const { errs, total } = useMemo(() => validateSequence(seq, limits), [seq, limits]);
@@ -239,22 +239,26 @@ export function SimTestsPage({ d, role, c2c4, wb, setWb, stale, go }) {
   const lastA = lastRun ? (ASSESSMENT[lastRun.assessment.category] || ['info', title(lastRun.assessment.category)]) : null;
   return (
     <>
-      <PageHead title="Diagnostic Investigation" sub="Run tests that tell the likely faults apart."
-        right={<><ProvBadge kind="SIMULATED" />{rec?.worth_running && <Pill tone="info">{`recommended: ${rec.test}`}</Pill>}</>} />
+      {!embedded && (
+        <PageHead title="Diagnostic Investigation" sub="Run tests that tell the likely faults apart."
+          right={<><ProvBadge kind="SIMULATED" />{rec?.worth_running && <Pill tone="info">{`recommended: ${rec.test}`}</Pill>}</>} />
+      )}
       <div className="tq-an-page">
         <p className="tq-callout info" role="note"><Info size={14} aria-hidden="true" /> Tests run on a copy of the simulated motor; the live run is not changed.</p>
         {planErr && planErr !== 'unavailable' && hasSim && <p className="tq-callout warn">The workbench plan could not be loaded: {planErr}</p>}
 
-        <StatGrid label="Diagnostic Investigation summary">
-          <StatTile icon={ListChecks} tone={suff ? (SUFF[suff.status]?.[0] || 'off') : 'off'} label="Evidence now" value={suff ? (SUFF[suff.status]?.[1] || suff.status).toLowerCase().replace(/^\w/, (x) => x.toUpperCase()) : '—'}
-            sub={suff ? suff.reason : hasSim ? 'waiting for the workbench plan' : 'no simulation running'} />
-          <StatTile icon={Compass} tone={rec?.worth_running ? 'info' : 'off'} label="Recommended next test" value={rec ? (rec.worth_running ? rec.test : 'None worth running') : '—'}
-            sub={rec ? `${rec.worth_running ? 'expected' : 'best'} gain ${fmt(rec.expected_info_gain_nats, 2)} nats (needs ≥ ${fmt(rec.gate_min_info_gain_nats, 2)})` : 'needs a hypothesis ranking'} />
-          <StatTile icon={FlaskConical} tone={lastA ? lastA[0] : 'off'} label="Latest sequence result" value={lastA ? lastA[1].split(' — ')[0] : 'No run yet'}
-            sub={lastRun ? `${lastRun.id} · ${lastRun.results.length} test(s)` : 'run a sequence or a guided investigation'} />
-          <StatTile icon={Gauge} tone={unavailable.length ? 'warn' : 'info'} label="Run conditions" value={unavailable.length ? 'Waiting' : 'Ready'}
-            sub={unavailable.length ? unavailable[0] : 'the backend re-checks every step before it runs'} />
-        </StatGrid>
+        {!embedded && (
+          <StatGrid label="Diagnostic Investigation summary">
+            <StatTile icon={ListChecks} tone={suff ? (SUFF[suff.status]?.[0] || 'off') : 'off'} label="Evidence now" value={suff ? (SUFF[suff.status]?.[1] || suff.status).toLowerCase().replace(/^\w/, (x) => x.toUpperCase()) : '—'}
+              sub={suff ? suff.reason : hasSim ? 'waiting for the workbench plan' : 'no simulation running'} />
+            <StatTile icon={Compass} tone={rec?.worth_running ? 'info' : 'off'} label="Recommended next test" value={rec ? (rec.worth_running ? rec.test : 'None worth running') : '—'}
+              sub={rec ? `${rec.worth_running ? 'expected' : 'best'} gain ${fmt(rec.expected_info_gain_nats, 2)} nats (needs ≥ ${fmt(rec.gate_min_info_gain_nats, 2)})` : 'needs a hypothesis ranking'} />
+            <StatTile icon={FlaskConical} tone={lastA ? lastA[0] : 'off'} label="Latest sequence result" value={lastA ? lastA[1].split(' — ')[0] : 'No run yet'}
+              sub={lastRun ? `${lastRun.id} · ${lastRun.results.length} test(s)` : 'run a sequence or a guided investigation'} />
+            <StatTile icon={Gauge} tone={unavailable.length ? 'warn' : 'info'} label="Run conditions" value={unavailable.length ? 'Waiting' : 'Ready'}
+              sub={unavailable.length ? unavailable[0] : 'the backend re-checks every step before it runs'} />
+          </StatGrid>
+        )}
 
         <Disclosure summary="Guided investigation" meta="TORQVA picks and runs the most informative test, then decides again" testid="c4-guided">
           <AdaptivePanel plan={plan} role={role} stale={stale} d={d} onDone={reload} />

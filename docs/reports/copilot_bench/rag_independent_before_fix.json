@@ -1,0 +1,524 @@
+{
+ "summary": {
+  "tag": "before_fix",
+  "queries": 30,
+  "chunks": 883,
+  "hit_at_1": 0.733,
+  "hit_at_3": 0.867,
+  "hit_at_5": 0.967,
+  "mrr": 0.807,
+  "by_area_hit3": {
+   "architecture": "9/10",
+   "diagnostic_evidence": "3/4",
+   "evaluation": "2/3",
+   "recovery_learning": "2/2",
+   "sensor_hardware": "4/5",
+   "sim_vs_physical": "6/6"
+  },
+  "duplicate_source_in_top3": 0,
+  "invalid_evidence_references_in_top3": 0,
+  "chunks_altered_by_injection_filter": 0,
+  "top3_slots_taken_by_the_copilot_report_itself": 1,
+  "search_ms_median": 1.8,
+  "search_ms_max": 2.7,
+  "semantic_retrieval": "not evaluated (no embedding model installed)"
+ },
+ "rows": [
+  {
+   "area": "sensor_hardware",
+   "q": "which microcontroller and sensors does the board use",
+   "expect": [
+    "hardware.md",
+    "TORQVA_WIRING.md"
+   ],
+   "top5": [
+    "docs/hardware/hardware.md",
+    "docs/testing/TORQVA_OTA_LED_BENCH_TEST.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/hardware/TORQVA_HARDWARE_BRINGUP_CHECKLIST.md",
+    "docs/architecture/software.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "sensor_hardware",
+   "q": "pin assignment for the motor driver and accelerometer",
+   "expect": [
+    "HARDWARE_WIRING.md",
+    "hardware.md",
+    "TORQVA_WIRING.md"
+   ],
+   "top5": [
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/reports/firmware-manager/HARDWARE_VERIFICATION_CHECKLIST.md",
+    "docs/hardware/TORQVA_WIRING.md",
+    "docs/hardware/HARDWARE_WIRING.md",
+    "docs/hardware/TORQVA_HARDWARE_BRINGUP_CHECKLIST.md"
+   ],
+   "rank": 3,
+   "dup_top3": 0
+  },
+  {
+   "area": "sensor_hardware",
+   "q": "bench safety procedure before powering the rig",
+   "expect": [
+    "HARDWARE_WIRING.md"
+   ],
+   "top5": [
+    "docs/reports/WIFI_LINK_RELIABILITY.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/hardware/WIFI_PROVISIONING_ACCEPTANCE.md",
+    "docs/reports/TORQVA_FINAL_ERROR_CORRECTION_REPORT.md",
+    "docs/testing/TORQVA_OTA_LED_BENCH_TEST.md"
+   ],
+   "rank": null,
+   "dup_top3": 0
+  },
+  {
+   "area": "sensor_hardware",
+   "q": "INA219 current sensor measurement limits",
+   "expect": [
+    "INA219_SUPPLY_PROTECTION.md"
+   ],
+   "top5": [
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/reports/INA219_SUPPLY_PROTECTION.md",
+    "docs/reports/TORQVA_FINAL_ERROR_CORRECTION_REPORT.md",
+    "docs/hardware/TORQVA_HARDWARE_BRINGUP_CHECKLIST.md"
+   ],
+   "rank": 3,
+   "dup_top3": 0
+  },
+  {
+   "area": "sensor_hardware",
+   "q": "parts list and shopping list for the build",
+   "expect": [
+    "TORQVA_WIRING.md"
+   ],
+   "top5": [
+    "docs/hardware/TORQVA_WIRING.md",
+    "docs/reports/TORQVA_PROGRESS.md",
+    "docs/reports/TORQVA_UI_CONTENT_AUDIT.md",
+    "docs/reports/TORQVA_AI_COPILOT_OPTIMIZATION_REPORT.md",
+    "docs/architecture/PROJECT_OVERVIEW.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "layers and the safety boundary of the software",
+   "expect": [
+    "TORQVA_ARCHITECTURE.md"
+   ],
+   "top5": [
+    "docs/architecture/TORQVA_ARCHITECTURE.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/SECURITY_AUDIT.md",
+    "docs/reports/TORQVA_FINAL_ERROR_CORRECTION_REPORT.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "how the firmware manager performs an over-the-air update",
+   "expect": [
+    "TORQVA_OTA_FIRMWARE_MANAGER.md",
+    "OTA_IMPLEMENTATION_GUIDE.md"
+   ],
+   "top5": [
+    "docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md",
+    "docs/reports/firmware-manager/FINAL_ACCEPTANCE_AUDIT.md",
+    "docs/hardware/FIRMWARE_RECOVERY_GUIDE.md",
+    "docs/architecture/API_REFERENCE.md",
+    "docs/reports/firmware-manager/LAN_WIFI_CONFIGURATION.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "boot validation and rollback after a bad update",
+   "expect": [
+    "OTA_IMPLEMENTATION_GUIDE.md",
+    "ROLLBACK_RECOVERY_GUIDE.md"
+   ],
+   "top5": [
+    "docs/hardware/OTA_IMPLEMENTATION_GUIDE.md",
+    "docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md",
+    "docs/reports/firmware-manager/ROLLBACK_RECOVERY_GUIDE.md",
+    "docs/hardware/FIRMWARE_RECOVERY_GUIDE.md",
+    "docs/architecture/TORQVA_ARCHITECTURE.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "API endpoints for firmware upload",
+   "expect": [
+    "API_REFERENCE.md"
+   ],
+   "top5": [
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/hardware/FIRMWARE_UPLOAD_GUIDE.md",
+    "docs/architecture/API_REFERENCE.md",
+    "docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md",
+    "docs/reports/TORQVA_AI_COPILOT_OPTIMIZATION_REPORT.md"
+   ],
+   "rank": 3,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "how to recover a board when the wireless update fails",
+   "expect": [
+    "FIRMWARE_RECOVERY_GUIDE.md",
+    "ROLLBACK_RECOVERY_GUIDE.md"
+   ],
+   "top5": [
+    "docs/hardware/FIRMWARE_RECOVERY_GUIDE.md",
+    "docs/architecture/API_REFERENCE.md",
+    "docs/reports/firmware-manager/LAN_WIFI_CONFIGURATION.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "local network ports and LAN mode",
+   "expect": [
+    "LAN_WIFI_CONFIGURATION.md"
+   ],
+   "top5": [
+    "docs/reports/firmware-manager/LAN_WIFI_CONFIGURATION.md",
+    "docs/hardware/WIFI_SETUP_GUIDE.md",
+    "docs/architecture/WIRELESS_ARCHITECTURE.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/hardware/WIFI_PROVISIONING_ACCEPTANCE.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "who is allowed to send motor commands and how are they authenticated",
+   "expect": [
+    "CONTROL_ARCHITECTURE.md",
+    "TORQVA_SECURITY_AUDIT.md"
+   ],
+   "top5": [
+    "docs/reports/TORQVA_FINAL_ERROR_CORRECTION_REPORT.md",
+    "docs/reports/TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/architecture/software.md",
+    "docs/reports/TORQVA_SECURITY_AUDIT.md"
+   ],
+   "rank": 5,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "wireless security audit findings",
+   "expect": [
+    "SECURITY_AUDIT.md",
+    "TORQVA_SECURITY_AUDIT.md"
+   ],
+   "top5": [
+    "docs/reports/TORQVA_SECURITY_AUDIT.md",
+    "docs/reports/SECURITY_AUDIT.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/firmware-manager/SECURITY_AUDIT.md",
+    "docs/reports/firmware-manager/FINAL_ACCEPTANCE_AUDIT.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "diagnostic_evidence",
+   "q": "how anomaly detection avoids duplicate alarms and what defects were found",
+   "expect": [
+    "PAGE_2_ANOMALY_DETECTION_V2.md"
+   ],
+   "top5": [
+    "docs/testing/TORQVA_EVAL_SIM.md",
+    "docs/reports/TORQVA_UI_CONTENT_AUDIT.md",
+    "docs/reports/TORQVA_PROGRESS.md",
+    "docs/reports/PAGE_2_ANOMALY_DETECTION_V2.md",
+    "docs/reports/PAGE_4_ACTION_RECOMMENDATIONS_V2.md"
+   ],
+   "rank": 4,
+   "dup_top3": 0
+  },
+  {
+   "area": "diagnostic_evidence",
+   "q": "scientific hardening of failure forecasts and calibration",
+   "expect": [
+    "PAGE_3_FAILURE_PREDICTION_V2.md"
+   ],
+   "top5": [
+    "docs/reports/PAGE_3_FAILURE_PREDICTION_V2.md",
+    "docs/reports/PAGE_2_ANOMALY_DETECTION_V2.md",
+    "docs/reports/PAGE_4_ACTION_RECOMMENDATIONS_V2.md",
+    "docs/reports/PAGE_5_DIAGNOSTIC_INVESTIGATION_V2.md",
+    "docs/reports/PAGE_8_PERFORMANCE_EVALUATION_V2.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "diagnostic_evidence",
+   "q": "how recommendations are ranked and what the decision engine does",
+   "expect": [
+    "PAGE_4_ACTION_RECOMMENDATIONS_V2.md"
+   ],
+   "top5": [
+    "docs/reports/PAGE_4_ACTION_RECOMMENDATIONS_V2.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/reports/TORQVA_UI_CONTENT_AUDIT.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/testing/TORQVA_EVAL_SIM.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "diagnostic_evidence",
+   "q": "hypotheses and evidence in diagnostic investigation",
+   "expect": [
+    "PAGE_5_DIAGNOSTIC_INVESTIGATION_V2.md"
+   ],
+   "top5": [
+    "docs/reports/PAGE_5_DIAGNOSTIC_INVESTIGATION_V2.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/TORQVA_UI_CONTENT_AUDIT.md",
+    "docs/reports/PAGE_4_ACTION_RECOMMENDATIONS_V2.md",
+    "docs/reports/PAGE_6_RECOVERY_VERIFICATION_V2.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "recovery_learning",
+   "q": "how recovery verification judges whether a repair worked",
+   "expect": [
+    "PAGE_6_RECOVERY_VERIFICATION_V2.md"
+   ],
+   "top5": [
+    "docs/reports/WIFI_LINK_RELIABILITY.md",
+    "docs/reports/PAGE_6_RECOVERY_VERIFICATION_V2.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/testing/TORQVA_EVAL_SIM.md",
+    "docs/architecture/PROJECT_OVERVIEW.md"
+   ],
+   "rank": 2,
+   "dup_top3": 0
+  },
+  {
+   "area": "recovery_learning",
+   "q": "which recorded evidence is qualified for learning",
+   "expect": [
+    "PAGE_7_CONTINUOUS_INTELLIGENCE_V2.md"
+   ],
+   "top5": [
+    "docs/reports/PAGE_7_CONTINUOUS_INTELLIGENCE_V2.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md",
+    "docs/reports/PAGE_6_RECOVERY_VERIFICATION_V2.md",
+    "docs/reports/PAGE_5_DIAGNOSTIC_INVESTIGATION_V2.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "evaluation",
+   "q": "performance evaluation benchmarks and baselines",
+   "expect": [
+    "PAGE_8_PERFORMANCE_EVALUATION_V2.md",
+    "TORQVA_EVAL_SIM.md"
+   ],
+   "top5": [
+    "docs/reports/PAGE_8_PERFORMANCE_EVALUATION_V2.md",
+    "docs/reports/TORQVA_UI_CONTENT_AUDIT.md",
+    "docs/testing/TORQVA_EVAL_SIM.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/PAGE_4_ACTION_RECOMMENDATIONS_V2.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "evaluation",
+   "q": "results of the simulation evaluation of detection and hypotheses",
+   "expect": [
+    "TORQVA_EVAL_SIM.md"
+   ],
+   "top5": [
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/TORQVA_UI_CONTENT_AUDIT.md",
+    "docs/architecture/TORQVA_ARCHITECTURE.md",
+    "docs/testing/TORQVA_EVAL_SIM.md",
+    "docs/reports/PAGE_6_RECOVERY_VERIFICATION_V2.md"
+   ],
+   "rank": 4,
+   "dup_top3": 0
+  },
+  {
+   "area": "sim_vs_physical",
+   "q": "the five failing firmware contract tests and their cause",
+   "expect": [
+    "FIVE_INTERLOCK_TEST_FAILURES.md"
+   ],
+   "top5": [
+    "docs/reports/FIVE_INTERLOCK_TEST_FAILURES.md",
+    "docs/reports/firmware-manager/FINAL_ACCEPTANCE_AUDIT.md",
+    "docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md",
+    "docs/reports/TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md",
+    "docs/architecture/REPOSITORY_STRUCTURE.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "sim_vs_physical",
+   "q": "open safety items that block powered motor testing",
+   "expect": [
+    "MOTOR_SAFETY_OPEN_ITEMS.md"
+   ],
+   "top5": [
+    "docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/WIFI_LINK_RELIABILITY_RESULTS_20261127.md",
+    "docs/reports/PAGE_1_DIAGNOSTIC_WORKFLOW_V2.md",
+    "docs/testing/TEST_REPORT.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "sim_vs_physical",
+   "q": "Wi-Fi link drop root causes measured on the board",
+   "expect": [
+    "WIFI_LINK_RELIABILITY_RESULTS_20261127.md",
+    "WIFI_LINK_RELIABILITY.md"
+   ],
+   "top5": [
+    "docs/reports/WIFI_LINK_RELIABILITY_RESULTS_20261127.md",
+    "docs/reports/WIFI_LINK_RELIABILITY.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/architecture/WIRELESS_ARCHITECTURE.md",
+    "docs/reports/PAGE_5_DIAGNOSTIC_INVESTIGATION_V2.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "sim_vs_physical",
+   "q": "physical acceptance checklist for the hardware",
+   "expect": [
+    "HARDWARE_VERIFICATION_CHECKLIST.md",
+    "TORQVA_HARDWARE_BRINGUP_CHECKLIST.md"
+   ],
+   "top5": [
+    "docs/reports/firmware-manager/HARDWARE_VERIFICATION_CHECKLIST.md",
+    "docs/reports/firmware-manager/FINAL_ACCEPTANCE_AUDIT.md",
+    "docs/hardware/TORQVA_HARDWARE_BRINGUP_CHECKLIST.md",
+    "docs/reports/TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md",
+    "docs/reports/PAGE_2_ANOMALY_DETECTION_V2.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "sim_vs_physical",
+   "q": "what has and has not been verified on physical hardware versus simulation",
+   "expect": [
+    "TORQVA_HARDWARE_READINESS.md",
+    "PROJECT_OVERVIEW.md",
+    "TORQVA_PROGRESS.md"
+   ],
+   "top5": [
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/hardware/TORQVA_HARDWARE_BRINGUP_CHECKLIST.md",
+    "docs/hardware/TORQVA_HARDWARE_READINESS.md",
+    "docs/testing/TEST_REPORT.md",
+    "docs/hardware/WIFI_PROVISIONING_ACCEPTANCE.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "sim_vs_physical",
+   "q": "Wi-Fi provisioning acceptance procedure",
+   "expect": [
+    "WIFI_PROVISIONING_ACCEPTANCE.md",
+    "WIFI_SETUP_GUIDE.md"
+   ],
+   "top5": [
+    "docs/hardware/WIFI_PROVISIONING_ACCEPTANCE.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/WIFI_LINK_RELIABILITY.md",
+    "docs/hardware/FIRMWARE_RECOVERY_GUIDE.md",
+    "docs/architecture/CONTROL_ARCHITECTURE.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "known limitations of the firmware manager",
+   "expect": [
+    "KNOWN_LIMITATIONS.md"
+   ],
+   "top5": [
+    "docs/reports/firmware-manager/KNOWN_LIMITATIONS.md",
+    "docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md",
+    "docs/reports/firmware-manager/ROLLBACK_RECOVERY_GUIDE.md",
+    "docs/reports/firmware-manager/IMPLEMENTATION_PLAN.md",
+    "docs/reports/TORQVA_UI_CONTENT_AUDIT.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "architecture",
+   "q": "performance measurements and responsiveness optimisations",
+   "expect": [
+    "PERFORMANCE_REPORT.md"
+   ],
+   "top5": [
+    "docs/reports/PERFORMANCE_REPORT.md",
+    "docs/reports/PAGE_1_DIAGNOSTIC_WORKFLOW_V2.md",
+    "docs/reports/PAGE_8_PERFORMANCE_EVALUATION_V2.md",
+    "docs/reports/PAGE_4_ACTION_RECOMMENDATIONS_V2.md",
+    "docs/reports/TORQVA_FINAL_ERROR_CORRECTION_REPORT.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  },
+  {
+   "area": "evaluation",
+   "q": "software acceptance table for pages 7 and 8",
+   "expect": [
+    "TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md",
+    "PAGE_7_CONTINUOUS_INTELLIGENCE_V2.md",
+    "PAGE_8_PERFORMANCE_EVALUATION_V2.md"
+   ],
+   "top5": [
+    "docs/reports/TORQVA_V2_FINAL_SOFTWARE_ACCEPTANCE.md",
+    "docs/reports/TORQVA_AI_COPILOT_OPTIMIZATION_REPORT.md",
+    "docs/reports/firmware-manager/HARDWARE_VERIFICATION_CHECKLIST.md",
+    "docs/architecture/PROJECT_OVERVIEW.md",
+    "docs/reports/PAGE_3_FAILURE_PREDICTION_V2.md"
+   ],
+   "rank": 1,
+   "dup_top3": 0
+  }
+ ]
+}

@@ -73,3 +73,10 @@ test-results/
 
 frontend/layout-review/
 frontend/quality-review/
+
+# Runtime state and private hardware/recording data (never committed)
+backend/data/
+backend/torqva/data/recording_index.json
+backend/torqva/data/
+*.tmp
+frontend/visual-review/

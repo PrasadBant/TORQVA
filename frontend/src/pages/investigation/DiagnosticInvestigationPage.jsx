@@ -1,25 +1,30 @@
 // Page 5 — Diagnostic Investigation workspace: dynamic competing fault hypotheses,
-// dependency-aware multisensor & temporal reasoning, interactive fault knowledge graph,
-// signed evidence matrix, historical case similarity, revision history, operator observations,
-// and isolated simulation diagnostic experiments (zero physical hardware writes).
+// dependency-aware multisensor & temporal reasoning, signed evidence matrix, operator observations
+// (confirm, exclude, note logging), investigation history, demoted fault knowledge graph & Bayesian
+// methodology disclosures, and isolated simulation diagnostic experiments (zero physical hardware writes).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
+import EdgeEvidence from '../../shared/EdgeEvidence.jsx';
 import {
-  Activity, AlertTriangle, ArrowRight, CheckCircle2, Compass, Download, Expand,
-  FileSearch, FlaskConical, GitBranch, History, Info, Layers, ListChecks,
+  Activity, AlertTriangle, ArrowRight, Ban, CheckCircle2, Compass, Download, Expand,
+  FileSearch, FlaskConical, GitBranch, History, Layers, ListChecks,
   Loader2, LocateFixed, Microscope, Minus, Network, Plus, RefreshCw, Search,
-  ShieldAlert, ShieldCheck, Sparkles, Table2, WifiOff,
+  ShieldAlert, ShieldCheck, Table2, WifiOff,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
 import {
-  AlertPanel, Card, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge,
-  StatGrid, StatTile, Tabs, TabPanel, canControl, fmt, title,
+  AlertPanel, Card, Empty, ErrorBox, PageHead, Pill, ProvBadge,
+  StatGrid, StatTile, Tabs, TabPanel, canControl, fmt,
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { DiagnosticTimeline, Heatmap } from '../../shared/viz/charts.jsx';
 import { SCALES } from '../../shared/viz/scale.js';
+import {
+  AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar,
+  TermHelp, WorkspaceSection, getAnalysisContext, useAnalysisContext,
+} from '../../shared/IntelligenceWorkspace.jsx';
 
 const MIN_GAP_MS = 2500;
-const LEVELS = [['beginner', 'Beginner'], ['operator', 'Operator'], ['engineer', 'Engineer']];
 
 const STATUS_TONE = {
   CONFIRMED: 'ok',
@@ -40,6 +45,8 @@ const OVERALL_TONE = {
   MONITORING_BASELINE: 'ok',
   WAITING_FOR_TELEMETRY: 'off',
 };
+
+const toConclusionTone = (t) => (['ok', 'warn', 'crit', 'info'].includes(t) ? t : 'neutral');
 
 const OBS_CATEGORIES = [
   ['visual_inspection', 'Visual inspection'],
@@ -91,7 +98,6 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
   const [selNode, setSelNode] = useState(null);
   const [selEdge, setSelEdge] = useState(null);
 
-  // Sync external hypothesis / evidence-matrix selection cleanly onto the knowledge graph
   useEffect(() => {
     setSelEdge(null);
     setSelNode((prev) => (prev && prev.hypothesis_id && prev.hypothesis_id !== selectedHypId ? null : prev));
@@ -122,7 +128,6 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
   const visIds = useMemo(() => new Set(visibleNodes.map((n) => n.id)), [visibleNodes]);
   const visibleEdges = useMemo(() => edges.filter((e) => visIds.has(e.source) && visIds.has(e.target)), [edges, visIds]);
 
-  // Connected neighbor set for selected hypothesis / selected node / selected edge
   const focusSet = useMemo(() => {
     const anchor = selNode?.id || selectedHypId;
     if (!focusSel && !selNode && !selEdge) return null;
@@ -135,7 +140,6 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
         s.add(e.target);
       }
     });
-    // One extra hop to measurements
     edges.forEach((e) => {
       if (s.has(e.target)) s.add(e.source);
     });
@@ -144,7 +148,7 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
 
   const nodeMap = useMemo(() => Object.fromEntries(nodes.map((n) => [n.id, n])), [nodes]);
   const baseW = graph?.width || 1120;
-  const baseH = graph?.height || 380;
+  const baseH = graph?.height || 400;
   const vbW = baseW / zoom;
   const vbH = baseH / zoom;
   const vbX = Math.max(-200, Math.min(baseW, pan.x));
@@ -181,9 +185,9 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
             ))}
           </div>
           <div className="tq-inv5-graph-filters">
-            <label className="tq-inline" style={{ fontSize: 12 }}>
-              <Search size={13} aria-hidden="true" />
-              <input className="tq-input" style={{ minWidth: 145, padding: '4px 8px' }} placeholder="Search nodes…" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="inv5-graph-search" />
+            <label className="tq-inline" style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 8, fontSize: 'var(--tq-fs-desc)' }}>
+              <Search size={15} aria-hidden="true" />
+              <input className="tq-input" style={{ minWidth: 180, width: 'auto', minHeight: 'var(--tq-ctrl-h-sm)', padding: '6px 12px' }} placeholder="Search nodes…" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="inv5-graph-search" />
             </label>
             <button type="button" className="tq-inv5-chip" aria-pressed={focusSel} onClick={() => setFocusSel((f) => !f)} data-testid="inv5-graph-focus">Focus selected</button>
             <button type="button" className="tq-inv5-chip" aria-pressed={collapseMinor} onClick={() => setCollapseMinor((c) => !c)}>Hide low-support</button>
@@ -249,19 +253,19 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
                   <path d="M 0 1 L 10 5 L 0 9 z" fill="currentColor" opacity="0.65" />
                 </marker>
               </defs>
-              <text x="90" y="22" textAnchor="middle" className="tq-inv5-col-head">Anomalies / Checks</text>
-              <text x="295" y="22" textAnchor="middle" className="tq-inv5-col-head">Signals &amp; Derived</text>
-              <text x="520" y="22" textAnchor="middle" className="tq-inv5-col-head">Evidence &amp; Missing</text>
-              <text x="745" y="22" textAnchor="middle" className="tq-inv5-col-head">Competing Causes</text>
-              <text x="965" y="22" textAnchor="middle" className="tq-inv5-col-head">Next Check / History</text>
+              <text x="90" y="16" textAnchor="middle" className="tq-inv5-col-head">Anomalies / Checks</text>
+              <text x="295" y="16" textAnchor="middle" className="tq-inv5-col-head">Signals &amp; Derived</text>
+              <text x="520" y="16" textAnchor="middle" className="tq-inv5-col-head">Evidence &amp; Missing</text>
+              <text x="745" y="16" textAnchor="middle" className="tq-inv5-col-head">Competing Causes</text>
+              <text x="965" y="16" textAnchor="middle" className="tq-inv5-col-head">Next Check / History</text>
 
               {visibleEdges.map((e) => {
                 const a = nodeMap[e.source];
                 const b = nodeMap[e.target];
                 if (!a || !b) return null;
-                const x1 = a.x + 82;
+                const x1 = a.x + 89;
                 const y1 = a.y;
-                const x2 = b.x - 82;
+                const x2 = b.x - 89;
                 const y2 = b.y;
                 const mx = (x1 + x2) / 2;
                 const dimmed = focusSet && !(focusSet.has(e.source) && focusSet.has(e.target));
@@ -276,7 +280,7 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
                       <title>{`${a.label} —[${e.label}]→ ${b.label}`}</title>
                     </path>
                     {(!dimmed || isSel) && (
-                      <text x={mx} y={(y1 + y2) / 2 - 4} textAnchor="middle" className="tq-inv5-edge-label">{e.label.slice(0, 18)}</text>
+                      <text x={mx} y={(y1 + y2) / 2 - 5} textAnchor="middle" className="tq-inv5-edge-label">{e.label.slice(0, 18)}</text>
                     )}
                   </g>
                 );
@@ -289,7 +293,7 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
                   <g
                     key={n.id}
                     className={`tq-inv5-node type-${n.type} ${dimmed ? 'is-dimmed' : ''} ${isSel ? 'is-selected' : ''}`}
-                    transform={`translate(${n.x - 82}, ${n.y - 22})`}
+                    transform={`translate(${n.x - 89}, ${n.y - 24})`}
                     onClick={() => {
                       setSelNode(n);
                       setSelEdge(null);
@@ -297,11 +301,11 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
                     }}
                     data-testid={`inv5-node-${n.id}`}
                   >
-                    <rect width="164" height="44" rx="9" />
-                    <text x="10" y="18" className="tq-inv5-node-title">{(n.label || '').slice(0, 22)}</text>
-                    <text x="10" y="34" className="tq-inv5-node-sub">
+                    <rect width="178" height="48" rx="9" />
+                    <text x="11" y="19" className="tq-inv5-node-title">{(n.label || '').slice(0, 22)}</text>
+                    <text x="11" y="37" className="tq-inv5-node-sub">
                       {n.type === 'candidate_hypothesis'
-                        ? `${n.qualitative_support || ''} (${numFmt(n.support_score, 2)})`
+                        ? `${n.qualitative_support || ''} (${numFmt(n.support_score, 2)})`.slice(0, 24)
                         : (n.provenance || n.type.replace('_', ' ')).slice(0, 24)}
                     </text>
                     <title>{`${n.label}\n${n.detail}`}</title>
@@ -319,6 +323,18 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
           <span><i className="tq-inv5-legend-dot" style={{ background: 'var(--tq-accent)' }} />Hypothesis / Precedence</span>
           <span><i className="tq-inv5-legend-dot" style={{ background: 'var(--tq-faint)' }} />Derived (non-independent)</span>
         </div>
+
+        <ChartGuide
+          title="How to read the fault knowledge graph"
+          shows="Five columns linking observed anomalies, sensor signals & derived features, supporting/contradicting/missing evidence, competing causes, and next checks."
+          howToRead="Read left to right. Green solid edges support a hypothesis, red dashed edges contradict it, amber dashed edges mark missing checks (neutral, never contradiction), and grey dotted edges mark derived non-independent features."
+          reading={selectedHypId ? `Focused on hypothesis ${selectedHypId} and its connected evidence` : 'Select any node, edge, or hypothesis to isolate connected evidence'}
+          limitations="Represents multi-sensor associations and evidence dependencies only—never unverified causal proof."
+          onExplain={cp ? () => cp.ask(
+            { selection: { kind: 'fault_knowledge_graph', page: 'tests', hypothesis_id: selectedHypId || undefined }, incident: incidentId || undefined },
+            'Explain the fault knowledge graph node columns, edge colors, and why missing evidence is not treated as a contradiction.',
+          ) : undefined}
+        />
 
         {(selNode || selEdge) && (
           <div className="tq-inv5-inspect" data-testid="inv5-graph-selection">
@@ -370,21 +386,21 @@ export function DiagnosticInvestigationPage({
   const ctl = canControl(role);
   const cp = useCopilot();
 
-  const [level, setLevel] = useState(() => localStorage.getItem('torqva.inv5.level') || 'operator');
   const [state, setState] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
   const [selHypId, setSelHypId] = useState(null);
   const [methodPick, setMethodPick] = useState('auto');
-  const [tab, setTab] = useState('revisions');
+  const [tab, setTab] = useState('evidence');
   const [matCell, setMatCell] = useState(null);
 
-  // Operator observation form
+  // Operator observation & quick confirmation/exclusion state
   const [obsCat, setObsCat] = useState('visual_inspection');
   const [obsText, setObsText] = useState('');
   const [obsBanner, setObsBanner] = useState(null);
+  const [showConfirmForm, setShowConfirmForm] = useState(false);
 
-  // Documented hypothesis confirmation form (Engineer/Operator deliberate confirmation)
+  // Documented hypothesis confirmation form
   const [confSource, setConfSource] = useState('');
   const [confRef, setConfRef] = useState('');
   const [confNotes, setConfNotes] = useState('');
@@ -394,20 +410,24 @@ export function DiagnosticInvestigationPage({
   const [simPat, setSimPat] = useState('T1');
   const [expBanner, setExpBanner] = useState(null);
 
+  const [analysisCtx, setAnalysisCtx] = useAnalysisContext(mode);
+  const ctxIncidentRef = useRef(getAnalysisContext(mode)?.incidentId || '');
+  ctxIncidentRef.current = analysisCtx?.incidentId || '';
+
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
 
-  const changeLevel = (lvl) => {
-    setLevel(lvl);
-    try { localStorage.setItem('torqva.inv5.level', lvl); } catch { /* ignore */ }
-  };
+  // Ensure physical mode never remains on an omitted experiments tab
+  useEffect(() => {
+    if (physical && tab === 'experiments') setTab('evidence');
+  }, [physical, tab]);
 
   const load = useCallback(async () => {
     try {
-      const s = await api.invState(mode);
+      const s = await api.invState(mode, ctxIncidentRef.current || '');
       if (alive.current) {
         setState(s);
         setErr(null);
@@ -440,10 +460,28 @@ export function DiagnosticInvestigationPage({
     [hypotheses, selHypId, state],
   );
 
+  // Sync mode-isolated incidentId, sessionId, and focusLabel cleanly without render loops
+  useEffect(() => {
+    if (!state) return;
+    const patch = {};
+    if (state.incident_id && analysisCtx?.incidentId !== state.incident_id) patch.incidentId = state.incident_id;
+    if (state.session_id && analysisCtx?.sessionId !== state.session_id) patch.sessionId = state.session_id;
+    if (selectedHyp?.title) {
+      const focus = `Hypothesis: ${selectedHyp.title}`;
+      if (analysisCtx?.focusLabel !== focus) patch.focusLabel = focus;
+    }
+    if (analysisCtx?.sourcePage !== 'tests') patch.sourcePage = 'tests';
+    if (Object.keys(patch).length > 0) setAnalysisCtx(patch);
+  }, [state, selectedHyp?.title, analysisCtx?.incidentId, analysisCtx?.sessionId, analysisCtx?.focusLabel, analysisCtx?.sourcePage, setAnalysisCtx]);
+
   const runInvestigateNow = async () => {
     setBusy('investigate');
     try {
-      const res = await api.invRun(mode, { method: methodPick === 'auto' ? null : methodPick, objective: `Manual ${methodPick} investigation` });
+      const res = await api.invRun(mode, {
+        method: methodPick === 'auto' ? null : methodPick,
+        incident_id: ctxIncidentRef.current || state?.incident_id || undefined,
+        objective: `Manual ${methodPick} investigation`,
+      });
       if (alive.current) {
         setState(res);
         setErr(null);
@@ -464,18 +502,17 @@ export function DiagnosticInvestigationPage({
     } catch { /* optimistic UI */ }
   };
 
-  const submitObservation = async (e) => {
-    e.preventDefault();
-    if (!ctl || obsText.trim().length < 3) return;
+  const recordObsPayload = async (category, observation, targetHypId) => {
+    if (!ctl || observation.trim().length < 3) return;
     setBusy('observe');
     setObsBanner(null);
     try {
       const res = await api.invObserve(mode, {
-        category: obsCat,
-        observation: obsText.trim(),
-        target_hypothesis_id: selectedHyp?.hypothesis_id || null,
-        incident_id: state?.incident_id || null,
-        idempotency_key: `${mode}-obs-${obsCat}-${Math.floor(Date.now() / 3000)}`,
+        category,
+        observation: observation.trim(),
+        target_hypothesis_id: targetHypId || null,
+        incident_id: state?.incident_id || ctxIncidentRef.current || null,
+        idempotency_key: `${mode}-obs-${category}-${Math.floor(Date.now() / 3000)}`,
       });
       if (alive.current) {
         setObsBanner(res.observation);
@@ -487,6 +524,19 @@ export function DiagnosticInvestigationPage({
     } finally {
       if (alive.current) setBusy(null);
     }
+  };
+
+  const submitObservation = async (e) => {
+    e.preventDefault();
+    await recordObsPayload(obsCat, obsText, selectedHyp?.hypothesis_id);
+  };
+
+  const excludeSelectedHyp = async () => {
+    if (!ctl || !selectedHyp) return;
+    const reason = obsText.trim()
+      ? `Operator excluded ${selectedHyp.title}: ${obsText.trim()}`
+      : `Operator inspection excluded ${selectedHyp.title} (${selectedHyp.hypothesis_id})`;
+    await recordObsPayload('maintenance_note', reason, selectedHyp.hypothesis_id);
   };
 
   const submitConfirm = async (e) => {
@@ -505,6 +555,7 @@ export function DiagnosticInvestigationPage({
         setConfSource('');
         setConfRef('');
         setConfNotes('');
+        setShowConfirmForm(false);
         if (res.state) setState(res.state);
       }
     } catch (e2) {
@@ -554,27 +605,116 @@ export function DiagnosticInvestigationPage({
   const p6 = state?.page6_handover || {};
   const initVsCur = state?.initial_vs_current;
 
+  const coexistingText = state?.concurrent_fault_analysis?.multi_label_applicable && state.concurrent_fault_analysis.coexisting_count >= 2
+    ? ` · Coexisting domains: ${state.concurrent_fault_analysis.coexisting_causes.map((c) => c.title).join(' + ')}`
+    : '';
+
+  const conclusionReliability = physical
+    ? (state?.calibration_readiness?.physical_probability_calibrated
+      ? 'Physical priors calibrated across verified sessions.'
+      : `Uncalibrated qualitative support (${bayes.reason || 'no physical Bayesian priors'}) — missing sensors stay neutral.`)
+    : (bayes.available
+      ? `Simulation Bayes posterior (${bayes.top || 'active'}: ${bayes.label || 'evaluated'}) — synthetic copy only.`
+      : `Simulation qualitative support (${bayes.reason || 'uncalibrated'}).`);
+
+  const topMargin = useMemo(() => {
+    if (hypotheses.length < 2) return null;
+    const s1 = hypotheses[0]?.support_score;
+    const s2 = hypotheses[1]?.support_score;
+    if (typeof s1 === 'number' && typeof s2 === 'number' && Number.isFinite(s1) && Number.isFinite(s2)) {
+      return s1 - s2;
+    }
+    return null;
+  }, [hypotheses]);
+
+  const primaryCheck = nextPlan[0] || null;
+  const embeddedSimWorkbench = useMemo(() => {
+    if (!simWorkbenchNode) return null;
+    return React.isValidElement(simWorkbenchNode)
+      ? React.cloneElement(simWorkbenchNode, { embedded: true })
+      : simWorkbenchNode;
+  }, [simWorkbenchNode]);
+
+  const viewTabs = useMemo(() => {
+    const base = [
+      { key: 'evidence', label: 'Cause Ranking & Evidence', count: hypotheses.length || undefined },
+      { key: 'history', label: 'Investigation History', count: (revisions.length + (simCases.cases?.length || 0) + observations.length) || undefined },
+    ];
+    if (!physical) {
+      base.push({ key: 'experiments', label: 'Simulation Experiments' });
+    }
+    return base;
+  }, [physical, hypotheses.length, revisions.length, simCases.cases, observations.length]);
+
+  const matrixCard = (
+    <Card
+      title="Evidence matrix"
+      icon={Layers}
+      sub={mat.scale_note || 'Comparing independent evidence channels across competing causes'}
+    >
+      {!mat.rows?.length ? (
+        <Empty>No hypotheses to compare yet.</Empty>
+      ) : (
+        <div data-testid="inv5-evidence-matrix">
+          <Heatmap
+            title="Hypothesis vs. evidence channel matrix"
+            description={mat.scale_note}
+            rows={mat.rows || []}
+            columns={mat.columns || []}
+            values={mat.values || []}
+            unit=""
+            domain={[-1, 1]}
+            center={0}
+            scale={SCALES.puor}
+            provenance={physical ? 'DERIVED' : 'SIMULATED'}
+            filename="torqva-evidence-matrix"
+            onSelect={(cell) => {
+              const rIdx = (mat.rows || []).indexOf(cell.row);
+              const cIdx = (mat.columns || []).indexOf(cell.column);
+              const note = rIdx >= 0 && cIdx >= 0 ? mat.cell_notes?.[rIdx]?.[cIdx] : '';
+              const stCell = rIdx >= 0 && cIdx >= 0 ? mat.cell_states?.[rIdx]?.[cIdx] : '';
+              const hid = rIdx >= 0 ? mat.row_ids?.[rIdx] : null;
+              if (hid) setSelHypId(hid);
+              setMatCell({ ...cell, note, cell_state: stCell, hypothesis_id: hid });
+            }}
+            askCopilot={(cell) => cp?.ask(
+              { selection: { kind: 'evidence_matrix_cell', page: 'tests', ...cell }, incident: state?.incident_id || undefined },
+              `Explain diagnostic evidence cell "${cell.row} / ${cell.column}" (score ${cell.value ?? 'unavailable'}).`,
+            )}
+          />
+          <ChartGuide
+            title="How to read the evidence matrix"
+            shows="Cross-tabulates each competing hypothesis (rows) against independent sensor and diagnostic evidence channels (columns)."
+            howToRead="Positive scores (+1) support the cause, negative scores (−1) contradict it, 0 is neutral, and blank cells mark missing or unavailable measurements."
+            reading={matCell ? `Selected: ${matCell.row} · ${matCell.column} (${matCell.cell_state || 'CELL'})` : 'Click any cell to inspect its evidence note and focus the matching hypothesis'}
+            limitations="Missing cells never reduce confidence into a contradiction; derived channels share dependency weights."
+            onExplain={cp ? () => cp.ask(
+              { selection: { kind: 'evidence_matrix', page: 'tests', hypothesis_id: selectedHyp?.hypothesis_id }, incident: state?.incident_id || undefined },
+              'Explain how to interpret the hypothesis vs. evidence channel matrix and why blank cells differ from contradictions.',
+            ) : undefined}
+          />
+          {matCell && (
+            <div className="tq-inv5-inspect" style={{ marginTop: 10 }} data-testid="inv5-matrix-cell-detail">
+              <span>
+                <strong>{matCell.row}</strong> · {matCell.column} <Pill tone="info">{matCell.cell_state || 'CELL'}</Pill>:{' '}
+                {matCell.value != null ? numFmt(matCell.value, 2) : 'Unavailable / Missing (never treated as contradiction)'}
+                {matCell.note ? ` — ${matCell.note}` : ''}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+
   return (
     <>
       <PageHead
         title="Diagnostic Investigation"
-        sub="Explainable competing fault hypotheses, multi-sensor evidence reasoning, fault graph & investigation history"
+        sub="Competing fault explanations, evidence channel matrix, operator observations & investigation history"
         right={(
           <div className="tq-inv5-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
-            <div className="tq-inv5-seg" role="group" aria-label="Explanation detail level">
-              {LEVELS.map(([k, lbl]) => (
-                <button key={k} type="button" aria-pressed={level === k} onClick={() => changeLevel(k)} data-testid={`inv5-level-${k}`}>{lbl}</button>
-              ))}
-            </div>
-            <label className="tq-sr" htmlFor="inv5-method-sel">Analytical method</label>
-            <select id="inv5-method-sel" className="tq-input" value={methodPick} onChange={(e) => setMethodPick(e.target.value)} data-testid="inv5-method-select">
-              <option value="auto">Auto (hybrid layers)</option>
-              <option value="engineering_rules">Engineering rules</option>
-              <option value="multisensor_dependency">Multisensor dependency</option>
-              <option value="temporal_precedence">Temporal precedence</option>
-              <option value="historical_similarity">Historical similarity</option>
-            </select>
             <button type="button" className="tq-btn tq-primary" onClick={runInvestigateNow} disabled={busy === 'investigate'} data-testid="inv5-run-now">
               {busy === 'investigate' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
               Investigate Now
@@ -611,560 +751,591 @@ export function DiagnosticInvestigationPage({
         {err && !state && <ErrorBox title="Diagnostic Investigation backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying latest captured investigation state.</AlertPanel>}
 
-        <AlertPanel
-          tone={physical ? 'info' : 'sim'}
-          icon={physical ? ShieldCheck : FlaskConical}
-          title={physical ? 'Passive Physical Root-Cause Reasoning — Zero Device Writes' : 'Simulation Investigation Mode — Never Physical Motor Proof'}
-        >
-          {physical
-            ? 'Hypotheses evaluate live physical channels (Hall RPM, INA219 voltage/current, DS18B20 temperature, ADXL345 total motion std-dev) using dependency-aware rules. Physical Bayesian priors and FFT harmonics are absent and never fabricated.'
-            : 'Simulated fault posteriors (Gaussian/likelihood) and active diagnostic tests run solely against the software simulator copy. Never reinterpret simulator results as confirmed physical motor faults.'}
-        </AlertPanel>
-
-        {/* Section B: Investigation Overview Strip */}
-        <StatGrid label="Diagnostic investigation overview">
-          <StatTile
-            icon={Compass}
-            tone={OVERALL_TONE[overall.state] || 'info'}
-            label="Investigation case"
-            value={state?.investigation_id || 'Pending'}
-            sub={overall.label}
-            testid="inv5-tile-case"
-          />
-          <StatTile
-            icon={Layers}
-            tone={selectedHyp ? (STATUS_TONE[selectedHyp.status] || 'info') : 'off'}
-            label="Competing hypotheses"
-            value={String(hypotheses.length)}
-            sub={selectedHyp ? `Leading: ${selectedHyp.title}` : 'No active hypotheses'}
-            testid="inv5-tile-hyps"
-          />
-          <StatTile
-            icon={ListChecks}
-            tone={selectedHyp?.independent_evidence_groups?.length >= 2 ? 'ok' : 'info'}
-            label="Independent groups"
-            value={selectedHyp ? String(selectedHyp.independent_evidence_groups?.length || 0) : '0'}
-            sub={physical ? 'Qualitative support (not fault probability)' : (bayes.available ? `Sim Bayes: ${bayes.top} (${bayes.label})` : 'Qualitative evidence')}
-            testid="inv5-tile-groups"
-          />
-          <StatTile
-            icon={AlertTriangle}
-            tone={state?.sensor_quality?.missing_signals?.length ? 'warn' : 'ok'}
-            label="Missing critical checks"
-            value={String(state?.sensor_quality?.missing_signals?.length ?? 0)}
-            sub={summary.next}
-            testid="inv5-tile-missing"
-          />
-        </StatGrid>
-
-        {/* Section C: Plain-language investigation summary + Cross-page Page 4/2/3/6 links */}
-        <Card
-          title="Why might this be happening?"
-          icon={FileSearch}
-          sub="Plain-language root-cause synthesis separating supporting evidence, contradictions & missing data"
-          right={<Pill tone={OVERALL_TONE[overall.state] || 'info'}>{overall.state}</Pill>}
-        >
-          <div className="tq-inv5-summary">
-            <div>
-              <p className="tq-inv5-what" data-testid="inv5-summary-what">{summary.what}</p>
-              <p className="tq-small"><strong>Leading explanation:</strong> {summary.leading}</p>
-              {summary.alternatives?.length > 0 && (
-                <p className="tq-small tq-muted"><strong>Alternative explanations:</strong> {summary.alternatives.join(' · ')}</p>
-              )}
-              {state?.concurrent_fault_analysis?.multi_label_applicable && state.concurrent_fault_analysis.coexisting_count >= 2 && (
-                <p className="tq-small" style={{ color: 'var(--tq-accent)' }}>
-                  <strong>Coexisting domains (multi-label):</strong>{' '}
-                  {state.concurrent_fault_analysis.coexisting_causes.map((c) => c.title).join(' + ')}
-                </p>
-              )}
-              {summary.contradicting?.length > 0 && (
-                <p className="tq-small" style={{ color: 'var(--tq-crit)' }}><strong>Contradicting evidence:</strong> {summary.contradicting[0]}</p>
-              )}
-              {summary.missing?.length > 0 && (
-                <p className="tq-small" style={{ color: 'var(--tq-warn)' }}><strong>Missing evidence (not contradiction):</strong> {summary.missing.join(' · ')}</p>
-              )}
-              <div className="tq-inv5-meta-row" style={{ marginTop: 10 }}>
-                {state?.incident_id && <Pill tone="warn">Incident {state.incident_id}</Pill>}
-                {p4?.selected_recommendation_id && <Pill tone="info">Page 4 handover: {p4.selected_recommendation_id} (suspected only)</Pill>}
-                {go && (
-                  <>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('diagnostics')}>View anomaly detection</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('predictions')}>View failure prediction</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('interventions')}>View action recommendations</button>
-                    <button type="button" className="tq-btn tq-btn-sm" onClick={() => go('recovery')}>View recovery verification <ArrowRight size={13} /></button>
-                  </>
-                )}
-              </div>
-            </div>
-            <div className="tq-inv5-side">
-              <strong style={{ fontSize: 12 }}>What to check next</strong>
-              <p className="tq-small" style={{ margin: 0 }}>{summary.next}</p>
-              <div className="tq-small tq-muted">
-                <strong>Calibration &amp; Bayesian honesty:</strong> {bayes.available ? bayes.note : bayes.reason}
-              </div>
-            </div>
-          </div>
-        </Card>
-
-        {/* Section D & E: Competing Hypotheses (Master) + Interactive Fault Knowledge Graph */}
-        <div className="tq-inv5-main">
-          <Card
-            title="Competing hypotheses"
-            icon={Microscope}
-            sub="Select any explanation to focus the fault graph, evidence matrix & next checks"
-            right={<Pill tone="info">{hypotheses.length} active</Pill>}
-          >
-            {!hypotheses.length ? (
-              <Empty>No competing hypotheses active.</Empty>
-            ) : (
-              <ul className="tq-inv5-hlist" data-testid="inv5-hypothesis-list">
-                {hypotheses.map((h) => {
-                  const sel = selectedHyp?.hypothesis_id === h.hypothesis_id;
-                  return (
-                    <li key={h.hypothesis_id}>
-                      <button
-                        type="button"
-                        className={`tq-inv5-hitem ${sel ? 'is-selected' : ''}`}
-                        onClick={() => selectHyp(h.hypothesis_id)}
-                        data-testid={`inv5-hyp-${h.category}`}
-                        aria-pressed={sel}
-                      >
-                        <div className="tq-inv5-hitem-top">
-                          <span className="tq-inv5-hitem-rank">
-                            <span className="tq-inv5-badge">#{h.rank}</span>
-                            {h.title}
-                          </span>
-                          <Pill tone={STATUS_TONE[h.status] || 'info'}>{h.status}</Pill>
-                        </div>
-                        <p className="tq-small tq-muted" style={{ margin: 0 }}>{h.explanation}</p>
-                        <div className="tq-inv5-scorebar" aria-hidden="true">
-                          <div className="tq-inv5-scorefill" style={{ width: `${Math.round((h.support_score || 0) * 100)}%` }} />
-                        </div>
-                        <div className="tq-inv5-meta-row">
-                          <Pill tone={h.qualitative_support === 'Strong support' ? 'warn' : (h.qualitative_support === 'Contradicted' ? 'off' : 'info')}>
-                            {h.qualitative_support}
-                          </Pill>
-                          {online && (
-                            <span className="tq-small tq-num">Support {numFmt(h.support_score, 2)}</span>
-                          )}
-                          {!physical && h.probability_calibrated && typeof h.calibrated_probability === 'number' && online && (
-                            <Pill tone="sim">Sim Bayes p={numFmt(h.calibrated_probability, 2)}</Pill>
-                          )}
-                          {!physical && !h.probability_calibrated && typeof h.synthetic_posterior === 'number' && online && (
-                            <Pill tone="info">Sim est {numFmt(h.synthetic_posterior, 2)} (uncalib)</Pill>
-                          )}
-                          <span className="tq-small tq-muted">
-                            +{h.supporting_evidence?.length || 0} sup · −{h.contradicting_evidence?.length || 0} con · ?{h.missing_evidence?.length || 0} miss
-                          </span>
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
-
-          <FaultKnowledgeGraph
-            graph={state?.knowledge_graph}
-            selectedHypId={selectedHyp?.hypothesis_id}
-            onSelectHyp={selectHyp}
-            cp={cp}
-            incidentId={state?.incident_id}
-            physical={physical}
-          />
-        </div>
-
-        {/* Section F: Interactive Diagnostic Evidence Matrix (shared Heatmap) */}
-        <Card
-          title="Interactive diagnostic evidence matrix"
-          icon={Layers}
-          sub={mat.scale_note || 'Comparing independent evidence groups across competing hypotheses'}
-        >
-          {!mat.rows?.length ? (
-            <Empty>No hypotheses to compare yet.</Empty>
-          ) : (
-            <div data-testid="inv5-evidence-matrix">
-              <Heatmap
-                title="Hypothesis vs. evidence channel matrix"
-                description={mat.scale_note}
-                rows={mat.rows || []}
-                columns={mat.columns || []}
-                values={mat.values || []}
-                unit=""
-                domain={[-1, 1]}
-                center={0}
-                scale={SCALES.puor}
-                provenance={physical ? 'DERIVED' : 'SIMULATED'}
-                filename="torqva-evidence-matrix"
-                onSelect={(cell) => {
-                  const rIdx = (mat.rows || []).indexOf(cell.row);
-                  const cIdx = (mat.columns || []).indexOf(cell.column);
-                  const note = rIdx >= 0 && cIdx >= 0 ? mat.cell_notes?.[rIdx]?.[cIdx] : '';
-                  const stCell = rIdx >= 0 && cIdx >= 0 ? mat.cell_states?.[rIdx]?.[cIdx] : '';
-                  const hid = rIdx >= 0 ? mat.row_ids?.[rIdx] : null;
-                  if (hid) setSelHypId(hid);
-                  setMatCell({ ...cell, note, cell_state: stCell, hypothesis_id: hid });
-                }}
-                askCopilot={(cell) => cp?.ask(
-                  { selection: { kind: 'evidence_matrix_cell', page: 'tests', ...cell }, incident: state?.incident_id || undefined },
-                  `Explain diagnostic evidence cell "${cell.row} / ${cell.column}" (score ${cell.value ?? 'unavailable'}).`,
-                )}
-              />
-              {matCell && (
-                <div className="tq-inv5-inspect" style={{ marginTop: 10 }} data-testid="inv5-matrix-cell-detail">
-                  <span>
-                    <strong>{matCell.row}</strong> · {matCell.column} <Pill tone="info">{matCell.cell_state || 'CELL'}</Pill>:{' '}
-                    {matCell.value != null ? numFmt(matCell.value, 2) : 'Unavailable / Missing (never treated as contradiction)'}
-                    {matCell.note ? ` — ${matCell.note}` : ''}
-                  </span>
-                </div>
-              )}
+        <ConclusionBanner
+          tone={toConclusionTone(OVERALL_TONE[overall.state] || overall.tone)}
+          headline={overall.label || 'Diagnostic investigation summary'}
+          what={summary.what}
+          why={summary.leading
+            ? `Leading explanation: ${summary.leading}${summary.alternatives?.length ? ` · Alternatives: ${summary.alternatives.join(', ')}` : ''}${coexistingText}`
+            : 'Evaluating active sensor channels and competing explanations.'}
+          reliability={conclusionReliability}
+          next={summary.next}
+          actionLabel={go ? 'Open Recovery Verification' : undefined}
+          onAction={go ? () => go('recovery') : undefined}
+          testId="inv5-conclusion-banner"
+          extra={(
+            <div className="tq-inv5-meta-row">
+              {state?.incident_id && <Pill tone="warn">Incident {state.incident_id}</Pill>}
+              {p4?.selected_recommendation_id && <Pill tone="info">Action ref: {p4.selected_recommendation_id}</Pill>}
             </div>
           )}
-        </Card>
+        />
 
-        {/* Section G & H: Selected Hypothesis Deep Dive + Next Evidence & Method Library */}
-        <div className="tq-inv5-grid2">
-          <Card
-            title={selectedHyp ? `Selected hypothesis: ${selectedHyp.title}` : 'Selected hypothesis evidence'}
-            icon={ShieldAlert}
-            sub={selectedHyp ? `${selectedHyp.hypothesis_id} · ${selectedHyp.category}` : 'Select a hypothesis above'}
-            right={selectedHyp && (
-              <div className="tq-inv5-meta-row">
-                <Pill tone={STATUS_TONE[selectedHyp.status] || 'info'}>{selectedHyp.status}</Pill>
-                {cp && (
-                  <AskCopilot
-                    selection={{
-                      kind: 'hypothesis', page: 'tests', hypothesis_id: selectedHyp.hypothesis_id, label: selectedHyp.title,
-                      qualitative_support: selectedHyp.qualitative_support, support_score: selectedHyp.support_score,
-                    }}
-                    incident={state?.incident_id || undefined}
-                    label="Explain hypothesis"
-                    testid="inv5-ask-hyp"
-                  />
-                )}
-              </div>
-            )}
-          >
-            {!selectedHyp ? (
-              <Empty>Select a hypothesis from the list to inspect detailed supporting and contradicting evidence.</Empty>
-            ) : (
-              <div>
-                <p className="tq-small">{selectedHyp.explanation}</p>
-                {level !== 'beginner' && (
-                  <p className="tq-small tq-muted"><strong>Engineering rationale:</strong> {selectedHyp.engineering_rationale}</p>
-                )}
+        {physical && <AcousticLevelsNote mode={mode} context="investigation" />}
+        <EdgeEvidence mode={mode} variant="chip" framing="investigation" />
+        {physical && state?.sensor_quality?.audio_clipping && (
+          <AlertPanel tone="warn" title="Acoustic channel clipping detected">
+            INMP441 audio clipping detected — uncalibrated dBFS frames are treated as low-quality context only.
+          </AlertPanel>
+        )}
 
-                <div className="tq-inv5-ev-grid">
-                  <div className="tq-inv5-ev-box">
-                    <h4>Supporting evidence ({selectedHyp.supporting_evidence?.length || 0})</h4>
-                    {selectedHyp.supporting_evidence?.length ? (
-                      <ul>
-                        {selectedHyp.supporting_evidence.map((e, i) => (
-                          <li key={i}>
-                            {e.summary} <Pill tone="ok">{e.evidence_group.replaceAll('_', ' ')}</Pill> <ProvBadge kind={e.provenance} />
-                          </li>
-                        ))}
-                      </ul>
-                    ) : <span className="tq-muted">No active supporting observations.</span>}
-                  </div>
-                  <div className="tq-inv5-ev-box">
-                    <h4>Contradicting &amp; missing ({selectedHyp.contradicting_evidence?.length || 0} / {selectedHyp.missing_evidence?.length || 0})</h4>
-                    <ul>
-                      {(selectedHyp.contradicting_evidence || []).map((e, i) => (
-                        <li key={`c-${i}`} style={{ color: 'var(--tq-crit)' }}><strong>Contradicts:</strong> {e.summary}</li>
-                      ))}
-                      {(selectedHyp.missing_evidence || []).map((m, i) => (
-                        <li key={`m-${i}`} style={{ color: 'var(--tq-warn)' }}><strong>Missing (neutral):</strong> {m}</li>
-                      ))}
-                      {!(selectedHyp.contradicting_evidence?.length) && !(selectedHyp.missing_evidence?.length) && (
-                        <li className="tq-muted">No contradictions or missing items recorded.</li>
-                      )}
-                    </ul>
-                  </div>
-                </div>
+        {/* Section C: Consolidated 3-Tile Summary */}
+        <WorkspaceSection
+          stepLabel="Section C · Key Metrics"
+          title="Investigation snapshot"
+          helpTerm="root_cause"
+          compact
+        >
+          <StatGrid label="Diagnostic investigation overview">
+            <StatTile
+              icon={Layers}
+              tone={selectedHyp ? (STATUS_TONE[selectedHyp.status] || 'info') : 'off'}
+              label="Leading Cause"
+              value={selectedHyp ? selectedHyp.title : (summary.leading || 'Evaluating')}
+              sub={`${hypotheses.length} competing cause(s)${state?.investigation_id ? ` · ${state.investigation_id}` : ''}`}
+              testid="inv5-tile-leading"
+            />
+            <StatTile
+              icon={ListChecks}
+              tone={selectedHyp?.independent_evidence_groups?.length >= 2 ? 'ok' : 'info'}
+              label="Confidence / Margin"
+              value={selectedHyp ? `${selectedHyp.qualitative_support || selectedHyp.status} (${numFmt(selectedHyp.support_score, 2)})` : 'Pending'}
+              sub={`${topMargin !== null ? `Margin ${numFmt(topMargin, 2)} over #2 · ` : ''}${selectedHyp?.independent_evidence_groups?.length || 0} indep. group(s)${!physical && bayes.available ? ` · Sim Bayes: ${bayes.label}` : ''}`}
+              testid="inv5-tile-confidence"
+            />
+            <StatTile
+              icon={AlertTriangle}
+              tone={(state?.sensor_quality?.missing_signals?.length || state?.sensor_quality?.stale_signals?.length || state?.sensor_quality?.degraded?.length) ? 'warn' : 'ok'}
+              label="Next Distinguishing Check"
+              value={primaryCheck?.action || summary.next || 'Continue monitoring'}
+              sub={`${
+                state?.sensor_quality?.missing_signals?.length
+                  ? `${state.sensor_quality.missing_signals.length} missing sensor(s)`
+                  : state?.sensor_quality?.stale_signals?.length
+                    ? `${state.sensor_quality.stale_signals.length} stale channel(s)`
+                    : state?.sensor_quality?.degraded?.length
+                      ? `${state.sensor_quality.degraded.length} degraded channel(s)`
+                      : 'Primary channels active'
+              }${primaryCheck?.separates?.length ? ` · Separates ${primaryCheck.separates.join(' vs ')}` : ''}`}
+              testid="inv5-tile-next"
+            />
+          </StatGrid>
+        </WorkspaceSection>
 
-                {level === 'engineer' && (
-                  <div className="tq-inv5-ev-box" style={{ marginTop: 10 }} data-testid="inv5-engineer-detail">
-                    <h4>Engineer verification details, dependencies &amp; Bayesian applicability</h4>
-                    <ul>
-                      <li><strong>Independent groups:</strong> {(selectedHyp.independent_evidence_groups || []).join(', ') || 'None'}</li>
-                      <li><strong>Method &amp; priors:</strong> {selectedHyp.method_used} — {selectedHyp.prior_assumptions}</li>
-                      {(selectedHyp.evidence_dependencies || []).map((dNote, i) => <li key={i}>{dNote}</li>)}
-                      {(selectedHyp.limitations || []).map((lim, i) => <li key={`l-${i}`}><strong>Limitation:</strong> {lim}</li>)}
-                      {selectedHyp.bayesian_detail && (
-                        <li>
-                          <strong>Simulation Bayes ({selectedHyp.bayesian_detail.model_version}):</strong> p={numFmt(selectedHyp.bayesian_detail.posterior_p, 3)}, status={selectedHyp.bayesian_detail.label}
-                          {selectedHyp.bayesian_detail.ood ? ' · OUT-OF-DISTRIBUTION' : ''}
-                          {selectedHyp.bayesian_detail.conflict ? ' · EVIDENCE CONFLICT' : ''}
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-                )}
-
-                {selectedHyp.status !== 'CONFIRMED' && (
-                  <Disclosure summary="Record independent verification confirmation (never automatic)" meta="Requires documented inspection or experimental ground truth">
-                    <form onSubmit={submitConfirm} className="tq-inv5-form-grid" style={{ marginTop: 8 }}>
-                      <label className="tq-inv5-field">
-                        <strong>Verification source</strong>
-                        <input className="tq-input" value={confSource} onChange={(e) => setConfSource(e.target.value)} placeholder="e.g. Bench coupling disassembly" disabled={!ctl || busy === 'confirm'} data-testid="inv5-conf-source" />
-                      </label>
-                      <label className="tq-inv5-field">
-                        <strong>Evidence / Log reference</strong>
-                        <input className="tq-input" value={confRef} onChange={(e) => setConfRef(e.target.value)} placeholder="e.g. Inspection log #24 / Sim truth" disabled={!ctl || busy === 'confirm'} data-testid="inv5-conf-ref" />
-                      </label>
-                      <label className="tq-inv5-field">
-                        <strong>Notes</strong>
-                        <input className="tq-input" value={confNotes} onChange={(e) => setConfNotes(e.target.value)} placeholder="Optional details" disabled={!ctl || busy === 'confirm'} />
-                      </label>
-                      <div style={{ display: 'flex', alignItems: 'end' }}>
-                        <button type="submit" className="tq-btn tq-primary" disabled={!ctl || busy === 'confirm' || confSource.trim().length < 3 || confRef.trim().length < 3} data-testid="inv5-conf-submit">
-                          <CheckCircle2 size={14} /> Document confirmation
-                        </button>
-                      </div>
-                    </form>
-                    {confBanner && <p className="tq-small" style={{ marginTop: 6, color: 'var(--tq-ok)' }}>Confirmed {confBanner.hypothesis_id} via documented reference.</p>}
-                  </Disclosure>
-                )}
-              </div>
-            )}
-          </Card>
-
-          <Card
-            title="Next discriminating evidence &amp; methods"
-            icon={GitBranch}
-            sub="Checks that separate the top competing causes without operating the physical motor"
-          >
-            {nextPlan.length > 0 ? (
-              <ul className="tq-list" style={{ marginBottom: 12 }} data-testid="inv5-next-plan">
-                {nextPlan.map((p, i) => (
-                  <li key={i} className="tq-small" style={{ marginBottom: 8 }}>
-                    <strong>{p.action}</strong>
-                    {p.expected_info_gain_nats != null && <> <Pill tone="sim">EIG {numFmt(p.expected_info_gain_nats, 2)} nats</Pill></>}
-                    <div className="tq-muted">Separates: {(p.separates || []).join(' vs ')} · {p.rationale}</div>
-                  </li>
-                ))}
-              </ul>
-            ) : <Empty>No competing hypotheses requiring separation right now.</Empty>}
-
-            <h4 className="tq-section-title" style={{ marginTop: 10 }}>Available analytical methods</h4>
-            <ul className="tq-inv5-method-list tq-small" data-testid="inv5-methods-table">
-              {methods.map((m) => (
-                <li key={m.method_id} className="tq-inv5-method-item">
-                  <div className="tq-inv5-method-head">
-                    <strong>{m.name}</strong>
-                    <Pill tone={m.applicable ? 'ok' : 'off'}>{m.status}</Pill>
-                  </div>
-                  <div className="tq-muted">{m.purpose}</div>
-                  <div className="tq-small tq-muted">{m.limitations} <span className="tq-faint">({m.cost})</span></div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </div>
-
-        {/* Bottom Interactive Sub-Workspace Tabs */}
+        {/* Flat Single-Level Views */}
         <Tabs
-          label="Investigation deep workspaces"
+          label="Investigation views"
           idBase="inv5-tabs"
           value={tab}
           onChange={setTab}
-          tabs={[
-            { key: 'revisions', label: 'Revision History & Temporal Sequence', count: revisions.length || undefined },
-            { key: 'history', label: 'Similar Historical Cases', count: simCases.cases?.length || undefined },
-            { key: 'observations', label: 'Operator Observations & Timeline', count: observations.length || undefined },
-            { key: 'experiments', label: physical ? 'Diagnostic Experiments (Disabled Physically)' : 'Simulation Diagnostic Experiments' },
-          ]}
+          tabs={viewTabs}
         />
 
-        {tab === 'revisions' && (
-          <TabPanel tab="revisions" idBase="inv5-tabs">
-            <div className="tq-inv5-grid2">
-              <Card title="Initial vs. current hypothesis revision comparison" icon={History}>
-                {initVsCur && (
-                  <div className="tq-inv5-ev-box" style={{ marginBottom: 10 }} data-testid="inv5-init-vs-cur">
-                    <strong>Initial leading:</strong> {initVsCur.initial_leading || '—'} ({initVsCur.initial_status || '—'}) <ArrowRight size={12} style={{ display: 'inline' }} />{' '}
-                    <strong>Current leading:</strong> {initVsCur.current_leading || '—'} ({initVsCur.current_status || '—'}) · {initVsCur.revision_count} revision(s)
-                  </div>
-                )}
-                {!revisions.length ? (
-                  <Empty>Revisions record automatically whenever anomaly evidence, sensor availability, experiments, or operator observations materially alter hypotheses.</Empty>
-                ) : (
-                  <ul className="tq-list tq-small" data-testid="inv5-revisions-list">
-                    {revisions.slice(0, 8).map((r) => (
-                      <li key={r.revision_id} style={{ marginBottom: 6 }}>
-                        <strong>{r.revision_id}</strong> ({clock(r.at)}, {r.trigger}): {(r.changes || []).join('; ')}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
+        {tab === 'evidence' && (
+          <TabPanel tab="evidence" idBase="inv5-tabs">
+            <div className="tq-inv5">
+              {/* Primary Workspace: Competing Hypotheses side-by-side with Evidence Matrix */}
+              <WorkspaceSection
+                stepLabel="Section D · Primary Investigation"
+                title="Competing hypotheses & evidence matrix"
+                helpTerm="operating_regime"
+                summary="Select a cause to inspect its channel support, contradictions, missing data, and next distinguishing check."
+              >
+                <div className="tq-inv5-main">
+                  <Card
+                    title="Competing hypotheses"
+                    icon={Microscope}
+                    sub="Ranked physical explanations — select to focus evidence and actions"
+                    right={<Pill tone="info">{hypotheses.length} active</Pill>}
+                  >
+                    {!hypotheses.length ? (
+                      <Empty>No competing hypotheses active.</Empty>
+                    ) : (
+                      <ul className="tq-inv5-hlist" data-testid="inv5-hypothesis-list">
+                        {hypotheses.map((h) => {
+                          const sel = selectedHyp?.hypothesis_id === h.hypothesis_id;
+                          return (
+                            <li key={h.hypothesis_id}>
+                              <button
+                                type="button"
+                                className={`tq-inv5-hitem ${sel ? 'is-selected' : ''}`}
+                                onClick={() => selectHyp(h.hypothesis_id)}
+                                data-testid={`inv5-hyp-${h.category}`}
+                                aria-pressed={sel}
+                              >
+                                <div className="tq-inv5-hitem-top">
+                                  <span className="tq-inv5-hitem-rank">
+                                    <span className="tq-inv5-badge">#{h.rank}</span>
+                                    {h.title}
+                                  </span>
+                                  <Pill tone={STATUS_TONE[h.status] || 'info'}>{h.status}</Pill>
+                                </div>
+                                <p className="tq-small tq-muted" style={{ margin: 0 }}>{h.explanation}</p>
+                                <div className="tq-inv5-scorebar" aria-hidden="true">
+                                  <div className="tq-inv5-scorefill" style={{ width: `${Math.round((h.support_score || 0) * 100)}%` }} />
+                                </div>
+                                <div className="tq-inv5-meta-row">
+                                  <Pill tone={h.qualitative_support === 'Strong support' ? 'warn' : (h.qualitative_support === 'Contradicted' ? 'off' : 'info')}>
+                                    {h.qualitative_support}
+                                  </Pill>
+                                  {online && <span className="tq-small tq-num">Support {numFmt(h.support_score, 2)}</span>}
+                                  {!physical && h.probability_calibrated && typeof h.calibrated_probability === 'number' && online && (
+                                    <Pill tone="sim">Sim Bayes p={numFmt(h.calibrated_probability, 2)}</Pill>
+                                  )}
+                                  {!physical && !h.probability_calibrated && typeof h.synthetic_posterior === 'number' && online && (
+                                    <Pill tone="info">Sim est {numFmt(h.synthetic_posterior, 2)} (uncalib)</Pill>
+                                  )}
+                                  <span className="tq-small tq-muted">
+                                    +{h.supporting_evidence?.length || 0} sup · −{h.contradicting_evidence?.length || 0} con · ?{h.missing_evidence?.length || 0} miss
+                                  </span>
+                                </div>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </Card>
 
-              <Card title="Temporal onset &amp; precedence cues" icon={Activity} sub="Precedence suggests order of appearance; it never independently proves causation">
-                {temporal.cues?.length ? (
-                  <ul className="tq-list tq-small">
-                    {temporal.cues.map((c, i) => <li key={i}>{c}</li>)}
-                  </ul>
-                ) : <Empty>{temporal.note || 'Collecting history to assess temporal ordering.'}</Empty>}
-                {temporal.onsets?.length > 0 && (
-                  <div className="tq-table-wrap" style={{ marginTop: 8 }}>
-                    <table className="tq-table tq-small">
-                      <thead><tr><th scope="col">Time</th><th scope="col">Shift</th><th scope="col">Observation</th></tr></thead>
-                      <tbody>
-                        {temporal.onsets.map((o, i) => (
-                          <tr key={i}><td className="tq-num">{clock(o.t)}</td><td>{o.event}</td><td>{o.detail}</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {matrixCard}
+                </div>
+              </WorkspaceSection>
+
+              {/* Selected Hypothesis Evidence + Direct Operator Observations (Confirm, Exclude, Note) */}
+              <div className="tq-inv5-grid2">
+                <Card
+                  title={selectedHyp ? `Selected hypothesis: ${selectedHyp.title}` : 'Selected hypothesis evidence'}
+                  icon={ShieldAlert}
+                  sub={selectedHyp ? `${selectedHyp.hypothesis_id} · ${selectedHyp.category}` : 'Select a hypothesis above'}
+                  right={selectedHyp && (
+                    <div className="tq-inv5-meta-row">
+                      <Pill tone={STATUS_TONE[selectedHyp.status] || 'info'}>{selectedHyp.status}</Pill>
+                      {cp && (
+                        <AskCopilot
+                          selection={{
+                            kind: 'hypothesis', page: 'tests', hypothesis_id: selectedHyp.hypothesis_id, label: selectedHyp.title,
+                            qualitative_support: selectedHyp.qualitative_support, support_score: selectedHyp.support_score,
+                          }}
+                          incident={state?.incident_id || undefined}
+                          label="Explain hypothesis"
+                          testid="inv5-ask-hyp"
+                        />
+                      )}
+                    </div>
+                  )}
+                >
+                  {!selectedHyp ? (
+                    <Empty>Select a hypothesis from the list to inspect detailed supporting and contradicting evidence.</Empty>
+                  ) : (
+                    <div>
+                      <p className="tq-small">{selectedHyp.explanation}</p>
+                      {selectedHyp.engineering_rationale && (
+                        <p className="tq-small tq-muted"><strong>Engineering rationale:</strong> {selectedHyp.engineering_rationale}</p>
+                      )}
+
+                      <div className="tq-inv5-ev-grid">
+                        <div className="tq-inv5-ev-box">
+                          <h4>Supporting evidence ({selectedHyp.supporting_evidence?.length || 0})</h4>
+                          {selectedHyp.supporting_evidence?.length ? (
+                            <ul>
+                              {selectedHyp.supporting_evidence.map((e, i) => (
+                                <li key={i}>
+                                  {e.summary} <Pill tone="ok">{e.evidence_group.replaceAll('_', ' ')}</Pill> <ProvBadge kind={e.provenance} />
+                                </li>
+                              ))}
+                            </ul>
+                          ) : <span className="tq-muted">No active supporting observations.</span>}
+                        </div>
+                        <div className="tq-inv5-ev-box">
+                          <h4>Contradicting &amp; missing ({selectedHyp.contradicting_evidence?.length || 0} / {selectedHyp.missing_evidence?.length || 0})</h4>
+                          <ul>
+                            {(selectedHyp.contradicting_evidence || []).map((e, i) => (
+                              <li key={`c-${i}`} style={{ color: 'var(--tq-crit)' }}><strong>Contradicts:</strong> {e.summary}</li>
+                            ))}
+                            {(selectedHyp.missing_evidence || []).map((m, i) => (
+                              <li key={`m-${i}`} style={{ color: 'var(--tq-warn)' }}><strong>Missing (neutral):</strong> {m}</li>
+                            ))}
+                            {!(selectedHyp.contradicting_evidence?.length) && !(selectedHyp.missing_evidence?.length) && (
+                              <li className="tq-muted">No contradictions or missing items recorded.</li>
+                            )}
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div style={{ marginTop: 12 }}>
+                        <h4 className="tq-section-title">Next distinguishing checks</h4>
+                        {nextPlan.length > 0 ? (
+                          <ul className="tq-list" data-testid="inv5-next-plan">
+                            {nextPlan.map((p, i) => (
+                              <li key={i} className="tq-small" style={{ marginBottom: 6 }}>
+                                <strong>{p.action}</strong>
+                                {p.expected_info_gain_nats != null && <> <Pill tone="sim">EIG {numFmt(p.expected_info_gain_nats, 2)} nats</Pill></>}
+                                <div className="tq-muted">Separates: {(p.separates || []).join(' vs ')} · {p.rationale}</div>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : <p className="tq-small tq-muted">No competing hypotheses requiring separation right now.</p>}
+                      </div>
+                    </div>
+                  )}
+                </Card>
+
+                {/* Directly accessible Operator Observations: Confirm, Exclude, Note submission */}
+                <Card
+                  title="Operator observations & verification"
+                  icon={Microscope}
+                  sub="Confirm, exclude, or log field inspection notes (OPERATOR_REPORTED provenance; never automatic motor actuation)"
+                  right={selectedHyp && (
+                    <div className="tq-inv5-meta-row">
+                      {selectedHyp.status !== 'CONFIRMED' && (
+                        <button
+                          type="button"
+                          className="tq-btn tq-btn-sm"
+                          onClick={() => setShowConfirmForm((v) => !v)}
+                          disabled={!ctl}
+                          aria-expanded={showConfirmForm}
+                          data-testid="inv5-btn-confirm"
+                        >
+                          <CheckCircle2 size={13} aria-hidden="true" /> Confirm
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="tq-btn tq-btn-sm"
+                        onClick={excludeSelectedHyp}
+                        disabled={!ctl || !selectedHyp || busy === 'observe'}
+                        data-testid="inv5-btn-exclude"
+                      >
+                        <Ban size={13} aria-hidden="true" /> Exclude
+                      </button>
+                    </div>
+                  )}
+                >
+                  <form onSubmit={submitObservation} className="tq-inv5-form-grid">
+                    <label className="tq-inv5-field">
+                      <strong>Category</strong>
+                      <select className="tq-input" value={obsCat} onChange={(e) => setObsCat(e.target.value)} data-testid="inv5-obs-cat">
+                        {OBS_CATEGORIES.map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
+                      </select>
+                    </label>
+                    <label className="tq-inv5-field">
+                      <strong>Inspection observation</strong>
+                      <input className="tq-input" value={obsText} onChange={(e) => setObsText(e.target.value)} placeholder="Describe coupling drag, rattle, wiring, fan airflow…" data-testid="inv5-obs-input" />
+                    </label>
+                    <div style={{ display: 'flex', alignItems: 'end' }}>
+                      <button type="submit" className="tq-btn tq-primary" disabled={!ctl || busy === 'observe' || obsText.trim().length < 3} data-testid="inv5-obs-submit">
+                        Record observation
+                      </button>
+                    </div>
+                  </form>
+                  {obsBanner && <p className="tq-small" style={{ marginTop: 8, color: 'var(--tq-ok)' }}>Saved {obsBanner.observation_id} ({obsBanner.provenance}) and re-evaluated hypotheses.</p>}
+
+                  {selectedHyp && selectedHyp.status !== 'CONFIRMED' && showConfirmForm && (
+                    <div className="tq-inv5-ev-box" style={{ marginTop: 12 }} data-testid="inv5-confirm-panel">
+                      <h4>Document independent confirmation for {selectedHyp.hypothesis_id}</h4>
+                      <form onSubmit={submitConfirm} className="tq-inv5-form-grid">
+                        <label className="tq-inv5-field">
+                          <strong>Verification source</strong>
+                          <input className="tq-input" value={confSource} onChange={(e) => setConfSource(e.target.value)} placeholder="e.g. Bench coupling disassembly" disabled={!ctl || busy === 'confirm'} data-testid="inv5-conf-source" />
+                        </label>
+                        <label className="tq-inv5-field">
+                          <strong>Evidence / Log reference</strong>
+                          <input className="tq-input" value={confRef} onChange={(e) => setConfRef(e.target.value)} placeholder="e.g. Inspection log #24 / Sim truth" disabled={!ctl || busy === 'confirm'} data-testid="inv5-conf-ref" />
+                        </label>
+                        <label className="tq-inv5-field">
+                          <strong>Notes</strong>
+                          <input className="tq-input" value={confNotes} onChange={(e) => setConfNotes(e.target.value)} placeholder="Optional details" disabled={!ctl || busy === 'confirm'} />
+                        </label>
+                        <div style={{ display: 'flex', alignItems: 'end' }}>
+                          <button type="submit" className="tq-btn tq-primary" disabled={!ctl || busy === 'confirm' || confSource.trim().length < 3 || confRef.trim().length < 3} data-testid="inv5-conf-submit">
+                            <CheckCircle2 size={14} /> Document confirmation
+                          </button>
+                        </div>
+                      </form>
+                    </div>
+                  )}
+                  {confBanner && <p className="tq-small" style={{ marginTop: 8, color: 'var(--tq-ok)' }}>Confirmed {confBanner.hypothesis_id} via documented reference.</p>}
+
+                  {observations.length > 0 && (
+                    <ul className="tq-list tq-small" style={{ marginTop: 12 }} data-testid="inv5-obs-list">
+                      {observations.slice(0, 6).map((o) => (
+                        <li key={o.observation_id}><strong>{o.observation_id}</strong> ({o.category.replaceAll('_', ' ')}, {clock(o.at)}): {o.observation}</li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              </div>
+
+              {/* Demoted Advanced Disclosures */}
+              <AdvancedDisclosure
+                title="Interactive fault knowledge graph"
+                summary="Multi-sensor dependency network, node category filters & accessible relation table"
+                testId="inv5-graph-disclosure"
+              >
+                <FaultKnowledgeGraph
+                  graph={state?.knowledge_graph}
+                  selectedHypId={selectedHyp?.hypothesis_id}
+                  onSelectHyp={selectHyp}
+                  cp={cp}
+                  incidentId={state?.incident_id}
+                  physical={physical}
+                />
+              </AdvancedDisclosure>
+
+              <AdvancedDisclosure
+                title="Methodology, Bayesian priors, analytical weighting & recovery handover"
+                summary="Method selector, evidence dependencies, calibration readiness & Page 6 handover contract"
+                testId="inv5-methodology-disclosure"
+              >
+                <div className="tq-inv5">
+                  <div className="tq-inv5-meta-row">
+                    <label className="tq-inline" style={{ fontSize: 'var(--tq-fs-desc)' }}>
+                      <strong>Analytical weighting method:</strong>
+                      <select id="inv5-method-sel" className="tq-input" value={methodPick} onChange={(e) => setMethodPick(e.target.value)} data-testid="inv5-method-select">
+                        <option value="auto">Auto (hybrid layers)</option>
+                        <option value="engineering_rules">Engineering rules</option>
+                        <option value="multisensor_dependency">Multisensor dependency</option>
+                        <option value="temporal_precedence">Temporal precedence</option>
+                        <option value="historical_similarity">Historical similarity</option>
+                      </select>
+                    </label>
+                    <button type="button" className="tq-btn tq-btn-sm" onClick={runInvestigateNow} disabled={busy === 'investigate'} data-testid="inv5-run-weighted">
+                      Apply method &amp; re-evaluate
+                    </button>
+                    <TermHelp term="reference_calibration" label="Reference calibration" />
                   </div>
-                )}
-              </Card>
+
+                  <AlertPanel
+                    tone={physical ? 'info' : 'sim'}
+                    icon={physical ? ShieldCheck : FlaskConical}
+                    title={physical ? 'Passive Physical Root-Cause Reasoning — Zero Device Writes' : 'Simulation Investigation Mode — Never Physical Motor Proof'}
+                  >
+                    {physical
+                      ? 'Hypotheses evaluate live physical channels (0–3000 RPM Hall speed, INA219 voltage/current, DS18B20 temperature, 400 Hz ADXL345 FIFO vibration RMS & 1x–3x orders when active or total accel std-dev fallback proxy, and contextual uncalibrated dBFS INMP441 audio) using dependency-aware rules. Physical Bayesian priors remain uncalibrated and are never fabricated.'
+                      : 'Simulated fault posteriors (Gaussian/likelihood) and active diagnostic tests run solely against the software simulator copy. Never reinterpret simulator results as confirmed physical motor faults.'}
+                  </AlertPanel>
+
+                  {selectedHyp && (
+                    <div className="tq-inv5-ev-box" data-testid="inv5-engineer-detail">
+                      <h4>Verification details, dependencies &amp; Bayesian applicability ({selectedHyp.hypothesis_id})</h4>
+                      <ul>
+                        <li><strong>Independent groups:</strong> {(selectedHyp.independent_evidence_groups || []).join(', ') || 'None'}</li>
+                        <li><strong>Method &amp; priors:</strong> {selectedHyp.method_used} — {selectedHyp.prior_assumptions}</li>
+                        {(selectedHyp.evidence_dependencies || []).map((dNote, i) => <li key={i}>{dNote}</li>)}
+                        {(selectedHyp.limitations || []).map((lim, i) => <li key={`l-${i}`}><strong>Limitation:</strong> {lim}</li>)}
+                        {selectedHyp.bayesian_detail && (
+                          <li>
+                            <strong>Simulation Bayes ({selectedHyp.bayesian_detail.model_version}):</strong> p={numFmt(selectedHyp.bayesian_detail.posterior_p, 3)}, status={selectedHyp.bayesian_detail.label}
+                            {selectedHyp.bayesian_detail.ood ? ' · OUT-OF-DISTRIBUTION' : ''}
+                            {selectedHyp.bayesian_detail.conflict ? ' · EVIDENCE CONFLICT' : ''}
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="tq-inv5-ev-box" data-testid="inv5-calibration-readiness">
+                    <h4>Calibration &amp; Bayesian honesty</h4>
+                    <p className="tq-small tq-muted" style={{ margin: '0 0 6px' }}>{bayes.available ? bayes.note : bayes.reason}</p>
+                    {state?.calibration_readiness && (
+                      <div className="tq-small tq-muted">
+                        Physical probability calibrated: <strong>{String(Boolean(state.calibration_readiness.physical_probability_calibrated ?? false))}</strong>
+                        {typeof state.calibration_readiness.verified_physical_sessions === 'number' && ` · Verified physical sessions: ${state.calibration_readiness.verified_physical_sessions}`}
+                        {state.calibration_readiness.nominal_rpm_range && ` · Nominal envelope: ${state.calibration_readiness.nominal_rpm_range[0]}–${state.calibration_readiness.nominal_rpm_range[1]} RPM`}
+                      </div>
+                    )}
+                    {physical && state?.sensor_quality?.motion_signal && (
+                      <div className="tq-small tq-muted" style={{ marginTop: 4 }}>
+                        Active motion channel: <strong>{state.sensor_quality.motion_signal}</strong>
+                        {state.sensor_quality.motion_signal === 'vib_rms'
+                          ? ' (400 Hz ADXL345 FIFO dynamic RMS / orders)'
+                          : ' (coarse accel std-dev fallback proxy; not 400 Hz vibration RMS)'}
+                      </div>
+                    )}
+                    {state?.calibration_readiness?.future_physical_learning_requirements?.length > 0 && (
+                      <ul className="tq-list tq-small" style={{ marginTop: 6 }}>
+                        {state.calibration_readiness.future_physical_learning_requirements.map((req, idx) => (
+                          <li key={idx}>{req}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div>
+                    <h4 className="tq-section-title">Available analytical methods ({methods.length})</h4>
+                    <ul className="tq-inv5-method-list tq-small" data-testid="inv5-methods-table">
+                      {methods.map((m) => (
+                        <li key={m.method_id} className="tq-inv5-method-item">
+                          <div className="tq-inv5-method-head">
+                            <strong>{m.name}</strong>
+                            <Pill tone={m.applicable ? 'ok' : 'off'}>{m.status}</Pill>
+                          </div>
+                          <div className="tq-muted">{m.purpose}</div>
+                          <div className="tq-small tq-muted">{m.limitations} <span className="tq-faint">({m.cost})</span></div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="tq-inv5-ev-box" data-testid="inv5-page6-handover">
+                    <h4>Recovery Verification handover contract (page6-investigation-outcome-v1)</h4>
+                    <div><strong>Investigation:</strong> {p6.investigation_id || '—'} · <strong>Hypothesis:</strong> {p6.hypothesis_id || '—'} ({p6.hypothesis_status}) · <strong>Verification required:</strong> {String(p6.verification_required)}</div>
+                    <div className="tq-muted" style={{ marginTop: 4 }}>Remaining uncertainty: {(p6.remaining_uncertainty || []).join('; ') || '—'}</div>
+                    {go && <button type="button" className="tq-btn tq-btn-sm" style={{ marginTop: 8 }} onClick={() => go('recovery')}>Open Recovery Verification <ArrowRight size={13} /></button>}
+                  </div>
+                </div>
+              </AdvancedDisclosure>
             </div>
           </TabPanel>
         )}
 
         {tab === 'history' && (
           <TabPanel tab="history" idBase="inv5-tabs">
-            <Card title="Similar historical sessions &amp; incidents" icon={FileSearch} sub={simCases.note}>
-              {!simCases.cases?.length ? (
-                <Empty>{simCases.note || 'No compatible historical sessions with >= 3 overlapping normalized channels.'}</Empty>
-              ) : (
-                <div className="tq-table-wrap" data-testid="inv5-similar-table">
-                  <table className="tq-table tq-small">
-                    <thead>
-                      <tr>
-                        <th scope="col">Case</th>
-                        <th scope="col">Provenance</th>
-                        <th scope="col">Similarity</th>
-                        <th scope="col">Matching vs Different</th>
-                        <th scope="col">Prior Conclusion &amp; Verified Outcome</th>
-                        <th scope="col">Copilot</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {simCases.cases.map((c) => (
-                        <tr key={c.case_id}>
-                          <th scope="row">{c.case_id}</th>
-                          <td><ProvBadge kind={c.verified_physical ? 'MEASURED' : (physical ? 'UNVERIFIED' : 'SIMULATED')} /> <span className="tq-muted">{c.provenance}</span></td>
-                          <td className="tq-num">{numFmt(c.similarity_score, 3)} ({c.qualitative_match})</td>
-                          <td>Match: {(c.matching_features || []).join(', ') || '—'} · Diff: {(c.different_features || []).join(', ') || '—'}</td>
-                          <td>{c.previous_conclusion} <Pill tone={c.verified_outcome === 'RECOVERED' ? 'ok' : 'off'}>{c.verified_outcome}</Pill></td>
-                          <td>
-                            {cp && (
-                              <AskCopilot
-                                selection={{ kind: 'historical_case', page: 'tests', case_id: c.case_id, similarity_score: c.similarity_score, label: c.previous_conclusion }}
-                                label="Ask"
-                              />
-                            )}
-                          </td>
-                        </tr>
+            <div className="tq-inv5">
+              <div className="tq-inv5-grid2">
+                <Card title="Initial vs. current hypothesis revision comparison" icon={History}>
+                  {initVsCur && (
+                    <div className="tq-inv5-ev-box" style={{ marginBottom: 10 }} data-testid="inv5-init-vs-cur">
+                      <strong>Initial leading:</strong> {initVsCur.initial_leading || '—'} ({initVsCur.initial_status || '—'}) <ArrowRight size={12} style={{ display: 'inline' }} />{' '}
+                      <strong>Current leading:</strong> {initVsCur.current_leading || '—'} ({initVsCur.current_status || '—'}) · {initVsCur.revision_count} revision(s)
+                    </div>
+                  )}
+                  {!revisions.length ? (
+                    <Empty>Revisions record automatically whenever anomaly evidence, sensor availability, experiments, or operator observations materially alter hypotheses.</Empty>
+                  ) : (
+                    <ul className="tq-list tq-small" data-testid="inv5-revisions-list">
+                      {revisions.slice(0, 8).map((r) => (
+                        <li key={r.revision_id} style={{ marginBottom: 6 }}>
+                          <strong>{r.revision_id}</strong> ({clock(r.at)}, {r.trigger}): {(r.changes || []).join('; ')}
+                        </li>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
-          </TabPanel>
-        )}
+                    </ul>
+                  )}
+                </Card>
 
-        {tab === 'observations' && (
-          <TabPanel tab="observations" idBase="inv5-tabs">
-            <div className="tq-inv5-grid2">
-              <Card title="Record operator investigation observation" icon={Microscope} sub="Logged with OPERATOR_REPORTED provenance; never treated as measured telemetry or automatic proof">
-                <form onSubmit={submitObservation} className="tq-inv5-form-grid">
-                  <label className="tq-inv5-field">
-                    <strong>Category</strong>
-                    <select className="tq-input" value={obsCat} onChange={(e) => setObsCat(e.target.value)} data-testid="inv5-obs-cat">
-                      {OBS_CATEGORIES.map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
-                    </select>
-                  </label>
-                  <label className="tq-inv5-field">
-                    <strong>Inspection observation</strong>
-                    <input className="tq-input" value={obsText} onChange={(e) => setObsText(e.target.value)} placeholder="Describe coupling drag, rattle, wiring, fan airflow…" data-testid="inv5-obs-input" />
-                  </label>
-                  <div style={{ display: 'flex', alignItems: 'end' }}>
-                    <button type="submit" className="tq-btn tq-primary" disabled={!ctl || busy === 'observe' || obsText.trim().length < 3} data-testid="inv5-obs-submit">
-                      Record observation
-                    </button>
-                  </div>
-                </form>
-                {obsBanner && <p className="tq-small" style={{ marginTop: 8, color: 'var(--tq-ok)' }}>Saved {obsBanner.observation_id} ({obsBanner.provenance}) and re-evaluated hypotheses.</p>}
-                {observations.length > 0 && (
-                  <ul className="tq-list tq-small" style={{ marginTop: 10 }} data-testid="inv5-obs-list">
-                    {observations.slice(0, 6).map((o) => (
-                      <li key={o.observation_id}><strong>{o.observation_id}</strong> ({o.category.replaceAll('_', ' ')}, {clock(o.at)}): {o.observation}</li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
+                <Card title="Temporal onset &amp; precedence cues" icon={Activity} sub="Precedence suggests order of appearance; it never independently proves causation">
+                  {temporal.cues?.length ? (
+                    <ul className="tq-list tq-small">
+                      {temporal.cues.map((c, i) => <li key={i}>{c}</li>)}
+                    </ul>
+                  ) : <Empty>{temporal.note || 'Collecting history to assess temporal ordering.'}</Empty>}
+                  {temporal.onsets?.length > 0 && (
+                    <div className="tq-table-wrap" style={{ marginTop: 8 }}>
+                      <table className="tq-table tq-small">
+                        <thead><tr><th scope="col">Time</th><th scope="col">Shift</th><th scope="col">Observation</th></tr></thead>
+                        <tbody>
+                          {temporal.onsets.map((o, i) => (
+                            <tr key={i}><td className="tq-num">{clock(o.t)}</td><td>{o.event}</td><td>{o.detail}</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              </div>
 
-              <DiagnosticTimeline
-                title="Investigation event timeline"
-                description="Chronological creation, hypothesis revisions, observations & experiments"
-                events={state?.timeline || []}
-                height={230}
-                filename="torqva-investigation-timeline"
-                askCopilot={cp ? (ev) => cp.ask({ selection: { kind: 'timeline_event', page: 'tests', ...ev } }, `Explain investigation event "${ev.label}".`) : undefined}
-              />
-            </div>
-          </TabPanel>
-        )}
-
-        {tab === 'experiments' && (
-          <TabPanel tab="experiments" idBase="inv5-tabs">
-            {physical ? (
-              <AlertPanel tone="info" icon={ShieldCheck} title="Active Physical Diagnostic Tests Disabled" testid="inv5-phys-exp-disabled">
-                Controlled speed-step, thermal-hold, coast-down, and frequency sweep test commands are disabled in Physical Mode during this stage. Switch to Simulation Mode to exercise simulated active diagnostic experiments on a copied simulator.
-              </AlertPanel>
-            ) : (
-              <div className="tq-stack">
-                <Card
-                  title="Run single simulation diagnostic experiment (simulator copy)"
-                  icon={FlaskConical}
-                  sub="Updates Page 5 posterior, revisions, and timeline without mutating the active live simulation run"
-                  right={<ProvBadge kind="SIMULATED" />}
-                >
-                  <div className="tq-inv5-meta-row">
-                    <label className="tq-inline" style={{ fontSize: 12.5 }}>
-                      Experiment pattern:
-                      <select className="tq-input" value={simPat} onChange={(e) => setSimPat(e.target.value)} data-testid="inv5-exp-pattern">
-                        <option value="T1">T1 — Speed-step response (down to 70%)</option>
-                        <option value="T3">T3 — Thermal-hold response (300 s sim)</option>
-                        <option value="T4">T4 — Coast-down decay (40 s sim)</option>
-                        <option value="ADAPTIVE">ADAPTIVE — Most informative sequence</option>
-                      </select>
-                    </label>
-                    <button type="button" className="tq-btn tq-primary" onClick={runSimExperiment} disabled={!ctl || !online || busy === 'experiment'} data-testid="inv5-exp-run">
-                      {busy === 'experiment' ? <Loader2 size={14} className="tq-spin" /> : <FlaskConical size={14} />}
-                      Run on simulator copy
-                    </button>
-                  </div>
-                  {expBanner && (
-                    <div className="tq-inv5-ev-box" style={{ marginTop: 10 }} data-testid="inv5-exp-result">
-                      <strong>{expBanner.experiment_id} ({expBanner.pattern})</strong> <Pill tone={expBanner.status === 'COMPLETED' ? 'ok' : 'warn'}>{expBanner.status}</Pill>: {expBanner.reason}
+              <div className="tq-inv5-grid2">
+                <Card title="Similar historical sessions &amp; incidents" icon={FileSearch} sub={simCases.note}>
+                  {!simCases.cases?.length ? (
+                    <Empty>{simCases.note || 'No compatible historical sessions with >= 3 overlapping normalized channels.'}</Empty>
+                  ) : (
+                    <div className="tq-table-wrap" data-testid="inv5-similar-table">
+                      <table className="tq-table tq-small">
+                        <thead>
+                          <tr>
+                            <th scope="col">Case</th>
+                            <th scope="col">Provenance</th>
+                            <th scope="col">Similarity</th>
+                            <th scope="col">Matching vs Different</th>
+                            <th scope="col">Prior Conclusion &amp; Verified Outcome</th>
+                            <th scope="col">Copilot</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {simCases.cases.map((c) => (
+                            <tr key={c.case_id}>
+                              <th scope="row">{c.case_id}</th>
+                              <td><ProvBadge kind={c.verified_physical ? 'MEASURED' : (physical ? 'UNVERIFIED' : 'SIMULATED')} /> <span className="tq-muted">{c.provenance}</span></td>
+                              <td className="tq-num">{numFmt(c.similarity_score, 3)} ({c.qualitative_match})</td>
+                              <td>Match: {(c.matching_features || []).join(', ') || '—'} · Diff: {(c.different_features || []).join(', ') || '—'}</td>
+                              <td>{c.previous_conclusion} <Pill tone={c.verified_outcome === 'RECOVERED' ? 'ok' : 'off'}>{c.verified_outcome}</Pill></td>
+                              <td>
+                                {cp && (
+                                  <AskCopilot
+                                    selection={{ kind: 'historical_case', page: 'tests', case_id: c.case_id, similarity_score: c.similarity_score, label: c.previous_conclusion }}
+                                    label="Ask"
+                                  />
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </Card>
 
-                {simWorkbenchNode && (
-                  <Disclosure summary="Full Simulation Workbench Sequence & Adaptive Planner" meta="Custom multi-step speed profiles & adaptive planner on simulator copy" testid="inv5-sim-workbench-disclosure">
-                    {simWorkbenchNode}
-                  </Disclosure>
-                )}
+                <DiagnosticTimeline
+                  title="Investigation event timeline"
+                  description="Chronological creation, hypothesis revisions, observations & experiments"
+                  events={state?.timeline || []}
+                  height={230}
+                  filename="torqva-investigation-timeline"
+                  askCopilot={cp ? (ev) => cp.ask({ selection: { kind: 'timeline_event', page: 'tests', ...ev } }, `Explain investigation event "${ev.label}".`) : undefined}
+                />
               </div>
-            )}
+            </div>
           </TabPanel>
         )}
 
-        <Disclosure summary="Page 6 Recovery Verification Handover Preview (page6-investigation-outcome-v1)" meta={p6.hypothesis_id ? `Hypothesis ${p6.hypothesis_id} (${p6.hypothesis_status})` : 'No active hypothesis'}>
-          <div className="tq-inv5-ev-box" data-testid="inv5-page6-handover">
-            <div><strong>Investigation:</strong> {p6.investigation_id || '—'} · <strong>Hypothesis:</strong> {p6.hypothesis_id || '—'} ({p6.hypothesis_status}) · <strong>Verification required:</strong> {String(p6.verification_required)}</div>
-            <div className="tq-muted" style={{ marginTop: 4 }}>Remaining uncertainty: {(p6.remaining_uncertainty || []).join('; ')}</div>
-            {go && <button type="button" className="tq-btn tq-btn-sm" style={{ marginTop: 8 }} onClick={() => go('recovery')}>Open Recovery Verification <ArrowRight size={13} /></button>}
-          </div>
-        </Disclosure>
+        {!physical && tab === 'experiments' && (
+          <TabPanel tab="experiments" idBase="inv5-tabs">
+            <div className="tq-stack">
+              <Card
+                title="Run single simulation diagnostic experiment (simulator copy)"
+                icon={FlaskConical}
+                sub="Updates investigation posterior, revisions, and timeline without mutating the active live simulation run"
+                right={<ProvBadge kind="SIMULATED" />}
+              >
+                <div className="tq-inv5-meta-row">
+                  <label className="tq-inline" style={{ fontSize: 'var(--tq-fs-desc)' }}>
+                    Experiment pattern:
+                    <select className="tq-input" value={simPat} onChange={(e) => setSimPat(e.target.value)} data-testid="inv5-exp-pattern">
+                      <option value="T1">T1 — Speed-step response (down to 70%)</option>
+                      <option value="T3">T3 — Thermal-hold response (300 s sim)</option>
+                      <option value="T4">T4 — Coast-down decay (40 s sim)</option>
+                      <option value="ADAPTIVE">ADAPTIVE — Most informative sequence</option>
+                    </select>
+                  </label>
+                  <button type="button" className="tq-btn tq-primary" onClick={runSimExperiment} disabled={!ctl || !online || busy === 'experiment'} data-testid="inv5-exp-run">
+                    {busy === 'experiment' ? <Loader2 size={14} className="tq-spin" /> : <FlaskConical size={14} />}
+                    Run on simulator copy
+                  </button>
+                </div>
+                {expBanner && (
+                  <div className="tq-inv5-ev-box" style={{ marginTop: 10 }} data-testid="inv5-exp-result">
+                    <strong>{expBanner.experiment_id} ({expBanner.pattern})</strong> <Pill tone={expBanner.status === 'COMPLETED' ? 'ok' : 'warn'}>{expBanner.status}</Pill>: {expBanner.reason}
+                  </div>
+                )}
+              </Card>
+
+              {embeddedSimWorkbench}
+            </div>
+          </TabPanel>
+        )}
+
+        <RelatedPagesBar
+          mode={mode}
+          currentRoute="tests"
+          go={go}
+          maxLinks={3}
+          summary="Carry active incident context across anomaly detection, edge advisory, recommendations, and recovery verification."
+          links={[
+            { route: 'diagnostics', label: 'Anomaly Detection' },
+            { route: 'edgeai', label: 'Edge Neural AI' },
+            { route: 'recovery', label: 'Recovery Verification', primary: true },
+          ]}
+        />
       </div>
     </>
   );

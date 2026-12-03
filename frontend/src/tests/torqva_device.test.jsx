@@ -179,14 +179,14 @@ describe('device pages', () => {
   it('shows the explicit state label, the selected port, per-sensor availability and total acceleration that is not called vibration', async () => {
     const snap = {
       ...SNAP, state_label: 'PHYSICAL DEVICE CONNECTED', port: 'COM7',
-      sensor_status: { rpm: 'valid', current: 'valid', voltage: 'invalid', power: 'invalid', housing: 'valid', ambient: 'unavailable', acceleration: 'valid', vibration_rms: 'unavailable' },
+      sensor_status: { rpm: 'valid', current: 'valid', voltage: 'invalid', power: 'invalid', housing: 'valid', acceleration: 'valid', vibration_rms: 'unavailable' },
       values: { ...VALUES, acceleration: { value: 0.99, valid: true, stale: false, origin: 'device_measurement', x_g: 0, y_g: 0, z_g: 0.99 } }
     };
     await open('Device', { snap });
     expect(await screen.findByTestId('state-label')).toHaveTextContent('PHYSICAL DEVICE CONNECTED');
     expect(screen.getByText('COM7')).toBeInTheDocument();
     const table = screen.getByRole('list', { name: 'Sensor availability' });
-    expect(within(table).getAllByText('unavailable').length).toBe(2);                    // ambient and vibration RMS
+    expect(within(table).getAllByText('unavailable').length).toBe(1);                    // vibration RMS
     expect(within(table).getAllByText('invalid').length).toBe(2);                         // voltage and power
     fireEvent.click(screen.getByRole('button', { name: /^Live Monitor/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Physical device' }));

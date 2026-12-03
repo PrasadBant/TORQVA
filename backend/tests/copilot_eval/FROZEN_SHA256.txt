@@ -1,0 +1,5 @@
+b204d69e978e8423e5f6e8c8064deff0b58049bbcc66f7c46f7e03110654754d  heldout_questions.json  frozen before any tuning
+1a4752624ad96f691f41d04e2434046e637a3c68a75be80e404246ef1bc9c8cb  acceptance_questions.json  frozen after model selection, never tuned against
+cb38d6805aa6087cb8874ca797b81cc66715fd2324e41f50e141a470489ebfa1  acceptance2_questions.json  frozen before any run; never tuned against
+9072b0528ea2b1c3993278048f4c5f73cb165fec25b15de50faf1900472c844a  acceptance3_questions.json  frozen before any run; clean final measure
+0d497bf8e72640c36f62dacd1aaf3966bebb6b0cf9c53c234f8665157fa54ec3  retrieval_independent.json  frozen before any query was run against it

@@ -27,14 +27,14 @@ def test_no_window_without_a_handshaken_physical_device_with_fresh_data():
 def test_a_physical_window_carries_valid_measurements_only_and_c1_is_refused_for_missing_vibration():
     b = DeviceBridge(); tr = MemoryTransport(); b.connect(tr); tr.feed(status(0, mode="HW"))
     assert wait(lambda: b.model.conn == Conn.CONNECTED)
-    tr.feed(fast(1, rpm=1200.0, q=63 & ~2)); tr.feed(slow(2, housing=31.5, q=63 & ~8))        # voltage and ambient flagged invalid
+    tr.feed(fast(1, rpm=1200.0, q=63 & ~2)); tr.feed(slow(2, housing=31.5, q=63 & ~8))        # voltage flagged invalid (the ambient sensor is removed)
     assert wait(lambda: b.model.last_fast_rx is not None and b.model.values.get("housing"))
     w = physical_window(b.snapshot())
     assert w is not None and w.provenance.value == "MEASURED" and w.origin == "physical_device"
     assert w.values["rpm"] == 1200.0 and w.values["housing"] == 31.5
-    assert w.values["voltage"] is None and w.values["ambient"] is None             # invalid -> None, never zero
+    assert w.values["voltage"] is None and "ambient" not in w.values               # invalid -> None, never zero; no ambient channel
     gaps = c1_gaps(w)
-    assert {"vib_rms", "v1x", "v2x", "v3x", "vhf", "voltage", "ambient"} <= set(gaps)
+    assert {"vib_rms", "v1x", "v2x", "v3x", "vhf", "voltage"} <= set(gaps) and "ambient" not in gaps
     assert c1_window(w) is None                                                    # no AI inference on this data
     b.disconnect()
 

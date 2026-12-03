@@ -202,40 +202,59 @@ describe('Feature 3: Telemetry Windows Control', () => {
   });
 });
 
-describe('Feature 2: 3000 RPM Advisory Alarm', () => {
-  function TestAlarmHarness() {
+describe('Feature 2: 3150 RPM Advisory Warning & 3600 RPM Critical Protection', () => {
+  function TestAlarmHarness({ rpm = 3200 }) {
     const { evaluate } = useAlarmContext();
     return (
       <div>
-        <button onClick={() => evaluate({ rpm: 3100, isRunning: true, valid: true })}>Trigger 3100</button>
-        <button onClick={() => evaluate({ rpm: 2950, isRunning: true, valid: true })}>Drop to 2950</button>
-        <button onClick={() => evaluate({ rpm: 2850, isRunning: true, valid: true })}>Clear to 2850</button>
+        <button onClick={() => evaluate({ rpm: 3000, isRunning: true, valid: true })}>Nominal 3000</button>
+        <button onClick={() => evaluate({ rpm: 3200, isRunning: true, valid: true })}>Trigger 3200</button>
+        <button onClick={() => evaluate({ rpm: 3100, isRunning: true, valid: true })}>Drop to 3100</button>
+        <button onClick={() => evaluate({ rpm: 2950, isRunning: true, valid: true })}>Clear to 2950</button>
+        <button onClick={() => evaluate({ rpm: 3650, isRunning: true, valid: true })}>Trigger 3650</button>
         <button onClick={() => evaluate({ rpm: null, isRunning: true, valid: false })}>Invalid Hall</button>
-        <RpmAlarmBanner rpm={3100} />
+        <RpmAlarmBanner rpm={rpm} />
       </div>
     );
   }
 
-  it('fires advisory alarm at 3000+ RPM and stays latched until < 2900 RPM (hysteresis)', async () => {
-    render(
+  it('keeps 3000 RPM clear, fires amber warning at 3150+ RPM with hysteresis, and marks >=3600 RPM critical', async () => {
+    const { rerender } = render(
       <AlarmProvider>
-        <TestAlarmHarness />
+        <TestAlarmHarness rpm={3200} />
       </AlarmProvider>
     );
 
     expect(screen.queryByTestId('rpm-alarm-banner')).not.toBeInTheDocument();
 
-    // Trigger above 3000
-    fireEvent.click(screen.getByText('Trigger 3100'));
-    expect(screen.getByTestId('rpm-alarm-banner')).toBeInTheDocument();
-    expect(screen.getByText(/SPEED ADVISORY ALARM/)).toBeInTheDocument();
+    // Extended 3000 RPM must not trigger overspeed warning
+    fireEvent.click(screen.getByText('Nominal 3000'));
+    expect(screen.queryByTestId('rpm-alarm-banner')).not.toBeInTheDocument();
 
-    // Drop to 2950 (inside hysteresis zone 2900..3000) -> alarm must remain active!
-    fireEvent.click(screen.getByText('Drop to 2950'));
+    // Trigger above 3150 -> amber warning banner
+    fireEvent.click(screen.getByText('Trigger 3200'));
+    const warnBanner = screen.getByTestId('rpm-alarm-banner');
+    expect(warnBanner).toBeInTheDocument();
+    expect(warnBanner.className).toContain('warn');
+    expect(screen.getByText(/SPEED ADVISORY WARNING/)).toBeInTheDocument();
+
+    // Drop to 3100 (inside hysteresis zone 3050..3150) -> alarm remains active
+    fireEvent.click(screen.getByText('Drop to 3100'));
     expect(screen.getByTestId('rpm-alarm-banner')).toBeInTheDocument();
 
-    // Clear below 2900 -> alarm clears!
-    fireEvent.click(screen.getByText('Clear to 2850'));
+    // >=3600 -> critical protection banner
+    fireEvent.click(screen.getByText('Trigger 3650'));
+    rerender(
+      <AlarmProvider>
+        <TestAlarmHarness rpm={3650} />
+      </AlarmProvider>
+    );
+    const critBanner = screen.getByTestId('rpm-alarm-banner');
+    expect(critBanner.className).toContain('crit');
+    expect(screen.getByText(/CRITICAL OVERSPEED PROTECTION/)).toBeInTheDocument();
+
+    // Clear below 3050 -> alarm clears
+    fireEvent.click(screen.getByText('Clear to 2950'));
     expect(screen.queryByTestId('rpm-alarm-banner')).not.toBeInTheDocument();
   });
 
@@ -254,11 +273,11 @@ describe('Feature 2: 3000 RPM Advisory Alarm', () => {
   it('mutes alarm for 10 seconds and allows adjustment', async () => {
     render(
       <AlarmProvider>
-        <TestAlarmHarness />
+        <TestAlarmHarness rpm={3200} />
       </AlarmProvider>
     );
 
-    fireEvent.click(screen.getByText('Trigger 3100'));
+    fireEvent.click(screen.getByText('Trigger 3200'));
     const muteBtn = screen.getByTestId('alarm-mute-btn');
     expect(muteBtn).toHaveTextContent('Mute (10s)');
 
@@ -266,7 +285,7 @@ describe('Feature 2: 3000 RPM Advisory Alarm', () => {
     expect(muteBtn).toHaveTextContent(/Muted/);
 
     const input = screen.getByTestId('alarm-threshold-input');
-    expect(input).toHaveValue(3000);
+    expect(input).toHaveValue(3150);
     fireEvent.change(input, { target: { value: '3500' } });
     expect(input).toHaveValue(3500);
   });

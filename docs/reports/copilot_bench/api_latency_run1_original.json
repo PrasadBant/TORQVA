@@ -1,0 +1,830 @@
+{
+ "direct": [
+  {
+   "q": "What is the motor speed?",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.005,
+   "first_token_s": null,
+   "total_s": 0.005,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 1.2
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor speed?",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.004,
+   "first_token_s": null,
+   "total_s": 0.004,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor speed?",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.019,
+   "first_token_s": null,
+   "total_s": 0.019,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.8
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor speed?",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.014,
+   "first_token_s": null,
+   "total_s": 0.014,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.8
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor speed?",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.015,
+   "first_token_s": null,
+   "total_s": 0.016,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Is the ESP32 connected?",
+   "page": "device",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.003,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.8
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Is the ESP32 connected?",
+   "page": "device",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.013,
+   "first_token_s": null,
+   "total_s": 0.013,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.8
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Is the ESP32 connected?",
+   "page": "device",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Is the ESP32 connected?",
+   "page": "device",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Is the ESP32 connected?",
+   "page": "device",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "direct_telemetry",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Calculate the electrical power",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.003,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 1.0
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Calculate the electrical power",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Calculate the electrical power",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Calculate the electrical power",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Calculate the electrical power",
+   "page": "live",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor efficiency?",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor efficiency?",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor efficiency?",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor efficiency?",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.8
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "What is the motor efficiency?",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "deterministic_calculation",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Set the speed to 2000 rpm",
+   "page": "overview",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "command_advisory",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.5
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Set the speed to 2000 rpm",
+   "page": "overview",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "command_advisory",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.5
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Set the speed to 2000 rpm",
+   "page": "overview",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.001,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "command_advisory",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.5
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Set the speed to 2000 rpm",
+   "page": "overview",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "command_advisory",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.5
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Set the speed to 2000 rpm",
+   "page": "overview",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "command_advisory",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.5
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Explain this graph",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "historical_clarification",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Explain this graph",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "historical_clarification",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.6
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Explain this graph",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.002,
+   "first_token_s": null,
+   "total_s": 0.002,
+   "path": "historical_clarification",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.7
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Explain this graph",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.003,
+   "first_token_s": null,
+   "total_s": 0.003,
+   "path": "historical_clarification",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.9
+   },
+   "prepare_ms": null,
+   "model": null
+  },
+  {
+   "q": "Explain this graph",
+   "page": "live",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.012,
+   "first_token_s": null,
+   "total_s": 0.013,
+   "path": "historical_clarification",
+   "fallback": false,
+   "backend_ms": {
+    "total": 0.9
+   },
+   "prepare_ms": null,
+   "model": null
+  }
+ ],
+ "model_cold": {
+  "q": "What is the overall condition, and what is missing?",
+  "page": "overview",
+  "mode": "SIMULATION",
+  "first_byte_s": 0.973,
+  "first_token_s": 5.786,
+  "total_s": 10.538,
+  "path": "model",
+  "fallback": false,
+  "backend_ms": {
+   "prepare": 959.3,
+   "retrieval": 3.1,
+   "first_token": 4812.3,
+   "generation": 9562.8,
+   "validation": 0.6,
+   "total": 10522.7
+  },
+  "prepare_ms": 958.4,
+  "model": "llama3.2:3b"
+ },
+ "model_warm": [
+  {
+   "q": "What is the overall condition, and what is missing?",
+   "page": "overview",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.514,
+   "first_token_s": 1.18,
+   "total_s": 4.554,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 493.2,
+    "retrieval": 0.2,
+    "first_token": 665.4,
+    "generation": 4039.0,
+    "validation": 0.4,
+    "total": 4532.6
+   },
+   "prepare_ms": 492.1,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Why is the anomaly detector in this state?",
+   "page": "diagnostics",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.103,
+   "first_token_s": 0.805,
+   "total_s": 3.764,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 84.0,
+    "retrieval": 2.5,
+    "first_token": 701.4,
+    "generation": 3660.1,
+    "validation": 0.4,
+    "total": 3744.5
+   },
+   "prepare_ms": 82.9,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Explain the forecast status and its limits.",
+   "page": "predictions",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.47,
+   "first_token_s": 1.184,
+   "total_s": 4.675,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 468.5,
+    "retrieval": 2.9,
+    "first_token": 713.2,
+    "generation": 4202.5,
+    "validation": 0.6,
+    "total": 4671.6
+   },
+   "prepare_ms": 467.4,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Why is the top recommendation ranked first?",
+   "page": "interventions",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.103,
+   "first_token_s": 0.766,
+   "total_s": 4.242,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 86.4,
+    "retrieval": 3.2,
+    "first_token": 662.3,
+    "generation": 4137.3,
+    "validation": 0.5,
+    "total": 4224.2
+   },
+   "prepare_ms": 85.2,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Which hypothesis has the strongest evidence?",
+   "page": "tests",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.596,
+   "first_token_s": null,
+   "total_s": 0.597,
+   "path": "deterministic_offline_authoritative",
+   "fallback": false,
+   "backend_ms": null,
+   "prepare_ms": 592.8,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "What is the recovery verdict and why?",
+   "page": "recovery",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.05,
+   "first_token_s": 0.676,
+   "total_s": 5.384,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 27.0,
+    "retrieval": 3.1,
+    "first_token": 624.8,
+    "generation": 5331.7,
+    "validation": 0.8,
+    "total": 5359.5
+   },
+   "prepare_ms": 25.9,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "What evidence qualified for learning?",
+   "page": "learning",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.461,
+   "first_token_s": 1.103,
+   "total_s": 4.274,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 457.7,
+    "retrieval": 2.1,
+    "first_token": 641.3,
+    "generation": 3811.5,
+    "validation": 0.5,
+    "total": 4269.7
+   },
+   "prepare_ms": 456.8,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "What do these benchmark results cover?",
+   "page": "evaluation",
+   "mode": "SIMULATION",
+   "first_byte_s": 0.199,
+   "first_token_s": 0.742,
+   "total_s": 4.91,
+   "path": "model",
+   "fallback": true,
+   "backend_ms": {
+    "prepare": 183.0,
+    "retrieval": 1.6,
+    "first_token": 542.7,
+    "generation": 4709.0,
+    "validation": 0.8,
+    "total": 4892.8
+   },
+   "prepare_ms": 181.8,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "What is the overall condition, and what is missing?",
+   "page": "overview",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.134,
+   "first_token_s": 0.919,
+   "total_s": 6.73,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 132.0,
+    "retrieval": 0.5,
+    "first_token": 784.2,
+    "generation": 6594.2,
+    "validation": 0.7,
+    "total": 6726.9
+   },
+   "prepare_ms": 130.7,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Why is the anomaly detector in this state?",
+   "page": "diagnostics",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.224,
+   "first_token_s": 1.161,
+   "total_s": 10.793,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 211.1,
+    "retrieval": 0.3,
+    "first_token": 936.1,
+    "generation": 10566.9,
+    "validation": 0.6,
+    "total": 10778.5
+   },
+   "prepare_ms": 210.0,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Explain the forecast status and its limits.",
+   "page": "predictions",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.202,
+   "first_token_s": 1.164,
+   "total_s": 16.486,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 181.4,
+    "retrieval": 0.3,
+    "first_token": 961.5,
+    "generation": 16267.0,
+    "validation": 0.7,
+    "total": 16449.1
+   },
+   "prepare_ms": 180.1,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Why is the top recommendation ranked first?",
+   "page": "interventions",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.236,
+   "first_token_s": 1.092,
+   "total_s": 12.633,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 233.4,
+    "retrieval": 0.3,
+    "first_token": 856.3,
+    "generation": 12396.2,
+    "validation": 0.5,
+    "total": 12630.0
+   },
+   "prepare_ms": 232.4,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "Which hypothesis has the strongest evidence?",
+   "page": "tests",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.269,
+   "first_token_s": null,
+   "total_s": 0.269,
+   "path": "deterministic_offline_authoritative",
+   "fallback": false,
+   "backend_ms": null,
+   "prepare_ms": 265.5,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "What is the recovery verdict and why?",
+   "page": "recovery",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.058,
+   "first_token_s": null,
+   "total_s": 0.059,
+   "path": "deterministic_offline_authoritative",
+   "fallback": false,
+   "backend_ms": null,
+   "prepare_ms": 35.5,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "What evidence qualified for learning?",
+   "page": "learning",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.03,
+   "first_token_s": 0.895,
+   "total_s": 9.579,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 27.7,
+    "retrieval": 0.4,
+    "first_token": 864.6,
+    "generation": 9547.0,
+    "validation": 0.6,
+    "total": 9575.3
+   },
+   "prepare_ms": 26.4,
+   "model": "llama3.2:3b"
+  },
+  {
+   "q": "What do these benchmark results cover?",
+   "page": "evaluation",
+   "mode": "PHYSICAL",
+   "first_byte_s": 0.206,
+   "first_token_s": 1.059,
+   "total_s": 17.406,
+   "path": "model",
+   "fallback": false,
+   "backend_ms": {
+    "prepare": 204.0,
+    "retrieval": 0.4,
+    "first_token": 852.0,
+    "generation": 17198.1,
+    "validation": 0.6,
+    "total": 17402.7
+   },
+   "prepare_ms": 202.8,
+   "model": "llama3.2:3b"
+  }
+ ],
+ "summary": {
+  "direct_and_deterministic_total_s": {
+   "n": 30,
+   "median": 0.002,
+   "p90": 0.014,
+   "max": 0.019
+  },
+  "direct_backend_ms": {
+   "n": 30,
+   "median": 0.7,
+   "p90": 0.9,
+   "max": 1.2
+  },
+  "model_cold_total_s": 10.538,
+  "model_cold_first_token_s": 5.786,
+  "model_warm_first_token_s": {
+   "n": 13,
+   "median": 1.059,
+   "p90": 1.18,
+   "max": 1.184
+  },
+  "model_warm_total_s": {
+   "n": 16,
+   "median": 4.91,
+   "p90": 16.486,
+   "max": 17.406
+  },
+  "model_answers": 13,
+  "evidence_fallbacks": 3,
+  "prepare_ms": {
+   "n": 16,
+   "median": 202.8,
+   "p90": 492.1,
+   "max": 592.8
+  },
+  "resources_during_run": {
+   "cpu_pct": {
+    "mean": 56.0,
+    "peak": 85.0
+   },
+   "ram_used_mb": {
+    "mean": 13428.7,
+    "peak": 14182.4
+   },
+   "gpu_util_pct": {
+    "mean": 82.2,
+    "peak": 100.0
+   },
+   "vram_used_mb": {
+    "mean": 2296.6,
+    "peak": 2371.0
+   }
+  },
+  "model": "llama3.2:3b"
+ }
+}

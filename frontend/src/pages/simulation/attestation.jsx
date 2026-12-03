@@ -64,7 +64,7 @@ function nextFor(detail, ctl) {
   }
 }
 
-export default function Attestation({ role, hasSim = false }) {
+export default function Attestation({ role, hasSim = false, embedded = false }) {
   const ctl = canControl(role);
   const [list, setList] = useState([]);
   const [refs, setRefs] = useState({ versions: [], active_version: null });
@@ -77,6 +77,7 @@ export default function Attestation({ role, hasSim = false }) {
   const [ack, setAck] = useState(false);
   const [holdForm, setHoldForm] = useState({ seconds: 90, reason: '' });
   const [refReason, setRefReason] = useState('');
+  const [confirmRef, setConfirmRef] = useState(null);     // null | { type: 'activate', version } | { type: 'rollback' }
   const a = useAsync();
 
   const load = useCallback(async () => {
@@ -102,8 +103,8 @@ export default function Attestation({ role, hasSim = false }) {
   };
   const startHold = () => a.run(async () => { await api.attHoldStart({ seconds: Number(holdForm.seconds), reason: holdForm.reason }); await load(); });
   const endHold = () => a.run(async () => { await api.attHoldEnd(); await load(); });
-  const activate = (v) => a.run(async () => { await api.attActivate(v, refReason); await load(); });
-  const rollback = () => a.run(async () => { await api.attRollback(refReason); await load(); });
+  const activate = (v) => a.run(async () => { await api.attActivate(v, refReason); setConfirmRef(null); await load(); });
+  const rollback = () => a.run(async () => { await api.attRollback(refReason); setConfirmRef(null); await load(); });
 
   const reasonOk = reason.trim().length >= MIN_REASON;
   const canConfirm = reasonOk && (mode !== 'attest' || ack) && !a.busy;
@@ -116,17 +117,25 @@ export default function Attestation({ role, hasSim = false }) {
 
   return (
     <div className="tq-as-att">
-      <div data-testid="att-summary">
-        <StatGrid label="Reference lifecycle summary">
-          <StatTile icon={BadgeCheck} tone={refs.active_version ? 'ok' : 'off'} label="Active reference" value={refs.active_version ? `v${refs.active_version}` : 'None'}
-            sub={activeV ? `from ${activeV.candidate}, attested by ${activeV.created_by || '—'}` : 'shipped detector, unadapted'} />
-          <StatTile icon={Inbox} tone={awaiting ? 'wait' : 'info'} label="Awaiting an operator decision" value={String(awaiting)}
-            sub={list.length ? Object.entries(counts).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(' · ') : 'no candidates yet'} />
-          <StatTile icon={Layers} tone="info" label="Reference versions" value={String(refs.versions?.length || 0)}
-            sub={lastRefEvent ? `last change: ${String(lastRefEvent.detail.event).replace(/_/g, ' ')}${when(lastRefEvent.ts) ? `, ${when(lastRefEvent.ts)}` : ''}` : 'immutable once created'} />
-          <StatTile icon={Timer} tone={hold.active ? 'wait' : 'info'} label="Supervised warm-up" value={hold.active ? 'Hold on' : 'No hold'} sub="optional, before capturing" />
-        </StatGrid>
+      <div className="tq-row tq-as-track" data-testid="att-track-badge">
+        <Pill tone="ok">Statistical Reference Learning</Pill>
+        <span className="tq-muted tq-small">
+          Simulation warm-up attestation &amp; speed-bin medians/MAD healthy reference — separate from neural / candidate model training.
+        </span>
       </div>
+      {!embedded && (
+        <div data-testid="att-summary">
+          <StatGrid label="Reference lifecycle summary">
+            <StatTile icon={BadgeCheck} tone={refs.active_version ? 'ok' : 'off'} label="Active reference" value={refs.active_version ? `v${refs.active_version}` : 'None'}
+              sub={activeV ? `from ${activeV.candidate}, attested by ${activeV.created_by || '—'}` : 'shipped detector, unadapted'} />
+            <StatTile icon={Inbox} tone={awaiting ? 'wait' : 'info'} label="Awaiting an operator decision" value={String(awaiting)}
+              sub={list.length ? Object.entries(counts).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(' · ') : 'no candidates yet'} />
+            <StatTile icon={Layers} tone="info" label="Reference versions" value={String(refs.versions?.length || 0)}
+              sub={lastRefEvent ? `last change: ${String(lastRefEvent.detail.event).replace(/_/g, ' ')}${when(lastRefEvent.ts) ? `, ${when(lastRefEvent.ts)}` : ''}` : 'immutable once created'} />
+            <StatTile icon={Timer} tone={hold.active ? 'wait' : 'info'} label="Supervised warm-up" value={hold.active ? 'Hold on' : 'No hold'} sub="optional, before capturing" />
+          </StatGrid>
+        </div>
+      )}
 
       <div className="tq-as-notice">
         <p className="tq-warnbox" role="note" data-testid="att-notice">{NOTICE}</p>
@@ -171,7 +180,6 @@ export default function Attestation({ role, hasSim = false }) {
               <dl className="tq-kv" aria-label="Telemetry summary">
                 <dt>Windows</dt><dd className="tq-num">{s.n} ({fmt(s.t_start, 0)}–{fmt(s.t_end, 0)} s)</dd>
                 <dt>Setpoint / speed</dt><dd className="tq-num">{fmt(s.setpoint_rpm_mean, 0)} / {fmt(s.rpm_mean, 0)} rpm (CV {fmt(s.rpm_cv * 100, 1)}%)</dd>
-                <dt>Ambient</dt><dd className="tq-num">{fmt(s.ambient_c_mean, 1)} ± {fmt(s.ambient_c_std, 2)} °C</dd>
                 <dt>Current / housing / vibration</dt><dd className="tq-num">{fmt(s.current_a_mean, 2)} A · {fmt(s.housing_c_mean, 1)} °C · {fmt(s.vib_rms_g_mean, 3)} g</dd>
               </dl>
             </section>
@@ -235,8 +243,27 @@ export default function Attestation({ role, hasSim = false }) {
                 <td>{v.validation?.ok ? <Pill tone="ok">passed</Pill> : <Pill tone="crit">failed</Pill>}</td>
                 <td>{v.version === refs.active_version ? <Pill tone="ok">active</Pill> : v.status}</td>
                 <td>{ctl && v.version !== refs.active_version && (
-                  <button type="button" className="tq-btn" onClick={() => activate(v.version)} disabled={!refOk || a.busy} aria-label={`Activate v${v.version}`}>Activate</button>)}</td></tr>))}</tbody></table></div>)}
-        {ctl && <div className="tq-row tq-mt"><button type="button" className="tq-btn tq-danger" onClick={rollback} disabled={!refOk || !refs.active_version || a.busy}>Roll back active reference</button></div>}
+                  confirmRef?.type === 'activate' && confirmRef.version === v.version ? (
+                    <span className="tq-row">
+                      <button type="button" className="tq-btn tq-primary" onClick={() => activate(v.version)} disabled={!refOk || a.busy} aria-label={`Confirm activate v${v.version}`}>Confirm activate</button>
+                      <button type="button" className="tq-btn tq-ghost" onClick={() => setConfirmRef(null)} disabled={a.busy}>Cancel</button>
+                    </span>
+                  ) : (
+                    <button type="button" className="tq-btn" onClick={() => setConfirmRef({ type: 'activate', version: v.version })} disabled={!refOk || a.busy} aria-label={`Activate v${v.version}`}>Activate</button>
+                  )
+                )}</td></tr>))}</tbody></table></div>)}
+        {ctl && (
+          <div className="tq-row tq-mt">
+            {confirmRef?.type === 'rollback' ? (
+              <>
+                <button type="button" className="tq-btn tq-danger" onClick={rollback} disabled={!refOk || !refs.active_version || a.busy}>Confirm rollback</button>
+                <button type="button" className="tq-btn tq-ghost" onClick={() => setConfirmRef(null)} disabled={a.busy}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" className="tq-btn tq-danger" onClick={() => setConfirmRef({ type: 'rollback' })} disabled={!refOk || !refs.active_version || a.busy}>Roll back active reference</button>
+            )}
+          </div>
+        )}
       </Card>
 
       <Disclosure summary="Supervised warm-up" meta={hold.active ? 'hold active' : 'optional: hold score-triggered incidents briefly before capturing a candidate'} testid="att-hold"

@@ -1,0 +1,82 @@
+{
+ "feature_version": "edge_feat_v1",
+ "windows_per_session": 50,
+ "onset": {
+  "windows": 80,
+  "at": 30
+ },
+ "splits": {
+  "train": {
+   "sessions": 300,
+   "spec_sha256": "32e17b2ae03236c8f1d19792011ee5fed7049cbe0149c220cdddbd9a33fc6b86",
+   "frozen": false,
+   "origin": "synthetic"
+  },
+  "val": {
+   "sessions": 60,
+   "spec_sha256": "bfd5ce26fbd29afa4b0f41a1df9b0b0a9d462b9f7e2d928b8fe5b797f5960a8b",
+   "frozen": false,
+   "origin": "synthetic"
+  },
+  "calib": {
+   "sessions": 40,
+   "spec_sha256": "4c28c38054a75ef725bf9a36ee7af1c46e59ab86e4852f54c84c740f26e5332d",
+   "frozen": false,
+   "origin": "synthetic"
+  },
+  "dev": {
+   "sessions": 100,
+   "spec_sha256": "e2f36915786eb16d22a807b69a5b3d2f299a6c7cefb8ce9ddfb602170e156710",
+   "frozen": false,
+   "origin": "synthetic"
+  },
+  "test_main": {
+   "sessions": 410,
+   "spec_sha256": "cc10181be2be54e43fb36899b10bb9388588aa1e680807af1a0e42c1c74382c6",
+   "frozen": true,
+   "origin": "synthetic"
+  },
+  "test_shift": {
+   "sessions": 190,
+   "spec_sha256": "4550faa5b3cb74eb773afd9ce6022e581164cb69f2ae5effaf3987fba2aea26c",
+   "frozen": true,
+   "origin": "synthetic"
+  },
+  "sim_train": {
+   "sessions": 160,
+   "spec_sha256": "1c4e2ecab32e98898cfd4b6b24d74efd1613cf94d6138396e40764d95679bffd",
+   "frozen": false,
+   "origin": "simulation"
+  },
+  "sim_val": {
+   "sessions": 40,
+   "spec_sha256": "a90be123b227dc36aae2c0eefc4faf3c6388a4bb5e972023c8fdb36b5d12cb94",
+   "frozen": false,
+   "origin": "simulation"
+  },
+  "sim_calib": {
+   "sessions": 30,
+   "spec_sha256": "505342578d7d35babaf88a6575b282300bd28c4561d7849cf087d225cac6e2cc",
+   "frozen": false,
+   "origin": "simulation"
+  },
+  "sim_dev": {
+   "sessions": 60,
+   "spec_sha256": "765e8061bcb5cb984ff6ae29c35c10ed60b08c63c730a10c6461eeeb3084b6bb",
+   "frozen": false,
+   "origin": "simulation"
+  },
+  "sim_test": {
+   "sessions": 196,
+   "spec_sha256": "8e6059371d545755ecfd398f03f2009827db613f99717b0d0a5f694f11bec526",
+   "frozen": true,
+   "origin": "simulation"
+  },
+  "test_fresh": {
+   "sessions": 525,
+   "spec_sha256": "b43a8923e12f469978b80f2e75ebea6aa5e3d6d7145dad7471d24b3003204b5e",
+   "frozen": true,
+   "origin": "synthetic"
+  }
+ }
+}

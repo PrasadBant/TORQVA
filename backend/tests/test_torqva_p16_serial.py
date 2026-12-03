@@ -145,7 +145,7 @@ def test_a_device_in_firmware_simulation_mode_is_not_labelled_physical():
     b, tr = connected_bridge(mode="SIM")
     s = b.snapshot()
     assert s["origin"] == "device_firmware_simulation" and s["label"] != "PHYSICAL DEVICE"
-    assert s["control_blockers"] == []
+    assert "control_blockers" not in s and "interlocks" not in s and "start_blocked_reason" not in s
     b.disconnect()
 
 
@@ -248,15 +248,15 @@ def test_physical_start_and_speed_are_blocked_with_the_applicable_reasons_and_no
     b, tr = connected_bridge()
     for action, params in (("START", {"duty_pct": 30}), ("SET_SPEED", {"rpm": 1500})):
         rec = b.request_command(action, params, "olga", Role.ADMIN)
-        assert rec.state == CmdState.SENT and rec.reasons == []
-    assert b.control_blockers() == []
+        assert rec.state == CmdState.SENT and rec.reasons == []          # the backend adds no gate: the device decides and acknowledges
+    assert "control_blockers" not in b.snapshot()
     assert len(tr.written) == 2
     b.disconnect()
 
 
 def test_even_with_the_policy_flag_on_the_secure_transport_requirement_still_blocks_physical_motion():
     b, tr = connected_bridge(policy=PhysicalControlPolicy(physical_control_enabled=True))
-    assert b.control_blockers() == []
+    assert "interlocks" not in b.snapshot()
     rec = b.request_command("START", {"duty_pct": 30}, "olga", Role.ADMIN)
     assert rec.state == CmdState.SENT and len(tr.written) == 1
     b.disconnect()
@@ -296,7 +296,10 @@ def test_safety_fault_status_is_published_and_listed_as_a_blocker():
     assert wait(lambda: b.model.status["state"] == "EMERGENCY_STOP")
     names = [e["name"] for e in ev.drain(False)]
     assert "device_state_changed" in names and "safety_fault_latched" not in names
-    assert b.control_blockers() == []
+    assert b.snapshot()["safety_state"] == "EMERGENCY_STOP" and b.snapshot()["trip_reason"] == "OVER_CURRENT_INSTANT"   # the device's own report; no backend latch
+    tr.feed(status(2, state="OK", reason="NONE", fm=0, blk=""))                     # the device reports the fault cleared: nothing stale persists
+    assert wait(lambda: b.model.status["state"] == "OK")
+    assert b.snapshot()["safety_state"] == "OK" and b.snapshot()["trip_reason"] in (None, "NONE")
     b.disconnect()
 
 
@@ -360,7 +363,8 @@ def test_bridge_with_the_real_firmware_core_telemetry_identity_interlock_reason_
     assert wait(lambda: b.model.conn == Conn.CONNECTED and b.model.values.get("rpm"))
     s = b.snapshot()
     assert s["identity"] == "verified" and s["wire_protocol"] == 1 and s["firmware_mode"] == "SIM" and s["origin"] == "device_firmware_simulation"   # a firmware SIM build is never "physical"
-    assert s["start_blocked_reason"] is None and s["control_blockers"] == []
+    # the strict core reports its own first failed start condition; the bridge shows exactly that and adds nothing of its own
+    assert "start_blocked_reason" not in s and "control_blockers" not in s
     assert s["values"]["housing"]["valid"] is True and s["values"]["vibration"]["origin"] == "unavailable"
     assert b.request_command("START", {"duty_pct": 30}, "olga", Role.ADMIN).state == CmdState.SENT
     rec = b.request_command("STOP", {}, "vera", Role.VIEWER)                                   # STOP needs no key and no session: the real core accepts and completes it
@@ -390,7 +394,7 @@ def test_simulation_mode_works_without_hardware_and_the_device_page_says_simulat
     svc, c = api
     s = c.get("/api/torqva/device/status", headers=H("v")).json()
     assert s["label"] == "SIMULATION" and s["connection"] == "DISCONNECTED" and s["origin"] == "none" and s["physical_control_enabled"] is True
-    assert s["control_blockers"] == [] and s["values"]["rpm"] is None
+    assert "control_blockers" not in s and s["values"]["rpm"] is None
     assert c.post("/api/torqva/simulation/start", headers=H("o"), json={"fault": None}).status_code == 200
     assert c.get("/api/torqva/status", headers=H("v")).json()["mode"] == "SIMULATION"
 
@@ -498,7 +502,6 @@ def test_websocket_disconnect_event_reaches_clients_and_marks_the_device_disconn
 
 def test_operator_commands_use_the_transport_and_viewers_keep_stop(monkeypatch):
     b, tr = connected_bridge(policy=PhysicalControlPolicy(physical_control_enabled=True, max_duty_pct=50, max_rpm=2000))
-    monkeypatch.setattr(b, "control_blockers", lambda: [])
     try:
         for action, params, p1, p2 in (
             ("START", {"duty_pct": 20}, 20, 0),
