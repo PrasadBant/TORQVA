@@ -22,7 +22,7 @@ Status: firmware layer implemented and host-tested; backend modules below are th
 
 **Rule:** nothing downstream of the gate can reach the device except through the Safety Supervisor, and the device firmware re-validates everything. ML/LLM modules emit *proposals* (typed `ProposedAction`); they have no import path to the command dispatcher.
 
-Safety layers (independent): hardware E-stop/relay (Phase 8) → device firmware (`torqva_core::SafetyMonitor`, ✅) → backend Safety Supervisor → UI (display only).
+Safety layers (independent): device firmware (`torqva_core::SafetyMonitor`, ✅) → backend Safety Supervisor (simulation incident pipeline) → UI (display only). Manual physical control does not pass through the Supervisor; see `CONTROL_ARCHITECTURE.md`.
 
 ## 2. Firmware (✅ `firmware`)
 

@@ -1,5 +1,8 @@
 # TORQVA firmware and integration readiness (Phase 14)
 
+> **Status: historical phase log (Phases 14 to 27).** Each phase records what was true when it was written. Later phases retired the strict start interlocks, the commissioning record and approvals, the E-stop input, the second DS18B20 (ambient) and the `tqv1` transport described in earlier sections; those sections, and the files they name (for example `backend/torqva/commissioning.py`, `backend/tcp_server.py`, `backend/torqva/legacy/device_protocol.py`), no longer exist. The current control architecture is in [CONTROL_ARCHITECTURE.md](../architecture/CONTROL_ARCHITECTURE.md); open motor-safety items are in [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md).
+
+
 **This is not hardware commissioning.** Nothing was flashed, no motor was operated, nothing was wired or measured. Everything below was checked in software: the C++ firmware core on the host, the ESP32-S3 target compile, and the Python backend.
 
 ## What was verified (and how)

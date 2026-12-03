@@ -189,8 +189,6 @@ class SimulationService:
                         "power_valid": w.valid and not sim.dropouts.get("ina", False),
                         "housing": w.housing,
                         "housing_valid": w.valid and not sim.dropouts.get("temp", False),
-                        "ambient": w.ambient,
-                        "ambient_valid": w.valid,
                         "duty": w.duty,
                         "duty_valid": w.valid,
                         "vib_rms": w.vib_rms,

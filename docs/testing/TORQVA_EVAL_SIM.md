@@ -9,7 +9,7 @@ Protocol: models fitted on training sessions (seeds 0, 101, 102, 11, 12 at speed
 |---|---|---|
 | **C1 per-speed-bin baselines** | 0.26 % | 0 |
 | Operating-point-unaware single baseline | 0.02 % | 0 |
-| Original fixed thresholds (`backend/config.py` warning limits) | 0 % | 0 |
+| Original fixed thresholds (the former fixed warning limits) | 0 % | 0 |
 
 Detection (fraction of 9 runs detected; "â€“" = none):
 | Fault \ severity | 0.02 | 0.05 | 0.1 | 0.2 | 0.4 | 0.8 |
@@ -48,7 +48,7 @@ Reading: the operating-point-aware baseline catches imbalance and overload at â‰
 Recovery declared in 20/20 true recoveries; **0 false recovery declarations; 0 missed recoveries**. Easy because the simulated "cleared" condition is binary; real marginal recoveries will be harder.
 
 ## Not covered by this run (and where it is covered instead)
-Safety/robustness paths (stale telemetry, invalid commands, sensor failure, comms loss, e-stop, blocked actions never counting as recovery, mandatory stop not delayed) are tested as pass/fail unit and end-to-end tests: `backend/tests/test_torqva_safety.py`, `test_torqva_incident.py`, `test_torqva_e2e.py`, and the firmware tests (`pio test -e native`).
+Safety/robustness paths (stale telemetry, invalid commands, sensor failure, comms loss, e-stop, blocked actions never counting as recovery, mandatory stop not delayed) are tested as pass/fail unit and end-to-end tests: `backend/tests/test_torqva_incident.py`, `test_torqva_e2e.py`, and the firmware tests (`pio test -e native`).
 
 ## Known weaknesses found while building this (kept visible on purpose)
 1. 5 % false-confident hypothesis decisions (looseness vs sensor-fault).

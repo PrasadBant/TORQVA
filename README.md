@@ -10,7 +10,7 @@ Sensors and firmware state -> ESP32-S3 -> same device link -> FastAPI -> website
 ```
 
 > **Firmware status.** `firmware/` (PlatformIO) is the **sole supported firmware**. The old `smart_motor_monitor` sketch was retired from the current tree, together with its backend (unauthenticated `/api/motor`, `/api/ingest`, TCP port 5001); they exist only in Git history and must not be recovered, built or uploaded. Old serial text such as `STATUS: MOTOR OFF` is **not** valid TORQVA telemetry; the supported firmware must implement the current TORQVA device protocol.
-> **Hardware readiness is unverified; the hardware is not ready for physical motor operation.** Software builds and simulated tests do not prove physical motor operation. Confirm board revision, wiring, driver reset behavior, and firmware protections before applying motor power. See `docs/hardware/TORQVA_HARDWARE_READINESS.md` and `docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md`. (The earlier `TORQVA_GAP_AUDIT.md` was retired with the interlock design and remains only in git history; phase history up to session 21 is in `docs/reports/TORQVA_PROGRESS.md`.)
+> **Hardware readiness is unverified; the hardware is not ready for physical motor operation.** Software builds and simulated tests do not prove physical motor behaviour, and powered motor testing is blocked by the open items in [MOTOR_SAFETY_OPEN_ITEMS.md](docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md). The software architecture is direct manual control (see [the control architecture](docs/architecture/CONTROL_ARCHITECTURE.md)): START, STOP, manual RPM/PWM, ramps and the Regular/Extended modes are available to an authenticated operator, and the electrical, thermal and feedback protections are enforced by the firmware. Firmware and integration history is in [TORQVA_HARDWARE_READINESS.md](docs/hardware/TORQVA_HARDWARE_READINESS.md).
 
 ## Current project overview
 
@@ -18,7 +18,7 @@ TORQVA combines ESP32-S3 firmware, a Python/FastAPI service, and a React/Vite co
 
 The frontend loads analysis pages, charts, and the 3D Digital Twin on demand. Device state streams over WebSocket with REST reconciliation. The Digital Twin includes a Three.js view and a 2D fallback. Simulation research tools cover detection, prediction, diagnosis, recovery, learning, experiments, workflows, and evaluation.
 
-See [docs/reports/DIRECT_CONTROL_REPORT.md](docs/reports/DIRECT_CONTROL_REPORT.md) for the manual command trace, verification results, and remaining hardware checks.
+See [the control architecture](docs/architecture/CONTROL_ARCHITECTURE.md) for the manual command trace and [the hardware acceptance notes](tests/hardware/README.md) for the remaining hardware checks.
 
 ## Run
 
@@ -39,7 +39,7 @@ Backend only: `cd backend && pip install -r requirements.txt && python -m uvicor
 
 ## Direct manual operation
 
-1. Follow the hardware bring-up checklist in [TORQVA_HARDWARE_READINESS.md](docs/hardware/TORQVA_HARDWARE_READINESS.md) with motor power isolated. Provision the device key and load operating limits appropriate for the rig. Only add the firmware build flag `-DTORQVA_ESTOP_INPUT_WIRED=1` to a site-specific profile after verifying the independent cut-off circuit and its separate monitoring input. The stock profiles retain the safe default.
+1. Follow the [hardware bring-up checklist](docs/hardware/TORQVA_HARDWARE_BRINGUP_CHECKLIST.md) with motor power isolated. Provision the device key and load operating limits appropriate for the rig.
 2. Connect the board over the USB connector matching the firmware profile, or provision the Wi-Fi profile using [WIFI_SETUP_GUIDE.md](docs/hardware/WIFI_SETUP_GUIDE.md). For manual USB setup, an administrator can select the port in **Hardware Manager / Connection & Readiness**. After the board handshake and authenticated session, verify that the ESP32 has confirmed the operating limits.
 3. Sign in as an operator or administrator and open **Physical / Overview / Direct Manual Control**. Enter a duty percentage and press **START**. While drive is active, apply PWM, set requested RPM, or set the independent ramp-up and ramp-down rates. Ramp settings are in PWM percentage points per second and apply within the firmware's configured cap.
 4. Read the command result and device telemetry. **SENT** means the transport accepted the write. **ACKNOWLEDGED** means the ESP32 accepted the request. **EXECUTED** means the ESP32 sent its completion response. Compare device-reported PWM and measured Hall RPM to assess physical motion.
@@ -77,4 +77,4 @@ cd frontend ; node e2e/torqva-app.e2e.mjs      # needs the servers running and C
 - `tests/` indexes system verification and hardware acceptance.
 - `docs/` contains the architecture, hardware guide, testing, reports and history.
 
-See the [repository map](docs/architecture/REPOSITORY_STRUCTURE.md), [direct control trace](docs/architecture/CONTROL_ARCHITECTURE.md), and the [firmware safety library notes](config/safety/README.md) with the [open motor-safety items](docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md) (the former safety inventory was retired when the E-stop and interlock design was removed). The [reorganization report](REORGANIZATION_REPORT.md) records the file moves and verification results.
+See the [repository map](docs/architecture/REPOSITORY_STRUCTURE.md), [direct control trace](docs/architecture/CONTROL_ARCHITECTURE.md), and the [firmware safety library notes](config/safety/README.md) with the [open motor-safety items](docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md).
