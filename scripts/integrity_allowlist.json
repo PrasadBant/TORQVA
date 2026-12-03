@@ -3,7 +3,9 @@
 
   "python_entrypoints": [
     {"module": "torqva.edge_ai.golden", "reason": "documented `python -m torqva.edge_ai.golden` CLI: regenerates firmware/test/test_edge_ai/golden.h (firmware/lib/torqva_core/edge_ai/README.md)"},
-    {"module": "torqva.edge_ai.verify", "reason": "documented `python -m torqva.edge_ai.verify [--build]` CLI: numerical parity and profile memory check against the edge_host build"}
+    {"module": "torqva.edge_ai.verify", "reason": "documented `python -m torqva.edge_ai.verify [--build]` CLI: numerical parity and profile memory check against the edge_host build"},
+    {"module": "torqva.edge_ai.fresh_eval", "reason": "documented `python -m torqva.edge_ai.fresh_eval` CLI: regenerates artifacts/ea-0.1.0/fresh_evaluation.json from the frozen fresh-evaluation protocol; covered by test_torqva_edge_ai_fresh.py"},
+    {"module": "torqva.research.generalization_study", "reason": "documented `python -m torqva.research.generalization_study confirm` CLI: regenerates docs/eval/generalization_phase12_final.json (docs/testing/TORQVA_EVAL_SIM.md); covered by test_torqva_p12.py"}
   ],
 
   "js_cycles": [

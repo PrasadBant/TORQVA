@@ -28,7 +28,7 @@ def make_repo(tmp_path, files, allow=None):
         p.write_text(text, encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
-    al = tmp_path / "allow.json"
+    al = tmp_path.parent / f"{tmp_path.name}-allow.json"      # outside the checkout: an untracked file inside it would be scanned like source
     al.write_text(json.dumps(allow or {}), encoding="utf-8")
     return tmp_path, al
 
@@ -357,3 +357,51 @@ def test_the_rule_list_names_the_identifiers_the_cleanup_removed():
 
 def test_every_exemption_from_the_retired_identifier_rule_has_a_reason():
     assert cri.EXEMPT_FROM_RETIRED_IDENTIFIERS and all(g and r.strip() for g, r in cri.EXEMPT_FROM_RETIRED_IDENTIFIERS)
+
+
+# ------------------------------------------------------------------------------------------------------------ untracked files and stale doc paths
+def test_a_source_file_that_was_never_added_is_checked_too(tmp_path):
+    root, al = make_repo(tmp_path, {**BASE, ".gitignore": "ignored_dir/\n"})
+    (root / "backend" / "torqva" / "fresh.py").write_text("import torqva.a\nx = snap['control_blockers']\n", encoding="utf-8")   # untracked, not ignored
+    (root / "ignored_dir").mkdir()
+    (root / "ignored_dir" / "skipped.py").write_text("x = snap['control_blockers']\n", encoding="utf-8")                         # git-ignored: private or generated
+    (root / "backend" / "data").mkdir()
+    (root / "backend" / "data" / "recording.py").write_text("x = snap['control_blockers']\n", encoding="utf-8")                  # runtime data is never source
+    found, _ = cri.run(root, al, ["retired_identifiers"])
+    assert {f.path for f in found} == {"backend/torqva/fresh.py"}
+
+
+def test_an_untracked_credential_file_is_reported_by_name_only_and_an_ignored_one_is_not(tmp_path):
+    root, al = make_repo(tmp_path, {**BASE, ".gitignore": "secrets/\n"})
+    (root / ".env").write_text("TOKEN=a-real-looking-value-that-must-never-be-read\n", encoding="utf-8")
+    (root / "secrets").mkdir()
+    (root / "secrets" / "id_rsa").write_text("x", encoding="utf-8")
+    found, _ = cri.run(root, al, ["secrets"])
+    assert [(f.path, f.severity) for f in found] == [(".env", "error")]
+    assert "a-real-looking-value" not in msgs(found)
+
+
+def test_a_source_comment_that_names_a_missing_document_is_an_error_and_an_existing_one_is_not(tmp_path):
+    files = {**BASE, "docs/guide.md": "# Guide\n", "firmware/platformio.ini": "; see docs/hardware/MISSING_GUIDE.md and docs/guide.md\n",
+             "backend/torqva/c.py": "# details: docs/guide.md, config/defaults/absent.json\n"}
+    fs, _ = findings(tmp_path, files, "source_doc_paths")
+    assert {(f.path, f.message.split(",")[0]) for f in fs} == {("firmware/platformio.ini", "names 'docs/hardware/MISSING_GUIDE.md'"), ("backend/torqva/c.py", "names 'config/defaults/absent.json'")}
+
+
+def test_a_second_requirements_file_declares_modules_and_a_tool_loaded_requirement_is_not_reported_as_unused(tmp_path):
+    files = {**BASE, "backend/torqva/b.py": "import torch\nimport numpy\n", "backend/requirements.txt": "numpy>=1\nuvicorn>=0.2\nghostpkg>=1\n",
+             "backend/requirements-edge-ai.txt": "torch>=2\n"}
+    fs, _ = findings(tmp_path, files, "dependencies", severity="review")
+    assert [f.message for f in fs] == ["'ghostpkg' is listed but no import of that name was found (the import name may differ from the distribution name)"]
+
+
+def test_a_module_missing_from_every_requirements_file_is_reported_once(tmp_path):
+    files = {**BASE, "backend/torqva/b.py": "import torch\n", "backend/requirements.txt": "numpy>=1\n", "backend/requirements-edge-ai.txt": "scipy>=1\n"}
+    fs, _ = findings(tmp_path, files, "dependencies", severity="review")
+    assert [m for m in (f.message for f in fs) if "'torch'" in m] == ["third-party module 'torch' is imported but not declared in backend/requirements.txt or backend/requirements-edge-ai.txt"]
+
+
+def test_the_upper_case_todo_marker_is_a_review_candidate_but_a_step_state_named_todo_is_not(tmp_path):
+    files = {**BASE, "frontend/src/a.jsx": "const s = { done: 1, todo: 2 };\n", "backend/torqva/c.py": "import torqva.a\n# TODO remove\n"}
+    fs, _ = findings(tmp_path, files, "review_candidates", severity="review")
+    assert {f.path for f in fs} == {"backend/torqva/c.py"}

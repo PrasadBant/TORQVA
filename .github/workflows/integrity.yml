@@ -1,8 +1,8 @@
 # Repository integrity and the fast checks that need no hardware, no serial port and no network service.
 #
 # Every command below was run locally (see docs/architecture/NO_LEGACY_POLICY.md, "Checks"). The full backend suite is NOT run here:
-# the Edge AI tests need torch, onnx, onnxruntime, scipy and scikit-learn, which backend/requirements.txt does not declare
-# (the integrity check lists them as review items). Run `python -m pytest backend/tests` locally before a release.
+# the Edge AI tests need torch, onnx, onnxruntime, scipy and scikit-learn, which are declared in backend/requirements-edge-ai.txt, not in
+# backend/requirements.txt (so this job stays light). Run `python -m pytest backend/tests` locally before a release.
 name: integrity
 
 on:

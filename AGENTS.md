@@ -40,7 +40,7 @@ If the check flags something intentional, fix the code or document first; add an
 
 | What | Command |
 |---|---|
-| Backend tests (all) | `python -m pytest backend/tests -q` (about 12 minutes; needs the Edge AI toolchain: torch, onnx, onnxruntime, scipy, scikit-learn) |
+| Backend tests (all) | `python -m pytest backend/tests -q` (about 12 minutes; needs the Edge AI toolchain in `backend/requirements-edge-ai.txt`: torch, onnx, onnxruntime, scipy, scikit-learn) |
 | Firmware host tests | `cd firmware && python -m platformio test -e native` |
 | Firmware-in-the-loop binary | `cd firmware && python -m platformio run -e fitl` (rebuild it after `pio test -e native`, which deletes it, or the p14 and p18 tests skip silently) |
 | Frontend tests and build | `cd frontend && npx vitest run && npx vite build` |

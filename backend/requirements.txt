@@ -1,4 +1,5 @@
 fastapi>=0.110.0
+starlette>=0.36  # installed with fastapi; imported directly by backend/tests/test_torqva_device_link.py
 uvicorn>=0.28.0
 pydantic>=2.6.0
 websockets>=12.0

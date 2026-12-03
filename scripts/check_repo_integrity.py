@@ -102,7 +102,15 @@ SECRET_PATTERNS: List[Tuple[str, "re.Pattern[str]"]] = [
 ]
 SECRET_FILE_NAMES = re.compile(r"(^|/)(\.env(\.[a-z]+)?|id_rsa|id_ed25519|.*\.pem|.*\.p12|.*\.pfx|.*\.jks)$", re.I)
 # Distribution names whose import name differs (used only by the report-only requirements check).
+# Requirements that no project file imports because a tool loads them. Each needs the reason, so the "listed but never imported" review item stays meaningful.
+LOADED_BY_TOOLING = {
+    "uvicorn": "the ASGI server: started as `python -m uvicorn main:app` (backend/main.py, scripts/development/dev.mjs)",
+    "websockets": "the WebSocket protocol implementation uvicorn loads for the @websocket routes (backend/torqva/api/device_routes.py)",
+    "httpx": "the client behind starlette.testclient.TestClient, which most backend tests use",
+    "python-multipart": "the form parser FastAPI loads for Form()/File() parameters (backend/torqva/api/firmware_routes.py)",
+}
 DIST_IMPORT_NAMES = {"pyserial": "serial", "python-multipart": "multipart", "scikit-learn": "sklearn", "pillow": "pil", "pyyaml": "yaml"}
+PRIVATE_DATA_PATTERNS = ["backend/data/**", "graphify-out/**", "**/.env*", "**/*.key"]
 GENERATED_PATTERNS = ["**/node_modules/**", "**/__pycache__/**", "**/*.pyc", "frontend/dist/**", "firmware/.pio/**", "**/.pytest_cache/**", "graphify-out/**"]
 TEXT_SUFFIXES = {".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".json", ".md", ".css", ".html", ".ini", ".yml", ".yaml", ".toml", ".txt", ".cpp", ".h", ".hpp", ".c", ".cfg", ".csv", ".sh", ".ps1"}
 MAX_TEXT_BYTES = 2_000_000
@@ -127,7 +135,17 @@ class Repo:
         out = subprocess.run(["git", "-C", str(self.root), "ls-files", "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if out.returncode != 0:
             raise SystemExit(f"not a git checkout: {self.root}")
-        self.files: List[str] = sorted(f for f in out.stdout.split("\0") if f and (self.root / f).exists())
+        self.tracked: List[str] = sorted(f for f in out.stdout.split("\0") if f and (self.root / f).exists())
+        self.tracked_set: Set[str] = set(self.tracked)
+        self.tracked_dirs: Set[str] = {str(p).replace("\\", "/") for f in self.tracked for p in Path(f).parents if str(p) != "."}
+        # The source the rules read is what a commit would contain: tracked files plus files that exist and are not git-ignored, so a new module that was never
+        # `git add`ed is checked too. Private data, credentials, build output and caches stay out: .gitignore does that, and the patterns below do it again in case a
+        # checkout forgot to ignore them. A reference *to* a file (docs_links) still needs it tracked, because a clean checkout would not have the untracked one.
+        more = subprocess.run(["git", "-C", str(self.root), "ls-files", "-z", "--others", "--exclude-standard"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        visible = sorted(f for f in more.stdout.split("\0") if f and (self.root / f).is_file()) if more.returncode == 0 else []
+        self.untracked_private: List[str] = [f for f in visible if SECRET_FILE_NAMES.search(f)]
+        self.untracked: List[str] = [f for f in visible if f not in self.untracked_private and not any(match(f, g) for g in GENERATED_PATTERNS + PRIVATE_DATA_PATTERNS)]
+        self.files: List[str] = sorted(self.tracked_set | set(self.untracked))
         self.fileset: Set[str] = set(self.files)
         self.dirs: Set[str] = {str(p).replace("\\", "/") for f in self.files for p in Path(f).parents if str(p) != "."}
         self._text: Dict[str, str] = {}
@@ -146,7 +164,7 @@ class Repo:
         """Tracked, a directory of tracked files, or git-ignored (runtime and build output the checkout is expected to create later).
         Never "happens to exist on this disk": the answer must be the same on a clean CI checkout."""
         rel = rel.rstrip("/")
-        if rel in self.fileset or rel in self.dirs:
+        if rel in self.tracked_set or rel in self.tracked_dirs:
             return True
         if rel not in self._ignored:
             r = subprocess.run(["git", "-C", str(self.root), "check-ignore", "-q", "--", rel], capture_output=True)
@@ -597,6 +615,26 @@ def check_docs_links(ctx) -> List[Finding]:
     return fs
 
 
+SOURCE_DOC_PATH = re.compile(r"(?<![A-Za-z0-9_./\-])((?:docs|config)/[A-Za-z0-9_./\-]*[A-Za-z0-9_]\.(?:md|json))\b")
+SOURCE_DOC_SUFFIXES = (".py", ".js", ".jsx", ".mjs", ".cpp", ".h", ".hpp", ".c", ".ini", ".yml", ".yaml", ".sh", ".ps1")
+SOURCE_DOC_SKIP = ("backend/tests/test_repo_integrity.py", "scripts/check_repo_integrity.py")
+
+
+def check_source_doc_paths(ctx) -> List[Finding]:
+    """A source file or build profile that names a docs/ or config/ file must name one that exists (a moved document leaves stale comments behind)."""
+    fs: List[Finding] = []
+    for f in ctx.repo.files:
+        if not f.endswith(SOURCE_DOC_SUFFIXES) or f in SOURCE_DOC_SKIP or any(match(f, g) for g in HISTORICAL_DOC_GLOBS):
+            continue
+        for i, l in enumerate(ctx.repo.text(f).splitlines(), 1):
+            for m in SOURCE_DOC_PATH.finditer(l):
+                tgt = m.group(1)
+                if "*" in tgt or "YYYY" in tgt or ctx.repo.exists(tgt) or ctx.allow.hit("doc_link_exceptions", file=f, target=tgt) or ctx.allow.hit("doc_link_exceptions", file=f, target="*"):
+                    continue
+                fs.append(Finding("source_doc_paths", "error", f, i, f"names {tgt!r}, which does not exist"))
+    return fs
+
+
 def _tooling_allowed(ctx, name: str) -> bool:
     return ctx.allow.hit("dependency_tooling", package=name)
 
@@ -622,32 +660,36 @@ def check_dependencies(ctx) -> List[Finding]:
             have = set(top.get("dependencies", {})) | set(top.get("devDependencies", {}))
             if want != have:
                 fs.append(Finding("dependencies", "error", lock, 0, f"package-lock.json root does not match package.json: {sorted(want ^ have)}"))
-    for req in ("backend/requirements.txt", "requirements.txt"):                     # report-only: import names differ from distribution names
-        if req in ctx.repo.fileset:
-            names = [re.split(r"[<>=!~\[; ]", l.strip(), maxsplit=1)[0] for l in ctx.repo.text(req).splitlines() if l.strip() and not l.startswith(("#", "-"))]
-            imported = {m.split(".")[0].lower().replace("-", "_") for f in ctx.py.trees for _, m in ctx.py.imports(f)}
-            for n in names:
-                if DIST_IMPORT_NAMES.get(n.lower(), n.lower().replace("-", "_")) not in imported:
-                    fs.append(Finding("dependencies", "review", req, 0, f"{n!r} is listed but no import of that name was found (the import name may differ from the distribution name)"))
-            declared = {DIST_IMPORT_NAMES.get(n.lower(), n.lower().replace("-", "_")) for n in names}
-            local = {"torqva", "main", "conftest"} | {Path(f).stem for f in ctx.py.trees if f.startswith(("backend/tests/", "scripts/", "docs/eval/", "firmware/tools/"))}
-            stdlib = set(getattr(sys, "stdlib_module_names", ()))
-            seen: Dict[str, str] = {}
-            for f in ctx.py.trees:
-                if f.startswith(("docs/", "firmware/")):
-                    continue
-                for _, m in ctx.py.imports(f):
-                    top = m.split(".")[0]
-                    if top and top not in stdlib and top not in local and top.lower() not in declared and top != "__future__":
-                        seen.setdefault(top, f)
-            for top, f in sorted(seen.items()):
-                fs.append(Finding("dependencies", "review", f, 0, f"third-party module {top!r} is imported but not declared in {req}"))
+    reqs = [r for r in ("backend/requirements.txt", "requirements.txt") + tuple(sorted(f for f in ctx.repo.files if re.fullmatch(r"backend/requirements-[a-z0-9-]+\.txt", f))) if r in ctx.repo.fileset]
+    names_of = lambda req: [re.split(r"[<>=!~\[; ]", l.strip(), maxsplit=1)[0] for l in ctx.repo.text(req).splitlines() if l.strip() and not l.startswith(("#", "-"))]
+    every_declared = {DIST_IMPORT_NAMES.get(n.lower(), n.lower().replace("-", "_")) for r in reqs for n in names_of(r)}      # backend/requirements-*.txt files extend the main one
+    imported = {m.split(".")[0].lower().replace("-", "_") for f in ctx.py.trees for _, m in ctx.py.imports(f)}
+    for req in reqs:                                                                  # report-only: import names differ from distribution names
+        for n in names_of(req):
+            if DIST_IMPORT_NAMES.get(n.lower(), n.lower().replace("-", "_")) not in imported and n.lower() not in LOADED_BY_TOOLING:
+                fs.append(Finding("dependencies", "review", req, 0, f"{n!r} is listed but no import of that name was found (the import name may differ from the distribution name)"))
+    if reqs:
+        local = {"torqva", "main", "conftest"} | {Path(f).stem for f in ctx.py.trees if f.startswith(("backend/tests/", "scripts/", "docs/eval/", "firmware/tools/"))}
+        stdlib = set(getattr(sys, "stdlib_module_names", ()))
+        seen: Dict[str, str] = {}
+        for f in ctx.py.trees:
+            if f.startswith(("docs/", "firmware/")):
+                continue
+            for _, m in ctx.py.imports(f):
+                top = m.split(".")[0]
+                if top and top not in stdlib and top not in local and top.lower() not in every_declared and top != "__future__":
+                    seen.setdefault(top, f)
+        for top, f in sorted(seen.items()):
+            fs.append(Finding("dependencies", "review", f, 0, f"third-party module {top!r} is imported but not declared in {' or '.join(reqs)}"))
     return fs
 
 
 def check_secrets(ctx) -> List[Finding]:
     fs: List[Finding] = []
-    for f in ctx.repo.files:
+    for f in ctx.repo.untracked_private:                      # name only: the content of an untracked private file is never read
+        if not ctx.allow.hit("secret_exceptions", file=f):
+            fs.append(Finding("secrets", "error", f, 0, "a credential-style file exists and is not git-ignored, so a commit would include it"))
+    for f in ctx.repo.tracked:
         if SECRET_FILE_NAMES.search(f) and not ctx.allow.hit("secret_exceptions", file=f):
             fs.append(Finding("secrets", "error", f, 0, "a credential-style file name is tracked"))
         if Path(f).suffix.lower() not in TEXT_SUFFIXES or f.startswith("docs/reports/physical_validation/baseline_snapshot"):
@@ -662,12 +704,12 @@ def check_secrets(ctx) -> List[Finding]:
 
 
 def check_generated(ctx) -> List[Finding]:
-    return [Finding("generated_files", "error", f, 0, "generated or machine-local file is tracked") for f in ctx.repo.files if any(match(f, g) for g in GENERATED_PATTERNS)]
+    return [Finding("generated_files", "error", f, 0, "generated or machine-local file is tracked") for f in ctx.repo.tracked if any(match(f, g) for g in GENERATED_PATTERNS)]
 
 
 def check_review_candidates(ctx) -> List[Finding]:
     """Heuristic: retired-sounding words in production code, ranked by file. Never fails; a human decides whether each is live behaviour."""
-    rx = re.compile(r"interlock|e-?stop|commissioning|control_blockers|\blegacy\b|\bdeprecated\b|\bTODO\b|\bFIXME\b|\bHACK\b", re.I)
+    rx = re.compile(r"(?i:interlock|e-?stop|commissioning|control_blockers|\blegacy\b|\bdeprecated\b)|\bTODO\b|\bFIXME\b|\bHACK\b")      # the markers are upper-case only: 'todo' is also a UI step state
     counts: Dict[str, int] = {}
     for f in ctx.repo.select("backend/torqva/**", "frontend/src/**", "firmware/src/**", "firmware/lib/**"):
         if "/tests/" in f or Path(f).suffix.lower() not in TEXT_SUFFIXES:
@@ -689,6 +731,7 @@ CHECKS = {
     "boundaries": check_boundaries,
     "frontend": check_frontend,
     "docs_links": check_docs_links,
+    "source_doc_paths": check_source_doc_paths,
     "dependencies": check_dependencies,
     "secrets": check_secrets,
     "generated_files": check_generated,

@@ -56,7 +56,9 @@ needs an entry in the register.
 ## 5. The checks
 
 `python scripts/check_repo_integrity.py` is static and deterministic. It parses source with `ast` and text rules; it never imports project code, never starts
-the backend, never touches `backend/data`, serial ports or the network. It fails on:
+the backend, never touches `backend/data`, serial ports or the network. It reads the files a commit would contain: tracked files plus files that exist and are not
+git-ignored, so a new module that was never `git add`ed is checked too. Private data, credentials, build output and caches are excluded (`.gitignore`, and again by
+pattern in the check). A reference *to* a file still needs it tracked, because a clean checkout would not have the untracked one. It fails on:
 
 | Check | Fails when |
 |---|---|
@@ -69,8 +71,9 @@ the backend, never touches `backend/data`, serial ports or the network. It fails
 | `boundaries` | manual control, the device layer or safety code imports the simulation pipeline or simulator; the Copilot or Edge AI imports command submission |
 | `frontend` | a relative import does not resolve, a source file is imported by nothing, or an import cycle exists |
 | `docs_links` | a Markdown link or a backticked repo path in a current document does not resolve (tracked, a directory, or git-ignored runtime output) |
+| `source_doc_paths` | a source file or build profile names a `docs/` or `config/` file that does not exist (a moved document leaves stale comments behind) |
 | `dependencies` | an `npm` dependency is unused, or `package-lock.json` disagrees with `package.json` |
-| `secrets` | a private-key block, a well-known token pattern, or a credential-style file name is tracked |
+| `secrets` | a private-key block, a well-known token pattern, or a credential-style file name is tracked, or such a file exists and is not git-ignored (reported by name; an untracked file is never read) |
 | `generated_files` | `node_modules`, `__pycache__`, build output or `graphify-out` is tracked |
 
 `review_candidates` and the Python dependency report are heuristics. They list candidates and never fail the run.
