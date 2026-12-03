@@ -491,7 +491,7 @@ Quality bitmask `q` per `fast` frame: bit 0 current, 1 voltage, 2 housing, 3 ret
 
 - **Python 3.13**, FastAPI + Uvicorn, Pydantic v2, NumPy, PySerial
 - **In-memory SQLite** (no migrations, no deployed database)
-- **pytest** (870 tests in 50 files), `cryptography`, esptool 4.x and `esp-idf-nvs-partition-gen` (USB provisioning)
+- **pytest** (1573 tests in 94 files), `cryptography`, esptool 4.x and `esp-idf-nvs-partition-gen` (USB provisioning)
 
 ### Package layout (`backend/torqva/`: 67 modules, in 12 sub-packages plus the top-level `service.py`)
 
@@ -887,9 +887,9 @@ The Digital Twin is read-only: **no rendering control issues a motor command.**
 
 | Suite | Result | Run command |
 |---|---|---|
-| **Backend pytest** | 870 tests in 50 files. **865 passed, 4 failed, 1 skipped.** The 4 failures are the known interlock-contract tests (§13). Run 28 Nov, with the FITL CLI built. | `cd backend; python -m pytest -q` |
-| **Frontend Vitest** | **332 / 332 passed** in 31 files, and the production build is OK. Run 28 Nov. | `cd frontend; npx vitest run` |
-| **Firmware host tests** | **160 / 160** passed. Last run 27 Nov. | `cd firmware; python -m platformio test -e native` |
+| **Backend pytest** | 1573 tests in 94 files. **1573 passed, 0 failed, 0 skipped** (the FITL binary was rebuilt first, so the p14 and p18 tests ran). Run 3 Dec. | `cd backend; python -m pytest -q` |
+| **Frontend Vitest** | **534 / 534 passed** in 53 files, and the production build is OK. Run 3 Dec. | `cd frontend; npx vitest run` |
+| **Firmware host tests** | **277 / 277** passed. Run 3 Dec. | `cd firmware; python -m platformio test -e native` |
 
 > [!IMPORTANT]
 > `pio test -e native` deletes the `fitl` build. Run `python -m platformio run -e fitl` again before the backend suite, or the FITL-dependent tests (p14, p18 and others) silently skip.
