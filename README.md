@@ -77,4 +77,4 @@ cd frontend ; node e2e/torqva-app.e2e.mjs      # needs the servers running and C
 - `tests/` indexes system verification and hardware acceptance.
 - `docs/` contains the architecture, hardware guide, testing, reports and history.
 
-See the [repository map](docs/architecture/REPOSITORY_STRUCTURE.md), [direct control trace](docs/architecture/CONTROL_ARCHITECTURE.md), and the [firmware safety library notes](config/safety/README.md) with the [open motor-safety items](docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md).
+See the [repository map](docs/architecture/REPOSITORY_STRUCTURE.md), [direct control trace](docs/architecture/CONTROL_ARCHITECTURE.md), and the [firmware safety library notes](config/safety/README.md) with the [operating limits and link-loss behaviour](docs/architecture/OPERATING_LIMITS.md).
