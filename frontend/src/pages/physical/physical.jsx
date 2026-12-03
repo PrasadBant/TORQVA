@@ -5,7 +5,7 @@ import { Usb, Activity, FlaskConical, Unplug, Hourglass, Bell, BellOff, Gauge, Z
 import { Card, Empty, Pill, ProvBadge, fmt, title, useNavContext, PageHead, StatTile, StatGrid, AlertPanel, LinkButton, DataTable, SourceTag, ConditionBanner } from '../../components/components.jsx';
 import { api } from '../../shared/api.js';
 import { DeviceLive } from '../../telemetry/DeviceLive.jsx';
-import { STATE_TONE, readingOf, ago, clock, transportOf, isOverrideActive } from '../../telemetry/devicePresentation.js';
+import { STATE_TONE, readingOf, ago, clock, transportOf } from '../../telemetry/devicePresentation.js';
 import { TEST_SPECS } from '../../shared/diagnostics.js';
 import { useAlarmContext } from '../../safety/alarmContext.jsx';
 
@@ -181,10 +181,9 @@ export function ModeSwitch({ mode, onChange }) {
 
 /** Compact, dynamic: connection state and motion availability status. */
 export function PhysicalBanner({ snap }) {
-  const override = isOverrideActive(snap);
-  const live = isLive(snap) || (override && snap?.connection && snap.connection !== 'DISCONNECTED');
+  const live = isLive(snap);
   const label = live
-    ? (snap?.telemetry_fresh ? `PHYSICAL DEVICE CONNECTED${transportOf(snap) ? ` · ${transportOf(snap).toUpperCase()}` : ''}` : (override ? 'PHYSICAL DEVICE - DIRECT MODE' : 'PHYSICAL DEVICE - TELEMETRY STALE'))
+    ? (snap?.telemetry_fresh ? `PHYSICAL DEVICE CONNECTED${transportOf(snap) ? ` · ${transportOf(snap).toUpperCase()}` : ''}` : 'PHYSICAL DEVICE - TELEMETRY STALE')
     : snap?.handshake
       ? 'DEVICE (FIRMWARE SIMULATION MODE)'
       : (!snap || snap.connection === 'DISCONNECTED')
@@ -239,7 +238,6 @@ const isRunningOf = (snap, rpm) => isLive(snap) && (snap?.drive ? snap.drive !==
  *  Every value is what the backend reports; motion readiness is never inferred from the connection. */
 export function StatusStrip({ snap, go }) {
   const live = isLive(snap);
-  const override = isOverrideActive(snap);
   const ss = sensorSummary(snap?.sensor_status);
   const opClass = live ? classifyOperatingSeverity(snap) : { tier: 'UNAVAILABLE', tone: 'off', reasons: [] };
   const fault = !live
@@ -250,9 +248,9 @@ export function StatusStrip({ snap, go }) {
         ? ['warn', opClass.reasons?.[0] || 'operating warning']
         : ['ok', 'no active fault'];
 
-  const connTone = live ? ((snap?.telemetry_fresh || override) ? 'ok' : 'warn') : snap?.connection === 'ERROR' ? 'crit' : snap?.handshake ? 'warn' : 'off';
+  const connTone = live ? (snap?.telemetry_fresh ? 'ok' : 'warn') : snap?.connection === 'ERROR' ? 'crit' : snap?.handshake ? 'warn' : 'off';
   const via = transportOf(snap);
-  const connWord = live ? ((snap?.telemetry_fresh || override) ? (via ? `Connected — ${via}` : 'Connected') : 'Telemetry stale') : snap?.handshake ? 'Firmware simulation' : snap?.connection === 'CONNECTING' ? 'Connecting' : snap?.connection === 'ERROR' ? 'Connection error' : 'Disconnected';
+  const connWord = live ? (snap?.telemetry_fresh ? (via ? `Connected — ${via}` : 'Connected') : 'Telemetry stale') : snap?.handshake ? 'Firmware simulation' : snap?.connection === 'CONNECTING' ? 'Connecting' : snap?.connection === 'ERROR' ? 'Connection error' : 'Disconnected';
   const rpmV = snap?.values?.rpm;
   const rpm = live ? readingOf(rpmV) : null;            // an invalid reading is unknown, never 0
   const zone = classifyRpm(rpm, isRunningOf(snap, rpm), {
@@ -262,10 +260,10 @@ export function StatusStrip({ snap, go }) {
     lowBelow: snap?.operating_classification?.envelope?.low_rpm_below,
     criticalAbove: snap?.operating_classification?.envelope?.critical_rpm_above,
   });
-  const rpmTone = !live ? 'off' : rpm === null ? 'warn' : (rpmV?.stale && !override) ? 'warn' : (opClass.tier === 'WARNING' && zone === 'NORMAL' ? 'warn' : ZONE_TONE[zone]);
+  const rpmTone = !live ? 'off' : rpm === null ? 'warn' : rpmV?.stale ? 'warn' : (opClass.tier === 'WARNING' && zone === 'NORMAL' ? 'warn' : ZONE_TONE[zone]);
   const rpmSub = !live ? 'no live telemetry' : rpm === null ? (zone === 'UNKNOWN' ? 'SPEED UNAVAILABLE: the drive is active but the Hall reading is invalid or missing' : 'Hall reading invalid or missing')
-    : (rpmV?.stale && !override) ? 'STALE: last reading, not live' : `${ZONE_META[zone].label}${opClass.zoneLabel ? ` · ${opClass.zoneLabel}` : ''} · ${getOperatingMode(snap).mode === 'EXTENDED' ? 'Extended' : 'Regular'} mode · measured (Hall sensor)`;
-  const healthTone = !live ? 'off' : fault[0] !== 'ok' ? fault[0] : (ss.bad.length && !override) ? 'warn' : 'ok';
+    : rpmV?.stale ? 'STALE: last reading, not live' : `${ZONE_META[zone].label}${opClass.zoneLabel ? ` · ${opClass.zoneLabel}` : ''} · ${getOperatingMode(snap).mode === 'EXTENDED' ? 'Extended' : 'Regular'} mode · measured (Hall sensor)`;
+  const healthTone = !live ? 'off' : fault[0] !== 'ok' ? fault[0] : ss.bad.length ? 'warn' : 'ok';
   return (
     <section className="tq-mon-status" data-testid="status-strip" aria-label="Device status">
       <StatGrid label="Device status">
@@ -277,7 +275,7 @@ export function StatusStrip({ snap, go }) {
         </StatTile>
         <StatTile icon={Gauge} tone={rpmTone} label="Current speed" value={rpm === null ? 'UNAVAILABLE' : fmt(rpm, 0)} unit={rpm === null ? undefined : 'rpm'} sub={rpmSub} testid="stat-rpm" />
         <StatTile icon={HeartPulse} tone={healthTone} label="System health" testid="stat-health"
-          value={!live ? 'Unknown' : override ? 'Operational' : `${ss.valid}/${ss.total} sensors valid`} sub={!live ? 'sensors unknown · fault state unknown' : fault[1]}>
+          value={!live ? 'Unknown' : `${ss.valid}/${ss.total} sensors valid`} sub={!live ? 'sensors unknown · fault state unknown' : fault[1]}>
         </StatTile>
       </StatGrid>
 
@@ -291,7 +289,7 @@ export function StatusStrip({ snap, go }) {
           Operating limits are not confirmed on the device: it is running its built-in defaults until the approved configuration is accepted over a provisioned, authenticated session.
         </p>
       )}
-      {live && !override && ss.bad.length > 0 && (
+      {live && ss.bad.length > 0 && (
         <div className="tq-callout warn tq-mon-gaps" role="alert" data-testid="sensor-gaps">
           <strong>⚠ {ss.bad.length} sensor{ss.bad.length > 1 ? 's' : ''} not working</strong>
           <ul>
@@ -367,7 +365,7 @@ function Tile({ label, unit, d, v, sensorKey }) {
 
 const EVENT_BAD = /error|disconnected|fault|timed|unknown|rejected/;
 /** Device commands and pushed device events of this session, newest first (command_* events are the same facts as the command records). */
-function recentEvents(commands, events, override = false, rfidEvents = []) {
+function recentEvents(commands, events, rfidEvents = []) {
   return [
     ...(commands || []).map((c) => ({
       k: `c${c.id}`, t: c.created_unix, tone: STATE_TONE[c.state] || 'info', level: title(c.state),
@@ -381,7 +379,6 @@ function recentEvents(commands, events, override = false, rfidEvents = []) {
     })),
     ...(events || []).filter((e) => {
       if (String(e.name).startsWith('command_') || e.name === 'rfid_event') return false;
-      if (override && /protocol_error|auth_failed|ota_info|ota_status|heartbeat_gap|wdt_reset/i.test(e.name)) return false;
       return true;
     }).map((e) => ({
       k: e.k, t: e.ts, tone: EVENT_BAD.test(e.name) ? 'crit' : 'info', level: EVENT_BAD.test(e.name) ? 'problem' : 'info',
@@ -392,15 +389,14 @@ function recentEvents(commands, events, override = false, rfidEvents = []) {
 
 export function physHealth(snap) {
   if (!snap) return { status: 'Unavailable', why: 'Loading the device state.', next: null };
-  const override = isOverrideActive(snap);
   if (snap?.connection === 'ERROR') return { status: 'Unavailable', why: `Connection error${snap?.error?.message ? `: ${snap.error.message}` : ''}.`, next: ['connection', 'Check the connection'] };
-  if (!isLive(snap) && !override) return { status: 'Unavailable', why: snap?.handshake ? 'The board reports firmware simulation mode, not physical readings.' : 'No device is connected, so there are no physical readings.', next: ['connection', 'Connect a device'] };
-  if (!snap?.telemetry_fresh && !override) return { status: 'Unavailable', why: 'Device telemetry is stale.', next: ['connection', 'Check the connection'] };
+  if (!isLive(snap)) return { status: 'Unavailable', why: snap?.handshake ? 'The board reports firmware simulation mode, not physical readings.' : 'No device is connected, so there are no physical readings.', next: ['connection', 'Connect a device'] };
+  if (!snap?.telemetry_fresh) return { status: 'Unavailable', why: 'Device telemetry is stale.', next: ['connection', 'Check the connection'] };
   // "Normal" is only said when nothing the device reports contradicts it: a latched protective trip and a failed operational sensor are never "Normal".
   if (snap?.safety_state === 'EMERGENCY_STOP') {
     return { status: 'Critical', why: `Protective trip latched${snap.trip_reason && snap.trip_reason !== 'NONE' ? `: ${snap.trip_reason}` : ''}. The motor is stopped; clear the fault in Direct Manual Control once the cause is resolved.`, next: null };
   }
-  const bad = override ? [] : sensorSummary(snap?.sensor_status).bad;
+  const bad = sensorSummary(snap?.sensor_status).bad;
   if (bad.length) {
     const names = bad.map(([k]) => SENSOR_DISPLAY_NAME[k] || k.replaceAll('_', ' ')).join(', ');
     return { status: 'Investigation Required', why: `${names}: no valid reading. Readings from that sensor are unavailable, not zero.`, next: ['live', 'Watch Live Monitor'] };
@@ -589,8 +585,8 @@ export function ExperimentalPhysicalAiWidget({ vals, live, isRunning }) {
 }
 
 /** Modality status badges for 400 Hz ADXL345 FIFO vibration and INMP441 I2S acoustic telemetry (strictly from device snapshot). */
-function PhysicalModalityBadges({ snap, vals, live, override }) {
-  const active = live || override;
+function PhysicalModalityBadges({ snap, vals, live }) {
+  const active = live;
   const vib = snap?.vib;
   const vibVal = vals?.vibration?.origin !== 'unavailable' ? vals?.vibration : vals?.vib_rms;
   const vibLive = active && ((vib?.valid && !vib?.stale && vib?.rms_g != null) || (vibVal?.valid && !vibVal?.stale && vibVal?.origin !== 'unavailable' && vibVal?.value != null));
@@ -618,7 +614,7 @@ function PhysicalModalityBadges({ snap, vals, live, override }) {
 }
 
 /** Honest physical intelligence readiness summary: verified count, active model state, calibration readiness and sensor modalities. */
-function PhysicalIntelligenceSummary({ snap, vals, live, override, go }) {
+function PhysicalIntelligenceSummary({ snap, vals, live, go }) {
   const [intel, setIntel] = useState({ ov: null, cont: null });
 
   useEffect(() => {
@@ -658,8 +654,8 @@ function PhysicalIntelligenceSummary({ snap, vals, live, override, go }) {
   const calSub = calDone
     ? 'Active physical reference available'
     : refReady?.detail || 'Uncalibrated on hardware — awaiting verified physical evidence';
-  const vibOk = (live || override) && ((snap?.vib?.valid && !snap?.vib?.stale) || (vals?.vibration?.valid && !vals?.vibration?.stale && vals?.vibration?.origin !== 'unavailable'));
-  const audOk = (live || override) && ((snap?.audio?.valid && !snap?.audio?.stale) || (vals?.sound_dbfs?.valid && !vals?.sound_dbfs?.stale && vals?.sound_dbfs?.origin !== 'unavailable'));
+  const vibOk = live && ((snap?.vib?.valid && !snap?.vib?.stale) || (vals?.vibration?.valid && !vals?.vibration?.stale && vals?.vibration?.origin !== 'unavailable'));
+  const audOk = live && ((snap?.audio?.valid && !snap?.audio?.stale) || (vals?.sound_dbfs?.valid && !vals?.sound_dbfs?.stale && vals?.sound_dbfs?.origin !== 'unavailable'));
 
   return (
     <Card
@@ -719,13 +715,12 @@ function PhysicalIntelligenceSummary({ snap, vals, live, override, go }) {
 export function PhysicalOverview({ stream, go, role }) {
   const { snap, commands, events } = stream;
   const [alarmMuted, setAlarmMuted] = useState(false);
-  const override = isOverrideActive(snap);
-  const live = isLive(snap) || (override && snap?.connection && snap.connection !== 'DISCONNECTED');
+  const live = isLive(snap);
   if (!snap) return <><PageHead title="Overview" /><Empty loading>Loading device state…</Empty></>;
   const vals = snap.values || {};
   const rpm = live ? readingOf(vals.rpm) : null;   // an invalid reading is unknown, never 0
   const isRunning = isRunningOf(snap, rpm);
-  const ev = recentEvents(commands, events, override, snap?.rfid?.events || []);
+  const ev = recentEvents(commands, events, snap?.rfid?.events || []);
   return (
     <>
       <PageHead title="Overview" sub="Physical device" />
@@ -745,15 +740,15 @@ export function PhysicalOverview({ stream, go, role }) {
         {/* Speed status — zone, alarm and the Hall-sensor note. It sits beside the motor controls it describes (and above the live readings),
             which also brings STOP up the page: with this band above the grid the STOP button started below the fold on a 1366x768 screen. */}
         {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} modeName={getOperatingMode(snap).mode} /></div>}
-        <Card title="Live telemetry" id="p-meas" icon={Activity} sub={(live || override) ? 'Last 2 minutes; gaps are invalid readings' : 'No physical readings'}
-          right={<><SourceTag kind={(!live && !override) ? 'UNKNOWN' : (snap?.telemetry_fresh || override) ? 'PHYSICAL' : 'STALE'} /></>}
+        <Card title="Live telemetry" id="p-meas" icon={Activity} sub={live ? 'Last 2 minutes; gaps are invalid readings' : 'No physical readings'}
+          right={<><SourceTag kind={!live ? 'UNKNOWN' : snap?.telemetry_fresh ? 'PHYSICAL' : 'STALE'} /></>}
           foot={<><LinkButton onClick={() => go('live')}>Open live charts</LinkButton><LinkButton onClick={() => go('twin')}>See the sensors on the Digital Twin</LinkButton></>}>
           <div className="tq-kpis tq-mon-tiles" data-testid="phys-kpis">
             {TILES.map(([k, l, u, d]) => (
-              <Tile key={k} sensorKey={k} label={l} unit={u} d={d} v={(live || override) ? vals[k] : null} />
+              <Tile key={k} sensorKey={k} label={l} unit={u} d={d} v={live ? vals[k] : null} />
             ))}
           </div>
-          <PhysicalModalityBadges snap={snap} vals={vals} live={live} override={override} />
+          <PhysicalModalityBadges snap={snap} vals={vals} live={live} />
         </Card>
         {/* Recent events sit under the telemetry: the motor panel beside them is much taller, and this column would otherwise be blank below the tiles. */}
         <Card title="Recent events" id="p-events" icon={History} sub="This session" foot={<LinkButton onClick={() => go('control')}>View all</LinkButton>}>
@@ -763,7 +758,7 @@ export function PhysicalOverview({ stream, go, role }) {
         </div>
       </div>
 
-      <PhysicalIntelligenceSummary snap={snap} vals={vals} live={live} override={override} go={go} />
+      <PhysicalIntelligenceSummary snap={snap} vals={vals} live={live} go={go} />
       {live && <div className="tq-mt"><ExperimentalPhysicalAiWidget vals={vals} live={live} isRunning={isRunning} /></div>}
     </>
   );
@@ -795,17 +790,6 @@ const LAYER_TEXT = {
   C5: ['Recovery Verification', 'Recovery verified from observed telemetry after an intervention.'],
   C6: ['Continuous Intelligence', 'Outcome records with provenance; no learning from unverified data, no model change without approval.'],
 };
-
-// What the physical C2/C3/C4 workflow would need, and why it is locked. Execution stays with the direct device path
-// (MotionPanel -> /device/commands -> firmware); this card sends nothing.
-const NEEDS = {
-  C4: 'Diagnostic tests require a valid physical analysis layer and device telemetry.',
-  C2: 'Predictions need valid physical inputs for the analysis models (the firmware does not yet compute vibration RMS or shaft-order harmonics) and a physical fault ranking.',
-  C3: 'Physical motor motion is controlled directly by the operator; AI predictions never alter motor operation automatically.',
-};
-export function PhysicalLocked() {
-  return null;
-}
 
 const LAYER_TONE = { warn: 'warn', ok: 'ok', info: 'info', off: 'off' };
 export function PhysicalAiPage({ stream, layer, go }) {

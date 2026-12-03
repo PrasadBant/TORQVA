@@ -646,18 +646,8 @@
 .tq-kpi-primary .tq-kpi-value { font-size: var(--tq-fs-metric-lg); letter-spacing: -.025em; }
 .tq-kpi-primary { background: linear-gradient(180deg, color-mix(in srgb, var(--tq-accent) 4%, var(--tq-s1)), var(--tq-s1) 60%); }
 
-/* Device status summary: four labelled cells, then supporting detail */
-.tq-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--tq-border); border-radius: var(--tq-r-l); background: var(--tq-s1); box-shadow: var(--tq-shadow-1); overflow: hidden; }
-.tq-summary-cell { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-content: start; padding: 14px 18px; min-width: 0; }
-.tq-summary-cell + .tq-summary-cell { border-left: 1px solid var(--tq-border-soft); }
-.tq-summary-cell > .tq-kpi-icon { grid-row: span 3; margin-top: 1px; }
-.tq-summary-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--tq-muted); }
-.tq-summary-cell .tq-row { gap: 6px; }
-.tq-summary-meta { font-size: 12px; color: var(--tq-muted); }
 .tq-status-strip.tq-status-v2 { padding: 0; border: 0; background: none; box-shadow: none; gap: 10px; }
 .tq-status-v2 .tq-status-limits { padding: 0 4px; }
-@media (max-width: 1100px) { .tq-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tq-summary-cell:nth-child(3) { border-left: 0; } .tq-summary-cell:nth-child(n+3) { border-top: 1px solid var(--tq-border-soft); } }
-@media (max-width: 560px) { .tq-summary { grid-template-columns: minmax(0, 1fr); } .tq-summary-cell + .tq-summary-cell { border-left: 0; border-top: 1px solid var(--tq-border-soft); } }
 
 /* Buttons and controls: slightly more tactile */
 .tq-btn { transition: background .15s var(--tq-ease), border-color .15s var(--tq-ease), color .15s var(--tq-ease), box-shadow .15s var(--tq-ease), transform .08s var(--tq-ease); }

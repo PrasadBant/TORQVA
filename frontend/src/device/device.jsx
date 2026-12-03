@@ -1,4 +1,4 @@
-import { ago, clock, originOf, transportOf, isOverrideActive } from '../telemetry/devicePresentation.js';
+import { ago, clock, originOf, transportOf } from '../telemetry/devicePresentation.js';
 import React, { useEffect, useState } from 'react';
 import { Usb, Unplug, Cpu, HeartPulse, Gauge, Zap, Thermometer, Plug, Move3d, Activity, Waves, Radio, Wifi, Volume2, ShieldCheck } from 'lucide-react';
 import { api } from '../shared/api.js';
@@ -53,9 +53,8 @@ export function DevicePage({ stream, role, go, simMode = false, embedded = false
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const admin = role === 'admin';
-  const override = isOverrideActive();
   // In Physical mode a missing handshake is a disconnected device, not simulation (the app mode is chosen explicitly in the shell).
-  const o = (!snap?.handshake && !override && !simMode) ? { label: 'NO DEVICE HANDSHAKE', tone: 'off', physical: false } : originOf(snap);
+  const o = (!snap?.handshake && !simMode) ? { label: 'NO DEVICE HANDSHAKE', tone: 'off', physical: false } : originOf(snap);
   useEffect(() => { api.devicePorts().then((r) => setPorts(Array.isArray(r?.ports) ? r.ports : [])).catch(() => setPorts([])); }, []);
   const act = (fn) => async () => { setBusy(true); setErr(null); try { await fn(); } catch (e) { setErr(e); } finally { setBusy(false); stream.refresh(); } };
   const connected = snap && snap.connection && snap.connection !== 'DISCONNECTED' && snap.connection !== 'ERROR';
@@ -64,7 +63,7 @@ export function DevicePage({ stream, role, go, simMode = false, embedded = false
   // Telemetry arriving is not the same as being able to command the device: a Wi-Fi link that is not command-ready is never drawn green.
   const headTone = snap?.connection === 'ERROR' || rdy?.state === 'COMMUNICATION_FAILURE' ? 'crit' : !connected ? 'off' : o.physical ? (snap.telemetry_fresh && (rdy ? rdy.ready : true) ? 'ok' : 'warn') : 'warn';
   const via = transportOf(snap);
-  const baseWord = snap?.connection === 'ERROR' ? 'Connection error' : !connected ? 'Disconnected' : snap?.connection === 'CONNECTING' ? (override ? 'Connected (direct mode)' : 'Connecting') : !snap.handshake && !override ? 'No handshake' : !o.physical && !override ? 'Connected (firmware simulation)' : snap.telemetry_fresh ? 'Connected' : 'Connected · telemetry stale';
+  const baseWord = snap?.connection === 'ERROR' ? 'Connection error' : !connected ? 'Disconnected' : snap?.connection === 'CONNECTING' ? 'Connecting' : !snap.handshake ? 'No handshake' : !o.physical ? 'Connected (firmware simulation)' : snap.telemetry_fresh ? 'Connected' : 'Connected · telemetry stale';
   const headWord = via && connected ? `${baseWord} — ${via}` : baseWord;
   const wl = snap?.wifi_link;
   const sensors = Object.entries(snap?.sensor_status || {});
@@ -111,9 +110,9 @@ export function DevicePage({ stream, role, go, simMode = false, embedded = false
               {snap?.net_info?.link && <LinkDiag n={snap.net_info} />}
               {wl.events?.length > 0 && <ol className="tq-mon-events">{wl.events.slice().reverse().map((e, i) => <li key={i}>{clock(e.at)} · {e.kind}{e.remote ? ` · ${e.remote}` : ''}{e.reason ? ` · ${e.reason}` : ''}</li>)}</ol>}
             </details>)}
-          {!snap?.handshake && !override && <p className="tq-callout">No device handshake. {simMode ? <>The application is in <strong>SIMULATION</strong>; physical</> : 'Physical'}-device telemetry is unavailable and physical motor controls are disabled.</p>}
-          {snap?.connection === 'CONNECTING' && !snap?.error && !override && <p className="tq-callout" data-testid="device-connecting">Port opened, waiting for the device handshake (a valid TORQVA status frame). Until then nothing is shown as a physical device.</p>}
-          {snap?.error && !override && (
+          {!snap?.handshake && <p className="tq-callout">No device handshake. {simMode ? <>The application is in <strong>SIMULATION</strong>; physical</> : 'Physical'}-device telemetry is unavailable and physical motor controls are disabled.</p>}
+          {snap?.connection === 'CONNECTING' && !snap?.error && <p className="tq-callout" data-testid="device-connecting">Port opened, waiting for the device handshake (a valid TORQVA status frame). Until then nothing is shown as a physical device.</p>}
+          {snap?.error && (
             <div className="tq-callout crit" role="alert" data-testid="device-error">
               <strong>{snap.error.message}</strong> <span className="tq-chip">{snap.error.code}</span>
               <p className="tq-muted">Technical detail: {snap.error.detail}</p>

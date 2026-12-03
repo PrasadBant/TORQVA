@@ -23,16 +23,7 @@ export function transportOf(snap) {
 export const readingOf = (v) => (v && v.valid && v.value !== null && v.value !== undefined && Number.isFinite(Number(v.value)) ? Number(v.value) : null);
 export const STATE_TONE = { REQUESTED: 'info', REJECTED: 'crit', AUTHORIZED: 'wait', SENT: 'wait', ACKNOWLEDGED: 'info', EXECUTED: 'ok', FAILED: 'crit', TIMED_OUT: 'warn', UNKNOWN_OUTCOME: 'warn' };
 
-export const isOverrideActive = () => false;
-
-export const isLive = (snap) => !!((snap?.handshake || isOverrideActive(snap)) && (snap?.origin === 'physical_device' || isOverrideActive(snap)) && snap?.connection && snap.connection !== 'DISCONNECTED');
-
-export const OPERATING_ENVELOPE = {
-  regularRpmMax: 2400,
-  nominalRpmMax: 3000,
-  overspeedWarnRpm: 3150,
-  overspeedProtectRpm: 3600,
-};
+export const isLive = (snap) => !!(snap?.handshake && snap?.origin === 'physical_device' && snap?.connection && snap.connection !== 'DISCONNECTED');
 
 /** Operating mode (REGULAR default | EXTENDED) as reported by the backend, with defensive fallbacks.
  *  PWM capability (what the control offers) is separate from the effective equipment-protection limit (what is applied). */

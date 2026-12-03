@@ -226,7 +226,6 @@ export const TimeSeriesChart = React.memo(function TimeSeriesChart({ title, desc
   </ChartShell>;
 });
 
-export const MultiSeriesChart = TimeSeriesChart;
 export const BeforeAfterChart = React.memo(function BeforeAfterChart({ before, after, ...props }) { return <TimeSeriesChart {...props} series={[{ ...before, label: before?.label || 'Before' }, { ...after, label: after?.label || 'After' }]} />; });
 export const ForecastChart = React.memo(function ForecastChart({ observed, forecast, lower, upper, ...props }) { return <TimeSeriesChart {...props} series={[observed, { ...forecast, lower, upper, label: forecast?.label || 'Forecast' }].filter(Boolean)} />; });
 export const DiagnosticTimeline = React.memo(function DiagnosticTimeline({ title, description, events = [], provenance, state = 'ready', stateMessage, onSelect, askCopilot, filename = 'torqva-timeline' }) {

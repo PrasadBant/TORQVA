@@ -10,7 +10,6 @@ import { JourneyBar } from '../pages/simulation/journey.jsx';
 import { useDeviceStream } from '../telemetry/useDeviceStream.js';
 import { DevicePage, DeviceCard } from '../device/device.jsx';
 import { DeviceLive } from '../telemetry/DeviceLive.jsx';
-import { isOverrideActive } from '../telemetry/devicePresentation.js';
 import { ModeSwitch, PhysicalBanner, PhysicalOverview, PhysicalLive, physHealth } from '../pages/physical/physical.jsx';
 import { AlertsMenu, deviceAlerts, simAlerts } from '../safety/alerts.jsx';
 import { RecordingIndicator } from '../shared/recording.jsx';
@@ -486,19 +485,18 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const drawerHidden = compact && !navOpen;
   // Top-bar context. Physical: what the device path reports (connection, handshake, freshness), never inferred from a green dot.
   const snap = device.snap;
-  const override = isOverrideActive();
-  const physLive = !!((snap?.handshake || override) && (snap?.origin === 'physical_device' || override) && snap);
-  const devConnected = !!(snap && (snap.connection === 'CONNECTED' || snap.connection === 'STALE' || (override && snap.connection !== 'DISCONNECTED')));
+  const physLive = !!(snap?.handshake && snap?.origin === 'physical_device' && snap);
+  const devConnected = !!(snap && (snap.connection === 'CONNECTED' || snap.connection === 'STALE'));
   const modeCtx = physicalMode
     ? {
-      tone: !devConnected ? 'off' : (physLive && (snap?.telemetry_fresh || override)) ? 'ok' : 'warn', title: 'Physical Mode',
+      tone: !devConnected ? 'off' : (physLive && snap?.telemetry_fresh) ? 'ok' : 'warn', title: 'Physical Mode',
       text: devConnected ? `Connected${snap?.port ? ` to ${snap.port}` : ''}${snap?.transport_label ? ` (${snap.transport_label})` : ''}` : 'Hardware disconnected'
     }
     : { tone: 'sim', title: 'Simulation Mode', text: 'Environment: software simulator (no hardware)' };
   const devCtx = physicalMode
     ? {
-      tone: !devConnected ? 'off' : (physLive && (snap?.telemetry_fresh || override)) ? 'ok' : 'warn',
-      title: !devConnected ? 'Device disconnected' : (!snap?.handshake && !override) ? 'Device connecting' : (!physLive && !override) ? 'Firmware simulation mode' : (snap?.telemetry_fresh || override) ? 'Device connected' : 'Telemetry stale',
+      tone: !devConnected ? 'off' : (physLive && snap?.telemetry_fresh) ? 'ok' : 'warn',
+      title: !devConnected ? 'Device disconnected' : !snap?.handshake ? 'Device connecting' : !physLive ? 'Firmware simulation mode' : snap?.telemetry_fresh ? 'Device connected' : 'Telemetry stale',
       text: devConnected ? [snap?.device_id, snap?.firmware && `Firmware ${snap.firmware}`].filter(Boolean).join(' · ') || snap?.state_label || '' : 'No physical readings'
     }
     : null;

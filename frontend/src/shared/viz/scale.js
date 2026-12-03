@@ -69,18 +69,6 @@ export function nearestIndex(data, t) {
   return Math.abs(data[lo][0] - t) <= Math.abs(data[hi][0] - t) ? lo : hi;
 }
 
-/** Points with t0 <= t <= t1, widened by one point on each side so lines reach the edge of the view. */
-export function sliceRange(data, t0, t1) {
-  const n = data.length;
-  if (!n) return [];
-  let lo = 0; let hi = n;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (data[m][0] < t0) lo = m + 1; else hi = m; }
-  const a = Math.max(0, lo - 1);
-  lo = a; hi = n;
-  while (lo < hi) { const m = (lo + hi) >> 1; if (data[m][0] <= t1) lo = m + 1; else hi = m; }
-  return data.slice(a, Math.min(n, lo + 1));
-}
-
 /**
  * Min/max decimation for line charts: at most about 2 x `buckets` points, keeping every bucket's lowest and highest value (so peaks and valleys
  * survive) and every missing reading (null), which is emitted as a `null` entry that breaks the line. Order within a bucket is preserved.

@@ -1,5 +1,5 @@
 /* TORQVA design system v3: token refinements, the application shell (sidebar, top bar, page header) and the shared primitives in
-   shared/components.jsx (StatTile, StepTracker, CheckList, AlertPanel, MetricList, Tabs, ChartPanel, DataTable, Skeleton,
+   shared/components.jsx (StatTile, StepTracker, CheckList, AlertPanel, MetricList, Tabs, ChartPanel, DataTable,
    ConfirmButton, SourceTag). Owner: the lead. Loaded after torqva.css; area stylesheets (styles/<area>.css) load after this file.
 
    Visual direction: deep-navy navigation, a cool light canvas, white cards with hairline borders, one restrained blue for actions and
@@ -228,12 +228,9 @@ button.tq-step-btn { cursor: pointer; } button.tq-step-btn:hover { background: v
 .tq-th-sort:hover { color: var(--tq-text); }
 .tq-th-sort span { color: var(--tq-faint); }
 
-/* ------------------------------------------------------------------ Empty with action, Skeleton, ConfirmButton, SourceTag */
+/* ------------------------------------------------------------------ Empty with action, ConfirmButton, SourceTag */
 .tq-empty-text { flex: 1; min-width: 0; }
 .tq-empty-action { flex: none; }
-.tq-skeleton { display: grid; gap: 8px; padding: 4px 0; }
-.tq-skeleton span { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--tq-s2), var(--tq-s3), var(--tq-s2)); background-size: 200% 100%; animation: tq-shimmer 1.4s linear infinite; }
-@keyframes tq-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .tq-confirm { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .tq-source { display: inline-flex; align-items: center; font: 700 10.5px/1 var(--tq-font); letter-spacing: .08em; padding: 4px 7px; border-radius: 5px; border: 1px solid; white-space: nowrap; }
 .tq-prov-off { color: var(--tq-off); background: var(--tq-s2); border-color: var(--tq-border-strong); }
@@ -261,7 +258,6 @@ button.tq-step-btn { cursor: pointer; } button.tq-step-btn:hover { background: v
   .tq-page-head h2 { font-size: 22px; }
   .tq-stat { padding: 16px; gap: 12px; } .tq-stat-icon { width: 36px; height: 36px; } .tq-stat-value { font-size: 20px; }
 }
-@media (prefers-reduced-motion: reduce) { .tq-skeleton span { animation: none; } }
 
 /* Laptop and tablet widths: keep the top bar on one row. The mode subtitle and the long mode-switch wording give way first;
    the mode, the alerts and sign-out always stay visible. */
