@@ -1,0 +1,282 @@
+// The 3D Pin Mapping scene model: pure data in, pure data out (no Three.js, no DOM). These tests pin the properties the 3D view must never lose:
+// everything derives from the pins payload, unverified wiring is never reported as verified, nothing is invented for what the firmware does not record, and one
+// selection means the same thing to the 3D view, the wiring diagram and the table.
+import { describe, expect, it } from 'vitest';
+import { BENCH, FILTERS, MODES, buildSceneModel, describeSelection, layoutBench, modeAfterSelection, resolveSelection, searchModel, wireShown, wireVisible } from '../hardware/pin3d/scene.js';
+import { composeInventory } from '../hardware/hwUtil.js';
+import pins from './fixtures/hw_pins.json';
+import descriptor from './fixtures/hw_descriptor.json';
+import states from './fixtures/hw_states.json';
+import statesGood from './fixtures/hw_states_good.json';
+import statesFault from './fixtures/hw_states_fault.json';
+import statesStale from './fixtures/hw_states_stale.json';
+
+const inventory = composeInventory(descriptor, states);
+const build = (inv = inventory, p = pins) => buildSceneModel(p, inv);
+
+describe('scene model from the registry data', () => {
+  it('draws exactly one wire per pin row that has a GPIO, and no more', () => {
+    const m = build();
+    expect(m.wires).toHaveLength(pins.rows.filter((r) => r.gpio != null).length);
+    expect(new Set(m.wires.map((w) => w.id)).size).toBe(m.wires.length);
+    m.wires.forEach((w) => { expect(pins.rows.some((r) => r.pin_name === w.pinName && r.gpio === w.gpio && r.component === w.component)).toBe(true); });
+  });
+
+  it('puts a pad on the board for every GPIO a wire reaches, and never for flash or PSRAM GPIOs', () => {
+    const m = build();
+    const padGpios = new Set(m.pads.map((p) => p.gpio));
+    m.wires.forEach((w) => expect(padGpios.has(w.gpio)).toBe(true));
+    pins.gpios.filter((g) => g.state === 'reserved' && /flash|psram|not present|outside/i.test(g.reason || '')).forEach((g) => expect(padGpios.has(g.gpio)).toBe(false));
+  });
+
+  it('groups the pads of each row by the part they serve, a part\'s pads side by side: a logical layout, never a header drawing', () => {
+    const m = build();
+    [0, 1].forEach((row) => {
+      const served = m.pads.filter((p) => p.row === row && p.users.length).sort((a, b) => a.col - b.col).map((p) => p.users[0].component);
+      expect(served.length).toBeGreaterThan(0);
+      served.forEach((c, i) => { if (i && c !== served[i - 1]) expect(served.slice(0, i - 1).includes(c)).toBe(false); });   // a part never reappears after another part
+      m.pads.filter((p) => p.row === row).forEach((p, i, all) => expect(new Set(all.map((x) => x.col)).size).toBe(all.length));
+    });
+    expect(m.board.devBoard.status).toBe('NOT_VERIFIED');
+  });
+
+  it('puts the sensors behind the controller and every other part in front of it, from the registry groups', () => {
+    const m = build();
+    m.components.filter((c) => c.group === 'Sensors').forEach((c) => expect(c.side).toBe('back'));
+    m.components.filter((c) => c.group !== 'Sensors' && c.group !== 'Controller').forEach((c) => expect(c.side).toBe('front'));
+    m.wires.forEach((w) => { const pad = m.pads.find((p) => p.gpio === w.gpio); expect(pad.row).toBe(m.byId[w.component].side === 'back' ? 0 : 1); });
+    expect(m.bays.map((b) => b.label)).toEqual(['Controller', 'Motor and driver', 'Measurement sensors', 'Peripherals']);
+  });
+
+  it('never reports a wire as verified unless the registry says physically_verified', () => {
+    const m = build();
+    expect(m.counts.verifiedWires).toBe(pins.rows.filter((r) => r.verification === 'physically_verified').length);
+    const flipped = { ...pins, rows: pins.rows.map((r, i) => (i === 0 ? { ...r, verification: 'physically_verified' } : r)) };
+    const m2 = build(inventory, flipped);
+    expect(m2.counts.verifiedWires).toBe(1);
+    expect(m2.wires.filter((w) => w.verified)).toHaveLength(1);
+  });
+
+  it('does not invent power, ground or motor-power wiring', () => {
+    const m = build();
+    expect(m.powerGround.recorded).toBe(false);
+    expect(m.wires.every((w) => ['pwm', 'pulse', 'i2c', 'onewire', 'i2s', 'spi', 'out', 'indicator', 'gpio'].some((c) => String(w.cls).includes(c)) || w.cls)).toBe(true);
+    FILTERS.filter((f) => f.key === 'power').forEach(() => m.wires.forEach((w) => expect(wireVisible(m, w, 'power', null)).toBe(false)));
+  });
+
+  it('keeps a registry component with no pins (the motor) as a part with no wires', () => {
+    const m = build();
+    const motor = m.components.find((c) => c.id === 'motor');
+    expect(motor).toBeTruthy();
+    expect(motor.wired).toBe(false);
+    expect(m.wires.some((w) => w.component === 'motor')).toBe(false);
+  });
+
+  it('marks a GPIO shared by several signals as shared', () => {
+    const rows = [...pins.rows, { ...pins.rows[0], pin_name: 'EXTRA', signal: 'EXTRA', component: pins.rows[1].component }];
+    const m = build(inventory, { ...pins, rows });
+    expect(m.wires.filter((w) => w.gpio === pins.rows[0].gpio).every((w) => w.shared)).toBe(true);
+  });
+
+  it('tolerates a pins payload with nothing in it', () => {
+    const m = buildSceneModel({}, null);
+    expect(m.wires).toEqual([]); expect(m.pads).toEqual([]); expect(m.components).toEqual([]);
+  });
+
+  it('puts a component the registry adds later in the bay of its group, with its own registry text', () => {
+    const inv = { ...inventory, items: [...inventory.items, { id: 'newsensor', name: 'New sensor', short: 'New', group: 'Sensors', detail: 'A sensor that does not exist yet. More text.', state: 'configured' }] };
+    const m = build(inv);
+    const c = m.byId.newsensor;
+    expect(c.side).toBe('back');
+    expect(m.bays.find((b) => b.key === 'Sensors').ids).toContain('newsensor');
+    expect(c.beginner).toBe('A sensor that does not exist yet.');
+    const lay = layoutBench(m, Object.fromEntries(m.components.map((x) => [x.id, { w: 30, d: 20 }])));
+    expect(lay.pos.newsensor.every(Number.isFinite)).toBe(true);
+  });
+
+  it('uses the same bays without the inventory (it has not loaded yet), so the bench does not jump when it arrives', () => {
+    const noInv = build(null);
+    expect(noInv.byId.a3144.side).toBe('back');
+    expect(noInv.byId.rc522.side).toBe('front');
+  });
+});
+
+describe('the bench layout', () => {
+  const m = build();
+  const sizes = { esp32: { w: 112, d: 45 }, motor: { w: 92, d: 44 }, bts7960: { w: 50, d: 50 }, a3144: { w: 32, d: 13 }, ina219: { w: 26, d: 23 }, ds18b20: { w: 82, d: 8 }, adxl345: { w: 21, d: 16 }, inmp441: { w: 15, d: 15 }, rc522: { w: 40, d: 60 }, sh1106: { w: 36, d: 34 }, leds: { w: 53, d: 18 }, buzzer: { w: 12, d: 12 } };
+  const lay = layoutBench(m, sizes);
+  const rect = (id) => ({ x0: lay.pos[id][0] - sizes[id].w / 2, x1: lay.pos[id][0] + sizes[id].w / 2, z0: lay.pos[id][1] - sizes[id].d / 2, z1: lay.pos[id][1] + sizes[id].d / 2 });
+  it('gives every part a finite place and puts the controller in the middle', () => {
+    m.components.forEach((c) => expect(lay.pos[c.id].every(Number.isFinite)).toBe(true));
+    expect(lay.pos.esp32).toEqual([0, 0]);
+  });
+  it('never lets two parts overlap, keeps the sensors behind and the rest in front, and leaves room for the wires between', () => {
+    const ids = m.components.map((c) => c.id);
+    ids.forEach((a, i) => ids.slice(i + 1).forEach((b) => { const p = rect(a), q = rect(b); expect(p.x0 < q.x1 && p.x1 > q.x0 && p.z0 < q.z1 && p.z1 > q.z0, `${a} overlaps ${b}`).toBe(false); }));
+    m.components.filter((c) => c.side === 'back').forEach((c) => expect(rect(c.id).z1).toBeLessThan(-sizes.esp32.d / 2));
+    m.components.filter((c) => c.side === 'front').forEach((c) => expect(rect(c.id).z0).toBeGreaterThan(sizes.esp32.d / 2));
+    expect(lay.corridor.front.far - lay.corridor.front.near).toBeGreaterThanOrEqual(BENCH.corridorMin);
+    expect(lay.corridor.front.tracks).toBe(m.pads.filter((p) => p.row === 1 && p.users.length).length);
+  });
+  it('is one plate per registry group plus the controller, each plate holding its parts', () => {
+    expect(lay.plates.map((p) => p.key).sort()).toEqual(['Controller', 'Motor and drive', 'Peripherals', 'Sensors']);
+    lay.plates.filter((p) => p.side !== 'centre').forEach((p) => p.ids.forEach((id) => { const r = rect(id); expect(r.x0).toBeGreaterThanOrEqual(p.cx - p.w / 2); expect(r.x1).toBeLessThanOrEqual(p.cx + p.w / 2); }));
+  });
+  it('is stable: the same input gives the same bench', () => { expect(layoutBench(m, sizes)).toEqual(lay); });
+});
+
+describe('viewing modes', () => {
+  const m = build();
+  const partSel = { component: 'ina219' };
+  const shown = (mode, sel, f = 'all') => m.wires.filter((w) => wireShown(m, w, mode, f, sel)).map((w) => w.id);
+  it('offers Overview, Inspect and Full wiring, Overview first', () => { expect(MODES.map((x) => x.key)).toEqual(['overview', 'inspect', 'full']); });
+  it('Overview draws no wire, whatever is selected', () => { expect(shown('overview', null)).toEqual([]); expect(shown('overview', partSel)).toEqual([]); });
+  it('Inspect draws only the selected part\'s wires, one wire for a wire, and every wire on a pin for a pin', () => {
+    expect(shown('inspect', null)).toEqual([]);
+    expect(shown('inspect', partSel).sort()).toEqual(m.wires.filter((w) => w.component === 'ina219').map((w) => w.id).sort());
+    const w = m.wires[0];
+    expect(shown('inspect', { gpio: w.gpio, component: w.component, signal: w.pinName })).toEqual([w.id]);
+    expect(shown('inspect', { gpio: w.gpio, component: w.component })).toEqual(m.wires.filter((x) => x.gpio === w.gpio).map((x) => x.id));
+  });
+  it('Inspect of the controller lights its pads and partners but draws no wire (that is Full wiring)', () => {
+    expect(shown('inspect', { component: 'esp32' })).toEqual([]);
+    expect(resolveSelection(m, { component: 'esp32' }).pads.size).toBe(m.wires.length);
+  });
+  it('Full wiring draws every configured wire, filters apply, and the selection changes nothing but emphasis', () => {
+    expect(shown('full', null)).toHaveLength(26);
+    expect(shown('full', partSel)).toHaveLength(26);
+    expect(shown('full', null, 'sensors').length).toBeLessThan(26);
+    expect(shown('full', null, 'power')).toEqual([]);
+  });
+  it('choosing something in Overview opens Inspect, clearing in Inspect returns to Overview, Full wiring stays', () => {
+    expect(modeAfterSelection('overview', true)).toBe('inspect');
+    expect(modeAfterSelection('inspect', false)).toBe('overview');
+    expect(modeAfterSelection('full', true)).toBe('full');
+    expect(modeAfterSelection('full', false)).toBe('full');
+    expect(modeAfterSelection('overview', false)).toBe('overview');
+    expect(modeAfterSelection('inspect', true)).toBe('inspect');
+  });
+  it('never turns a configured wire into a verified one by showing it', () => { m.wires.forEach((w) => expect(w.verified).toBe(false)); });
+});
+
+describe('selection is one shared meaning', () => {
+  const m = build();
+  const w = m.wires[0];
+
+  it('a wire selects itself, its pad and its component', () => {
+    const r = resolveSelection(m, { gpio: w.gpio, component: w.component, signal: w.pinName });
+    expect(r.kind).toBe('wire');
+    expect([...r.wires]).toEqual([w.id]); expect([...r.pads]).toEqual([w.gpio]); expect([...r.components]).toEqual([w.component]);
+  });
+
+  it('a pin selects every wire on that GPIO and the parts they go to', () => {
+    const r = resolveSelection(m, { gpio: w.gpio });
+    expect(r.kind).toBe('pin');
+    expect(r.wires.size).toBe(m.wires.filter((x) => x.gpio === w.gpio).length);
+  });
+
+  it('a pad chosen on the board or the GPIO grid ({ gpio, component }, no signal) is a pin selection, not a component selection', () => {
+    const r = resolveSelection(m, { gpio: w.gpio, component: w.component });
+    expect(r.kind).toBe('pin');
+    expect(describeSelection(m, { gpio: w.gpio, component: w.component }).kind).toBe('pin');
+  });
+
+  it('a component selects all of its wires and the pads they reach', () => {
+    const r = resolveSelection(m, { component: w.component });
+    expect(r.wires.size).toBe(m.wires.filter((x) => x.component === w.component).length);
+    expect(r.pads.size).toBeGreaterThan(0);
+  });
+
+  it('the controller is related to every wire', () => {
+    const ctl = m.components.find((c) => c.group === 'Controller' || c.kind === 'controller');
+    const r = resolveSelection(m, { component: ctl.id });
+    expect(r.wires.size).toBe(m.wires.length);
+  });
+
+  it('a selection of something that is not in the model selects nothing', () => {
+    expect(resolveSelection(m, { gpio: 999 }).any).toBe(true);   // an unassigned GPIO is still a valid pin selection (it shows as unassigned)
+    expect(resolveSelection(m, { component: 'nope' }).any).toBe(false);
+    expect(resolveSelection(m, { signal: 'NOPE', gpio: 1 }).any).toBe(false);
+    expect(resolveSelection(m, null).any).toBe(false);
+    expect(describeSelection(m, null)).toBeNull();
+  });
+
+  it('the filters partition the wires by what the registry says, and "selected only" follows the selection', () => {
+    const shown = (f, sel) => m.wires.filter((x) => wireVisible(m, x, f, sel)).length;
+    expect(shown('all', null)).toBe(m.wires.length);
+    expect(shown('power', null)).toBe(0);
+    expect(shown('selected', null)).toBe(0);
+    expect(shown('selected', { component: w.component })).toBe(m.wires.filter((x) => x.component === w.component).length);
+    expect(shown('sensors', null) + shown('motor', null) + shown('peripherals', null)).toBeLessThanOrEqual(m.wires.length);
+    expect(shown('buses', null)).toBe(m.wires.filter((x) => ['i2c', 'spi', 'i2s', 'onewire'].includes(x.cls)).length);
+  });
+});
+
+describe('search', () => {
+  const m = build();
+  it('finds a component by name, a GPIO by number and a signal by name', () => {
+    expect(searchModel(m, 'ina').some((r) => r.sel?.component === 'ina219')).toBe(true);
+    expect(searchModel(m, 'GPIO 18')[0].sel.gpio).toBe(18);
+    expect(searchModel(m, '18')[0].kind).toBe('pin');
+    expect(searchModel(m, 'r_en').some((r) => r.kind === 'signal')).toBe(true);
+  });
+  it('finds nothing for an empty or unknown query and caps the result list', () => {
+    expect(searchModel(m, '')).toEqual([]);
+    expect(searchModel(m, 'zzzz-nothing')).toEqual([]);
+    expect(searchModel(m, 'o', 3).length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('what the panel states', () => {
+  it('describes a component with its wires, and a pin with the parts on it', () => {
+    const m = build();
+    const d = describeSelection(m, { component: 'bts7960' });
+    expect(d.kind).toBe('component'); expect(d.wires.length).toBe(m.wires.filter((x) => x.component === 'bts7960').length);
+    const p = describeSelection(m, { gpio: m.wires[0].gpio });
+    expect(p.kind).toBe('pin'); expect(p.components.length).toBeGreaterThan(0);
+  });
+});
+
+describe('availability states reach the model and nothing is removed for being unresponsive', () => {
+  // Captured from the backend: no device (states), a handshaken device (good), an INA219 fault (fault), a silent board (stale).
+  const variants = { 'no device': states, 'responding device': statesGood, 'INA219 fault': statesFault, 'silent board': statesStale };
+  const model = (st) => buildSceneModel(pins, composeInventory(descriptor, st));
+
+  it.each(Object.keys(variants))('keeps all 12 parts and all 26 wires with %s', (name) => {
+    const m = model(variants[name]);
+    expect(m.components).toHaveLength(12);
+    expect(m.wires).toHaveLength(26);
+  });
+
+  it('shows what the registry says: no device = unavailable / configured; responding = ok; fault = critical; silent = stale warning', () => {
+    const none = model(states).byId, good = model(statesGood).byId, fault = model(statesFault).byId, stale = model(statesStale).byId;
+    expect([none.ina219.state, none.ina219.tone]).toEqual(['unavailable', 'off']);
+    expect([none.bts7960.state, none.bts7960.tone]).toEqual(['configured', 'info']);
+    expect([good.ina219.state, good.ina219.tone]).toEqual(['responding', 'ok']);
+    expect([good.a3144.state, good.a3144.tone]).toEqual(['signal_valid', 'ok']);
+    expect([good.rc522.state, good.rc522.tone]).toEqual(['detected', 'ok']);
+    expect([fault.ina219.state, fault.ina219.tone]).toEqual(['invalid_readings', 'crit']);
+    expect(fault.a3144.tone).toBe('ok');                                  // one part's fault does not colour its neighbours
+    expect([stale.a3144.state, stale.a3144.tone]).toEqual(['stale', 'warn']);
+  });
+
+  it('a configured pin is never presented as a working part: configured stays "info", never "ok"', () => {
+    Object.values(variants).forEach((st) => { const m = model(st); m.components.filter((c) => c.state === 'configured').forEach((c) => expect(c.tone).toBe('info')); });
+  });
+
+  it('an unidentified part is a warning and a part the registry has not classified is "off" (unknown is never green)', () => {
+    const inv = composeInventory(descriptor, statesGood);
+    const odd = { ...inv, items: inv.items.map((i) => (i.id === 'adxl345' ? { ...i, state: 'unidentified' } : i.id === 'ds18b20' ? { ...i, state: 'something_new' } : i)) };
+    const m = buildSceneModel(pins, odd);
+    expect(m.byId.adxl345.tone).toBe('warn');
+    expect(m.byId.ds18b20.tone).toBe('off');
+  });
+
+  it('physical verification is carried from the registry per part and is separate from the live state (synthetic: no part is verified on the real rig)', () => {
+    const inv = composeInventory(descriptor, statesGood);
+    const v = { ...inv, items: inv.items.map((i) => (i.id === 'ina219' ? { ...i, verification: { ...(i.verification || {}), status: 'physically_verified' } } : i)) };
+    const m = buildSceneModel(pins, v);
+    expect(m.byId.ina219.verification).toBe('physically_verified');
+    expect(m.byId.a3144.verification).toBe('verification_required');
+  });
+});

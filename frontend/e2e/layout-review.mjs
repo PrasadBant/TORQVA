@@ -57,7 +57,7 @@ try {
       console.log(`${phase} ${mode} ${route}`);
     }
     await page.goto('http://localhost:5173/#/device');
-    await page.getByRole('tab', { name: 'Connection & Readiness', exact: true }).click();
+    await page.getByRole('tab', { name: 'Connections', exact: true }).click();
     await page.waitForTimeout(400);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.screenshot({ path: path.join(output, `${mode.toLowerCase()}-connection-1440.png`), fullPage: true });

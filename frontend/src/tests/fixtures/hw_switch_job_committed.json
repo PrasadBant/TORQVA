@@ -1,0 +1,81 @@
+{
+ "id": "7e76dd5c6331",
+ "kind": "network_switch",
+ "device_id": "RIG-1",
+ "port": "",
+ "ssid": "NewNet",
+ "base_url": "https://10.20.30.42:8443",
+ "requested_by": "ops",
+ "state": "COMMITTED",
+ "progress": 100,
+ "detail": "'NewNet' is now the board's permanent network",
+ "logs": [
+  "08:56:55 LAPTOP_PREPARING: preparing this computer's Wi-Fi (Wi-Fi 3) for 'NewNet'",
+  "08:56:55 LAPTOP_PROBING: this computer joins 'NewNet' for a moment to prove the password and learn its address there; the board stays on 'HomeNet'",
+  "08:56:55 LAPTOP_RETURNING: this computer returns to 'HomeNet' and waits for the board",
+  "08:56:55 STAGING: asking the board to try the new network; its working network is not touched",
+  "08:56:55 SWITCHING: the board is joining 'NewNet'; this computer is joining it too (Wi-Fi 3)",
+  "08:56:55 VERIFYING_PAIRING: authenticated link, device identity and fresh telemetry confirmed on the new network",
+  "08:56:55 COMMITTING: committing the new network on the board",
+  "08:56:55 COMMITTED: 'NewNet' is now the board's permanent network"
+ ],
+ "created_at": 1000.0,
+ "updated_at": 1014.0,
+ "identity": "reused",
+ "chip": null,
+ "wireless": true,
+ "checks": {
+  "wireless_session": true,
+  "wireless_telemetry": true,
+  "identity": true,
+  "console": "ok",
+  "ota_ready": "ok"
+ },
+ "recovery": [],
+ "staged": true,
+ "stage_note": "",
+ "previous_ssid": "HomeNet",
+ "write_state": "none",
+ "unknown_device_state": false,
+ "wait_until": 1101.0,
+ "trial_s": 120,
+ "laptop": {
+  "ok": true,
+  "mode": "follow",
+  "reason": "This computer follows the board with its Wi-Fi adapter 'Wi-Fi 3': it joins 'NewNet', and returns to 'HomeNet' if the change fails.",
+  "adapter": "Wi-Fi 3",
+  "previous_ssid": "HomeNet",
+  "previous_address": "192.168.1.50",
+  "target_address": "10.20.30.42",
+  "notes": [],
+  "steps": [
+   {
+    "name": "prepare",
+    "state": "done",
+    "detail": "Windows profile for 'NewNet' added for this user"
+   },
+   {
+    "name": "probe",
+    "state": "done",
+    "detail": "10.20.30.42 is reachable here, allowed by Windows, and the gateway certificate names it"
+   },
+   {
+    "name": "return",
+    "state": "done",
+    "detail": "back on 'HomeNet' at 192.168.1.50"
+   },
+   {
+    "name": "follow",
+    "state": "done",
+    "detail": "this computer is on 'NewNet' at 10.20.30.42"
+   },
+   {
+    "name": "commit",
+    "state": "done",
+    "detail": "'NewNet' is this computer's network for the board; 'HomeNet' was kept"
+   }
+  ],
+  "away_from_previous": true
+ },
+ "stalled": false
+}

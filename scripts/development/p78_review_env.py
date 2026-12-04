@@ -57,7 +57,12 @@ def main() -> None:
         "TORQVA_INTERVENTIONS_FILE": str(root / "interventions.json"), "TORQVA_INVESTIGATIONS_FILE": str(root / "investigations.json"),
         "TORQVA_DEVICE_KEYS_FILE": str(root / "device_keys.json"),
         "TORQVA_DEVICE_CONFIG_FILE": str(root / "device_config.json"), "TORQVA_PROVISIONING_HISTORY": str(root / "wifi_history.json"),
+        "TORQVA_HARDWARE_FILE": str(root / "hardware_state.json"), "TORQVA_CALIBRATION_FILE": str(root / "hardware_calibration.json"), "TORQVA_NETWORKS_FILE": str(root / "saved_networks.json"),
         "TORQVA_LINK_LOG": str(root / "link_log"), "TORQVA_SECRETS_DIR": str(root / "secrets"),
+        "TORQVA_FIRMWARE_DIR": str(root / "firmware"),                  # the review backend never shares the owner's release library, job history or source workspace
+        # The review UI is served by Vite on :5181 (the owner's own dev UI is on :5173). The browser sends Origin http://127.0.0.1:5181 on the /ws handshake and
+        # Vite's changeOrigin rewrites Host to :8012, so the origin check (device_routes.ws) only accepts it when it is listed. Production validation is unchanged.
+        "TORQVA_CORS_ORIGINS": os.environ.get("TORQVA_REVIEW_ORIGINS", "http://127.0.0.1:5181,http://localhost:5181"),
     })
     print(f"[p78-review] isolated state: {root}", flush=True)
     subprocess.run([sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8012"], cwd=str(BACKEND), env=env)

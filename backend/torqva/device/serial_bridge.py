@@ -116,6 +116,9 @@ class DeviceBridge:
         self.keystore = None                                       # optional KeyStore (per-device authentication keys); None = no authenticated session can ever start
         self._auth: Dict[str, Any] = {"state": "none"}
         self._hb_ids: "collections.deque[int]" = collections.deque(maxlen=64)       # ids of the periodic authenticated heartbeats (their acknowledgements are not command results)
+        self._hb_sent: Dict[int, float] = {}                       # heartbeat id -> monotonic send time, bounded: the source of the measured round-trip time
+        self._rtt: "collections.deque[float]" = collections.deque(maxlen=120)       # seconds, host heartbeat sent -> its acknowledgement received
+        self._hb_stats = {"sent": 0, "acked": 0}
         self._hb_last = 0.0
         self._cfg: Dict[str, Any] = {}                             # runtime-limit push state: {sent_ver, sent_at, ack_ok, ack_reason}
         self.ota_info: Optional[Dict[str, Any]] = None             # the latest "ota_info" frame (+ _at); None until the device reports one
@@ -259,6 +262,7 @@ class DeviceBridge:
         with self._lock:
             tr, self._transport = self._transport, None
             self._auth_reset()
+            self._hb_sent.clear(); self._rtt.clear(); self._hb_stats.update(sent=0, acked=0)       # link-quality figures belong to one link
             was = self.model.conn != Conn.DISCONNECTED
             self.model.conn = Conn.DISCONNECTED
             for rec in self.commands.values():
@@ -519,6 +523,10 @@ class DeviceBridge:
             if a["id"] in self._hb_ids:
                 if a.get("status") != "ACCEPTED":
                     log.warning("HEARTBEAT NON-ACCEPTED: %s", a)
+                t0 = self._hb_sent.pop(a["id"], None)
+                if t0 is not None:
+                    self._rtt.append(self._clock() - t0)
+                    self._hb_stats["acked"] += 1
                 return                                              # acknowledgement of a periodic heartbeat, not a user command
             if self._on_renew_ack(a):
                 self._sys_ids.pop(a["id"], None)
@@ -665,6 +673,22 @@ class DeviceBridge:
         self._auth_next = self._clock() + 5.0
         self.hub.publish("auth_failed", {"reason": why})
 
+    def retry_authentication(self) -> "tuple[bool, str]":
+        """Ask the session state machine to try again now instead of waiting for its back-off. Only while the drive is idle: a new hello ends the device's session and stops a running drive."""
+        with self._lock:
+            if self.model.conn != Conn.CONNECTED or self._transport is None:
+                return False, "no connected link to authenticate over"
+            if (self.model.status or {}).get("drive") != "IDLE":
+                return False, "the drive is not idle; a new session would stop it, so authentication was not restarted"
+            st = self._auth.get("state")
+            if st == "active":
+                return False, "the authenticated session is already active"
+            if st in ("wait_challenge", "wait_ok"):
+                return False, "authentication is already in progress"
+            self._auth = {"state": "none"}
+            self._auth_next = 0.0
+        return True, "authentication restarted; the session is verified by the next status frames"
+
     def _send_line(self, obj: Dict[str, Any]) -> bool:
         try:
             with self._wlock:
@@ -764,6 +788,11 @@ class DeviceBridge:
             self._next_id = (self._next_id + 1) & 0x7FFFFFFF or 1
             self._hb_last = now
             self._hb_ids.append(cid)
+            self._hb_sent[cid] = self._clock()
+            self._hb_stats["sent"] += 1
+            if len(self._hb_sent) > 64:
+                for k in sorted(self._hb_sent)[:len(self._hb_sent) - 64]:
+                    self._hb_sent.pop(k, None)
             if a.get("sid") and a.get("sk"):
                 canon = f"{cid}|HEARTBEAT|0.000|0.000|0.000|5000|{seq}|0|{a['sid']}"
                 mac = hmac.new(a["sk"], canon.encode(), hashlib.sha256).hexdigest()[:32]
@@ -1193,6 +1222,10 @@ class DeviceBridge:
             # The transport the device is reached over RIGHT NOW (None = no link). "wifi" = the device's own WebSocket over TLS (device_link.py).
             s["transport"] = None if tr is None else {"kind": getattr(tr, "kind", "usb"), "remote": getattr(tr, "remote", None), "port": getattr(tr, "port", None), "since": getattr(tr, "since", None)}
             s["wifi_link"] = self.link.status() if getattr(self, "link", None) is not None else None
+            rt = sorted(self._rtt)
+            s["link_quality"] = {"heartbeat_rtt_ms": None if not rt else {"median": round(rt[len(rt) // 2] * 1000.0, 1), "p95": round(rt[min(len(rt) - 1, int(len(rt) * 0.95))] * 1000.0, 1),
+                                                                            "max": round(rt[-1] * 1000.0, 1), "samples": len(rt)},
+                                 "heartbeats_sent": self._hb_stats["sent"], "heartbeats_acked": self._hb_stats["acked"]}
             s["net_info"] = dict(self.device_net_info) if self.device_net_info else None
             ws = self.wifi_state
             s["wifi_state"] = None if ws is None else {**{k: v for k, v in ws.items() if not k.startswith("_")}, "age_s": round(self._clock() - ws["_at"], 1)}

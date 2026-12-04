@@ -181,7 +181,7 @@ describe('TORQVA workspace', () => {
   it('audit log is restricted to admins', async () => {
     await signedIn({ role: 'operator' });
     fireEvent.click(screen.getByRole('button', { name: /^Hardware Manager/ }));
-    fireEvent.click(screen.getByRole('tab', { name: /^Device$/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Diagnostics$/ }));
     expect(await screen.findByText(/visible to admins only/)).toBeInTheDocument();
   });
 

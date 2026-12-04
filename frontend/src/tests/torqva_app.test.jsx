@@ -60,8 +60,7 @@ describe('redesigned application shell', () => {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${n}`) }));
       await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(`^${n}`) })).toHaveAttribute('aria-current', 'page'));
     }
-    fireEvent.click(screen.getByRole('tab', { name: /^Device$/ }));
-    expect(await screen.findByText('not connected')).toBeInTheDocument();
+    expect(await screen.findByTestId('hw-availability')).toHaveTextContent(/not connected/i);       // Connections is the default tab and says so
   });
 
   it('no page ever labels simulator data as physical-device data (no HW badge while the backend says SIMULATED)', async () => {

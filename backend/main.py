@@ -63,7 +63,9 @@ def finalize_open_recordings() -> None:
 async def lifespan(app: FastAPI):
     _torqva_service.warm_up()                # simulation models only; touches no device
     _torqva_service.diagnostics.start()      # live diagnostic monitoring: reads telemetry about once a second, never writes to the device
+    _torqva_service.hardware_watch.start(_torqva_service.bridge.snapshot)    # hardware registry memory: reads the snapshot every 2 s, sends nothing
     yield
+    _torqva_service.hardware_watch.stop()
     _torqva_service.diagnostics.stop()
     finalize_open_recordings()
     shutdown_torqva_bridge()

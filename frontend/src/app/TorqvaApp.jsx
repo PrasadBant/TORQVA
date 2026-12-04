@@ -8,7 +8,8 @@ import { SimOverview, simHealth } from '../pages/simulation/overview.jsx';
 import { isPhysOf } from '../pages/simulation/simdata.js';
 import { JourneyBar } from '../pages/simulation/journey.jsx';
 import { useDeviceStream } from '../telemetry/useDeviceStream.js';
-import { DevicePage, DeviceCard } from '../device/device.jsx';
+import { DeviceCard } from '../device/device.jsx';
+import { HW_TABS, CONFIG_SECTIONS } from '../hardware/hwTabs.js';
 import { DeviceLive } from '../telemetry/DeviceLive.jsx';
 import { ModeSwitch, PhysicalBanner, PhysicalOverview, PhysicalLive, physHealth } from '../pages/physical/physical.jsx';
 import { AlertsMenu, deviceAlerts, simAlerts } from '../safety/alerts.jsx';
@@ -75,7 +76,9 @@ const NAV_GROUPS = [
   },
 ];
 // Former page ids that are now sections of Hardware Manager: links and stored selections keep working and open the right section.
-const ALIASES = { control: ['device', 'connection'], devices: ['device', 'system'], connection: ['device', 'connection'] };
+const ALIASES = { control: ['device', 'connections'], devices: ['device', 'hardware'], connection: ['device', 'connections'] };
+// Former Hardware Manager tabs: an old link or a stored selection opens the section that replaced it.
+const LEGACY_DEVICE_TABS = { system: 'connections', connection: 'connections' };
 const GROUPS_KEY = 'torqva.navgroups';
 const readFolded = () => { try { return JSON.parse(window.localStorage.getItem(GROUPS_KEY) || '[]'); } catch { return []; } };
 
@@ -99,7 +102,7 @@ const PhysicalTestsPage = lazy(() => import('../pages/physical/diagnostics.jsx')
 const PhysicalInterventionsPage = lazy(() => import('../pages/physical/diagnostics.jsx').then((m) => ({ default: m.PhysicalInterventionsPage })));
 const pageFallback = <Empty loading>Loading…</Empty>;
 // Firmware Manager (physical device only): fetched when first opened.
-const FirmwarePage = lazy(() => import('../device/firmware.jsx').then((m) => ({ default: m.FirmwarePage })));
+const FirmwarePage = lazy(() => import('../firmware/FirmwareManager.jsx').then((m) => ({ default: m.FirmwarePage })));
 // The remaining simulation pages (and the ones physical mode shares: Recovery, Learning, Evaluation, the device inventory) are also
 // split out of the entry bundle, so sign-in and the physical Overview load without them.
 const LOADERS = {
@@ -115,7 +118,8 @@ const LOADERS = {
 };
 const page = (mod, name) => lazy(() => LOADERS[mod]().then((m) => ({ default: m[name] })));
 const LivePage = page('pages', 'LivePage');
-const DevicesPage = page('pages', 'DevicesPage');
+// Hardware Manager (Connections, Hardware, Configuration, Diagnostics): fetched when first opened.
+const HardwareManager = lazy(() => import('../hardware/HardwareManager.jsx').then((m) => ({ default: m.HardwareManager })));
 const RecoveryPage = page('assurance', 'RecoveryPage');
 const LearningPage = page('assurance', 'LearningPage');
 const PhysicalRecoveryPage = page('physRecovery', 'PhysicalRecoveryPage');
@@ -135,17 +139,22 @@ const NAV = NAV_GROUPS.flatMap((g) => g.items);
 // mode checks: the mode is never taken from the URL (a link cannot switch Physical to Simulation), and nothing is started,
 // resumed or sent because a URL was opened. An unknown route opens Overview.
 const PAGE_IDS = new Set(NAV.map((n) => n[0]));
-const DEVICE_TABS = new Set(['system', 'connection']);
+const DEVICE_TABS = new Set(HW_TABS);
 export function parseRoute(hash) {
-  const m = /^#\/([a-z]+)(?:\/([a-z]+))?$/.exec(hash || '');
+  const m = /^#\/([a-z]+)(?:\/([a-z]+))?(?:\/([a-z]+))?$/.exec(hash || '');
   if (!m) return null;
-  const [, p, t] = m;
-  if (ALIASES[p] && !t) return { view: ALIASES[p][0], tab: ALIASES[p][1] };
+  const [, p, t0, sub] = m;
+  if (ALIASES[p] && !t0) return { view: ALIASES[p][0], tab: ALIASES[p][1], sub: null };
   if (!PAGE_IDS.has(p)) return null;
-  if (p === 'device') return t === undefined || DEVICE_TABS.has(t) ? { view: 'device', tab: t || 'system' } : null;
-  return t === undefined ? { view: p, tab: null } : null;
+  if (p === 'device') {
+    const t = LEGACY_DEVICE_TABS[t0] || t0;
+    if (t !== undefined && !DEVICE_TABS.has(t)) return null;
+    if (sub !== undefined && !(t === 'configuration' && CONFIG_SECTIONS.includes(sub))) return null;
+    return { view: 'device', tab: t || 'connections', sub: sub || null };
+  }
+  return t0 === undefined ? { view: p, tab: null, sub: null } : null;
 }
-export const routeHash = (view, tab) => (view === 'device' ? `#/device/${tab || 'system'}` : `#/${view}`);
+export const routeHash = (view, tab, sub) => (view === 'device' ? `#/device/${tab || 'connections'}${tab === 'configuration' && sub ? `/${sub}` : ''}` : `#/${view}`);
 const readRoute = () => { try { return parseRoute(window.location.hash); } catch { return null; } };
 // Simulation pages that show the investigation progress bar (Monitor → Investigate → Understand → Act → Verify).
 const JOURNEY_VIEWS = new Set(['live', 'diagnostics', 'tests', 'predictions', 'interventions', 'recovery']);
@@ -240,21 +249,22 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggleCollapsed = useCallback(() => setCollapsed((c) => { const n = !c; try { window.localStorage.setItem(NAV_KEY, n ? 'collapsed' : 'open'); } catch { /* storage unavailable */ } return n; }), []);
   const navRef = useRef(null);
-  const [devTab, setDevTab] = useState(() => readRoute()?.tab || 'system');
+  const [devTab, setDevTab] = useState(() => readRoute()?.tab || 'connections');
+  const [devSub, setDevSub] = useState(() => readRoute()?.sub || 'pins');
   // Browser Back / Forward and a hand-edited URL: show the route's page. An unknown route falls back to Overview.
   useEffect(() => {
     const onRoute = () => {
       const r = readRoute();
       if (!r && window.location.hash !== '#/overview') window.history.replaceState(null, '', '#/overview');
       setView(r?.view || 'overview');
-      if (r?.tab) setDevTab(r.tab);
+      if (r?.tab) { setDevTab(r.tab); setDevSub(r.sub || 'pins'); }
       setNavOpen(false);
     };
     window.addEventListener('popstate', onRoute);
     window.addEventListener('hashchange', onRoute);
     return () => { window.removeEventListener('popstate', onRoute); window.removeEventListener('hashchange', onRoute); };
   }, []);
-  const go = useCallback((k) => { const a = ALIASES[k]; if (a) setDevTab(a[1]); else if (k === 'device') setDevTab('system'); setView(a ? a[0] : k); setNavOpen(false); scrollTop(); }, []);
+  const go = useCallback((k) => { const a = ALIASES[k]; if (a) setDevTab(a[1]); else if (k === 'device') setDevTab('connections'); setView(a ? a[0] : k); setNavOpen(false); scrollTop(); }, []);
   const [folded, setFolded] = useState(readFolded);
   const toggleGroup = useCallback((h) => setFolded((f) => { const n = f.includes(h) ? f.filter((x) => x !== h) : [...f, h]; try { window.localStorage.setItem(GROUPS_KEY, JSON.stringify(n)); } catch { /* storage unavailable */ } return n; }), []);
   useEffect(() => { if (!compact) setNavOpen(false); }, [compact]);
@@ -274,16 +284,16 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const physicalMode = appMode === 'PHYSICAL';
   const isPhys = physicalMode || isPhysOf(d);
   const view = ALIASES[rawView]?.[0] || rawView;
-  const deviceTab = devTab === 'safety' ? 'system' : devTab;
+  const deviceTab = devTab;
   // Keep the URL on the page shown. A new page adds a history entry; a tab change or a correction (an unknown route) replaces the current one, so Back always returns to the previous page.
   useEffect(() => {
     try {
-      const want = routeHash(view, deviceTab);
+      const want = routeHash(view, deviceTab, devSub);
       if (window.location.hash === want) return;
       const same = readRoute()?.view === view;
       window.history[same || !window.location.hash ? 'replaceState' : 'pushState'](null, '', want);
     } catch { /* history unavailable: navigation still works in-app */ }
-  }, [view, deviceTab, rawView, devTab]);           // the raw values too: a hand-edited URL that is corrected leaves the shown page unchanged
+  }, [view, deviceTab, devSub, rawView, devTab]);           // the raw values too: a hand-edited URL that is corrected leaves the shown page unchanged
   // Analyst workbench state (simulation): the selected action, the last test run and a test to pre-add. Never carried across modes or runs.
   const [wb, setWb] = useState({ selection: null, run: null, prefill: null, lastRequest: null });
   const [error, setError] = useState(null);
@@ -417,15 +427,12 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   if (!user) return <Login onLogin={onLogin} error={loginError} theme={theme === 'light' ? 'light' : 'dark'} />;
   const mode = physicalMode ? 'PHYSICAL' : (d.status?.mode || 'SIMULATION');
   const ctx = { d, role: user.role, user, actions, running, setRunning, busy, error, stale, go, wb, setWb, ctl: canStart(user.role), device, physicalMode, isPhys, deviceCard, deviceLive };
-  // Device page: connection, device information, session and audit log.
-  const hardwareManager = (connection, system) => {
-    const tabs = [{ key: 'system', label: 'Device', icon: Server }, { key: 'connection', label: 'Connection & Readiness', icon: Usb },
-    ];
-    const body = { connection, system }[deviceTab];
-    return (<><PageHead title="Hardware Manager" right={<Pill tone="info">{physicalMode ? 'Physical mode' : 'Simulation mode'}</Pill>} />
-      <Tabs label="Hardware Manager sections" idBase="tq-dev" value={deviceTab} onChange={setDevTab} tabs={tabs} />
-      <TabPanel tab={deviceTab} idBase="tq-dev">{body}</TabPanel></>);
-  };
+  // Hardware Manager: four tabs. The device stream is the same one every page reads; the registry and the evidence come from the backend.
+  const hardwareManager = (simMode) => (
+    <Suspense fallback={pageFallback}>
+      <HardwareManager stream={device} role={user.role} user={user} simMode={simMode} physicalMode={physicalMode} tab={deviceTab} sub={devSub}
+        onTab={(t) => { setDevTab(t); if (t !== 'configuration') setDevSub('pins'); }} onSub={setDevSub} auditRows={audit.rows} auditError={audit.error} />
+    </Suspense>);
   // Simulation-only tools in physical mode: say so, and offer the explicit mode switch (changing mode never commands a motor).
   const simOnly = (t, testid) => (<><PageHead title={t} sub="This tool runs the software simulator only." />
     <AlertPanel tone="warn" icon={FlaskConical} title="SIMULATION ONLY" testid={testid}
@@ -447,10 +454,10 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
         case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={true} />);
         case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={true} />);
         case 'edgeai': return S(<EdgeAiPage key="PHYSICAL" mode="PHYSICAL" go={go} />);
-        case 'device': return hardwareManager(<DevicePage stream={device} role={user.role} go={go} embedded />, S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />));
+        case 'device': return hardwareManager(false);
         case 'lab': return simOnly('Lab', 'lab-sim-note');
         case 'scenario': return simOnly('Scenario Studio', 'scenario-sim-note');
-        case 'firmware': return <Suspense fallback={pageFallback}><FirmwarePage role={user.role} go={go} /></Suspense>;
+        case 'firmware': return <Suspense fallback={pageFallback}><FirmwarePage role={user.role} stream={device} dark={theme === 'dark'} /></Suspense>;
         default: return undefined;
       }
     }
@@ -467,7 +474,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={false} simView={S(<LearningPage {...ctx} embedded>{S(<Attestation role={user.role} hasSim={d.status?.t !== undefined && d.status?.t !== null} />)}</LearningPage>)} />);
       case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={false} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />);
       case 'edgeai': return S(<EdgeAiPage key="SIMULATION" mode="SIMULATION" go={go} />);
-      case 'device': return hardwareManager(<DevicePage stream={device} role={user.role} go={go} simMode embedded />, S(<DevicesPage {...ctx} rows={audit.rows} auditError={audit.error} />));
+      case 'device': return hardwareManager(true);
       case 'lab': return (<><PageHead title="Lab" sub="Recording sessions and matched experiments." />{S(<Lab role={user.role} isPhys={physicalMode} />)}</>);
       case 'scenario': return S(<ScenarioPage {...ctx} stepSeconds={stepSeconds} />);
       // Firmware belongs to the physical board: simulation mode has nothing to update and never reaches the firmware routes.
@@ -558,7 +565,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
                 <CopilotLauncher />
                 <button type="button" className="tq-iconbtn" onClick={toggleTheme} aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Cockpit Theme'}>
                   {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}</button>
-                <button type="button" className="tq-iconbtn" onClick={() => go('devices')} aria-label="Inventory, session and audit log" title="Inventory, session and audit log"><Settings size={16} aria-hidden="true" /></button>
+                <button type="button" className="tq-iconbtn" onClick={() => go('devices')} aria-label="Hardware inventory" title="Hardware inventory"><Settings size={16} aria-hidden="true" /></button>
                 <span className="tq-user" title={`${user.user} · ${user.role}`}><span className="tq-avatar" aria-hidden="true">{String(user.user || '?').slice(0, 1)}</span><span className="tq-user-name tq-user-badge">{user.user} · {user.role}</span></span>
                 <button type="button" className="tq-iconbtn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} aria-hidden="true" /></button>
               </header>

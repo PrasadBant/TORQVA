@@ -2,9 +2,14 @@
 // working device link until the per-device-key handshake completed; a closed link is Disconnected, never "connected once".
 import React from 'react';
 import { render, screen, act } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
-import { DevicePage } from '../device/device.jsx';
+import { vi, describe, it, expect } from 'vitest';
+import { ConnectionsTab } from '../hardware/ConnectionsTab.jsx';
 import { transportOf } from '../telemetry/devicePresentation.js';
+
+vi.mock('../shared/api.js', () => ({ api: { hwStates: async () => null, hwDescriptor: async () => null, portsIdentified: async () => ({ ports: [] }), netList: async () => ({ networks: [] }) } }));
+vi.mock('../device/wirelessWorkspace.jsx', () => ({ WirelessControlCard: () => <div data-testid="mock-wireless-card" /> }));
+vi.mock('../device/wifiProvisioning.jsx', () => ({ WifiProvisioningCard: () => <div data-testid="mock-provisioning-card" /> }));
+const show = (snap) => render(<ConnectionsTab stream={stream(snap)} role="viewer" physicalMode simMode={false} />);
 
 const base = { connection: 'CONNECTED', handshake: true, origin: 'physical_device', telemetry_fresh: true, firmware: '1.1.1', device_profile: 'ota_led_bench',
   control_blockers: ['OTA LED BENCH DEVICE: this board runs the LED-only OTA bench firmware, which has no motor control'], counters: {}, sensor_status: {}, values: {},
@@ -25,47 +30,48 @@ describe('wireless device link', () => {
     expect(transportOf(undefined)).toBeNull();
   });
 
-  it('Device & Safety shows Connected — Wi-Fi, the authentication state and the link details', async () => {
+  it('Connections shows the Wi-Fi transport, the authentication state and the link details', async () => {
     await act(async () => {
-      render(<DevicePage stream={stream(wifi)} role="viewer" embedded />);
+      show(wifi);
     });
-    expect(screen.getByTestId('conn-head')).toHaveTextContent('Connected — Wi-Fi');
-    expect(screen.getByTestId('conn-method')).toHaveTextContent('Wi-Fi');
-    expect(screen.getByTestId('conn-auth')).toHaveTextContent('yes');
-    expect(screen.getByTestId('dev-conn')).toHaveTextContent('Wi-Fi link from 10.177.25.41');
-    expect(screen.getByTestId('wifi-link-details')).toHaveTextContent('Connection attempts');
+    expect(screen.getByTestId('hw-transport')).toHaveTextContent('Wi-Fi');
+    expect(screen.getByTestId('hw-wifi-status')).toHaveTextContent('Authenticated wireless yes');
+    expect(screen.getByTestId('hw-wifi-role')).toHaveTextContent('Active');
+    expect(screen.getByTestId('hw-wifi-from')).toHaveTextContent('Wi-Fi link from 10.177.25.41');
+    expect(screen.getByTestId('hw-wifi-details')).toHaveTextContent('Connection attempts');
   });
 
   it('a USB link says USB', async () => {
     await act(async () => {
-      render(<DevicePage stream={stream(usb)} role="viewer" embedded />);
+      show(usb);
     });
-    expect(screen.getByTestId('conn-head')).toHaveTextContent('Connected — USB');
-    expect(screen.getByTestId('dev-conn')).toHaveTextContent('Port COM10');
+    expect(screen.getByTestId('hw-transport')).toHaveTextContent('USB');
+    expect(screen.getByTestId('hw-usb')).toHaveTextContent('Active · COM10');
   });
 
   it('a link that is not yet authenticated never says the device is authenticated', async () => {
     await act(async () => {
-      render(<DevicePage stream={stream({ ...wifi, session: { state: 'wait_challenge', active: false } })} role="viewer" embedded />);
+      show({ ...wifi, session: { state: 'wait_challenge', active: false } });
     });
-    expect(screen.getByTestId('conn-head')).toHaveTextContent('Wi-Fi (authenticating)');
-    expect(screen.getByTestId('conn-auth')).toHaveTextContent('no');
+    expect(screen.getByTestId('hw-transport')).toHaveTextContent('Wi-Fi (authenticating)');
+    expect(screen.getByTestId('hw-wifi-status')).toHaveTextContent('Authenticated wireless no');
+    expect(screen.getByTestId('hw-wifi-from')).toHaveTextContent('has not been proven');
   });
 
   it('after the link closed the device is Disconnected and no transport is claimed', async () => {
     await act(async () => {
-      render(<DevicePage stream={stream({ ...wifi, connection: 'DISCONNECTED', handshake: false, transport: null, session: { active: false },
-        wifi_link: { ...wifi.wifi_link, active: false, events: [...wifi.wifi_link.events, { at: 1793814900, kind: 'disconnected', remote: '10.177.25.41', reason: 'closed by the device' }] } })} role="viewer" embedded />);
+      show({ ...wifi, connection: 'DISCONNECTED', handshake: false, transport: null, session: { active: false },
+        wifi_link: { ...wifi.wifi_link, active: false, events: [...wifi.wifi_link.events, { at: 1793814900, kind: 'disconnected', remote: '10.177.25.41', reason: 'closed by the device' }] } });
     });
-    expect(screen.getByTestId('conn-head')).toHaveTextContent('Disconnected');
-    expect(screen.getByTestId('conn-head')).not.toHaveTextContent('Wi-Fi');
-    expect(screen.getByTestId('conn-method')).toHaveTextContent('none');
-    expect(screen.getByTestId('wifi-link-details')).toHaveTextContent('closed by the device');
+    expect(screen.getByTestId('hw-summary')).toHaveTextContent('DISCONNECTED');
+    expect(screen.getByTestId('hw-transport')).toHaveTextContent('none');
+    expect(screen.queryByTestId('hw-wifi-from')).toBeNull();
+    expect(screen.getByTestId('hw-wifi-details')).toHaveTextContent('closed by the device');
   });
 
   it('shows the real readiness state and reason, never plain "connected" for a link that cannot take commands', async () => {
     const flapping = { ...wifi, readiness: { state: 'COMMUNICATION_FAILURE', label: 'Communication failure', ready: false, reasons: ['the Wi-Fi link dropped 4 times in the last 120 s'] } };
-    await act(async () => { render(<DevicePage stream={stream(flapping)} role="viewer" embedded />); });
+    await act(async () => { show(flapping); });
     const r = screen.getByTestId('conn-readiness');
     expect(r).toHaveTextContent('Communication failure'); expect(r).toHaveTextContent('commands are not routed yet'); expect(r).toHaveTextContent('dropped 4 times');
   });
@@ -77,7 +83,7 @@ describe('wireless device link', () => {
       net_info: { rssi: -52, ip: '10.177.25.41', reset_reason: 'power-on', link_close_cause: '', links_since_boot: 1, max_send_ms: 14,
         link: { power_save: 'off', tcp_nodelay_sockets: 1, avg_send_ms: 4, frames_sent: 300, send_histogram: { '<20 ms': 298, '20-99 ms': 2, '100-299 ms': 0, '300-999 ms': 0, '>=1000 ms': 0 },
           telemetry_dropped: 0, priority_dropped: 0, rx_dropped: 0, wifi_disconnects: 0 } } };
-    await act(async () => { render(<DevicePage stream={stream(onUsb)} role="viewer" embedded />); });
+    await act(async () => { show(onUsb); });
     expect(screen.getByTestId('wifi-standby')).toHaveTextContent('ready');
     expect(screen.getByTestId('wifi-standby-link')).toHaveTextContent('claims RIG-1');
     const d = screen.getByTestId('wifi-link-diag');

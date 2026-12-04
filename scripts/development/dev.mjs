@@ -95,7 +95,7 @@ if (simOnly) {
     TORQVA_OTA_PUBLIC_KEY: releasePub,
   };
   console.log(`TORQVA LAN: app ${lanOrigin}, API http://${lanHost}:8000, authenticated ESP32 gateway https://${lanHost}:8443`);
-  run(python, [path.join(repoDir, 'scripts', 'development', 'ota_https_gateway.py'), 'serve', '--ip', lanHost, '--port', '8443', '--cert', cert, '--key', key, '--backend', 'http://127.0.0.1:8000'], { cwd: repoDir, env: process.env }, 'gateway');
+  run(python, [path.join(repoDir, 'scripts', 'development', 'ota_https_gateway.py'), 'serve', '--ip', lanHost, '--port', '8443', '--cert', cert, '--key', key, '--backend', 'http://127.0.0.1:8000', '--follow-cert'], { cwd: repoDir, env: process.env }, 'gateway');
 } else {
   // Physical mode accepts the authenticated device Wi-Fi link as well as USB recovery.
   backendEnv = { ...process.env, TORQVA_TOKENS: tokens, TORQVA_DEVICE_LINK: '1' };

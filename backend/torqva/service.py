@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 from dataclasses import asdict, replace
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -60,7 +61,22 @@ class SimulationService:
         from torqva.device.provisioning import JobHistory, WifiProvisioner, default_secrets_dir
         _history = JobHistory(Path(os.environ.get("TORQVA_PROVISIONING_HISTORY") or Path(__file__).resolve().parents[1] / "data" / "wifi_provisioning_history.json"))
         self.provisioner = WifiProvisioner(self.bridge, secrets_dir=default_secrets_dir(), gateway_port=int(os.environ.get("TORQVA_GATEWAY_PORT", "8443")), history=_history)
-        self.network_switcher = NetworkSwitcher(self.provisioner)
+        # Coordinated switching: this computer's Wi-Fi follows the board to its new network (Windows only; elsewhere the follower declines and the operator moves the computer).
+        from torqva.device.laptop_follow import LaptopFollower
+        from torqva.device.laptop_wifi import LaptopWifi
+        self.laptop_wifi = LaptopWifi(work_dir=Path(default_secrets_dir()) / "tmp")
+        self.laptop_follower = LaptopFollower(self.laptop_wifi, default_secrets_dir(), self.provisioner.gateway_port, on_commit=self._laptop_committed)
+        self.network_switcher = NetworkSwitcher(self.provisioner, follower=self.laptop_follower)
+        # Hardware Manager state: the registry's memory (last good evidence, change history, wiring inspections), host-side calibration and saved network names.
+        # Under pytest nothing is written unless a test names a file.
+        from torqva.device.calibration import CalibrationStore
+        from torqva.device.hardware_watch import HardwareWatch
+        from torqva.device.saved_networks import SavedNetworks
+        _data = Path(__file__).resolve().parents[1] / "data"
+        _persist = "PYTEST_CURRENT_TEST" not in os.environ
+        self.hardware_watch = HardwareWatch(os.environ.get("TORQVA_HARDWARE_FILE") or (str(_data / "hardware_state.json") if _persist else None), publish=self.bridge.hub.publish)
+        self.calibration = CalibrationStore(os.environ.get("TORQVA_CALIBRATION_FILE") or (str(_data / "hardware_calibration.json") if _persist else None))
+        self.saved_networks = SavedNetworks(os.environ.get("TORQVA_NETWORKS_FILE") or (str(_data / "saved_networks.json") if _persist else None), default_secrets_dir())
         # Shared intelligence foundation (read-only with respect to the device): incident registry, Diagnostic Workflow coordinator and Copilot.
         from torqva.intelligence.copilot import Copilot
         from torqva.intelligence.diagnostics import DiagnosticsService
@@ -77,6 +93,13 @@ class SimulationService:
         # second inside step(), never for a whole multi-second step, so a STOP is never queued behind a long run.
         self.lock = threading.RLock()
         self._models_lock = threading.Lock()   # separate from `lock`: a model build (~2 s) never delays a STOP or a state read
+
+    def _laptop_committed(self, address: str) -> None:
+        """A coordinated switch was committed: this computer's address on the board's new network is now the one the device-facing URLs use."""
+        self.provisioner.pin_lan_ip(address)
+        fw = getattr(self, "firmware", None)
+        if fw is not None and re.match(r"^https://\d{1,3}(\.\d{1,3}){3}(:\d+)?$", fw.base_url or ""):        # only a base URL that was an address (not a proxy host name)
+            fw.base_url = f"https://{address}:{self.provisioner.gateway_port}"
 
     def _recording_provenance(self, mode: str) -> Dict[str, Any]:
         """Provenance block for a new recording: the connected device (physical) or the simulator, as the shared device status reports it."""

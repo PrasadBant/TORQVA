@@ -275,6 +275,8 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     add_firmware_routes(r, service, need, audit)
     from torqva.api.provisioning_routes import add_provisioning_routes
     add_provisioning_routes(r, service, need, audit)
+    from torqva.api.hardware_routes import add_hardware_routes
+    add_hardware_routes(r, service, need, audit)
     from torqva.api.diagnostics_routes import add_diagnostics_routes
     add_diagnostics_routes(r, service, need, audit)
 

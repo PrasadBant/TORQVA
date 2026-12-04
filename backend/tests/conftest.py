@@ -103,3 +103,7 @@ def _isolated_device_config_file(tmp_path, monkeypatch):
     monkeypatch.setenv("TORQVA_DEVICE_CONFIG_FILE", str(tmp_path / "device_config.json"))
     monkeypatch.setenv("TORQVA_DEVICE_KEYS_FILE", str(tmp_path / "device_keys.json"))
     monkeypatch.setenv("TORQVA_PROVISIONING_HISTORY", str(tmp_path / "wifi_provisioning_history.json"))
+    monkeypatch.setenv("TORQVA_HARDWARE_FILE", str(tmp_path / "hardware_state.json"))
+    monkeypatch.setenv("TORQVA_CALIBRATION_FILE", str(tmp_path / "hardware_calibration.json"))
+    monkeypatch.setenv("TORQVA_NETWORKS_FILE", str(tmp_path / "saved_networks.json"))
+    monkeypatch.setenv("TORQVA_FIRMWARE_DIR", str(tmp_path / "firmware"))                       # releases, jobs, the source workspace and build folders never land in backend/data
