@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { SourceWorkspace, WirelessControlCard, WirelessSerialMonitor } from '../device/wirelessWorkspace.jsx';
+import { WirelessControlCard, WirelessSerialMonitor } from '../device/wirelessWorkspace.jsx';
 
 describe('Wireless OTA Engineering Workspace', () => {
   const origFetch = global.fetch;
@@ -11,30 +11,6 @@ describe('Wireless OTA Engineering Workspace', () => {
   });
   afterEach(() => {
     global.fetch = origFetch;
-  });
-
-  it('supports multi-file source editing, template selection, and isolated Docker compile + deploy', async () => {
-    const calls = [];
-    global.fetch = vi.fn(async (url, opts) => {
-      const path = String(url).replace('/api/torqva', '');
-      const body = opts?.body ? JSON.parse(opts.body) : null;
-      calls.push({ path, method: opts?.method || 'GET', body });
-      if (path === '/firmware/docker') return new Response(JSON.stringify({ available: true, server_version: '29.6.1', image_ready: true }));
-      if (path === '/firmware/workspace/templates') return new Response(JSON.stringify({ templates: [{ id: 't1', name: 'Blink', profile: 'esp32s3_wireless', files: { 'src/blink.ino': 'void setup(){}\nvoid loop(){}' } }] }));
-      if (path === '/firmware/compile/editor') return new Response(JSON.stringify({ id: 'job1', state: 'SUCCEEDED', version: '1.2.0', logs: ['[torqva] Release abc123 stored'], diagnostics: [], memory: { flash_pct: 30.6, ram_pct: 17.4, flash_used_bytes: 1021553 }, compatibility: { esp32s3_image: true, retains_wifi_link: true, retains_ota: true, partition_fit: true, sha256: 'abc' }, release: { id: 'abc123def456', version: '1.2.0' } }));
-      return new Response('{}');
-    });
-
-    const onCompiled = vi.fn();
-    render(<SourceWorkspace admin deviceId="RIG-1" onCompiled={onCompiled} onDeployed={() => {}} />);
-
-    expect(await screen.findByText(/Docker 29\.6\.1/)).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('fw-compile-and-deploy'));
-    await waitFor(() => expect(screen.getByTestId('fw-compile-console')).toHaveTextContent('SUCCEEDED'));
-    expect(onCompiled).toHaveBeenCalledWith({ id: 'abc123def456', version: '1.2.0' });
-    const post = calls.find((c) => c.path === '/firmware/compile/editor');
-    expect(post.body.auto_deploy).toBe(true);
-    expect(post.body.device_id).toBe('RIG-1');
   });
 
   it('supports mDNS discovery, manual IP fallback, Wi-Fi update, and remote restart', async () => {

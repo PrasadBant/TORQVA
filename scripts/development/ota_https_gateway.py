@@ -9,6 +9,12 @@
         WebSocket upgrade on  GET /api/torqva/device/link  to the local backend (which stays bound to 127.0.0.1), and answers 404 to everything else.
         The download token check and the device handshake stay in the backend.
 
+    ... serve ... --follow-cert
+        keeps listening on EVERY local address the gateway certificate names (it re-reads the certificate every 2 s and binds an address once this computer has it,
+        and reloads the certificate and key when the files change). This is what lets the coordinated network switch (backend/torqva/device/laptop_follow.py) move
+        this computer and the board to another network without restarting the gateway: the backend adds the new address to the certificate, the gateway starts
+        serving it. Only addresses named in the certificate are ever bound (never 0.0.0.0), so the gateway is not exposed on a network TORQVA did not prepare.
+
 Why a gateway: the ESP32 must reach the two download routes over verified TLS, but the rest of the API (operators, commands, commissioning) has no
 reason to be on the LAN. The backend's own TORQVA_OTA_PUBLIC_BASE_URL is then https://<ip>:<port>.
 mbedTLS 2.x (ESP-IDF 4.4) matches the host against DNS names only, so the certificate carries the IP both as a DNS name and as an IP address.
@@ -21,6 +27,7 @@ import re
 import selectors
 import socket
 import ssl
+import threading
 import time
 import sys
 import urllib.error
@@ -101,6 +108,70 @@ def make_cert(a) -> int:
     print(f"written: {out / 'gateway_key.pem'}{'' if a.ca_dir else ', ' + str(out / 'bench_ca_key.pem')} (PRIVATE, development only)")
     print(f"written: {out / 'gateway_cert.pem'} for {ip}; device-facing URL: https://{ip}:8443")
     return 0
+
+
+def cert_ipv4_hosts(cert_path) -> "list[str]":
+    """IPv4 addresses named in the gateway certificate's subjectAltName ([] when it cannot be read)."""
+    from cryptography import x509
+    try:
+        cert = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        return [str(i) for i in san.get_values_for_type(x509.IPAddress)]
+    except Exception:                                                      # noqa: BLE001 - an unreadable certificate means "no addresses", never a crash
+        return []
+
+
+class CertFollower:
+    """Keeps one listener per local address named in the certificate, and the SSL context on the newest certificate/key pair.
+
+    ``listen(host)`` must return an object with ``shutdown()`` and ``server_close()``; it raises OSError while this computer does not (yet) have the address.
+    ``step()`` is one pass (called every ``interval`` seconds by ``run``), so the logic is testable without threads or sleeping."""
+
+    def __init__(self, ctx, cert, key, listen, log=lambda m: sys.stderr.write(m + LF), allow_loopback=False):
+        self.ctx, self.cert, self.key, self.listen, self.log, self.allow_loopback = ctx, cert, key, listen, log, allow_loopback
+        self.servers: dict = {}
+        self._stamp = self._mtimes()
+        self._unbound: set = set()
+
+    def _mtimes(self):
+        try:
+            return (Path(self.cert).stat().st_mtime_ns, Path(self.key).stat().st_mtime_ns)
+        except OSError:
+            return None
+
+    def step(self) -> None:
+        stamp = self._mtimes()
+        if stamp is not None and stamp != self._stamp:
+            try:
+                self.ctx.load_cert_chain(self.cert, self.key)              # new handshakes use the new pair; connections already open are not touched
+                self._stamp = stamp
+                self.log("gateway certificate reloaded")
+            except (ssl.SSLError, OSError) as e:                            # a pair caught mid-update: keep serving the old one and try again next pass
+                self.log(f"gateway certificate not reloaded yet ({type(e).__name__})")
+        hosts = [h for h in cert_ipv4_hosts(self.cert) if self.allow_loopback or not (ipaddress.IPv4Address(h).is_loopback or ipaddress.IPv4Address(h).is_unspecified)]
+        for h in hosts:
+            if h in self.servers:
+                continue
+            try:
+                self.servers[h] = self.listen(h)
+                self._unbound.discard(h)
+                self.log(f"gateway now listening on {h}")
+            except OSError:
+                if h not in self._unbound:                                   # not one of this computer's addresses (yet): logged once, retried every pass
+                    self._unbound.add(h)
+                    self.log(f"gateway waiting for this computer to have {h}")
+        for h in [h for h in self.servers if h not in hosts]:               # the certificate no longer names it: stop serving it
+            srv = self.servers.pop(h)
+            try:
+                srv.shutdown(); srv.server_close()
+            except OSError:
+                pass
+            self.log(f"gateway stopped listening on {h}")
+
+    def run(self, interval: float = 2.0) -> None:
+        while True:
+            self.step()
+            time.sleep(interval)
 
 
 def tune_socket(s) -> None:
@@ -288,13 +359,33 @@ def serve(a) -> int:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(a.cert, a.key)
-    srv = http.server.ThreadingHTTPServer((ip, a.port), H)
-    srv.daemon_threads = True
-    srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
-
     def _accept_error(request, client_address):              # a connection that fails before or during setup (handshake) is logged, not silently dropped
         sys.stderr.write(f"{client_address[0]} connection error: {sys.exc_info()[0].__name__ if sys.exc_info()[0] else '?'}" + LF)
-    srv.handle_error = _accept_error
+
+    def make_server(host):
+        srv = http.server.ThreadingHTTPServer((host, a.port), H)
+        srv.daemon_threads = True
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
+        srv.handle_error = _accept_error
+        return srv
+
+    if getattr(a, "follow_cert", False):
+        def listen(host):
+            srv = make_server(host)
+            threading.Thread(target=srv.serve_forever, daemon=True, name=f"gateway-{host}").start()
+            return srv
+        follower = CertFollower(ctx, a.cert, a.key, listen)
+        follower.step()
+        if ip not in follower.servers:
+            print(f"refusing: --ip {ip} is not an address of this computer named in the certificate", file=sys.stderr)
+            return 2
+        print(f"TORQVA OTA gateway: following {a.cert}; listening on {', '.join(sorted(follower.servers))} port {a.port} -> {backend} (only the device routes); Ctrl+C to stop")
+        try:
+            follower.run()
+        except KeyboardInterrupt:
+            pass
+        return 0
+    srv = make_server(ip)
     print(f"TORQVA OTA gateway: https://{ip}:{a.port} -> {backend} (only the device download routes); Ctrl+C to stop")
     try:
         srv.serve_forever()
@@ -310,6 +401,7 @@ def main() -> int:
     c.add_argument("--ca-dir", default=None, help="folder holding an existing bench_ca.pem + bench_ca_key.pem to issue from (no new CA)")
     s = sub.add_parser("serve"); s.add_argument("--ip", required=True); s.add_argument("--port", type=int, default=8443)
     s.add_argument("--cert", required=True); s.add_argument("--key", required=True); s.add_argument("--backend", default="http://127.0.0.1:8000")
+    s.add_argument("--follow-cert", action="store_true", help="also listen on every local address the certificate names, and reload the certificate when it changes")
     a = ap.parse_args()
     return {"make-cert": make_cert, "serve": serve}[a.cmd](a)
 

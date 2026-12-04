@@ -4,6 +4,9 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { WifiProvisioningCard, jobSteps } from '../device/wifiProvisioning.jsx';
+import committedJob from './fixtures/hw_switch_job_committed.json';
+import gatewayJob from './fixtures/hw_switch_job_gateway.json';
+import rolledBackJob from './fixtures/hw_switch_job_rolled_back.json';
 
 const ok = (j) => ({ ok: true, status: 200, json: async () => j });
 const fail = (status, detail) => ({ ok: false, status, json: async () => ({ detail }) });
@@ -326,5 +329,53 @@ describe('jobSteps', () => {
     const lost = jobSteps({ kind: 'network_switch', state: 'FAILED', error_code: 'DEVICE_LOST' });
     expect(lost[lost.length - 1].state).toBe('failed');
     expect(jobSteps({ kind: 'network_switch', state: 'COMMITTED' }).every((x) => x.state === 'done')).toBe(true);
+  });
+});
+
+// A coordinated switch (this computer follows the board). The jobs are real backend output: the production switcher and follower run against a simulated Windows adapter and board.
+describe('a network change in which this computer follows the board', () => {
+  it('starts with the computer’s own steps and marks all of them done when committed', () => {
+    const steps = jobSteps(committedJob);
+    expect(steps.map((x) => x.key)).toEqual(['LAPTOP_PREPARING', 'LAPTOP_PROBING', 'LAPTOP_RETURNING', 'STAGING', 'SWITCHING', 'VERIFYING_PAIRING', 'COMMITTING']);
+    expect(steps.every((x) => x.state === 'done')).toBe(true);
+  });
+  it('a problem found while the board is untouched fails the probe step and leaves staging pending', () => {
+    expect(gatewayJob.error_code).toBe('GATEWAY_NOT_FOLLOWING');
+    const steps = jobSteps(gatewayJob);
+    expect(steps.find((x) => x.key === 'LAPTOP_PROBING').state).toBe('failed');
+    expect(steps.find((x) => x.key === 'LAPTOP_PREPARING').state).toBe('done');
+    expect(steps.find((x) => x.key === 'STAGING').state).toBe('pending');
+  });
+  it('a changed address fails the joining step and shows the restore step as done', () => {
+    const steps = jobSteps(rolledBackJob);
+    expect(steps.find((x) => x.key === 'SWITCHING').state).toBe('failed');
+    expect(steps.find((x) => x.key === 'STAGING').state).toBe('done');
+    expect(steps[steps.length - 1]).toMatchObject({ key: 'ROLLBACK', state: 'done' });
+  });
+  it('while this computer is returning, the restore step is the active one', () => {
+    const steps = jobSteps({ ...rolledBackJob, state: 'LAPTOP_RESTORING', error_code: undefined });
+    expect(steps[steps.length - 1]).toMatchObject({ key: 'ROLLBACK', state: 'active' });
+  });
+  it('the job panel says what this computer did and what it is still doing, and never shows a password', async () => {
+    server({ status: { ...READY, current_network: WIFI_NOW }, job: rolledBackJob });
+    mount({ snap: { device_id: 'RIG-1', transport: { kind: 'wifi' } } });
+    await screen.findByTestId('wifi-prov-connect');
+    type('wifi-prov-ssid', 'NewNet'); type('wifi-prov-password', 'newnetpass1');
+    fireEvent.click(screen.getByTestId('wifi-prov-connect'));
+    const panel = await screen.findByTestId('wifi-prov-laptop');
+    expect(panel.textContent).toMatch(/follows the board with Wi-Fi 3/);
+    expect(panel.textContent).toMatch(/back on 'HomeNet'/);
+    expect(document.body.innerHTML).not.toContain('newnetpass1');
+  });
+  it('without an explicit backend address the request lets this computer follow, and an adapter can be named', async () => {
+    server({ status: { ...READY, current_network: WIFI_NOW }, job: committedJob });
+    mount({ snap: { device_id: 'RIG-1', transport: { kind: 'wifi' } } });
+    await screen.findByTestId('wifi-prov-connect');
+    type('wifi-prov-ssid', 'NewNet'); type('wifi-prov-password', 'newnetpass1'); type('wifi-prov-adapter', 'Wi-Fi 3');
+    fireEvent.click(screen.getByTestId('wifi-prov-connect'));
+    await waitFor(() => expect(calls.some((c) => c.path === '/provisioning/network-switch')).toBe(true));
+    const body = JSON.parse(calls.find((c) => c.path === '/provisioning/network-switch').body);
+    expect(body).toMatchObject({ ssid: 'NewNet', base_url: '', adapter: 'Wi-Fi 3' });
+    expect(screen.getByTestId('wifi-prov-follow-note').textContent).toMatch(/Wi-Fi follows the board/);
   });
 });

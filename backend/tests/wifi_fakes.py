@@ -45,6 +45,7 @@ def make_pki(secrets_dir: Path, lan_ip: str = "192.168.1.50") -> str:
     ca_pem = ca.public_bytes(serialization.Encoding.PEM).decode("ascii")
     (tls / "bench_ca.pem").write_text(ca_pem, encoding="ascii")
     (tls / "gateway_cert.pem").write_bytes(gw.public_bytes(serialization.Encoding.PEM))
+    (tls / "gateway_key.pem").write_bytes(srv_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     (tls / "bench_ca_key.pem").write_bytes(ca_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     return ca_pem
 
@@ -119,6 +120,7 @@ class FakeBridge:
         self.supports_staging, self.device_id, self.join_delay_s = supports_staging, device_id, join_delay_s
         self.usb_unplug_after, self.connect_failures = usb_unplug_after, connect_failures
         self.committed_ssid, self.committed_pass = committed
+        self.committed_base = self.trial_base = BASE                     # the backend address the board dials on its committed / staged network
         self.trial = False
         self.trial_ssid = self.trial_pass = ""
         self.trial_end = 0.0
@@ -149,6 +151,14 @@ class FakeBridge:
     # ---- board behaviour
     def _wall(self) -> float:
         return self.clock()
+
+    def _gw(self, ssid: str) -> bool:
+        """Can the board's gateway link be established on ``ssid``? ``gateway_ok`` is a bool, or a callable taking the host the board dials (the laptop's address)."""
+        g = self.networks[ssid].get("gateway_ok", True)
+        if callable(g):
+            base = self.trial_base if (self.trial and ssid == self.trial_ssid) else self.committed_base
+            return bool(g(base.split("://", 1)[1].rsplit(":", 1)[0]))
+        return bool(g)
 
     def _can_join(self, ssid: str, password: str) -> bool:
         net = self.networks.get(ssid)
@@ -185,7 +195,7 @@ class FakeBridge:
         if self.usb_attached:
             return "usb"
         ssid, pw = self._effective()
-        if self.clock() >= self.joined_at and self._can_join(ssid, pw) and self.networks[ssid].get("gateway_ok", True):
+        if self.clock() >= self.joined_at and self._can_join(ssid, pw) and self._gw(ssid):
             return "wifi"
         return None
 
@@ -221,7 +231,7 @@ class FakeBridge:
             # Standby Wi-Fi link while USB holds the session (device_link.py): live once the board could join its network. A user who is told it is
             # ready unplugs the cable a moment later (unplug_on_standby).
             ssid, pw = self._effective()
-            ready = self.standby_when_usb and self._can_join(ssid, pw) and self.networks[ssid].get("gateway_ok", True)
+            ready = self.standby_when_usb and self._can_join(ssid, pw) and self._gw(ssid)
             snap["readiness"] = {"wifi_standby": {"state": "READY" if ready else "NONE", "ready": ready}}
             if ready and self.unplug_on_standby and self.unplug_at is None:
                 self.unplug_at = self.clock() + 2.0
@@ -251,7 +261,7 @@ class FakeBridge:
             return True, "", self._ack("REJECTED", self.stage_reject)
         if not self.supports_staging:
             return True, "", self._ack("REJECTED", "WIFI_STAGE_UNSUPPORTED")
-        self.trial, self.trial_ssid, self.trial_pass = True, ssid, password
+        self.trial, self.trial_ssid, self.trial_pass, self.trial_base = True, ssid, password, base_url
         self.trial_end = self.clock() + float(trial_s or 120)
         self.joined_at = self.clock() + self.join_delay_s
         return True, "", self._ack("ACCEPTED")
@@ -261,7 +271,7 @@ class FakeBridge:
         if self._link() is None:
             return False, "device not connected", None
         if self.trial and self._link() == "wifi":
-            self.committed_ssid, self.committed_pass, self.trial = self.trial_ssid, self.trial_pass, False
+            self.committed_ssid, self.committed_pass, self.committed_base, self.trial = self.trial_ssid, self.trial_pass, self.trial_base, False
             return True, "", self._ack("ACCEPTED")
         return True, "", self._ack("REJECTED", "NO_TRIAL")
 
@@ -279,3 +289,108 @@ class FakeBridge:
     def console_seen(self, kind, since):
         link = self._link()
         return link == kind and self.clock() - self.link_since >= 1.0
+
+
+class FakeLaptop:
+    """This computer's Wi-Fi, as LaptopWifi exposes it, with a deterministic DHCP and association delay on the shared fake clock.
+
+    ``networks``: ssid -> {password, subnet ('10.20.30'), auth, channels, category}. The adapter starts on ``start_ssid``. Every state change is recorded in ``calls``."""
+
+    supported = True
+
+    def __init__(self, clock: Clock, networks: Dict[str, Dict[str, Any]], *, adapter: str = "Wi-Fi 3", start_ssid: str = "HomeNet", start_ip: str = "192.168.1.50",
+                 extra_adapters: Optional[list] = None):
+        self.clock, self.networks, self.name = clock, networks, adapter
+        self.ssid: Optional[str] = start_ssid
+        self.ip: Optional[str] = start_ip
+        self.joining: Optional[Tuple[str, float]] = None
+        self.profiles: Dict[str, Dict[str, str]] = {"HomeNet": {"ssid": "HomeNet", "password": "password1"}}
+        self.calls: list = []
+        self.leases: Dict[str, str] = {"HomeNet": start_ip}
+        self.dhcp_changes = False
+        self.fail_return = False
+        self.extra_adapters = extra_adapters or []
+        self.deleted: list = []
+        self.auto: Dict[str, bool] = {}
+        self.fw_allows: Optional[bool] = True
+        self.join_delay_s = 3.0
+
+    def _settle(self) -> None:
+        if self.joining and self.clock() >= self.joining[1]:
+            ssid = self.joining[0]
+            self.joining = None
+            if self.dhcp_changes and ssid != "HomeNet" or ssid not in self.leases:
+                self.leases[ssid] = f"{self.networks[ssid]['subnet']}.{40 + len(self.calls)}"
+            self.ssid, self.ip = ssid, self.leases[ssid]
+
+    def is_on(self, ssid: str, ip: str) -> bool:
+        self._settle()
+        return self.ssid == ssid and self.ip == ip
+
+    # ---- LaptopWifi surface used by LaptopFollower
+    def adapters(self):
+        self._settle()
+        rows = [{"name": self.name, "description": "fake", "state": "connected" if self.ssid else "disconnected", "ssid": self.ssid, "profile": self.ssid,
+                 "connected": bool(self.ssid), "ipv4": self.ip, "prefix": 24, "category": (self.networks.get(self.ssid or "", {}).get("category") or "Private") if self.ssid else None}]
+        return rows + self.extra_adapters
+
+    def adapter(self, name):
+        return next((a for a in self.adapters() if a["name"] == name), None)
+
+    def scan(self, iface):
+        return [{"ssid": k, "authentication": v.get("auth", "WPA2-Personal"), "channels": v.get("channels", [6]), "bands": ["2.4 GHz"], "signal_pct": 70,
+                 "only_5ghz": all(c > 14 for c in v.get("channels", [6]))} for k, v in self.networks.items() if k != self.ssid]
+
+    @staticmethod
+    def security_for(auth):
+        from torqva.device.laptop_wifi import LaptopWifi
+        return LaptopWifi.security_for(auth)
+
+    def add_profile(self, ssid, password, authentication=""):
+        self.calls.append(("add_profile", ssid))
+        name = "torqva-" + ssid
+        self.profiles[name] = {"ssid": ssid, "password": password}
+        return name
+
+    def delete_profile(self, name):
+        self.calls.append(("delete_profile", name))
+        self.deleted.append(name)
+        self.profiles.pop(name, None)
+        return True
+
+    def set_auto_connect(self, name, auto):
+        self.calls.append(("auto", name, auto))
+        self.auto[name] = auto
+        return True
+
+    def connect(self, profile, ssid, iface):
+        self.calls.append(("connect", ssid))
+        prof = self.profiles.get(profile)
+        if prof is None or prof["ssid"] != ssid:
+            return False, "no such profile"
+        if ssid == "HomeNet" and self.fail_return:
+            return False, "Windows refused the connection request"
+        net = self.networks.get(ssid)
+        self._settle()
+        self.ssid, self.ip = None, None                                              # the adapter leaves its current network at once
+        if net is None or net["password"] != prof["password"]:
+            self.joining = None                                                       # authentication fails: it never connects
+            return True, ""
+        self.joining = (ssid, self.clock() + self.join_delay_s)
+        return True, ""
+
+    def wait_joined(self, iface, ssid, timeout_s, want_ip=None):
+        deadline = self.clock() + timeout_s
+        while True:
+            self._settle()
+            a = self.adapter(iface)
+            if a["connected"] and a["ssid"] == ssid and a["ipv4"]:
+                if want_ip and a["ipv4"] != want_ip:
+                    return False, f"the network gave this computer {a['ipv4']}, not {want_ip}", a
+                return True, "", a
+            if self.clock() >= deadline:
+                return False, "not connected yet", a
+            self.clock.sleep(1.0)
+
+    def firewall_allows(self, port, category):
+        return self.fw_allows, "rule" if self.fw_allows else ""
