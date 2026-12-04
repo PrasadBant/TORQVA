@@ -1,0 +1,71 @@
+{
+  "note": "synthetic rows, layout measurement only",
+  "results": [
+    {
+      "viewport": "1366x768",
+      "rows": [
+        56.6,
+        56.6,
+        56.6,
+        56.6,
+        56.1
+      ],
+      "tableOverflowX": 0,
+      "pageOverflowX": 0,
+      "viewAll": true,
+      "shown": 5,
+      "minRowPx": 56.1,
+      "maxRowPx": 56.6,
+      "expanded": {
+        "fullTextShown": 404,
+        "overflowX": 0
+      },
+      "rowsAfterViewAll": 7,
+      "nonGetRequests": []
+    },
+    {
+      "viewport": "1440x900",
+      "rows": [
+        56.6,
+        56.6,
+        56.6,
+        56.6,
+        56.1
+      ],
+      "tableOverflowX": 0,
+      "pageOverflowX": 0,
+      "viewAll": true,
+      "shown": 5,
+      "minRowPx": 56.1,
+      "maxRowPx": 56.6,
+      "expanded": {
+        "fullTextShown": 404,
+        "overflowX": 0
+      },
+      "rowsAfterViewAll": 7,
+      "nonGetRequests": []
+    },
+    {
+      "viewport": "1920x1080",
+      "rows": [
+        56.6,
+        56.6,
+        56.6,
+        56.6,
+        56.1
+      ],
+      "tableOverflowX": 0,
+      "pageOverflowX": 0,
+      "viewAll": true,
+      "shown": 5,
+      "minRowPx": 56.1,
+      "maxRowPx": 56.6,
+      "expanded": {
+        "fullTextShown": 404,
+        "overflowX": 0
+      },
+      "rowsAfterViewAll": 7,
+      "nonGetRequests": []
+    }
+  ]
+}

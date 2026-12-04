@@ -1,0 +1,263 @@
+{
+  "cpuThrottle": 1,
+  "viewport": "1920x1080",
+  "deviceScaleFactor": 1,
+  "checks": [
+    {
+      "name": "3D view reaches ready",
+      "ok": true,
+      "detail": "1984 ms from navigation (includes the lazy chunk, /hardware/pins, registry and first frame)"
+    },
+    {
+      "name": "clicking a component in 3D selects it and the panel names it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the selected component is outlined and its wires stay visible while others dim",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "selecting a part updates the panel within 100 ms (in-page timing, 6 samples)",
+      "ok": true,
+      "detail": "samples ms: 5.5, 3.8, 4.3, 3.5, 7.8, 3.4"
+    },
+    {
+      "name": "clicking a wire selects it and the panel states its GPIO, class and verification",
+      "ok": true,
+      "detail": "SCL → GPIO 8 INA219 voltage and current sensor Signal INA_SCL Type I²C Direction output (from the controller's side) Protocol I²C (hardware "
+    },
+    {
+      "name": "clicking a pin on the board selects that GPIO and lists what is wired to it",
+      "ok": true,
+      "detail": "GPIO 1 State Assigned in the firmware Header position Not verified: this model shows pads in logical order because the development board is "
+    },
+    {
+      "name": "the selection made in 3D is highlighted in the Pin Table",
+      "ok": true,
+      "detail": "5 highlighted rows"
+    },
+    {
+      "name": "leaving the 3D tab releases the renderer (no canvas, no animation loop left behind)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the selection survives a trip through the other views",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search \"rc5\" offers the RC522",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "choosing a result selects and focuses it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search \"GPIO 18\" selects that GPIO",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search with no match offers nothing and changes nothing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "filters change the wire count (power shows none recorded)",
+      "ok": true,
+      "detail": "{\"all\":\"26 of 26 wires\",\"power\":\"none recorded\",\"sensors\":\"9 of 26 wires\",\"buses\":\"15 of 26 wires\",\"motor\":\"4 of 26 wires\",\"peripherals\":\"13 of 26 wires\",\"selected\":\"1 of 26 wires\"}"
+    },
+    {
+      "name": "Top, Front and Iso presets move the camera",
+      "ok": true,
+      "detail": "iso polar 52°"
+    },
+    {
+      "name": "zoom is limited at both ends (40 – 1500)",
+      "ok": true,
+      "detail": "far 1500, near 40"
+    },
+    {
+      "name": "orbit cannot go under the bench or flip over the top",
+      "ok": true,
+      "detail": "polar range reached 2° – 86°"
+    },
+    {
+      "name": "panning cannot lose the model (target is clamped)",
+      "ok": true,
+      "detail": "{\"x\":-86,\"z\":54}"
+    },
+    {
+      "name": "Reset View returns to the framed overview (the same distance as the first view)",
+      "ok": true,
+      "detail": "distance 855.6, first view 855.6"
+    },
+    {
+      "name": "the Assembled arrangement rebuilds the scene",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "\"All labels\" shows labels without piling them up",
+      "ok": true,
+      "detail": "14 visible labels"
+    },
+    {
+      "name": "full screen toggles the workspace",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "switching to the dark theme re-lights the scene",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "an idle scene renders (almost) nothing: frames are drawn on demand",
+      "ok": true,
+      "detail": "0 frames in 2 s while idle"
+    },
+    {
+      "name": "nothing is drawn while the page is hidden",
+      "ok": true,
+      "detail": "0 frames while hidden"
+    },
+    {
+      "name": "six remounts leave one canvas and the same GPU object counts",
+      "ok": true,
+      "detail": "{\"canvases\":1,\"geometries\":378,\"textures\":81,\"programs\":26,\"labels\":12}"
+    },
+    {
+      "name": "no \"too many WebGL contexts\" warning after the remounts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "a lost WebGL context swaps in the wiring diagram and pin table with an explanation",
+      "ok": true,
+      "detail": "3D view unavailable. The graphics context was lost (the browser or driver reclaimed it). The GPIO view and the"
+    },
+    {
+      "name": "\"Retry 3D view\" brings the renderer back after a lost context (one canvas, frames drawn)",
+      "ok": true,
+      "detail": "{\"canvases\":1,\"frames\":3}"
+    },
+    {
+      "name": "no console errors or warnings during the whole run (shader precision notes excluded)",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "perf": {
+    "timeToReadyMs": 1984,
+    "engineBuild": {
+      "init": {
+        "startedAtMs": 1647,
+        "rendererMs": 4.9,
+        "environmentMs": 13.9,
+        "totalMs": 21.9
+      },
+      "warmMs": 715.5,
+      "frames": 2,
+      "lastMs": 157.2,
+      "emaMs": 131.28,
+      "maxMs": 157.2,
+      "builds": 1,
+      "buildMs": 101.8,
+      "pixelRatio": 1,
+      "calls": 560,
+      "triangles": 80050,
+      "geometries": 377,
+      "textures": 81
+    },
+    "gpu": {
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 Laptop GPU (0x000025A5) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+    },
+    "selectLatencyMs": [
+      5.5,
+      3.8,
+      4.3,
+      3.5,
+      7.8,
+      3.4
+    ],
+    "filterCounts": {
+      "all": "26 of 26 wires",
+      "power": "none recorded",
+      "sensors": "9 of 26 wires",
+      "buses": "15 of 26 wires",
+      "motor": "4 of 26 wires",
+      "peripherals": "13 of 26 wires",
+      "selected": "1 of 26 wires"
+    },
+    "orbit": {
+      "frames": 575,
+      "fpsMean": 143.8,
+      "frameMsP50": 6.9,
+      "frameMsP95": 7.1,
+      "frameMsMax": 13.9,
+      "renderMsEma": 3.31,
+      "pixelRatioAfterRelease": 1,
+      "lowestPixelRatioDuringOrbit": 1,
+      "calls": 364,
+      "triangles": 45270,
+      "geometries": 377,
+      "textures": 81
+    },
+    "devicePixelRatio": 1,
+    "heapMB": 51.6,
+    "idleFramesIn2s": 0,
+    "remount": [
+      {
+        "canvases": 1,
+        "geometries": 378,
+        "textures": 81,
+        "programs": 26,
+        "labels": 12
+      },
+      {
+        "canvases": 1,
+        "geometries": 378,
+        "textures": 81,
+        "programs": 26,
+        "labels": 12
+      },
+      {
+        "canvases": 1,
+        "geometries": 378,
+        "textures": 81,
+        "programs": 26,
+        "labels": 12
+      },
+      {
+        "canvases": 1,
+        "geometries": 378,
+        "textures": 81,
+        "programs": 26,
+        "labels": 12
+      },
+      {
+        "canvases": 1,
+        "geometries": 378,
+        "textures": 81,
+        "programs": 26,
+        "labels": 12
+      },
+      {
+        "canvases": 1,
+        "geometries": 378,
+        "textures": 81,
+        "programs": 26,
+        "labels": 12
+      }
+    ]
+  },
+  "consoleIssues": []
+}
