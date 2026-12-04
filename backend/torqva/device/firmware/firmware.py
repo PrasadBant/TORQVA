@@ -424,7 +424,8 @@ class FirmwareManager:
                "build": info["app"], "signature": signature.strip() if signature else "", "canonical": msg}
         return rec, checks
 
-    def upload(self, data: bytes, signature: str, user: str, version: str = "", notes: str = "", description: str = "", original_filename: str = "") -> Dict[str, Any]:
+    def upload(self, data: bytes, signature: str, user: str, version: str = "", notes: str = "", description: str = "", original_filename: str = "",
+               provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         now = self.clock()
         with self.lock:
             self._uploads = [t for t in self._uploads if now - t < 60]
@@ -436,6 +437,13 @@ class FirmwareManager:
         rec, checks = self.validate(data, signature, version)
         existing = next((r for r in self.store.releases.values() if r["sha256"] == rec["sha256"]), None)
         if existing is not None:
+            # The same bytes first arrived without a valid signature (a file chosen before its signature was pasted): a signature that verifies now completes that record. Only the
+            # signature-dependent fields change; the bytes, the version and the id are the ones already stored, and a signature that does not verify changes nothing.
+            if existing["checks"]["signature"]["status"] != "VERIFIED" and all(c["status"] == "VERIFIED" for c in checks.values()):
+                existing = self.store.update_release(existing["id"], {"checks": checks, "deployable": True, "status": "APPROVED", "signature": rec["signature"], "canonical": rec["canonical"]})
+                self.store.append_history({"kind": "release_signed", "release": existing["id"], "version": existing["version"], "sha256": existing["sha256"], "by": user, "at": self.wall()})
+            if provenance and "source_hash" not in existing:
+                existing = self.store.update_release(existing["id"], {k: v for k, v in provenance.items() if k != "source" or existing.get("source") != "built"})   # the same bytes were uploaded before: now their source is known
             # Re-upload is a lookup, never a deployment. The immutable artifact stays
             # deduplicated and every later deployment still receives its own record.
             out = self.public_release(existing)
@@ -452,6 +460,8 @@ class FirmwareManager:
         rec.update({"checks": checks, "deployable": deployable, "uploaded_by": user, "uploaded_at": self.wall(), "notes": notes[:2000], "description": description[:500],
                     "name": Path(original_filename).stem[:100] or rec["version"], "original_filename": original_filename[:255], "tags": [], "favorite": False, "archived": False,
                     "status": "APPROVED" if deployable else "NOT DEPLOYABLE"})
+        rec["source"] = "uploaded"
+        rec.update({k: v for k, v in (provenance or {}).items() if k not in rec or k == "source"})   # how it came to be: the exact source of a build, never inferred for an upload
         self.store.add(rec, data)
         self.store.append_history({"kind": "release_uploaded", "release": rec["id"], "version": rec["version"], "sha256": rec["sha256"], "by": user, "at": rec["uploaded_at"],
                                    "deployable": deployable, "signature": checks["signature"]["status"]})
@@ -464,31 +474,6 @@ class FirmwareManager:
 
     def releases(self) -> List[Dict[str, Any]]:
         return sorted((self.public_release(r) for r in self.store.releases.values()), key=lambda r: r["uploaded_at"], reverse=True)
-
-    def update_metadata(self, rid: str, user: str, name: str, description: str, notes: str, tags: List[str], favorite: bool, archived: bool) -> Dict[str, Any]:
-        rec = self.release(rid)
-        clean_tags = []
-        for raw in tags:
-            tag = re.sub(r"\s+", " ", str(raw).strip())[:32]
-            if tag and tag.lower() not in {x.lower() for x in clean_tags}:
-                clean_tags.append(tag)
-        if len(clean_tags) > 12:
-            raise FirmwareError("TOO_MANY_TAGS", "at most 12 tags are allowed")
-        updates = {"name": re.sub(r"\s+", " ", name.strip())[:100] or rec.get("version", rid),
-                   "description": description.strip()[:500], "notes": notes.strip()[:2000], "tags": clean_tags,
-                   "favorite": bool(favorite), "archived": bool(archived), "metadata_updated_at": self.wall(), "metadata_updated_by": user}
-        out = self.store.update_release(rid, updates)
-        self.store.append_history({"kind": "release_metadata_updated", "release": rid, "version": out["version"], "by": user,
-                                   "at": updates["metadata_updated_at"], "fields": ["name", "description", "notes", "tags", "favorite", "archived"]})
-        return self.public_release(out)
-
-    def last_known_good(self, device_id: str = "") -> Optional[Dict[str, Any]]:
-        confirmed = [d for d in self.deployments.values() if d.get("state") == "CONFIRMED" and (not device_id or d.get("device_id") == device_id)]
-        if not confirmed:
-            return None
-        dep = max(confirmed, key=lambda d: d.get("requested_at", 0))
-        rec = self.store.releases.get(dep.get("release"))
-        return None if rec is None else {"release": self.public_release(rec), "deployment": self.public_deployment(dep)}
 
     def release(self, rid: str) -> Dict[str, Any]:
         rec = self.store.releases.get(rid)
@@ -506,12 +491,17 @@ class FirmwareManager:
                 "transport": snap.get("transport"),
                 "net_info": snap.get("net_info"), "wifi_state": snap.get("wifi_state"), "runtime": snap.get("runtime"), "reset_reason": snap.get("reset_reason"),
                 "session_active": bool((snap.get("session") or {}).get("active")), "safety_state": snap.get("safety_state"), "drive": snap.get("drive"),
+                # the board's own image identity (cfgx), its live-telemetry state and the two measurements an update gate needs, taken in the same snapshot
+                "build": {k: (snap.get("device_build") or {}).get(k) for k in ("src", "build", "elf", "ts_unix")}, "telemetry_fresh": bool(snap.get("telemetry_fresh")),
+                "readings": {k: {"value": ((snap.get("values") or {}).get(k) or {}).get("value"), "valid": bool(((snap.get("values") or {}).get(k) or {}).get("valid"))} for k in ("rpm", "voltage")},
                 "ota": None if not info else {k: v for k, v in info.items() if not k.startswith("_")}, "ota_age_s": info_age,
                 "profile": None if not info else (info.get("prof") or ""), "profile_label": None if not info else PROFILES.get(info.get("prof") or "", info.get("prof"))}
 
-    def eligibility(self, rec: Optional[Dict[str, Any]], device_id: str = "", allow_rollback: bool = False, allow_reinstall: bool = False) -> List[str]:
-        """Every reason the release cannot be deployed to the connected device now (empty = eligible). Device-side checks are repeated by the firmware."""
-        d = self.device()
+    def eligibility(self, rec: Optional[Dict[str, Any]], device_id: str = "", allow_rollback: bool = False, allow_reinstall: bool = False,
+                    device: Optional[Dict[str, Any]] = None) -> List[str]:
+        """Every reason the release cannot be deployed to the connected device now (empty = eligible). Device-side checks are repeated by the firmware.
+        ``device`` is a device view already taken (a page that checks many releases takes one)."""
+        d = device if device is not None else self.device()
         why: List[str] = []
         if self.store.load_error:
             why.append("firmware storage is unavailable")
@@ -591,16 +581,6 @@ class FirmwareManager:
         if not ok:
             self._finish(dep, "FAILED", f"the update request could not be sent: {why}")
         return self.public_deployment(dep)
-
-    def rollback_slot(self, user: str, role: Any) -> Dict[str, Any]:
-        """Trigger immediate partition rollback on the connected ESP32 when an inactive slot exists."""
-        if self.bridge is None or not hasattr(self.bridge, "request_ota_rollback_slot"):
-            raise FirmwareError("UNAVAILABLE", "connected device bridge does not support slot rollback", 400)
-        ok, why = self.bridge.request_ota_rollback_slot(user, role)
-        if not ok:
-            raise FirmwareError("ROLLBACK_REFUSED", why, 409)
-        self.store.append_history({"kind": "slot_rollback_requested", "by": user, "at": self.wall(), "version": (self.device() or {}).get("firmware") or ""})
-        return {"ok": True, "message": "OTA partition rollback requested; device restarting into previous slot."}
 
     def _event(self, dep: Dict[str, Any], state: str, detail: str = "") -> None:
         dep["events"].append({"state": state, "detail": detail, "at": self.wall()})

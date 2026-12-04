@@ -1,5 +1,6 @@
-"""Integration and unit tests for Phase 1-4 wireless OTA workspace, Docker compiler, discovery,
-operating configuration manager, manual rollback, and authenticated system/Wi-Fi commands.
+"""Integration and unit tests for the wireless OTA workspace: discovery, operating configuration manager, restore of an earlier release through the verified deployment
+path, HTTP-range downloads and authenticated system/Wi-Fi commands. (The Docker sketch compiler this file also tested was replaced by the PlatformIO workspace; its tests
+are in test_torqva_firmware_studio.py and test_torqva_firmware_build.py.)
 """
 import hashlib
 import io
@@ -13,13 +14,6 @@ from fastapi.testclient import TestClient
 
 from torqva.api.routes import create_router
 from torqva.access.auth import TokenAuth
-from torqva.device.firmware.compiler import (
-    CompilerError,
-    FirmwareCompiler,
-    _extract_memory_usage,
-    _parse_diagnostics,
-    _safe_rel_path,
-)
 from torqva.safety.device_config import OperatingConfigManager, validate_operating_limits
 from torqva.device.discovery import DeviceDiscoveryManager, _build_ptr_query, _parse_mdns_response
 from torqva.device.firmware.firmware import FirmwareManager
@@ -45,7 +39,6 @@ def client_and_svc(tmp_path, monkeypatch):
     svc = SimulationService(store=str(tmp_path / "torqva.db"))
     svc.bridge.operating_config = OperatingConfigManager(str(tmp_path / "device_config.json"), auto_init=True)
     svc.firmware = FirmwareManager(svc.bridge, root=str(tmp_path / "fw"))
-    svc.compiler = FirmwareCompiler(svc.firmware, work_root=str(tmp_path / "jobs"), auto_run=False)
     auth = TokenAuth([{"sha256": hashlib.sha256(t.encode()).hexdigest(), "user": f"{r}-u", "role": r} for t, r in TOKENS.items()])
     app = FastAPI()
     app.include_router(create_router(svc, auth))
@@ -68,57 +61,6 @@ def test_operating_config_auto_loads_and_syncs_with_limits_manager(client_and_sv
     # Invalid extreme value rejected cleanly
     with pytest.raises(ValueError):
         validate_operating_limits({**cfg.limits, "max_current_a": 99.0})
-
-
-def test_compiler_workspace_security_and_zip_validation(tmp_path):
-    fm = FirmwareManager(None, root=str(tmp_path / "fw"))
-    comp = FirmwareCompiler(fm, work_root=str(tmp_path / "jobs"), auto_run=False)
-
-    # Path traversal blocked
-    with pytest.raises(CompilerError) as exc:
-        _safe_rel_path("../../etc/passwd")
-    assert exc.value.code == "BAD_PATH"
-
-    # Zip-slip blocked
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("../../evil.cpp", "void setup(){}")
-    with pytest.raises(CompilerError):
-        comp.start_compile(user="admin", profile="esp32s3_wireless", single_filename="bad.zip", single_bytes=buf.getvalue())
-
-    # Valid .ino creates isolated workspace with no private key inside
-    job = comp.start_compile(
-        user="admin",
-        version="1.2.0",
-        profile="esp32s3_wireless",
-        files={"src/blink.ino": "void setup() {}\nvoid loop() { delay(50); }\n"},
-    )
-    assert job["state"] == "QUEUED"
-    assert job["version"] == "1.2.0"
-    job_dir = Path(tmp_path / "jobs" / job["id"])
-    assert (job_dir / "src" / "user_sketch.cpp").exists()
-    assert not any("PRIVATE" in p.read_text(errors="ignore") for p in job_dir.rglob("*.h"))
-    cancelled = comp.cancel_job(job["id"])
-    assert cancelled["state"] == "CANCELLED" and "cancelled" in cancelled["error"]
-    with pytest.raises(CompilerError) as exc:
-        comp.cancel_job(job["id"])
-    assert exc.value.code == "NOT_CANCELLABLE"
-
-
-def test_compiler_diagnostic_and_memory_parsers():
-    logs = [
-        "/workspace/src/main.cpp:42:13: error: 'foo' was not declared in this scope",
-        "RAM:   [==        ]  17.4% (used 57048 bytes from 327680 bytes)",
-        "Flash: [===       ]  30.6% (used 1021553 bytes from 3342336 bytes)",
-    ]
-    diags = _parse_diagnostics(logs)
-    assert len(diags) == 1
-    assert diags[0]["file"] == "src/main.cpp"
-    assert diags[0]["line"] == 42
-    assert diags[0]["severity"] == "error"
-    mem = _extract_memory_usage("\n".join(logs))
-    assert mem["ram_pct"] == 17.4
-    assert mem["flash_used_bytes"] == 1021553
 
 
 def test_wireless_logs_discovery_wifi_and_restart_endpoints(client_and_svc):
@@ -215,10 +157,12 @@ def test_firmware_rollback_http_range_and_deployment_persistence(client_and_svc,
         )
         assert r2.status_code == 200, r2.text
 
-        # Manual rollback to 1.1.2 sends rb=1 OTA command and persists deployment state
-        rb = c.post("/api/torqva/firmware/rollback", headers=H("a"), json={"release_id": rel1, "device_id": "RIG-1"})
+        # Restoring 1.1.2 goes through the same verified deployment: the OTA command carries rb=1 and the deployment state is persisted
+        rb = c.post("/api/torqva/firmware/restore", headers=H("a"), json={"release_id": rel1, "device_id": "RIG-1"})
         assert rb.status_code == 200, rb.text
-        dep = rb.json()
+        job_id = rb.json()["id"]
+        assert wait(lambda: svc.firmware_jobs.get(job_id).get("deployment_id")), svc.firmware_jobs.get(job_id)
+        dep = svc.firmware.deployment(svc.firmware_jobs.get(job_id)["deployment_id"])
         assert dep["release"] == rel1
         assert dep["rollback"] is True
         tok = svc.firmware.deployments[dep["id"]]["token"]
@@ -235,6 +179,9 @@ def test_firmware_rollback_http_range_and_deployment_persistence(client_and_svc,
         fm_reloaded = FirmwareManager(None, root=str(tmp_path / "fw_store"), public_key=keys["pub"], base_url="https://192.168.1.10:8443")
         assert fm_reloaded.current() is not None
         assert fm_reloaded.current()["release"] == rel1
+        svc.firmware.deployments[dep["id"]]["state"] = "FAILED"            # the board never answers in this test: end the job that follows the deployment
+        svc.firmware_flash.wait(job_id, 10)
+        assert svc.firmware_jobs.get(job_id)["state"] == "FAILED"
     finally:
         b.disconnect()
 

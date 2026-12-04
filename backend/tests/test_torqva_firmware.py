@@ -29,11 +29,11 @@ from test_torqva_p16_serial import ENTRIES, H, fast, slow, status, wait
 
 
 # ------------------------------------------------------------------------------------------------ synthetic images and keys
-def esp_image(ver="3.1.0", chip=9, hash_appended=True, marker=True, size_hint=4000, prof=None):
+def esp_image(ver="3.1.0", chip=9, hash_appended=True, marker=True, size_hint=4000, prof=None, extra=b""):
     """A structurally valid ESP application image: header, two segments, checksum byte, optional appended SHA-256, and the TORQVA_FW_ID marker."""
     seg0 = bytes((i * 7) & 0xFF for i in range(size_hint))
     ident = f"TORQVA_FW_ID:ver={ver};chip=esp32s3;proto=1;" + ("" if prof is None else f"prof={prof};")
-    seg1 = (ident.encode() + b"\0" if marker else b"") + bytes(64)
+    seg1 = (ident.encode() + b"\0" if marker else b"") + extra + bytes(64)
     hdr = bytearray(24)
     hdr[0], hdr[1], hdr[2], hdr[3] = 0xE9, 2, 2, 0x4F
     struct.pack_into("<I", hdr, 4, 0x40370000)
@@ -80,6 +80,7 @@ def api(tmp_path, keys, monkeypatch):
     app = FastAPI(); app.include_router(create_router(svc, TokenAuth(ENTRIES))); install_error_handlers(app)
     c = TestClient(app, raise_server_exceptions=False)
     yield svc, c
+    svc.firmware_flash.shutdown()
     svc.bridge.disconnect()
 
 
@@ -254,31 +255,34 @@ def test_duplicate_images_are_reused_and_conflicting_versions_are_refused(api, k
     assert r.status_code == 409 and r.json()["detail"]["code"] == "DUPLICATE_VERSION"
 
 
-def test_release_metadata_is_editable_audited_and_persistent(api, keys):
+def test_a_signature_supplied_after_the_file_completes_the_stored_release(api, keys):
+    """The Update Firmware page stores a chosen file at once; a signature pasted afterwards must not be lost to deduplication."""
     svc, c = api
-    data = esp_image("3.2.0")
-    rid = upload(c, data, sign(keys["good"], data), name="factory.bin").json()["id"]
-    body = {"name": "Factory Stable", "description": "Verified rig firmware", "notes": "Keep for recovery", "tags": ["stable", "rig-1", "stable"], "favorite": True, "archived": False}
-    r = c.patch(f"/api/torqva/firmware/releases/{rid}", headers=H("a"), json=body)
-    assert r.status_code == 200 and r.json()["name"] == "Factory Stable" and r.json()["tags"] == ["stable", "rig-1"] and r.json()["favorite"] is True
-    reloaded = FirmwareManager(None, root=str(svc.firmware.store.root), public_key=keys["pub"], base_url="https://ota.bench.lan")
-    assert reloaded.release(rid)["description"] == "Verified rig firmware"
-    assert any(x["kind"] == "release_metadata_updated" and x["release"] == rid for x in svc.firmware.store.history())
+    data = esp_image("3.1.7")
+    first = upload(c, data, "").json()
+    assert first["deployable"] is False and first["checks"]["signature"]["status"] == "FAILED"
+    bad = upload(c, data, sign(keys["other"], data)).json()                                    # a signature that does not verify changes nothing
+    assert bad["already_exists"] is True and bad["deployable"] is False
+    done = upload(c, data, sign(keys["good"], data)).json()
+    assert done["id"] == first["id"] and done["deployable"] is True and done["status"] == "APPROVED"
+    assert done["checks"]["signature"]["status"] == "VERIFIED"
+    assert len(svc.firmware.store.releases) == 1 and len(svc.firmware.store.artifacts) == 1
+    assert svc.firmware.release(first["id"])["deployable"] is True                             # persisted, not only returned
 
 
-def test_ai_and_usb_capabilities_fail_closed_when_not_configured(api, monkeypatch):
+def test_ai_and_usb_capabilities_fail_closed_when_not_available(api, monkeypatch):
     svc, c = api
-    for key in ("TORQVA_AI_BASE_URL", "TORQVA_AI_API_KEY", "TORQVA_AI_MODEL", "TORQVA_USB_FLASH_ENABLED"):
+    for key in ("TORQVA_AI_BASE_URL", "TORQVA_AI_API_KEY", "TORQVA_AI_MODEL"):
         monkeypatch.delenv(key, raising=False)
     ai = c.get("/api/torqva/firmware/assistant/status", headers=H("v"))
     assert ai.status_code == 200 and ai.json()["available"] is False
     denied = c.post("/api/torqva/firmware/assistant/analyze", headers=H("a"), json={"task": "code_review", "context": "void setup(){}", "consent_external": True})
     assert denied.status_code == 503 and denied.json()["detail"]["code"] == "AI_UNAVAILABLE"
-    usb = c.get("/api/torqva/firmware/usb/status", headers=H("v"))
-    assert usb.status_code == 200 and usb.json()["available"] is False
+    usb = c.get("/api/torqva/firmware/status", headers=H("v")).json()["usb"]
+    assert usb["available"] is False and usb["why"]                      # no authenticated device is connected: nothing is offered, and the reason is stated
 
 
-def test_mocked_a_b_a_c_b_deployments_are_independent_and_lkg_is_confirmed(tmp_path, keys):
+def test_mocked_a_b_a_c_b_deployments_are_independent_and_the_last_confirmed_one_persists(tmp_path, keys):
     class Bridge:
         def __init__(self):
             self.fw = "1.0.0"; self.ota_info = {"cap": 1, "why": "", "run": "ota_0", "psz": 3342336, "pend": 0, "last": "", "lver": "", "blk": "", "busy": 0, "prof": "", "_at": 100.0}
@@ -305,9 +309,9 @@ def test_mocked_a_b_a_c_b_deployments_are_independent_and_lkg_is_confirmed(tmp_p
         clock[0] += fwm.DEPLOY_MIN_INTERVAL_S + 1
         bridge.ota_info["_at"] = clock[0]
     assert len(set(attempts)) == 5 and len(fm.deployments) == 5
-    assert fm.last_known_good("RIG-1")["release"]["version"] == "1.2.0"
+    assert max((d for d in fm.deployments.values() if d["state"] == "CONFIRMED"), key=lambda d: d["requested_at"])["version"] == "1.2.0"
     restored = FirmwareManager(bridge, root=str(tmp_path / "fw"), public_key=keys["pub"], base_url="https://ota.bench.lan", clock=lambda: clock[0], wall=lambda: 1700000000 + clock[0])
-    assert len(restored.deployments) == 5 and restored.last_known_good("RIG-1")["release"]["version"] == "1.2.0"
+    assert len(restored.deployments) == 5 and max((d for d in restored.deployments.values() if d["state"] == "CONFIRMED"), key=lambda d: d["requested_at"])["version"] == "1.2.0"
 
 
 def test_a_corrupt_release_index_fails_closed(tmp_path, keys):
@@ -352,9 +356,31 @@ def deployable(c, keys, ver="3.1.0"):
     return rec, data
 
 
-def deploy(c, rec, tok="a", device="RIG-1", confirm=None, bench=True):
-    return c.post("/api/torqva/firmware/deployments", headers=H(tok), json={"release_id": rec["id"], "device_id": device,
-                  "confirm": confirm if confirm is not None else f"INSTALL {rec['version']} ON {device}", "bench_power_disconnected": bench})
+class _Deployed:
+    """What the old deployment route returned, for the tests of the deployment state machine: the HTTP answer of a refused request, or the deployment record of one that
+    was accepted (the Firmware Manager now starts a deployment from a flash job)."""
+    def __init__(self, status_code, payload):
+        self.status_code, self._payload, self.text = status_code, payload, str(payload)
+
+    def json(self):
+        return self._payload
+
+
+def deploy(c, rec, tok="a", device="RIG-1", confirm=None, bench=True, wait_s=5.0):
+    r = c.post("/api/torqva/firmware/flash", headers=H(tok), json={"release_id": rec["id"], "device_id": device, "method": "ota"})
+    if r.status_code != 200:
+        return r
+    job_id = r.json()["id"]
+    end = time.time() + wait_s
+    while time.time() < end:
+        job = c.get(f"/api/torqva/firmware/jobs/{job_id}", headers=H("v")).json()
+        if job.get("deployment_id"):
+            return _Deployed(200, c.get(f"/api/torqva/firmware/deployments/{job['deployment_id']}", headers=H("v")).json())
+        if job["state"] in ("FAILED", "EXPIRED", "INTERRUPTED"):
+            code, _, msg = (job.get("error") or "").partition(": ")
+            return _Deployed(429 if code == "RATE_LIMITED" else 409, {"detail": {"code": code, "message": msg}})
+        time.sleep(0.02)
+    return _Deployed(504, {"detail": {"code": "TIMEOUT", "message": "the flash job did not request a deployment"}})
 
 
 def test_deployment_is_admin_only(api, keys):
@@ -700,10 +726,16 @@ def test_download_tokens_are_bound_to_the_release_and_the_deployment(api, keys):
 def test_deployments_are_rate_limited_and_one_runs_at_a_time(api, keys):
     svc, c = api
     rec, _ = deployable(c, keys)
+    other, _ = deployable(c, keys, "3.2.0")
     connect_device(svc)
     assert deploy(c, rec).status_code == 200
-    r = deploy(c, rec)
-    assert r.status_code == 429 and r.json()["detail"]["code"] == "RATE_LIMITED"
+    again = c.post("/api/torqva/firmware/flash", headers=H("a"), json={"release_id": rec["id"], "device_id": "RIG-1", "method": "ota"})
+    assert again.status_code == 200 and again.json()["duplicate"] is True                         # the same request again is the running job, never a second deployment
+    different = c.post("/api/torqva/firmware/flash", headers=H("a"), json={"release_id": other["id"], "device_id": "RIG-1", "method": "ota"})
+    assert different.status_code == 409 and different.json()["detail"]["code"] == "BUSY"
+    with pytest.raises(FirmwareError) as e:                                                      # the manager's own limit still holds underneath
+        svc.firmware.deploy(other["id"], "RIG-1", "adam")
+    assert e.value.code == "RATE_LIMITED"
 
 
 def test_viewers_read_status_releases_and_history_without_upload_or_deploy_rights(api, keys):

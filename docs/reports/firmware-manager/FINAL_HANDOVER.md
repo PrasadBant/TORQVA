@@ -1,5 +1,7 @@
 # Final handover
 
+> **SUPERSEDED by Firmware Manager V2 (see `docs/reports/firmware-manager-v2/` and `docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md`).** This record describes the earlier seven-workspace Firmware Manager (Docker source compilation of uploaded sketches, a browser-driven USB flasher, `compiler.py`, `usb_flasher.py`, last-known-good records). The current page has three tabs (Update Firmware, Code Editor, History), builds the rig's firmware on the host with PlatformIO and uses Docker only for isolated Experiment builds. Kept as the historical record of what was built and measured then; its design statements are not current.
+
 TORQVA's Firmware Manager now supports the requested reusable firmware lifecycle, a locally bundled Monaco development workspace, cancellable isolated builds, an opt-in safety-gated USB flashing path, richer diagnostics, and a consent-gated contextual AI integration across the existing eight workspaces.
 
 The duplicate workflow is verified with mocked devices: A → B → A → C → B creates independent deployment records while reusing immutable artifacts, and active/last-known-good identities change only after authenticated device confirmation. Library names, descriptions, notes, tags, favorites and archive state persist atomically.

@@ -193,7 +193,7 @@ def test_no_motor_control_safety_command_or_access_code_depends_on_edge_ai():
         for p in (BACKEND / "torqva" / sub).rglob("*.py"):
             txt = p.read_text(encoding="utf-8", errors="replace")
             # A code dependency is an import of the Edge AI package or use of its classes. A firmware build-profile NAME that contains "edge_ai"
-            # (device/firmware/compiler.py VALID_PROFILES) is a string, not a dependency.
+            # (device/firmware/builder.py ENVIRONMENTS) is a string, not a dependency.
             if re.search(r"^\s*(from|import)\s+torqva\.(edge_ai|api\.edge_ai_routes)\b", txt, re.M) or "EdgeAi" in txt or "edge_ai." in txt:
                 offenders.append(str(p.relative_to(BACKEND)))
     assert offenders == [], f"control/safety/device code must not depend on Edge AI: {offenders}"
