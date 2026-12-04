@@ -1,0 +1,368 @@
+{
+  "phase": "before",
+  "base": "http://127.0.0.1:5181",
+  "results": [
+    {
+      "view": "Overview",
+      "theme": "light",
+      "width": 1366,
+      "height": 1462,
+      "file": "overview_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Overview",
+      "theme": "light",
+      "width": 1440,
+      "height": 1401,
+      "file": "overview_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Overview",
+      "theme": "light",
+      "width": 1920,
+      "height": 1397,
+      "file": "overview_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Development & Build",
+      "theme": "light",
+      "width": 1366,
+      "height": 1526,
+      "file": "development-build_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Development & Build",
+      "theme": "light",
+      "width": 1440,
+      "height": 1439,
+      "file": "development-build_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Development & Build",
+      "theme": "light",
+      "width": 1920,
+      "height": 1408,
+      "file": "development-build_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Deployment",
+      "theme": "light",
+      "width": 1366,
+      "height": 768,
+      "file": "deployment_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Deployment",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "file": "deployment_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Deployment",
+      "theme": "light",
+      "width": 1920,
+      "height": 1080,
+      "file": "deployment_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Firmware Library",
+      "theme": "light",
+      "width": 1366,
+      "height": 1855,
+      "file": "firmware-library_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Firmware Library",
+      "theme": "light",
+      "width": 1440,
+      "height": 1814,
+      "file": "firmware-library_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Firmware Library",
+      "theme": "light",
+      "width": 1920,
+      "height": 1828,
+      "file": "firmware-library_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Console & Diagnostics",
+      "theme": "light",
+      "width": 1366,
+      "height": 1016,
+      "file": "console-diagnostics_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Console & Diagnostics",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "file": "console-diagnostics_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Console & Diagnostics",
+      "theme": "light",
+      "width": 1920,
+      "height": 1080,
+      "file": "console-diagnostics_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Security & Audit",
+      "theme": "light",
+      "width": 1366,
+      "height": 768,
+      "file": "security-audit_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Security & Audit",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "file": "security-audit_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Security & Audit",
+      "theme": "light",
+      "width": 1920,
+      "height": 1080,
+      "file": "security-audit_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Overview",
+      "theme": "dark",
+      "width": 1366,
+      "height": 1462,
+      "file": "overview_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Overview",
+      "theme": "dark",
+      "width": 1440,
+      "height": 1401,
+      "file": "overview_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Overview",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1397,
+      "file": "overview_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Development & Build",
+      "theme": "dark",
+      "width": 1366,
+      "height": 1526,
+      "file": "development-build_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Development & Build",
+      "theme": "dark",
+      "width": 1440,
+      "height": 1439,
+      "file": "development-build_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Development & Build",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1408,
+      "file": "development-build_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Deployment",
+      "theme": "dark",
+      "width": 1366,
+      "height": 768,
+      "file": "deployment_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Deployment",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "file": "deployment_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Deployment",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1080,
+      "file": "deployment_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Firmware Library",
+      "theme": "dark",
+      "width": 1366,
+      "height": 1855,
+      "file": "firmware-library_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Firmware Library",
+      "theme": "dark",
+      "width": 1440,
+      "height": 1814,
+      "file": "firmware-library_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Firmware Library",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1828,
+      "file": "firmware-library_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Console & Diagnostics",
+      "theme": "dark",
+      "width": 1366,
+      "height": 1016,
+      "file": "console-diagnostics_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Console & Diagnostics",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "file": "console-diagnostics_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Console & Diagnostics",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1080,
+      "file": "console-diagnostics_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Security & Audit",
+      "theme": "dark",
+      "width": 1366,
+      "height": 768,
+      "file": "security-audit_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Security & Audit",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "file": "security-audit_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Security & Audit",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1080,
+      "file": "security-audit_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    }
+  ],
+  "errors": [],
+  "writes": []
+}
