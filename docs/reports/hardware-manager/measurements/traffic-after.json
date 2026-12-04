@@ -1,0 +1,142 @@
+{
+ "connections": {
+  "cpu": {
+   "main_thread_busy_pct": 0.36,
+   "script_ms": 139,
+   "layout_ms": 0,
+   "long_tasks": 0,
+   "dom_nodes": 1184,
+   "js_heap_mb": 12.5
+  },
+  "window_s": 60,
+  "requests": 74,
+  "bytes": 174635,
+  "bytes_per_s": 2911,
+  "paths": {
+   "/recording/status": {
+    "requests": 24,
+    "bytes": 2760,
+    "per_response_bytes": 115,
+    "median_gap_ms": 2498,
+    "statuses": [
+     200
+    ]
+   },
+   "/provisioning/status": {
+    "requests": 12,
+    "bytes": 11508,
+    "per_response_bytes": 959,
+    "median_gap_ms": 5000,
+    "statuses": [
+     200
+    ]
+   },
+   "/device/networks": {
+    "requests": 7,
+    "bytes": 1834,
+    "per_response_bytes": 262,
+    "median_gap_ms": 7999,
+    "statuses": [
+     200
+    ]
+   },
+   "/device/ports/identified": {
+    "requests": 7,
+    "bytes": 6755,
+    "per_response_bytes": 965,
+    "median_gap_ms": 7999,
+    "statuses": [
+     200
+    ]
+   },
+   "/hardware/states": {
+    "requests": 4,
+    "bytes": 22418,
+    "per_response_bytes": 5605,
+    "median_gap_ms": 14998,
+    "statuses": [
+     200
+    ]
+   },
+   "/device/status": {
+    "requests": 10,
+    "bytes": 129210,
+    "per_response_bytes": 12921,
+    "median_gap_ms": 2999,
+    "statuses": [
+     200
+    ]
+   },
+   "/device/commands": {
+    "requests": 10,
+    "bytes": 150,
+    "per_response_bytes": 15,
+    "median_gap_ms": 2999,
+    "statuses": [
+     200
+    ]
+   }
+  }
+ },
+ "hardware": {
+  "cpu": {
+   "main_thread_busy_pct": 0.27,
+   "script_ms": 107,
+   "layout_ms": 0,
+   "long_tasks": 0,
+   "dom_nodes": 895,
+   "js_heap_mb": 11.4
+  },
+  "window_s": 60,
+  "requests": 58,
+  "bytes": 154670,
+  "bytes_per_s": 2578,
+  "paths": {
+   "/recording/status": {
+    "requests": 24,
+    "bytes": 2760,
+    "per_response_bytes": 115,
+    "median_gap_ms": 2501,
+    "statuses": [
+     200
+    ]
+   },
+   "/hardware/events": {
+    "requests": 10,
+    "bytes": 130,
+    "per_response_bytes": 13,
+    "median_gap_ms": 5999,
+    "statuses": [
+     200
+    ]
+   },
+   "/hardware/states": {
+    "requests": 4,
+    "bytes": 22420,
+    "per_response_bytes": 5605,
+    "median_gap_ms": 15001,
+    "statuses": [
+     200
+    ]
+   },
+   "/device/status": {
+    "requests": 10,
+    "bytes": 129210,
+    "per_response_bytes": 12921,
+    "median_gap_ms": 2999,
+    "statuses": [
+     200
+    ]
+   },
+   "/device/commands": {
+    "requests": 10,
+    "bytes": 150,
+    "per_response_bytes": 15,
+    "median_gap_ms": 2999,
+    "statuses": [
+     200
+    ]
+   }
+  }
+ }
+}

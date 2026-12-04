@@ -1,0 +1,72 @@
+{
+ "/device/status": {
+  "median_ms": 15.5,
+  "p95_ms": 21.4,
+  "bytes": 12921
+ },
+ "/device/ports": {
+  "median_ms": 28.2,
+  "p95_ms": 31.8,
+  "bytes": 400
+ },
+ "/device/diagnostics": {
+  "median_ms": 3.8,
+  "p95_ms": 18.3,
+  "bytes": 15563
+ },
+ "/hardware/descriptor": {
+  "median_ms": 15.6,
+  "p95_ms": 20.4,
+  "bytes": 15029
+ },
+ "/hardware/states": {
+  "median_ms": 15.3,
+  "p95_ms": 24.1,
+  "bytes": 5605
+ },
+ "/hardware/pins": {
+  "median_ms": 15.5,
+  "p95_ms": 26.6,
+  "bytes": 20253
+ },
+ "/hardware/calibration": {
+  "median_ms": 15.5,
+  "p95_ms": 26.8,
+  "bytes": 3870
+ },
+ "/hardware/motor": {
+  "median_ms": 15.2,
+  "p95_ms": 23.3,
+  "bytes": 8540
+ },
+ "/hardware/peripherals": {
+  "median_ms": 15.7,
+  "p95_ms": 26.0,
+  "bytes": 1885
+ },
+ "/hardware/comms": {
+  "median_ms": 15.3,
+  "p95_ms": 25.9,
+  "bytes": 1700
+ },
+ "/hardware/logs": {
+  "median_ms": 14.5,
+  "p95_ms": 16.3,
+  "bytes": 11
+ },
+ "/hardware/recovery": {
+  "median_ms": 15.7,
+  "p95_ms": 26.3,
+  "bytes": 390
+ },
+ "/device/ports/identified": {
+  "median_ms": 30.7,
+  "p95_ms": 32.8,
+  "bytes": 965
+ },
+ "/device/networks": {
+  "median_ms": 15.3,
+  "p95_ms": 21.2,
+  "bytes": 262
+ }
+}
