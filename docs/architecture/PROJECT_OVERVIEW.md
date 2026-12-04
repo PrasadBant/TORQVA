@@ -41,7 +41,7 @@ The fixes in 3.2.6:
 
 ### Firmware Manager and OTA
 
-Firmware Manager validates and deploys signed **compiled application `.bin` files**. Source upload, compilation from the website, source editing and a wireless log console are not implemented.
+The Firmware Manager has three tabs: **Update Firmware** (select a signed compiled application `.bin` and flash it over Wi-Fi OTA or USB), **Code Editor** (the repository's real PlatformIO firmware tree in Monaco, with Save, Build and Build & Flash; the build runs on the backend host with PlatformIO and is signed there) and **History** (every build and upload, and what happened when it was sent to a board; restore by the bootloader's slot rollback or by reinstalling). Experiment projects are built only in an isolated container and are never flashed to the rig. See [TORQVA_OTA_FIRMWARE_MANAGER.md](../hardware/TORQVA_OTA_FIRMWARE_MANAGER.md) section 0. None of this has run on a board yet (NOT VERIFIED on hardware).
 
 The OTA slot is 3,342,336 bytes under the pinned `default_8MB.csv` partition table, even though the N16R8 has 16 MB of flash.
 
@@ -102,7 +102,7 @@ Physical motor readiness is **unverified**. Software builds and simulated tests 
 
 Keep this status clear in project-facing material and do not imply that physical motor operation has been proven.
 
-The current Firmware Manager validates and deploys signed compiled application `.bin` files. Website-based source editing and compilation are not implemented. The Wi-Fi link has been verified on hardware, as the status section above describes. OTA through Firmware Manager has been performed and confirmed only on the LED-only bench profile, for the 1.0.0 → 1.1.0 → 1.1.1 updates: see [TORQVA_OTA_LED_BENCH_TEST.md](../testing/TORQVA_OTA_LED_BENCH_TEST.md). The 3.2.x production releases were installed with the guarded USB flasher. See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md), [TORQVA_HARDWARE_READINESS.md](../hardware/TORQVA_HARDWARE_READINESS.md), and [TORQVA_UI_CONTENT_AUDIT.md](../reports/TORQVA_UI_CONTENT_AUDIT.md).
+The current Firmware Manager (Update Firmware, Code Editor, History) is verified in software only; its build, USB and restore paths have not run on a board. The Wi-Fi link has been verified on hardware, as the status section above describes. OTA through Firmware Manager has been performed and confirmed only on the LED-only bench profile, for the 1.0.0 → 1.1.0 → 1.1.1 updates: see [TORQVA_OTA_LED_BENCH_TEST.md](../testing/TORQVA_OTA_LED_BENCH_TEST.md). The 3.2.x production releases were installed with the guarded USB flasher. See [WIRELESS_ARCHITECTURE.md](WIRELESS_ARCHITECTURE.md), [TORQVA_HARDWARE_READINESS.md](../hardware/TORQVA_HARDWARE_READINESS.md), and [TORQVA_UI_CONTENT_AUDIT.md](../reports/TORQVA_UI_CONTENT_AUDIT.md).
 
 ---
 ## 2. Hardware
@@ -627,14 +627,16 @@ Engineering
   └── Lab
 
 Hardware & Device
-  ├── Hardware Manager  (#/device)
-  │     ├── Device tab
-  │     └── Connection & Readiness tab
-  └── Firmware Manager  (#/firmware)
-        └── Device Management → Configure Wi-Fi (scan, staged switch, history, recovery)
+  ├── Hardware Manager  (#/device/<tab>[/<section>])
+  │     ├── Connections      (default: USB, Wi-Fi, saved networks, staged switch)
+  │     ├── Hardware         (inventory from the capability registry)
+  │     ├── Configuration    (Pin Mapping · Sensor Calibration · Motor Configuration · Peripherals · backup/restore)
+  │     └── Diagnostics      (Run Hardware Check, communication health, recovery, logs)
+  └── Firmware Manager  (#/firmware)  (build, sign, flash and OTA only)
 ```
 
-The old page ids `control`, `devices` and `connection` redirect to the matching Hardware Manager tab.
+The old page ids `control` and `connection` open Connections, `devices` opens Hardware, and the old tab ids `#/device/system` and `#/device/connection` open Connections.
+The full design is in [HARDWARE_MANAGER.md](HARDWARE_MANAGER.md).
 
 ---
 
@@ -652,7 +654,7 @@ The old page ids `control`, `devices` and `connection` redirect to the matching 
   - Continuous Run Mode — dynamic speed changes without stopping
 - **Hall sensor** — tachometer only: measures and displays speed, never throttles or stops motor
 - **Live telemetry tiles**: RPM, current, housing temp, voltage, power, acceleration
-- **Hardware & Device**: Hardware Manager (device, connection and readiness, operational limits) and Firmware Manager (firmware and Wi-Fi configuration)
+- **Hardware & Device**: Hardware Manager (connections, inventory, configuration, diagnostics, operational limits) and Firmware Manager (firmware build, signing, flashing and OTA)
 
 ### Simulation Mode (Demo)
 
@@ -741,7 +743,7 @@ The Digital Twin is read-only: **no rendering control issues a motor command.**
 - View release history and deployment status
 - Deploy over OTA: ESP32 downloads over HTTPS, verifies ECDSA + SHA-256, restarts, confirms after self-tests
 - OTA image URL carries a one-time token (`?t=`), answers 403 to all else
-- **Configure Wi-Fi**, under Device Management:
+- **Configure Wi-Fi**, in the Hardware Manager's Connections tab (the Firmware Manager no longer has a Device Management tab):
   - a scan dropdown of real nearby networks;
   - the current network;
   - USB provisioning, or a staged switch over Wi-Fi, with verified rollback;
@@ -784,7 +786,7 @@ The Digital Twin is read-only: **no rendering control issues a motor command.**
 
 6. **Limits Panel (Feature 1)**:
    - Centralized limits configuration sourced from `torqva_limits.h` defaults: duty cycle (70%), speed (3000 rpm), sustained current (4.0 A), temperature (60 °C), min DC voltage (20.0 V), max DC voltage (25.5 V), stall timeout (1000 ms), heartbeat (2000 ms).
-   - Frontend `LimitsPanel` mounted in **Hardware Manager → Device** with individual ON/OFF toggle switches, numeric inputs with range constraints, and a "Reset to Defaults" button.
+   - Frontend `LimitsPanel` mounted in **Hardware Manager → Configuration → Motor Configuration** with individual ON/OFF toggle switches, numeric inputs with range constraints, and a "Reset to Defaults" button.
    - Immutable audit change log records timestamp, user, parameter, old/new value, and old/new enabled state.
 
 7. **HTML Report & ZIP Export (Feature 5)**:

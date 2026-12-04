@@ -4,7 +4,7 @@
 
 | Check | Result |
 |---|---|
-| `docker info` & `torqva-pio:latest` image build | Passed; Docker Engine `29.6.1`, offline ESP32-S3 PlatformIO `6.1.16` + `espressif32@7.1.3` image built. |
+| `docker info` & `torqva-pio:latest` image build | Passed; Docker Engine `29.6.1`, offline ESP32-S3 PlatformIO `6.1.16` + `espressif32@7.1.3` image built. *(Superseded by Firmware Manager V2: the rig's firmware is now built on the host with PlatformIO; only Experiment projects use the container.)* |
 | Isolated Docker container `.ino` compilation (`--network none --read-only --cap-drop ALL`) | Passed; standalone `.ino` sketch wrapped with TORQVA Wi-Fi + OTA bridge compiled to `1,021,584` byte ESP32-S3 `.bin` in `79.0 s` (`RAM 17.4%`, `Flash 30.6%`), passing chip, `TORQVA_FW_ID`, partition, Wi-Fi and OTA compatibility checks. |
 | `pio run -e esp32s3_wireless` | Passed; `RAM 57,048 / 327,680 B (17.4%)`, `Flash 1,021,221 / 3,342,336 B (30.6%)`. |
 | `pio run -e esp32s3_uart` | Passed in `65.52 s`; `RAM 54,200 / 327,680 B (16.5%)`, `Flash 974,121 / 3,342,336 B (29.1%)`. |

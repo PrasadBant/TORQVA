@@ -32,6 +32,13 @@ source was not edited by the cleanup, so `TORQVA_SRC_HASH` of the source equals 
 | Ambient temperature in the simulator | `backend/torqva/simulation/sim.py`, `analysis/detection.py`, `analysis/prediction.py` | ACTIVE | A simulated environment variable for the thermal model. Physical hardware has no ambient sensor and no ambient channel anywhere on the physical path. | backend owner | The thermal model no longer uses it. |
 | Lab session purpose `commissioning` | `backend/torqva/analysis/lab.py`, `frontend/src/pages/simulation/lab.jsx` | ACTIVE | A persisted value in saved lab sessions; a rename needs a data migration. It is a label, not a gate. | backend owner | A migration of saved lab records is scheduled. |
 
+## Hardware Manager
+
+| Item | Where | Status | Why it stays | Owner | Removal condition |
+|---|---|---|---|---|---|
+| Page ids `control`, `connection`, `devices` and tab ids `system`, `connection` | `frontend/src/app/TorqvaApp.jsx` (`ALIASES`, `LEGACY_DEVICE_TABS`) | REQUIRED COMPATIBILITY | Bookmarks, saved links and the report documents name these URLs. They open Connections or Hardware; no old page remains behind them. | frontend owner | The owner decides that old links need not open. |
+| "Direct Wi-Fi update (older firmware)" card | `frontend/src/device/wirelessWorkspace.jsx` (`part="wifi"`), shown in Connections | REQUIRED COMPATIBILITY | A board on firmware that cannot stage a network change can only be updated by the direct `wifi_cfg` write. The card renders only for such boards. | firmware owner | No deployed board runs firmware without staged networks. |
+
 ## Data, documents and evidence
 
 | Item | Where | Status | Why it stays | Owner | Removal condition |
@@ -46,7 +53,7 @@ source was not edited by the cleanup, so `TORQVA_SRC_HASH` of the source equals 
 
 | Item | Where | Status | Why it stays | Owner | Removal condition |
 |---|---|---|---|---|---|
-| OTA LED bench profiles `esp32s3_ota_led_v100`, `v110`, `v111`, `v112` | `firmware/platformio.ini`, `docs/testing/TORQVA_OTA_LED_BENCH_TEST.md`, `backend/tests/test_torqva_p18_firmware_bringup.py`, `backend/torqva/device/firmware/compiler.py`, `frontend/src/device/wirelessWorkspace.jsx` | ACTIVE | An OTA test needs two distinct versions (N to N+1), and each of these is a reproducible build of something the procedure records: 1.0.0 to 1.1.0 (the first update, 500 ms to 100 ms blink, performed on RIG-1), 1.1.0 to 1.1.1 (adds the Wi-Fi link, performed), and 1.1.2 (the USB-output fix; 1.1.1 is its regression baseline and 1.1.2 is not yet verified on hardware, tests A to E in section 11 of the procedure). Their flags are pinned by `test_torqva_p18_firmware_bringup.py`, and `v112` is the profile the Firmware Manager builds. None is confirmed unnecessary, so none is removed. | firmware owner | The owner retires a bench step of the procedure; its version goes with it. |
+| OTA LED bench profiles `esp32s3_ota_led_v100`, `v110`, `v111`, `v112` | `firmware/platformio.ini`, `docs/testing/TORQVA_OTA_LED_BENCH_TEST.md`, `backend/tests/test_torqva_p18_firmware_bringup.py`, `backend/torqva/device/firmware/builder.py` (only `v112` is offered as a build environment) | ACTIVE | An OTA test needs two distinct versions (N to N+1), and each of these is a reproducible build of something the procedure records: 1.0.0 to 1.1.0 (the first update, 500 ms to 100 ms blink, performed on RIG-1), 1.1.0 to 1.1.1 (adds the Wi-Fi link, performed), and 1.1.2 (the USB-output fix; 1.1.1 is its regression baseline and 1.1.2 is not yet verified on hardware, tests A to E in section 11 of the procedure). Their flags are pinned by `test_torqva_p18_firmware_bringup.py`, and `v112` is the profile the Firmware Manager builds. None is confirmed unnecessary, so none is removed. | firmware owner | The owner retires a bench step of the procedure; its version goes with it. |
 | `TORQVA_FORCE_UNLOCK` stripped from the environment | `scripts/development/dev.mjs` | ACTIVE | A stale shell variable of a retired flag cannot reach the backend. | backend owner | The variable has been unset everywhere for a release. |
 | `python -m` entry points `torqva.edge_ai.golden`, `torqva.edge_ai.verify`, `torqva.edge_ai.fresh_eval` and `torqva.research.generalization_study` | `backend/torqva/edge_ai/`, `backend/torqva/research/` | ACTIVE | Documented CLIs imported by nothing but tests; the last two regenerate committed evaluation artifacts. Listed in `scripts/integrity_allowlist.json`. | backend owner | The CLIs are retired. |
 
@@ -63,5 +70,5 @@ source was not edited by the cleanup, so `TORQVA_SRC_HASH` of the source equals 
 | `intelligence/copilot.py` | The refusal and unsupported-claim patterns name protections on purpose, and `GOVERNANCE_TERMS` names the words that admit the governance documents to a search. |
 | `telemetry/device_state.py` (`legacy`) | Detects a board that still runs the retired `smart_motor_monitor` sketch and says so. Live behaviour for a board that was never reflashed. |
 | Firmware `protocol.cpp`, `pinmap.h`, `device.cpp`, `device.h`, `main.cpp` | `RESET_ESTOP` and `estop_state` are wire names; `ESTOP_INPUT = UNCONFIGURED` documents that no input exists; "interlock" is the fail-closed start gate and `relaxed_interlocks` (rows above); the single-tag `rfid_tag` NVS entry is read for boards provisioned earlier. The OLED label for a latched trip says `TRIP`, not `E-STOP`. |
-| `frontend/src/device/wirelessWorkspace.jsx` (`legacy`) | The direct Wi-Fi form for boards that cannot stage a network change; Firmware Manager shows it only for those boards. |
+| `frontend/src/device/wirelessWorkspace.jsx` (`legacy`) | The direct Wi-Fi form for boards that cannot stage a network change; the Hardware Manager's Connections tab shows it only for those boards. |
 | `frontend/src/pages/simulation/intervene.jsx` | A false positive of the check (the step state `'todo'`); the marker pattern is case-sensitive now. |
