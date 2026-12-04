@@ -80,8 +80,15 @@ def test_the_simulation_pipeline_has_no_hardware_mode():
 def test_firmware_never_establishes_a_secure_session_because_no_secured_transport_is_implemented():
     code = chr(10).join(l.split("//")[0] for l in MAIN.splitlines())    # ignore comments
     assert "set_secure_session" not in code
-    assert "cfg.relaxed_interlocks = " in MAIN
+    # The build's security policy lives in ONE function (device.h apply_build_policy) that main.cpp and the native tests both call; main.cpp no longer assigns the fields
+    policy = (ROOT / "firmware" / "lib" / "torqva_core" / "shared" / "device.h").read_text()
+    assert "apply_build_policy(cfg, TORQVA_OTA_LED_BENCH);" in MAIN
+    assert "c.relaxed_interlocks = !led_bench;" in policy and "c.direct_mode = !led_bench;" in policy and "c.transport_secured = true;" in policy
+    assert "cfg.relaxed_interlocks" not in MAIN and "cfg.direct_mode" not in MAIN
 
 
 def test_reset_reason_latches_a_fault_for_watchdog_brownout_and_panic_only():
-    assert "cfg.direct_mode = !TORQVA_OTA_LED_BENCH;" in MAIN
+    # Direct operator mode for every motor build and not for the LED bench build: the assignment moved from main.cpp into device.h apply_build_policy (the OTA authentication
+    # fix), which main.cpp calls with the LED-bench flag. The behaviour pinned is the same; only where it is written changed.
+    policy = (ROOT / "firmware" / "lib" / "torqva_core" / "shared" / "device.h").read_text()
+    assert "c.direct_mode = !led_bench;" in policy and "apply_build_policy(cfg, TORQVA_OTA_LED_BENCH);" in MAIN

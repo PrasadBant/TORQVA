@@ -869,11 +869,9 @@ void setup() {
     cfg.cap_next_line = torqva_hw::edge_glue_capture_next_line;
 #endif
 #endif
-    cfg.transport_secured = true;
-    cfg.relaxed_interlocks = !TORQVA_OTA_LED_BENCH;
     // Direct operator mode removes AI/diagnostic/workflow approval only. Motion still needs an authenticated session/MAC, confirmed limits, fresh essential feedback,
     // a present supply and heartbeat. Protective trips latch until an explicit authenticated clear after the measured condition is safe.
-    cfg.direct_mode = !TORQVA_OTA_LED_BENCH;
+    apply_build_policy(cfg, TORQVA_OTA_LED_BENCH);
     cfg.on_sys_cmd = [](const char* cmd, void*) {
         if (!cmd) return;
         if (strcmp(cmd, "restart") == 0) {

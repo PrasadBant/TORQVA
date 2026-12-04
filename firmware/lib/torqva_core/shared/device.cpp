@@ -259,6 +259,9 @@ void Device::on_line(const char* line, uint32_t now_ms) {
                 snprintf(canon, sizeof(canon), "sys|%lu|%lu|%s|%s", (unsigned long)id, (unsigned long)seq, sid, cmd);
                 if (!why) why = auth_.verify_message(canon, sid, seq, mac, now_ms);
                 if (!why && drive_.mode() != DriveMode::IDLE) why = "MOTOR_NOT_STOPPED";
+                // Selecting the other image slot changes what the next boot runs, so it needs the same machine state as an update (measured standstill, no motor
+                // supply, no latched trip) and cannot interrupt a running update. It stays possible while the new image is still unconfirmed: that is its purpose.
+                if (!why && strcmp(cmd, "ota_rollback") == 0) why = ota_active_ ? "OTA_BUSY" : maintenance_block_reason(now_ms);
                 Ack a = {id, why ? AckStatus::REJECTED : AckStatus::ACCEPTED, why ? why : "OK"};
                 queue_ack(a);
                 if (!why && cfg_.on_sys_cmd) cfg_.on_sys_cmd(cmd, cfg_.sys_ctx);
@@ -720,10 +723,9 @@ HalOut Device::step(const HalIn& in) {
 }
 
 // ---------------------------------------------------------------------------------------------------- over-the-air update
-const char* Device::ota_block_reason(uint32_t now_ms) const {
-    if (!cfg_.ota_capable) return "OTA_NOT_CONFIGURED";
-    if (ota_active_) return "OTA_BUSY";
-    if (ota_pending_verify_) return "PENDING_VERIFY";                                  // this image is not confirmed yet: no second update on top of it
+// The part of the update gate that is about the machine: fresh measurements, no latched trip, nothing running, the drive stopped and the motor supply absent.
+// Shared by an image update and by a slot rollback (both change the image the next boot runs), so neither can run while the motor could move.
+const char* Device::maintenance_block_reason(uint32_t now_ms) const {
     if (cfg_.ota_led_bench && cfg_.control_enabled) return "BENCH_PROFILE_INVALID";     // a bench profile with motor control is a build error, never an update path
     if (!have_in_ || (uint32_t)(now_ms - last_in_.now_ms) > kFreshMs) return "TELEMETRY_STALE";
     if (safety_.state() == SafetyState::EMERGENCY_STOP) return "SAFETY_TRIP_LATCHED";  // a restart must never be the way a latched trip is cleared
@@ -739,18 +741,25 @@ const char* Device::ota_block_reason(uint32_t now_ms) const {
     return nullptr;
 }
 
+const char* Device::ota_block_reason(uint32_t now_ms) const {
+    if (!cfg_.ota_capable) return "OTA_NOT_CONFIGURED";
+    if (ota_active_) return "OTA_BUSY";
+    if (ota_pending_verify_) return "PENDING_VERIFY";                                  // this image is not confirmed yet: no second update on top of it
+    return maintenance_block_reason(now_ms);
+}
+
 void Device::handle_ota(const char* line, uint32_t now_ms) {
     char b[kLine];
     OtaRequest r;
     const char* why = parse_ota(line, &r);
     if (!why) {
-        if (!cfg_.relaxed_interlocks) {
-            char canon[200];
-            ota_canonical(r, canon, sizeof(canon));
-            why = auth_.enabled() ? auth_.verify_message(canon, r.sid, r.seq, r.mac, now_ms) : "NO_SECURE_SESSION";     // only the authenticated backend may request an update
-            if (!why && (!session_active_ || (session_sid_[0] && strcmp(r.sid, session_sid_) != 0))) why = "WRONG_SESSION";
-            if (!why) why = ota_block_reason(now_ms);
-        }
+        // An update request is authenticated and gated on the machine's state in EVERY build. Neither check reads relaxed_interlocks or direct_mode: those are
+        // application settings about the motion start gate and must never decide who may replace the firmware.
+        char canon[200];
+        ota_canonical(r, canon, sizeof(canon));
+        why = auth_.enabled() ? auth_.verify_message(canon, r.sid, r.seq, r.mac, now_ms) : "NO_SECURE_SESSION";     // only the authenticated backend may request an update
+        if (!why && (!session_active_ || (session_sid_[0] && strcmp(r.sid, session_sid_) != 0))) why = "WRONG_SESSION";
+        if (!why) why = ota_block_reason(now_ms);
     }
     OtaProgress p = {why ? OtaState::REFUSED : OtaState::AUTHORIZED, why ? why : "", 0, 0};
     if (!why) {

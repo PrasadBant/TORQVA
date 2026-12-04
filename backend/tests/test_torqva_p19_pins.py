@@ -63,7 +63,9 @@ def test_raw_acceleration_is_never_labelled_vibration_in_the_firmware():
 
 def test_pwm_failure_keeps_the_driver_disabled_and_is_latched():
     assert "g_pwm_ok = pwm_begin();" in MAIN and "if (!g_pwm_ok || !o.driver_enable || !o.relay_on)" in MAIN
-    assert "cfg.direct_mode = !TORQVA_OTA_LED_BENCH;" in MAIN and "cfg.relaxed_interlocks = !TORQVA_OTA_LED_BENCH;" in MAIN
+    policy = (FW / "lib" / "torqva_core" / "shared" / "device.h").read_text()                 # the policy is one function now, shared with the native tests
+    assert "apply_build_policy(cfg, TORQVA_OTA_LED_BENCH);" in MAIN
+    assert "c.direct_mode = !led_bench;" in policy and "c.relaxed_interlocks = !led_bench;" in policy
 
 
 def test_wiring_id_stays_unverified_and_fits_the_protocol_bound():
