@@ -485,3 +485,17 @@ def test_an_address_this_computer_does_not_have_is_waited_for_not_bound(tmp_path
     f.step()
     f.step()
     assert tried == ["192.0.2.77", "192.0.2.77"] and f.servers == {} and sum("waiting" in m for m in logs) == 1       # retried each pass, logged once
+
+
+def test_private_keys_are_written_for_their_owner_only(tmp_path):
+    import os
+    import stat
+    if os.name == "nt":
+        pytest.skip("POSIX permission bits do not apply on Windows; the secrets folder keeps the per-user ACL there")
+    from torqva.device import pki
+    paths = pki.ensure_tls_certs(tmp_path / "secrets", "127.0.0.1")
+    keys = [p for p in (tmp_path / "secrets").rglob("*key*.pem")]
+    assert keys, "the issuer wrote no key files"
+    for k in keys:
+        assert stat.S_IMODE(k.stat().st_mode) == 0o600, k
+    assert paths

@@ -3,8 +3,9 @@
 Two build paths, chosen by what is being built (not by availability):
 
 * **TORQVA project** (the repository firmware plus the operator's overlay, see ``studio.py``): compiled on the host with the installed PlatformIO Core. The configuration
-  and the build script are the repository's own files (the operator edits only validated library specs and ``-D`` definitions), so nothing here executes operator-supplied
-  scripts. Builds run in one persistent project directory per environment, one at a time, at below-normal priority, with a watchdog timeout, with the whole process tree
+  and the build script are the repository's own files (the operator edits only validated library specs and ``-D`` definitions), so the operator supplies no script. A
+  registry library that is added by spec is third-party code that PlatformIO fetches and builds on the host, and a library can carry its own build script, so adding one
+  is an administrator decision with the trust of installing software (pin an exact version rather than a range). Builds run in one persistent project directory per environment, one at a time, at below-normal priority, with a watchdog timeout, with the whole process tree
   killed on cancel or timeout, and with every secret removed from the process environment.
 * **Experiment project** (independent firmware that is not the motor controller): compiled only in the isolated ``torqva-pio`` Docker image (no network, read-only root,
   dropped capabilities, memory/CPU/process limits). It never enters the release library and is never deployed; the artifact is for a separate bench board.
@@ -196,6 +197,8 @@ class Builder:
         env = env or (DEFAULT_ENV if project == "torqva" else "experiment_s3")
         if project == "torqva" and env not in ENVIRONMENTS:
             raise BuildError("BAD_ENVIRONMENT", f"unknown environment {env!r}")
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,40}", env):                 # the experiment project's environment name is placed in a shell command inside the build image and in a path
+            raise BuildError("BAD_ENVIRONMENT", f"{env!r} is not a PlatformIO environment name (letters, digits and underscores only)")
         if version and parse_version(version) is None:
             raise BuildError("BAD_VERSION", f"{version!r} is not MAJOR.MINOR.PATCH")
         try:

@@ -193,7 +193,10 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
     @r.post("/device/connect-ip")
     def device_connect_ip(body: Dict[str, Any], p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
         host = str(body.get("host") or body.get("ip") or "").strip()
-        port = int(body.get("port") or 80)
+        try:
+            port = int(body.get("port") or 80)
+        except (TypeError, ValueError):
+            raise HTTPException(422, "invalid port")
         try:
             res = discovery.probe_ip(host=host, port=port, bridge=bridge)
         except ValueError as ve:
@@ -394,6 +397,10 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
             await websocket.close(code=4404)                       # Wi-Fi device links are off (TORQVA_DEVICE_LINK=1 enables them; never in dev:sim)
             return
         peer = websocket.client.host if websocket.client else "?"
+        if not dl.link_peer_allowed(peer):
+            links._event("refused", remote=peer, reason="PEER_NOT_ALLOWED")          # only the TLS gateway on this machine relays the board (see device_link.link_peer_allowed)
+            await websocket.close(code=4403)
+            return
         fwd = websocket.headers.get("x-forwarded-for", "")
         remote = fwd.split(",")[0].strip() if peer in ("127.0.0.1", "::1") and fwd else peer   # the gateway is the only local peer that forwards
         await websocket.accept()

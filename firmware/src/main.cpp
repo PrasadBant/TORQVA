@@ -29,6 +29,8 @@
 #include "sensors/hall_qualifier.h"                                  // tells a genuine shaft signal from a toggling input (noise / floating / miswired)
 #include "sensors/rfid_auth.h"
 #include "sensors/sample_guard.h"
+#include "sensors/ina_sampler.h"
+#include "sensors/pulse_age.h"
 #include "sensors/inmp441_mic.h"
 #if defined(TORQVA_EDGE_AI) && TORQVA_EDGE_AI
 #include "sensors/edge_ai_glue.h"                                    // Edge Neural AI (advisory, build-flag gated): acoustic neural anomaly detection on the device
@@ -288,8 +290,11 @@ static void read_rpm(HalIn& in) {
     acc_total = g_hall_accepted; rej_total = g_hall_rejected;
     const uint32_t rrc_total = g_hall_rej_recheck;
     interrupts();
-    const uint32_t elapsed_us = (last != 0) ? (micros() - last) : 0;
-    const uint32_t since_ms = elapsed_us / 1000;
+    // micros() wraps every 71.58 minutes; sensors/pulse_age.h keeps a pulse from over an hour ago from looking recent again (host-tested across the wrap).
+    static torqva::PulseAge s_pulse_age;
+    const uint32_t now_us = micros();
+    const uint32_t elapsed_us = (last != 0) ? (now_us - last) : 0;      // raw age in us, used only while the pulse is recent (the coast estimate below)
+    const uint32_t since_ms = s_pulse_age.since_ms(last, now_us, HALL_TIMEOUT_MS);
     in.pulse_recent = (last != 0) && since_ms < HALL_TIMEOUT_MS;
     // ---- diagnostics (read-only copies; nothing below this block reads them) ----
     {
@@ -463,7 +468,8 @@ static void temp_task(void*) {
     }
 }
 
-// The Adafruit INA219 driver cannot report a failed read (it returns stale/zero values), so the bus is probed every 100 ms: a missing device invalidates current and voltage.
+// The Adafruit INA219 driver leaves its output undefined when a register read fails (an uninitialised local), so the bus is probed every 100 ms AND every sample is accepted only
+// when the driver reports that its own read succeeded (success(), checked in the sample code below): a missing device invalidates current and voltage.
 // All Wire1 I2C transactions (probing, initialization, calibration, and sample reads) execute strictly on control_task's core to avoid dual-core Wire1 races.
 static bool ina_alive(uint32_t now, bool* recovered_out = nullptr) {
     static uint32_t last = 0;
@@ -569,18 +575,19 @@ static void read_inputs(HalIn& in) {
     memset(&in, 0, sizeof(in));
     in.now_ms = millis();
     bool ina_rec = false;
-    static torqva::Median3 s_i_med, s_v_med;
+    static torqva::InaSampler s_ina(3);                              // sensors/ina_sampler.h: fresh / held (at most 2 cycles = 20 ms) / invalid; host-tested
     if (ina_alive(in.now_ms, &ina_rec) && g_ina_ok) {
-        if (ina_rec) { s_i_med.reset(); s_v_med.reset(); }
+        if (ina_rec) s_ina.reset();                                  // after an outage nothing old is held: invalid until a read succeeds
         const float scale = 0.1f / TORQVA_SHUNT_OHM;
-        in.current_a = g_ina.getCurrent_mA() * 0.001f * scale;
-        in.voltage_v = g_ina.getBusVoltage_V();
-        in.current_valid = isfinite(in.current_a) && in.current_a > -10.0f && in.current_a < 20.0f;
-        in.voltage_valid = isfinite(in.voltage_v) && in.voltage_v >= 0.0f && in.voltage_v < 26.0f;      // the INA219 bus input is rated 26 V absolute maximum: above that the reading is refused (sensor-loss trip), never trusted
-        // Single-sample glitch rejection (sensors/sample_guard.h): a running median of the last three VALID samples, so one corrupted I2C read can never reach the
-        // instantaneous over-current or the voltage-window comparison on its own; a real step is passed one 10 ms sample later. Limits are unchanged.
-        if (in.current_valid) in.current_a = s_i_med.update(in.current_a);
-        if (in.voltage_valid) in.voltage_v = s_v_med.update(in.voltage_v);
+        const float cur_ma = g_ina.getCurrent_mA();
+        const bool cur_read_ok = g_ina.success();                  // a failed I2C read returns whatever was on the stack: never treat it as a measurement
+        const float bus_v = g_ina.getBusVoltage_V();
+        const bool bus_read_ok = g_ina.success();
+        // One or two failed reads keep the previous post-median values (never reported as fresh), the third consecutive failure makes the signal invalid, and the SafetyMonitor's
+        // own SENSOR_INVALID debounce (500 ms, reset by any valid sample) decides whether that stops a running drive. Limits are unchanged.
+        const torqva::InaSample ina = s_ina.update(cur_read_ok && bus_read_ok, cur_ma * 0.001f * scale, bus_v);
+        in.current_a = ina.current_a; in.voltage_v = ina.voltage_v;
+        in.current_valid = ina.current_valid; in.voltage_valid = ina.voltage_valid;
     } else {
         in.current_a = 0; in.voltage_v = 0; in.current_valid = false; in.voltage_valid = false;
     }

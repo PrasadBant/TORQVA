@@ -274,6 +274,16 @@ def test_the_environment_follows_what_the_board_runs_or_how_it_is_connected(rig)
     assert env == "esp32s3_uart_wireless" and ENVIRONMENTS[env]["wifi"] and "Wi-Fi" in why
 
 
+def test_the_experiment_environment_name_is_validated_before_it_reaches_a_shell_command(tmp_path, keys, monkeypatch):
+    r = Rig(tmp_path, keys, monkeypatch)
+    r.builder.experiment = Studio(tmp_path / "ex", Path(builder_mod.__file__).parent / "templates" / "experiment", None, build_files=("platformio.ini",), trusted_key=False, deps_section=None)
+    for bad in ("x; touch /tmp/pwned", "../../escape", "a b", "$(id)", "x`id`", "a" * 41):
+        with pytest.raises(BuildError) as e:
+            r.builder.start("adam", project="experiment", env=bad, register=False)
+        assert e.value.code == "BAD_ENVIRONMENT", bad
+    assert r.calls == []
+
+
 def test_the_experiment_project_is_built_only_in_the_isolated_image(tmp_path, keys, monkeypatch):
     r = Rig(tmp_path, keys, monkeypatch)
     r.builder.experiment = Studio(tmp_path / "ex", Path(builder_mod.__file__).parent / "templates" / "experiment", None, build_files=("platformio.ini",), trusted_key=False, deps_section=None)

@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str((Path(__file__).resolve().parents[2] / "backend")))
 
 from torqva.access.device_keys import KeyStore, KeyStoreError  # noqa: E402
+from torqva.access.file_acl import write_private  # noqa: E402
 
 
 def main() -> int:
@@ -37,11 +38,7 @@ def main() -> int:
         print(f"refusing: {e}", file=sys.stderr)
         return 2
     csv = out / "nvs_torqva.csv"
-    csv.write_text(f"key,type,encoding,value\ntorqva,namespace,,\nauthkey,data,hex2bin,{key.hex()}\n", encoding="utf-8")
-    try:
-        os.chmod(csv, 0o600)
-    except OSError:
-        pass
+    write_private(csv, f"key,type,encoding,value\ntorqva,namespace,,\nauthkey,data,hex2bin,{key.hex()}\n".encode("utf-8"))      # owner-only before the device key is written
     print(f"key stored for {a.device_id} in {store_path}")
     print(f"SECRET NVS source written: {csv}   (delete it after use)")
     print("Commands to run yourself when (and only when) flashing is authorised; the default Arduino-ESP32 partition table has NVS at 0x9000, size 0x5000:")

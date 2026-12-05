@@ -49,6 +49,7 @@ def main() -> None:
     env = dict(os.environ)
     env.update({
         "TORQVA_TOKENS": json.dumps([{"sha256": hashlib.sha256(TOKEN.encode()).hexdigest(), "user": "reviewer", "role": "admin"}]),
+        "TORQVA_ALLOW_PUBLIC_DEV_TOKEN": "1",                            # this backend listens on 127.0.0.1 only, which is the one case where the published development token is honoured
         "TORQVA_AUTOCONNECT": "0", "TORQVA_COPILOT": os.environ.get("TORQVA_COPILOT", "1"),        # the local model is used when Ollama is running (set TORQVA_COPILOT=0 to disable)
         "TORQVA_SESSIONS_DIR": str(sessions),
         "TORQVA_CONTINUOUS_FILE": str(root / "continuous.json"), "TORQVA_BENCHMARK_FILE": str(root / "benchmark.json"),

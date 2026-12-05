@@ -88,6 +88,16 @@ static bool on_stage(const char* s, const char* p, const char* b, uint32_t t, vo
 static bool on_commit(void*) { H.commit_calls++; if (!H.trial_active) return false; H.trial_active = false; return true; }
 static bool on_scan(void*) { H.scan_calls++; return H.scan_ok; }
 
+// Wi-Fi MAC version 2 canonical string (see device.cpp): length-prefixed ssid / passphrase / base, passphrase included.
+static std::string canon_v2(const char* tag, uint32_t id, uint32_t seq, const std::string& sid, const std::string& ssid, const std::string& pass, const std::string& base, long tr = -1) {
+    std::string c = std::string(tag) + "|" + std::to_string(id) + "|" + std::to_string(seq) + "|" + sid + "|" + std::to_string(ssid.size()) + ":" + ssid + "|" + std::to_string(pass.size()) + ":" + pass
+                    + "|" + std::to_string(base.size()) + ":" + base;
+    if (tr >= 0) c += "|" + std::to_string(tr);
+    return c;
+}
+static int g_cfg_calls = 0; static std::string g_cfg_ssid, g_cfg_pass, g_cfg_base;
+static void on_cfg(const char* ssid, const char* pass, const char* base, void*) { g_cfg_calls++; g_cfg_ssid = ssid; g_cfg_pass = pass; g_cfg_base = base; }
+
 struct Rig {
     Device dev; uint8_t key[32]; uint8_t sk[32]; std::string sid; uint32_t now; uint32_t seq;
     static DeviceConfig cfg(uint8_t* key, bool supported) {
@@ -95,7 +105,7 @@ struct Rig {
         c.fw_version = "3.2.0"; c.wiring_id = "W"; c.mode = "HW"; c.control_enabled = true; c.kp = 0.01f; c.ki = 0.03f;
         c.transport_secured = true; c.relaxed_interlocks = false;
         c.device_id = "RIG-1"; c.auth_enabled = true; c.rand32 = rnd; c.ota_capable = true; c.ota_why = "";
-        c.wifi_stage_supported = supported; c.on_wifi_stage = on_stage; c.on_wifi_commit = on_commit; c.on_wifi_scan = on_scan;
+        c.wifi_stage_supported = supported; c.on_wifi_cfg = on_cfg; c.on_wifi_stage = on_stage; c.on_wifi_commit = on_commit; c.on_wifi_scan = on_scan;
         for (int i = 0; i < 32; i++) key[i] = c.auth_key[i] = (uint8_t)(i * 3 + 2);
         return c;
     }
@@ -112,12 +122,14 @@ struct Rig {
         return true;
     }
     std::string mac(const std::string& canon, bool good) { std::string m = hmachex(sk, canon, 16); if (!good) m[0] = (m[0] == 'a') ? 'b' : 'a'; return m; }
-    std::string stage(const char* ssid = "HomeNet", const char* pass = "password1", const char* base = "https://192.168.1.50:8443", uint32_t tr = 90, bool good_mac = true, const char* use_sid = nullptr, uint32_t use_seq = 0) {
+    std::string stage(const char* ssid = "HomeNet", const char* pass = "password1", const char* base = "https://192.168.1.50:8443", uint32_t tr = 90, bool good_mac = true, const char* use_sid = nullptr, uint32_t use_seq = 0, int ver = 2) {
         const uint32_t s = use_seq ? use_seq : ++seq; const std::string si = use_sid ? use_sid : sid; const uint32_t id = 700 + s;
-        char canon[320], line[480];
-        snprintf(canon, sizeof(canon), "wstage|%lu|%lu|%s|%s|%s|%lu", (unsigned long)id, (unsigned long)s, si.c_str(), ssid, base, (unsigned long)tr);
-        snprintf(line, sizeof(line), "{\"t\":\"wifi_stage\",\"id\":%lu,\"seq\":%lu,\"sid\":\"%s\",\"ssid\":\"%s\",\"pass\":\"%s\",\"base\":\"%s\",\"tr\":%lu,\"m\":\"%s\"}",
-                 (unsigned long)id, (unsigned long)s, si.c_str(), ssid, pass, base, (unsigned long)tr, mac(canon, good_mac).c_str());
+        char line[480];
+        // ver 1 builds what the previous protocol sent: no "v" field and a MAC over the old, passphrase-less, "|"-joined string
+        char c1[320]; snprintf(c1, sizeof(c1), "wstage|%lu|%lu|%s|%s|%s|%lu", (unsigned long)id, (unsigned long)s, si.c_str(), ssid, base, (unsigned long)tr);
+        const std::string canon = ver == 1 ? std::string(c1) : canon_v2("wstage2", id, s, si, ssid, pass, base, (long)tr);
+        snprintf(line, sizeof(line), "{\"t\":\"wifi_stage\",\"id\":%lu,\"seq\":%lu,\"sid\":\"%s\",%s\"ssid\":\"%s\",\"pass\":\"%s\",\"base\":\"%s\",\"tr\":%lu,\"m\":\"%s\"}",
+                 (unsigned long)id, (unsigned long)s, si.c_str(), ver == 1 ? "" : "\"v\":2,", ssid, pass, base, (unsigned long)tr, mac(canon, good_mac).c_str());
         TEST_ASSERT_TRUE(strlen(line) < 512);                       // the USB line buffer is 512 bytes
         dev.on_line(line, now); return drain(dev);
     }
@@ -219,12 +231,17 @@ void test_staging_is_refused_while_the_motor_is_running_but_commit_and_scan_are_
     for (int i = 0; i < 20; i++) { now += 10; in.now_ms = now; dev.step(in); }
     drain(dev);
     TEST_ASSERT_TRUE(dev.drive().mode() != DriveMode::IDLE);                    // the premise: the drive really is running
-    std::string canon = "wstage|71|71|" + sid + "|HomeNet|https://192.168.1.50:8443|90";
-    std::string out = send(canon, "{\"t\":\"wifi_stage\",\"id\":71,\"seq\":71,\"sid\":\"" + sid + "\",\"ssid\":\"HomeNet\",\"pass\":\"password1\",\"base\":\"https://192.168.1.50:8443\",\"tr\":90,\"m\":\"" + M(canon) + "\"}");
+    std::string canon = canon_v2("wstage2", 71, 71, sid, "HomeNet", "password1", "https://192.168.1.50:8443", 90);
+    std::string out = send(canon, "{\"t\":\"wifi_stage\",\"id\":71,\"seq\":71,\"sid\":\"" + sid + "\",\"v\":2,\"ssid\":\"HomeNet\",\"pass\":\"password1\",\"base\":\"https://192.168.1.50:8443\",\"tr\":90,\"m\":\"" + M(canon) + "\"}");
     TEST_ASSERT_TRUE(rejected(out, "MOTOR_NOT_STOPPED"));
     TEST_ASSERT_EQUAL_INT(0, H.stage_calls);
-    canon = "wscan|72|72|" + sid;                                                     // scanning does not drop the link, so it is allowed while running
-    out = send(canon, "{\"t\":\"wifi_scan\",\"id\":72,\"seq\":72,\"sid\":\"" + sid + "\",\"m\":\"" + M(canon) + "\"}");
+    g_cfg_calls = 0;                                                                   // a direct credentials write is refused while running too (it writes flash under the main mutex)
+    canon = canon_v2("wifi2", 72, 72, sid, "HomeNet", "password1", "https://192.168.1.50:8443");
+    out = send(canon, "{\"t\":\"wifi_cfg\",\"id\":72,\"seq\":72,\"sid\":\"" + sid + "\",\"v\":2,\"ssid\":\"HomeNet\",\"pass\":\"password1\",\"base\":\"https://192.168.1.50:8443\",\"m\":\"" + M(canon) + "\"}");
+    TEST_ASSERT_TRUE(rejected(out, "MOTOR_NOT_STOPPED"));
+    TEST_ASSERT_EQUAL_INT(0, g_cfg_calls);
+    canon = "wscan|73|73|" + sid;                                                     // scanning does not drop the link, so it is allowed while running
+    out = send(canon, "{\"t\":\"wifi_scan\",\"id\":73,\"seq\":73,\"sid\":\"" + sid + "\",\"m\":\"" + M(canon) + "\"}");
     TEST_ASSERT_TRUE(accepted(out));
     TEST_ASSERT_EQUAL_INT(1, H.scan_calls);
 }
@@ -244,6 +261,105 @@ void test_wifi_state_is_reported_only_by_platforms_that_support_staging() {
     TEST_ASSERT_TRUE(out.find("\"act\":\"HomeNet\"") != std::string::npos);
 }
 
+// ------------------------------------------------------------------------------------------------ Wi-Fi MAC version 2
+void test_the_v2_canonical_string_matches_the_shared_golden_vector() {
+    // The same vector is pinned in backend/tests/test_torqva_wifi_mac_v2.py: both sides must produce byte-identical strings and the same HMAC for it.
+    const std::string sid = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    uint8_t key[32]; for (int i = 0; i < 32; i++) key[i] = (uint8_t)i;
+    const std::string c1 = canon_v2("wstage2", 7, 1001, sid, "Rig|Net 1", "p|ss:word", "https://192.168.4.2:8443", 120);
+    const std::string c2 = canon_v2("wifi2", 8, 1002, sid, "Rig|Net 1", "p|ss:word", "https://192.168.4.2:8443");
+    TEST_ASSERT_EQUAL_STRING("wstage2|7|1001|a1b2c3d4e5f60718293a4b5c6d7e8f90|9:Rig|Net 1|9:p|ss:word|24:https://192.168.4.2:8443|120", c1.c_str());
+    TEST_ASSERT_EQUAL_STRING("wifi2|8|1002|a1b2c3d4e5f60718293a4b5c6d7e8f90|9:Rig|Net 1|9:p|ss:word|24:https://192.168.4.2:8443", c2.c_str());
+    TEST_ASSERT_EQUAL_STRING("a3361669425e52d53a6835a2c1e69f85", hmachex(key, c1, 16).c_str());
+    TEST_ASSERT_EQUAL_STRING("2977d8657170a8f3bbe9a34eed3f413a", hmachex(key, c2, 16).c_str());
+}
+
+void test_the_mac_covers_the_passphrase_so_a_swapped_passphrase_is_refused() {
+    uint8_t k[32]; Rig r(k); TEST_ASSERT_TRUE(r.login());
+    const uint32_t s = ++r.seq, id = 700 + s;
+    // a frame MACed for passphrase "password1" but carrying "attacker-pass": the version-1 string would not have noticed
+    char line[480];
+    const std::string canon = canon_v2("wstage2", id, s, r.sid, "HomeNet", "password1", "https://192.168.1.50:8443", 90);
+    snprintf(line, sizeof(line), "{\"t\":\"wifi_stage\",\"id\":%lu,\"seq\":%lu,\"sid\":\"%s\",\"v\":2,\"ssid\":\"HomeNet\",\"pass\":\"attacker-pass\",\"base\":\"https://192.168.1.50:8443\",\"tr\":90,\"m\":\"%s\"}",
+             (unsigned long)id, (unsigned long)s, r.sid.c_str(), r.mac(canon, true).c_str());
+    r.dev.on_line(line, r.now);
+    TEST_ASSERT_TRUE(rejected(drain(r.dev), "BAD_MAC"));
+    TEST_ASSERT_EQUAL_INT(0, H.stage_calls);
+    TEST_ASSERT_TRUE(accepted(r.stage()));                                               // the honest frame still works
+}
+
+void test_a_version_1_frame_is_refused_with_its_own_reason_and_never_acted_on() {
+    uint8_t k[32]; Rig r(k); TEST_ASSERT_TRUE(r.login());
+    // a perfectly valid version-1 MAC (what the previous backend sent) is NOT accepted: no downgrade
+    TEST_ASSERT_TRUE(rejected(r.stage("HomeNet", "password1", "https://192.168.1.50:8443", 90, true, nullptr, 0, 1), "WIFI_MAC_V2_REQUIRED"));
+    TEST_ASSERT_EQUAL_INT(0, H.stage_calls);
+    // an unknown future version is a malformed message, not a silent fallback
+    char line[480]; const uint32_t s = ++r.seq, id = 700 + s;
+    const std::string canon = canon_v2("wstage2", id, s, r.sid, "HomeNet", "password1", "https://192.168.1.50:8443", 90);
+    snprintf(line, sizeof(line), "{\"t\":\"wifi_stage\",\"id\":%lu,\"seq\":%lu,\"sid\":\"%s\",\"v\":3,\"ssid\":\"HomeNet\",\"pass\":\"password1\",\"base\":\"https://192.168.1.50:8443\",\"tr\":90,\"m\":\"%s\"}",
+             (unsigned long)id, (unsigned long)s, r.sid.c_str(), r.mac(canon, true).c_str());
+    r.dev.on_line(line, r.now);
+    TEST_ASSERT_TRUE(rejected(drain(r.dev), "BAD_WIFI_MSG"));
+    TEST_ASSERT_EQUAL_INT(0, H.stage_calls);
+}
+
+void test_an_ssid_containing_the_delimiter_cannot_collide_with_another_field_split() {
+    uint8_t k[32]; Rig r(k); TEST_ASSERT_TRUE(r.login());
+    // under version 1, ssid "A|https://x" with base "" and ssid "A" with base "https://x" signed the same string. With length prefixes the strings differ.
+    const std::string a = canon_v2("wstage2", 1, 1, r.sid, "Net|2", "password1", "https://192.168.1.50:8443", 90);
+    const std::string b = canon_v2("wstage2", 1, 1, r.sid, "Net", "2|password1", "https://192.168.1.50:8443", 90);
+    TEST_ASSERT_TRUE(a != b);
+    TEST_ASSERT_TRUE(accepted(r.stage("Net|2", "password1")));                          // and a delimiter inside a value is simply data
+    TEST_ASSERT_EQUAL_STRING("Net|2", H.ssid.c_str());
+}
+
+void test_a_maximum_length_frame_is_verified_not_truncated() {
+    uint8_t k[32]; Rig r(k); TEST_ASSERT_TRUE(r.login());
+    const std::string ssid(32, 's'), pass(63, 'p');
+    const std::string base = "https://" + std::string(80, 'h') + ":8443";
+    const uint32_t s = ++r.seq, id = 700 + s;
+    const std::string canon = canon_v2("wstage2", id, s, r.sid, ssid, pass, base, 90);
+    char line[500];
+    snprintf(line, sizeof(line), "{\"t\":\"wifi_stage\",\"id\":%lu,\"seq\":%lu,\"sid\":\"%s\",\"v\":2,\"ssid\":\"%s\",\"pass\":\"%s\",\"base\":\"%s\",\"tr\":90,\"m\":\"%s\"}",
+             (unsigned long)id, (unsigned long)s, r.sid.c_str(), ssid.c_str(), pass.c_str(), base.c_str(), r.mac(canon, true).c_str());
+    TEST_ASSERT_TRUE(strlen(line) < 512);
+    r.dev.on_line(line, r.now);
+    TEST_ASSERT_TRUE(accepted(drain(r.dev)));
+    TEST_ASSERT_EQUAL_STRING(pass.c_str(), H.pass.c_str());
+}
+
+void test_wifi_cfg_v2_authenticates_the_passphrase_and_refuses_v1() {
+    uint8_t k[32]; Rig r(k); TEST_ASSERT_TRUE(r.login());
+    g_cfg_calls = 0;
+    auto cfg = [&](const char* pass_in_frame, const char* pass_signed, bool v2) {
+        const uint32_t s = ++r.seq, id = 900 + s;
+        std::string canon = v2 ? canon_v2("wifi2", id, s, r.sid, "HomeNet", pass_signed, "https://192.168.1.50:8443")
+                               : "wifi|" + std::to_string(id) + "|" + std::to_string(s) + "|" + r.sid + "|HomeNet|https://192.168.1.50:8443";
+        char line[480];
+        snprintf(line, sizeof(line), "{\"t\":\"wifi_cfg\",\"id\":%lu,\"seq\":%lu,\"sid\":\"%s\",%s\"ssid\":\"HomeNet\",\"pass\":\"%s\",\"base\":\"https://192.168.1.50:8443\",\"m\":\"%s\"}",
+                 (unsigned long)id, (unsigned long)s, r.sid.c_str(), v2 ? "\"v\":2," : "", pass_in_frame, r.mac(canon, true).c_str());
+        r.dev.on_line(line, r.now); return drain(r.dev);
+    };
+    TEST_ASSERT_TRUE(rejected(cfg("password1", "password1", false), "WIFI_MAC_V2_REQUIRED"));
+    TEST_ASSERT_TRUE(rejected(cfg("attacker-pass", "password1", true), "BAD_MAC"));
+    TEST_ASSERT_EQUAL_INT(0, g_cfg_calls);
+    TEST_ASSERT_TRUE(accepted(cfg("password1", "password1", true)));
+    TEST_ASSERT_EQUAL_INT(1, g_cfg_calls);
+    TEST_ASSERT_EQUAL_STRING("password1", g_cfg_pass.c_str());
+}
+
+void test_ota_info_advertises_the_wifi_mac_version() {
+    uint8_t k[32]; Rig r(k); TEST_ASSERT_TRUE(r.login());
+    std::string out;
+    for (int i = 0; i < 40 && out.find("\"t\":\"ota_info\"") == std::string::npos; i++) {
+        r.now += 100;
+        HalIn in = {}; in.now_ms = r.now; r.dev.step(in);
+        out += drain(r.dev);
+    }
+    TEST_ASSERT_TRUE(out.find("\"t\":\"ota_info\"") != std::string::npos);
+    TEST_ASSERT_TRUE(out.find("\"wm\":2") != std::string::npos);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_trial_length_is_clamped_and_defaults);
@@ -258,5 +374,12 @@ int main() {
     RUN_TEST(test_commit_needs_an_active_trial_and_scan_reports_busy);
     RUN_TEST(test_staging_is_refused_while_the_motor_is_running_but_commit_and_scan_are_not);
     RUN_TEST(test_wifi_state_is_reported_only_by_platforms_that_support_staging);
+    RUN_TEST(test_the_v2_canonical_string_matches_the_shared_golden_vector);
+    RUN_TEST(test_the_mac_covers_the_passphrase_so_a_swapped_passphrase_is_refused);
+    RUN_TEST(test_a_version_1_frame_is_refused_with_its_own_reason_and_never_acted_on);
+    RUN_TEST(test_an_ssid_containing_the_delimiter_cannot_collide_with_another_field_split);
+    RUN_TEST(test_a_maximum_length_frame_is_verified_not_truncated);
+    RUN_TEST(test_wifi_cfg_v2_authenticates_the_passphrase_and_refuses_v1);
+    RUN_TEST(test_ota_info_advertises_the_wifi_mac_version);
     return UNITY_END();
 }

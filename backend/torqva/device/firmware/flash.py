@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 from torqva.device.operation_lock import DEVICE_OPERATIONS, OperationBusy
 from torqva.models.schemas import Role

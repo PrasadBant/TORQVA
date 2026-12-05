@@ -932,4 +932,86 @@ def test_edge_neural_recovery_comparison_and_guards(tmp_path):
     assert s1.bridge.writes == 0
 
 
+def test_symptom_relief_after_a_commanded_drive_change_is_improved_never_recovered(tmp_path):
+    """The same settled recovery as the full-recovery test, but the action was a device command (a speed change). The criteria pass, and the verdict is
+    capped at IMPROVED with its own attribution: a commanded operating point can ease a symptom by itself, which is not a repaired fault."""
+    clock, svc, diag = _make_diag(tmp_path)
+    _activate_healthy_ref(clock, svc, device_id="RIG-REC")
+    _push(clock, svc, diag, rpm=1340.0, cur=2.85, volt=24.0, housing=34.0, duty=50.0, steps=20, jitter=1.0)
+    diag.investigation.refresh("PHYSICAL")
+    svc.bridge.command_list = lambda: [{"id": 5, "action": "SET_SPEED", "params": {"rpm": 1000}, "state": "EXECUTED", "reasons": [], "ack_reason": "", "notes": []}]
+    rec_iv = diag.recommendation.record_intervention(
+        "PHYSICAL", "op_alice", category="manual_operating_adjustment", action_description="Reduced the speed target (device command #5)",
+        intended_result="Relieve the load", actual_intervention_at=clock(), command_id=5,
+    )
+    iv = rec_iv["intervention"]
+    assert iv["execution_provenance"] == "DEVICE_COMMAND" and iv["execution_state"] == "EXECUTED"
+    _push(clock, svc, diag, rpm=1802.0, cur=1.06, volt=24.0, housing=32.5, duty=50.0, steps=60, dt=1.0, jitter=0.5)
+    res = diag.recovery.evaluate("PHYSICAL", intervention_id=iv["intervention_id"], force=True)
+    assert res["overall"]["verdict"] == "IMPROVED"
+    assert res["overall"]["verdict"] != "RECOVERED"
+    assert res["overall"].get("attribution_scope") == "observed_symptom_improvement_after_commanded_change"
+    assert any("command to the drive" in x for x in (res["current_record"].get("limitations") or []))
+    p7 = diag.recovery.page7_handover("PHYSICAL", res["current_record"]["recovery_id"])
+    assert p7["auto_retrain_permitted"] is False
+    assert p7["eligible_for_physical_model_training"] is False
+    assert svc.bridge.writes == 0
 
+
+def test_scenario_d_commanded_slowdown_with_lower_readings_is_never_recovered(tmp_path):
+    """The brief's "successful symptom improvement" case, run realistically: the drive was at about 1,480 rpm with elevated current and temperature,
+    a SET_SPEED 1,000 was commanded, and afterwards the readings at 1,000 rpm are lower. Whatever the engine concludes, it must not say RECOVERED:
+    the new operating point explains the lower readings."""
+    clock, svc, diag = _make_diag(tmp_path)
+    _activate_healthy_ref(clock, svc, device_id="RIG-REC")
+    _push(clock, svc, diag, rpm=1480.0, cur=2.85, volt=24.0, housing=36.0, duty=60.0, steps=20, jitter=1.0)
+    diag.investigation.refresh("PHYSICAL")
+    svc.bridge.command_list = lambda: [{"id": 9, "action": "SET_SPEED", "params": {"rpm": 1000}, "state": "EXECUTED", "reasons": [], "ack_reason": "", "notes": []}]
+    iv = diag.recommendation.record_intervention(
+        "PHYSICAL", "op_alice", category="manual_operating_adjustment", action_description="Reduced the speed target to 1000 rpm (device command #9)",
+        actual_intervention_at=clock(), command_id=9,
+    )["intervention"]
+    _push(clock, svc, diag, rpm=1000.0, cur=1.3, volt=24.0, housing=32.0, duty=40.0, steps=60, dt=1.0, jitter=0.5)
+    res = diag.recovery.evaluate("PHYSICAL", intervention_id=iv["intervention_id"], force=True)
+    # Observed behaviour (this is the engine's own comparability rule, not loosened here): a different operating point is NOT_COMPARABLE, so the lower
+    # readings are never read as an improvement. Consequence: Recovery Verification stays "inconclusive: not comparable" until a comparison at the
+    # same operating point exists.
+    assert res["overall"]["verdict"] == "NOT_COMPARABLE"
+    assert res["current_record"]["comparability"]["classification"] == "DIFFERENT_OPERATING_CONDITION"
+    assert svc.bridge.writes == 0
+    # The three assessments on Page 6 need what the drive was asked to do, read from the bridge's record: the command, its target and its state.
+    sel = res.get("selected_intervention") or next(x for x in res["interventions"] if x["intervention_id"] == iv["intervention_id"])
+    assert sel["execution_provenance"] == "DEVICE_COMMAND"
+    assert sel["command_id"] == 9 and sel["command_action"] == "SET_SPEED"
+    assert sel["command_params"] == {"rpm": 1000}
+    assert sel["execution_state"] == "EXECUTED"
+    # Measured, not claimed: the readings after the action are at the requested speed, which is what Page 6 shows as "target reached".
+    rpm_row = next(r for r in res["before_after"] if r["signal"] == "rpm")
+    assert abs(rpm_row["after"]["median"] - 1000.0) <= 40.0
+
+
+class _FakeOrch:
+    """A stand-in for the simulator orchestrator: two command records and a session id, no motor, no port."""
+    session = "S9"
+
+    def records(self, kind):
+        if kind == "command":
+            return [{"id": 31, "action": "REDUCE_SPEED", "params": {"rpm": 1036}, "status": "ACCEPTED", "incident": "INC-001", "sent_at": 120.0, "acked_at": 121.0}]
+        return []
+
+
+def test_a_simulated_command_is_listed_under_the_unique_registry_incident_with_what_it_asked_for(tmp_path):
+    """The simulator numbers its incidents INC-001 in every run. The recovery list must carry the registry's unique id (the one the diagnostic pages share),
+    so the consistency check does not report a false 'incident mismatch', and it must say what the simulator was asked to do (found in the browser scenarios, 5 Dec)."""
+    clock, svc, diag = _make_diag(tmp_path)
+    reg_inc = diag.registry.signal("SIMULATION", "S9:INC-001", session="S9", severity="warn", state="DETECTED", title="Simulated incident S9/INC-001", summary="fixture",
+                                   evidence={"kind": "simulation_record", "source": "SIMULATED", "key": "k", "summary": "INC-001: DETECTED", "data": {}})
+    svc.orch = _FakeOrch()
+    ivs = diag.recovery._collect_interventions("SIMULATION", {"all_incs": []})
+    cmd = next(i for i in ivs if i["intervention_id"] == "SIMCMD-31")
+    assert cmd["incident_id"] == reg_inc["id"] and cmd["incident_id"].startswith("SIM-INC-")
+    assert cmd["command_action"] == "REDUCE_SPEED" and cmd["command_params"] == {"rpm": 1036} and cmd["execution_provenance"] == "SIMULATED_EXECUTION"
+    assert cmd["actual_intervention_sim_t"] == 121.0                     # the simulation clock, so the readings that follow can be found
+    # a pipeline id with no registry entry is passed through unchanged, never invented
+    assert diag.recovery._registry_incident_id(_FakeOrch(), "INC-777") == "INC-777"
+    assert diag.recovery._registry_incident_id(_FakeOrch(), None) is None

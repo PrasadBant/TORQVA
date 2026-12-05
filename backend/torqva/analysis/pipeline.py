@@ -149,6 +149,8 @@ class Orchestrator:
     def _persist_cmd(self, rec: CommandRecord) -> None:
         self._put("command", str(rec.id), {"id": rec.id, "action": rec.action.value, "params": rec.params, "status": rec.status.value,
                        "reason": rec.reason, "history": rec.history, "incident": rec.incident_id,
+                       # Simulation seconds. Recovery Verification needs the time the action took effect to find the readings that follow it.
+                       "sent_at": rec.sent_at, "acked_at": rec.acked_at,
                        "counts_as_executed": rec.counts_as_executed()}, Provenance.SIMULATED.value, self.now)
 
     def approve(self, role: Role = Role.OPERATOR) -> None:

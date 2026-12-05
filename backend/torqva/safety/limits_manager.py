@@ -183,6 +183,8 @@ class LimitsManager:
             "old_enabled": None,
             "new_enabled": None,
             "unit": "",
+            # A reset replaces every limit at once, so the one-value old/new fields above cannot say what was replaced: keep the values and enabled flags that were in force.
+            "previous_limits": {k: {"value": p["value"], "enabled": p["enabled"]} for k, p in old.items()},
         })
         return self.get_limits()
 

@@ -147,12 +147,34 @@ static bool extract_json_u32(const char* s, const char* key, uint32_t* out) {
     return true;
 }
 
+// Wi-Fi frames that carry a passphrase (wifi_cfg, wifi_stage) are authenticated with MAC version 2: the HMAC covers EVERY field the frame acts on, in a canonical
+// string whose fields are length-prefixed (byte lengths), so no value can shift into a neighbouring field whatever characters it holds:
+//   <tag>|<id>|<seq>|<sid>|<len>:<ssid>|<len>:<pass>|<len>:<base>[|<trial seconds>]      tag = "wifi2" (wifi_cfg) or "wstage2" (wifi_stage)
+// Version 1 (no passphrase, "|"-joined fields) let anyone able to alter a frame in transit swap the passphrase and keep a valid MAC, and let an SSID containing "|"
+// collide with a different SSID/URL pair. A frame without "v":2 is therefore refused (WIFI_MAC_V2_REQUIRED) and never verified; there is no fallback. The host learns
+// this from the "wm" field of ota_info and, for a device that does not report it, refuses to send a passphrase unless an administrator explicitly allows the legacy format.
+static bool wifi_canon_v2(char* out, size_t n, const char* tag, uint32_t id, uint32_t seq, const char* sid, const char* ssid, const char* pass, const char* base,
+                          bool with_trial, uint32_t trial_s) {
+    const int w = snprintf(out, n, "%s|%lu|%lu|%s|%u:%s|%u:%s|%u:%s", tag, (unsigned long)id, (unsigned long)seq, sid, (unsigned)strlen(ssid), ssid, (unsigned)strlen(pass), pass,
+                           (unsigned)strlen(base), base);
+    if (w < 0 || (size_t)w >= n) return false;
+    if (!with_trial) return true;
+    const int x = snprintf(out + w, n - (size_t)w, "|%lu", (unsigned long)trial_s);
+    return x >= 0 && (size_t)x < n - (size_t)w;
+}
+
+static const char* wifi_mac_version_reason(const char* line) {
+    uint32_t v = 0;
+    if (!extract_json_u32(line, "v", &v)) return "WIFI_MAC_V2_REQUIRED";                  // absent: a version 1 frame
+    return v == 2 ? nullptr : (v == 1 ? "WIFI_MAC_V2_REQUIRED" : "BAD_WIFI_MSG");
+}
+
 // Staged Wi-Fi network frames: wifi_stage (try a new network), wifi_commit (make it permanent), wifi_scan (list nearby networks). Same authentication as every other
 // host request: authenticated session, matching session id, fresh sequence number and an HMAC over a canonical string. Staging also needs a stopped drive because it
 // drops the link (losing the session stops a running motor anyway); commit and scan never interrupt the link.
 void Device::handle_wifi_frame(const char* ty, const char* line, uint32_t now_ms) {
     uint32_t id = 0, seq = 0, tr = 0;
-    char sid[33] = "", mac[33] = "", ssid[34] = "", pass[66] = "", base[130] = "", canon[320];
+    char sid[33] = "", mac[33] = "", ssid[34] = "", pass[66] = "", base[130] = "", canon[400];
     const bool stage = strcmp(ty, "wifi_stage") == 0, commit = strcmp(ty, "wifi_commit") == 0;
     const char* why = (!extract_json_u32(line, "id", &id) || !extract_json_u32(line, "seq", &seq)
                        || !extract_json_str(line, "sid", sid, sizeof(sid)) || !extract_json_str(line, "m", mac, sizeof(mac))) ? "BAD_WIFI_MSG" : nullptr;
@@ -162,7 +184,8 @@ void Device::handle_wifi_frame(const char* ty, const char* line, uint32_t now_ms
     if (stage) {
         if (!why && (!extract_json_str(line, "ssid", ssid, sizeof(ssid)) || !extract_json_str(line, "pass", pass, sizeof(pass)) || !extract_json_str(line, "base", base, sizeof(base)))) why = "BAD_WIFI_MSG";
         extract_json_u32(line, "tr", &tr);                                              // optional trial length in seconds (0 / absent = default)
-        snprintf(canon, sizeof(canon), "wstage|%lu|%lu|%s|%s|%s|%lu", (unsigned long)id, (unsigned long)seq, sid, ssid, base, (unsigned long)tr);
+        if (!why) why = wifi_mac_version_reason(line);
+        if (!why && !wifi_canon_v2(canon, sizeof(canon), "wstage2", id, seq, sid, ssid, pass, base, true, tr)) why = "BAD_WIFI_MSG";
     } else {
         snprintf(canon, sizeof(canon), "%s|%lu|%lu|%s", commit ? "wcommit" : "wscan", (unsigned long)id, (unsigned long)seq, sid);
     }
@@ -270,9 +293,13 @@ void Device::on_line(const char* line, uint32_t now_ms) {
                 if (!why && (!extract_json_str(line, "ssid", ssid, sizeof(ssid))
                              || !extract_json_str(line, "pass", pass, sizeof(pass))
                              || !extract_json_str(line, "base", base, sizeof(base)))) why = "BAD_WIFI_MSG";
-                char canon[240];
-                snprintf(canon, sizeof(canon), "wifi|%lu|%lu|%s|%s|%s", (unsigned long)id, (unsigned long)seq, sid, ssid, base);
+                char canon[400];
+                if (!why) why = wifi_mac_version_reason(line);
+                if (!why && !wifi_canon_v2(canon, sizeof(canon), "wifi2", id, seq, sid, ssid, pass, base, false, 0)) why = "BAD_WIFI_MSG";
                 if (!why) why = auth_.verify_message(canon, sid, seq, mac, now_ms);
+                // Saving the credentials writes flash while the main mutex is held, and the control task only waits 5 ms for that mutex before it forces the outputs off: during a run
+                // that is a motor outage. Same standstill rule as wifi_stage and the sys frames.
+                if (!why && drive_.mode() != DriveMode::IDLE) why = "MOTOR_NOT_STOPPED";
                 Ack a = {id, why ? AckStatus::REJECTED : AckStatus::ACCEPTED, why ? why : "OK"};
                 queue_ack(a);
                 if (!why && cfg_.on_wifi_cfg) cfg_.on_wifi_cfg(ssid, pass, base, cfg_.sys_ctx);

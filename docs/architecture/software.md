@@ -42,7 +42,7 @@ The two device environments differ only in which port carries `Serial`; they are
 ### Start Backend Server:
 ```powershell
 cd backend
-python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000      # loopback; the ESP32 TLS gateway connects from this machine. Another host needs its own token (LAN_WIFI_CONFIGURATION.md)
 ```
 - Swagger API Docs: `http://localhost:8000/docs`
 - TCP Server automatically listens on Port `5001`.

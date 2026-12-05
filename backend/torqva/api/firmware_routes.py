@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
@@ -306,7 +307,7 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
                 raise HTTPException(status_code=413, detail={"code": "SIGNATURE_TOO_LARGE", "message": "a signature file is a short text file"})
             sig = raw.decode("ascii", errors="ignore").strip()
         try:
-            rec = fm.upload(data, sig[:200], p.user, version.strip()[:24], notes, description, file.filename or "")
+            rec = await run_in_threadpool(fm.upload, data, sig[:200], p.user, version.strip()[:24], notes, description, file.filename or "")       # image parsing, hashing, signature check and the store write run off the event loop
         except FirmwareError as e:
             audit(p, "firmware_upload_rejected", file=name[:64], code=e.code)
             raise _err(e)

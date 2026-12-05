@@ -6,6 +6,7 @@ Edge AI problem can never take another page down.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
@@ -79,6 +80,8 @@ def create_edge_ai_router(service: Any, auth: TokenAuth) -> APIRouter:
 
     @r.get("/evaluation/{version}")
     def evaluation(version: str, p: Principal = Depends(principal)) -> Dict[str, Any]:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", version) or ".." in version:          # the version names a directory under the artifacts folder: no drive, separator or parent
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown model version")
         return edge.evaluation(version)
 
     @r.get("/datasets")

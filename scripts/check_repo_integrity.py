@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
-import fnmatch
 import json
 import os
 import re
@@ -108,6 +107,7 @@ LOADED_BY_TOOLING = {
     "websockets": "the WebSocket protocol implementation uvicorn loads for the @websocket routes (backend/torqva/api/device_routes.py)",
     "httpx": "the client behind starlette.testclient.TestClient, which most backend tests use",
     "python-multipart": "the form parser FastAPI loads for Form()/File() parameters (backend/torqva/api/firmware_routes.py)",
+    "opentelemetry-api": "an upper bound on a transitive dependency of fastapi, not an import: fastapi 0.165.1 calls its get_logger() positionally and 1.46.0 made those arguments keyword-only (see the comment in backend/requirements.txt)",
 }
 DIST_IMPORT_NAMES = {"pyserial": "serial", "python-multipart": "multipart", "scikit-learn": "sklearn", "pillow": "pil", "pyyaml": "yaml"}
 PRIVATE_DATA_PATTERNS = ["backend/data/**", "graphify-out/**", "**/.env*", "**/*.key"]

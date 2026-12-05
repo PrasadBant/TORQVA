@@ -14,9 +14,12 @@ from __future__ import annotations
 import datetime
 import hashlib
 import ipaddress
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
+
+from torqva.access.file_acl import write_private
 
 MAX_CA_PEM = 3900                       # NVS string budget
 
@@ -32,6 +35,12 @@ def host_of(url: str) -> str:
 def _pem_key(key) -> bytes:
     from cryptography.hazmat.primitives import serialization
     return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    """Write a private key readable by its owner only: mode 0600 on POSIX, and on Windows an ACL with inheritance removed and only the current user and SYSTEM granted
+    (applied while the file is still empty; see torqva.access.file_acl). Raises if the restriction could not be applied, rather than leave a key readable."""
+    write_private(path, data)
 
 
 def ensure_tls_certs(secrets_dir: Path, lan_ip: str) -> Dict[str, Path]:
@@ -65,7 +74,7 @@ def ensure_tls_certs(secrets_dir: Path, lan_ip: str) -> Dict[str, Path]:
             .sign(ca_key, hashes.SHA256())
         )
         ca_path.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
-        ca_key_path.write_bytes(_pem_key(ca_key))
+        _write_private(ca_key_path, _pem_key(ca_key))
 
     srv_key = ec.generate_private_key(ec.SECP256R1())
     cert = (
@@ -82,7 +91,7 @@ def ensure_tls_certs(secrets_dir: Path, lan_ip: str) -> Dict[str, Path]:
         .sign(ca_key, hashes.SHA256())
     )
     cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    key_path.write_bytes(_pem_key(srv_key))
+    _write_private(key_path, _pem_key(srv_key))
     return {"ca": ca_path, "cert": cert_path, "key": key_path}
 
 
@@ -158,7 +167,7 @@ def ensure_signing_keys(secrets_dir: Path, header_path: Optional[Path] = None) -
         pub_key = serialization.load_pem_public_key(pub_pem)
     else:
         priv_key = ec.generate_private_key(ec.SECP256R1())
-        priv_path.write_bytes(_pem_key(priv_key))
+        _write_private(priv_path, _pem_key(priv_key))
         pub_key = priv_key.public_key()
         pub_pem = pub_key.public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
         pub_path.write_bytes(pub_pem)

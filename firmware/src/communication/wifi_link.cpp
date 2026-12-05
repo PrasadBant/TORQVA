@@ -27,12 +27,10 @@
 #include "ota_esp32.h"
 #include "usb_out.h"
 #include "communication/link_classify.h"
+#include "../drivers/config_pins.h"                 // TORQVA_FW_VERSION: one definition (a stale local fallback advertised 1.1.2 over mDNS on builds that do not set it)
 
 #ifndef TORQVA_DEVICE_ID
 #define TORQVA_DEVICE_ID "RIG-1"
-#endif
-#ifndef TORQVA_FW_VERSION
-#define TORQVA_FW_VERSION "1.1.2"
 #endif
 #ifndef TORQVA_WIFI_PS
 #define TORQVA_WIFI_PS 0                      // 0 = modem sleep off (low latency); 1 = the Arduino default (WIFI_PS_MIN_MODEM), kept only for A/B measurement

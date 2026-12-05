@@ -69,15 +69,14 @@ that value: the only assignment in a motor build is 2000 ms, and no runtime laye
 | Whether the board still starts a RFID drive without a host | Source and native tests only |
 | Current limit against the INA219 range | The approved current equals the INA219 ceiling (3.2 A), so a saturated reading may never exceed it. Finding B of `docs/reports/physical_validation/HARDWARE_COMMISSIONING_REPORT.md`; not re-measured |
 
-## 5. Open findings for the owner (nothing was changed for them)
+## 5. Findings for the owner (item 1 corrected in source; items 2 and 3 are not changed)
 
-1. **The OTA request gate is skipped in every motor build.** `Device::handle_ota` runs its authentication check (session, MAC, counter) and `ota_block_reason`
-   (telemetry fresh, no latched trip, no test, drive idle, speed verified, motor stopped, motor supply disconnected) only `if (!cfg_.relaxed_interlocks)`.
-   `main.cpp` sets `relaxed_interlocks = !TORQVA_OTA_LED_BENCH`, which is true in every motor build. The two command gates that matter for motion
-   (`direct_mode` rejecting non-STOP commands without a session, and the session binding) test `direct_mode` as well, so commands are not affected; the OTA handler does
-   not. From the source, an OTA request line would therefore be accepted by a motor build without a MAC and while the drive runs; it stops the drive and starts the
-   download, and the image is still checked against the compiled-in signing key. This was read from the source, not exercised: the native OTA tests build the device with
-   `relaxed_interlocks = false`, so no test covers the production configuration. A fix would apply the same `(!relaxed_interlocks || direct_mode)` condition the
-   other two gates use. That is a change to an authentication gate, so it is the owner's decision.
+1. **The OTA request gate was skipped in every motor build. Corrected in source; not yet on the rig.** `Device::handle_ota` used to run its authentication check
+   (session, MAC, counter) and `ota_block_reason` only `if (!cfg_.relaxed_interlocks)`, and every motor build sets `relaxed_interlocks`, so a motor build would have
+   accepted an OTA request line without a MAC and while the drive ran (the image was still checked against the compiled-in signing key). The handler now authenticates
+   and applies the machine-state gate in every build, reading neither `relaxed_interlocks` nor `direct_mode`; a slot rollback needs the same machine state; the build
+   policy is one function (`apply_build_policy`, `device.h`) that `main.cpp` and the native tests share, and `test_ota` now covers the production configuration
+   (unauthenticated request refused, replay refused, independence from the flags, machine-state gate, authenticated rollback). Evidence: `pio test -e native` 283/283 and
+   a compile of all 11 ESP32 environments. **NOT VERIFIED on the board:** the correction reaches the rig only when firmware is next flashed. Commit `60e8f50`.
 2. **The Limits panel can raise the stop thresholds to the hardware ceilings** (section 2). Intended as an operator choice; listed so it is a conscious one.
 3. **A saturated INA219 reading** is not flagged by the firmware (the open Finding B above).

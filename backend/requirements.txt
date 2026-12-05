@@ -1,4 +1,5 @@
 fastapi>=0.110.0
+opentelemetry-api<1.46  # transitive dependency of fastapi>=0.165: 1.46.0 made get_logger() arguments keyword-only and fastapi 0.165.1 still calls it positionally, so every request raises TypeError (checked 4 Dec 2026 in a fresh venv; with this bound 106 backend tests pass on fastapi 0.165.1). Remove once fastapi publishes a fix.
 starlette>=0.36  # installed with fastapi; imported directly by backend/tests/test_torqva_device_link.py
 uvicorn>=0.28.0
 pydantic>=2.6.0

@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -309,7 +310,8 @@ def create_recording_router(
                     raise HTTPException(413, "Uploaded archive exceeds 25 MB limit")
                 tags_raw = str(form.get("tags") or "")
                 tags = [t.strip() for t in tags_raw.split(",") if t.strip()] if tags_raw else None
-                res = _ws().import_upload(
+                res = await run_in_threadpool(                  # unzipping, validating and writing up to 25 MB must not stall the event loop (live updates, STOP over the socket)
+                    _ws().import_upload,
                     raw,
                     getattr(upload, "filename", "upload.zip") or "upload.zip",
                     name=str(form.get("name") or ""),
@@ -325,7 +327,7 @@ def create_recording_router(
                 except Exception as exc:
                     raise HTTPException(400, f"Invalid JSON payload: {exc}") from exc
                 parsed = ImportJsonIn.model_validate(raw_json)
-                res = _ws().import_json_payload(parsed.model_dump(), operator=p.user)
+                res = await run_in_threadpool(_ws().import_json_payload, parsed.model_dump(), operator=p.user)
         except HTTPException:
             raise
         except ValueError as ve:

@@ -48,6 +48,9 @@ class TokenAuth:
         raw = os.environ.get("TORQVA_TOKENS", "")
         return cls(json.loads(raw) if raw else [])
 
+    def entries(self) -> List[Dict[str, str]]:
+        return [dict(e) for e in self._entries]
+
     @property
     def configured(self) -> bool:
         return bool(self._entries)

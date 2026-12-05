@@ -2481,7 +2481,8 @@ class AnomalyEngine:
         }
 
     def _resolve_session_dir(self, mode: str, session_id: str) -> Path:
-        if "/" in session_id or "\\" in session_id or ".." in session_id:
+        from torqva.telemetry.recording_workspace import validate_session_id      # also rejects drive-relative ids such as "D:x"
+        if not validate_session_id(session_id):
             raise ValueError("Invalid session_id")
         # Delegate lookup to DiagnosticsService.sessions_dir and known project session directories safely
         roots = []

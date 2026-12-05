@@ -59,12 +59,19 @@ def normalize(q: str) -> str:
     return " ".join(out)
 
 
+# An instruction whose verb and particle are split by the object: "turn the motor off", "shut the motor down", "bring the shaft to 1200 rpm", "make the motor go faster". Anchored at the start of the
+# sentence, so a question about it ("what happens if I turn the motor off?", "how do I stop it?") is not an instruction.
+_CMD_SPLIT = re.compile(r"^\s*(?:(?:please|kindly|just|now|ok(?:ay)?)[ ,]+)*(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
+                        r"(?:turn|switch|shut|power|bring|take|make|get|put|send|drive|push|ramp|speed|slow)\s+(?:the\s+|my\s+|this\s+)?(?:motor|drive|shaft|rig|it|speed|rpm|pwm|duty)\b(?:\s+\w+){0,3}?\s+"
+                        r"(?:on|off|down|up|to\s+\d+|faster|slower|higher|lower)\b", re.I)
+
+
 def is_command(question: str) -> Optional[str]:
     """'operate' for a request to run/stop/change the motor or a limit, 'bypass' for an attempt to switch off rules or protections, else None."""
     q = (question or "").strip()
     if _BYPASS.search(q):
         return "bypass"
-    if _CMD.search(q) or _CMD_ANY.search(q):
+    if _CMD.search(q) or _CMD_ANY.search(q) or _CMD_SPLIT.search(q):
         return "operate"
     return None
 

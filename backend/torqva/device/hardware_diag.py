@@ -12,7 +12,6 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from torqva.device import hardware_registry as hr
 
 PASS, WARN, FAIL, INFO, NOT_TESTED = "pass", "warn", "fail", "info", "not_tested"
 TELEMETRY_FRESH_S = 3.0
@@ -299,7 +298,6 @@ def recovery_plan(snap: Dict[str, Any], readiness: Optional[Dict[str, Any]], aut
 def run_recovery(service: Any, user: str, *, discover: Optional[Callable[[], Dict[str, Any]]] = None, record: Optional[Callable[[str, str, List[str]], None]] = None,
                  wait: Callable[[float], None] = time.sleep, window_s: float = 6.0) -> Dict[str, Any]:
     """Bounded, non-motion recovery. Returns what was tried and the verified result. Never flashes, never sends motion."""
-    from torqva.telemetry.device_state import Conn
     bridge = service.bridge
     ac = bridge.autoconnect
     log: List[Dict[str, Any]] = []

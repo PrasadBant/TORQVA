@@ -27,6 +27,8 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from torqva.access.file_acl import write_private
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 PROFILE_PREFIX = "torqva-"
@@ -266,9 +268,7 @@ class LaptopWifi:
         d.mkdir(parents=True, exist_ok=True)
         path = d / f"torqva-wlan-{uuid.uuid4().hex}.xml"
         try:
-            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as fh:
-                fh.write(data)
+            write_private(path, data)                                     # owner-only before the profile (it holds the passphrase) is written
             rc, out = self._run(["netsh", "wlan", "add", "profile", f"filename={path}", "user=current"], 10.0, None)
         finally:
             try:

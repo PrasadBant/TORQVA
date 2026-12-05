@@ -87,7 +87,9 @@ def test_wireless_logs_discovery_wifi_and_restart_endpoints(client_and_svc):
         assert wifi_res.status_code == 200
         assert wifi_res.json()["net_info"]["ip"] == "192.168.1.44"
 
-        # Active authenticated session allows HMAC-signed restart and Wi-Fi update
+        # the device reports that it verifies Wi-Fi MAC version 2 (a passphrase is not sent to a device that cannot), then an active session allows HMAC-signed restart and Wi-Fi update
+        tr.feed(ota_info(seq=3, wm=2))
+        assert wait(lambda: (b.ota_info or {}).get("wm") == 2)
         with b._lock:
             b._auth = {
                 "state": "active",
@@ -103,7 +105,7 @@ def test_wireless_logs_discovery_wifi_and_restart_endpoints(client_and_svc):
         rst = c.post("/api/torqva/device/restart", headers=H("a"))
         assert rst.status_code == 200, rst.text
         written = [json.loads(x) for x in tr.written]
-        assert any(w.get("t") == "wifi_cfg" and w.get("ssid") == "NewNet" and len(w.get("m", "")) == 32 for w in written)
+        assert any(w.get("t") == "wifi_cfg" and w.get("ssid") == "NewNet" and len(w.get("m", "")) == 32 and w.get("v") == 2 for w in written)
         assert any(w.get("t") == "sys" and w.get("cmd") == "restart" and len(w.get("m", "")) == 32 for w in written)
     finally:
         b.disconnect()

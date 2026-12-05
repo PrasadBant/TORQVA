@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import queue
@@ -26,7 +27,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from torqva.telemetry.device_state import Conn
 from torqva.device.transport import Transport, TransportError
@@ -39,6 +40,38 @@ LINK_MIN_INTERVAL_S = 1.0          # per remote address (the board's own backoff
 
 def link_enabled() -> bool:
     return os.environ.get("TORQVA_DEVICE_LINK", "0") == "1"
+
+
+def link_peer_allowed(peer: str, env: Optional[Mapping[str, str]] = None) -> bool:
+    """May this network peer open the device-link WebSocket on the backend?
+
+    The board never dials the backend directly: it opens ``wss://<pc>:8443/api/torqva/device/link`` against the provisioned CA, and the TLS gateway
+    (scripts/development/ota_https_gateway.py, which refuses a backend that is not on loopback) relays that one route to the loopback backend. The only legitimate
+    peer is therefore the gateway on this machine. Anything else that reaches the port (another machine on the LAN, when a launcher bound the backend wide) is refused
+    before the socket is accepted; it could not pass the device-key handshake, but it could hold the single link slot, close an unhandshaken USB board or fill the log.
+    Deployments that terminate TLS on another host list that host in TORQVA_DEVICE_LINK_PEERS (comma-separated addresses or networks)."""
+    env = os.environ if env is None else env
+    try:
+        ip = ipaddress.ip_address(peer)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+    except ValueError:
+        ip = None
+    if ip is not None and ip.is_loopback:
+        return True
+    for item in (env.get("TORQVA_DEVICE_LINK_PEERS", "") or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if ip is not None:
+            try:
+                if ip in ipaddress.ip_network(item, strict=False):
+                    return True
+            except ValueError:
+                pass
+        elif item == peer:                                       # a literal peer name (the ASGI test client)
+            return True
+    return False
 
 
 class WsTransport(Transport):

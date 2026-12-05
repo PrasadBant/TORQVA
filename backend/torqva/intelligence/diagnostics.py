@@ -1048,7 +1048,8 @@ class DiagnosticsService:
 
     def analyze_session(self, mode: str, sid: str, user: str, include_excluded: bool = False) -> Dict[str, Any]:
         mode = mode.upper()
-        if not sid or "/" in sid or "\\" in sid or ".." in sid:
+        from torqva.telemetry.recording_workspace import validate_session_id      # also rejects drive-relative ids such as "D:x", which replace the base directory on Windows
+        if not validate_session_id(sid):
             raise IncidentError(400, "BAD_SESSION", "invalid session id")
         d = self._sessions_dir() / sid
         meta_p, rd = d / "session.json", d / "readings.csv"

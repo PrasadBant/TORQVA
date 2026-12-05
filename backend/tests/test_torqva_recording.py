@@ -201,6 +201,7 @@ def test_recording_api_endpoints(tmp_path, monkeypatch):
     assert "text/html" in r.headers["content-type"]
     assert "TORQVA Session Report" in r.text
     assert sid in r.text
+    assert "Started: " in r.text and "Stopped: " in r.text                       # the recorded start and stop times are shown
 
     # Limits Panel API (Feature 1)
     r = client.get("/api/torqva/limits", headers=headers)
@@ -291,3 +292,40 @@ def test_drive_started_recording_finalizes_after_sustained_idle_but_manual_does_
         temp_recorder.record_reading({"t": t0 + 100 + i * 10, "rpm": {"value": 0.0}, "duty": {"value": 0.0}})
     assert temp_recorder.is_active()
     temp_recorder.stop_session()
+
+
+def test_a_slow_dataset_import_does_not_stall_other_requests(tmp_path, monkeypatch):
+    """The import route is ``async``; unzipping and validating an archive is synchronous work. It must run off the event loop, or every other request (and the live
+    socket) waits for it. A deliberately slow import runs while a cheap request is answered repeatedly: the cheap request must not wait for the import."""
+    import asyncio
+    import time
+    import httpx
+    from torqva.telemetry.recording import recorder
+    from torqva.telemetry import recording_workspace
+
+    monkeypatch.setattr(recorder, "base_dir", tmp_path / "sessions")
+    SLOW_S = 0.6
+    monkeypatch.setattr(recording_workspace.RecordingWorkspace, "import_upload", lambda self, *a, **k: (time.sleep(SLOW_S), {"session_id": "x"})[1])
+    h = hashlib.sha256(b"tok-rec").hexdigest()
+    auth = TokenAuth([{"sha256": h, "user": "op", "role": "operator"}])
+    app = FastAPI()
+    app.include_router(create_recording_router(SimulationService(), recorder, auth))
+    headers = {"Authorization": "Bearer tok-rec"}
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            slow = asyncio.create_task(c.post("/api/torqva/recording/import", headers=headers, files={"file": ("a.zip", b"PK", "application/zip")}))
+            await asyncio.sleep(0.1)                                           # the import is now running
+            waits = []
+            while not slow.done():
+                t0 = time.perf_counter()
+                r = await c.get("/api/torqva/recording/status", headers=headers)
+                waits.append(time.perf_counter() - t0)
+                assert r.status_code == 200
+                await asyncio.sleep(0.02)
+            await slow
+            return waits
+
+    waits = asyncio.run(scenario())
+    assert len(waits) >= 5, "the cheap requests must have been answered while the import was running"
+    assert max(waits) < SLOW_S / 2, f"a cheap request waited {max(waits):.2f}s behind the import: the event loop was blocked"

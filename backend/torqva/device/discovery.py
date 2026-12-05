@@ -5,6 +5,7 @@ Real network discovery only — never fabricates or simulates discovered hardwar
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import struct
 import threading
@@ -166,6 +167,9 @@ def query_mdns(timeout_s: float = 1.2) -> List[Dict[str, Any]]:
     return list(found.values())
 
 
+_HOSTNAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+
+
 class DeviceDiscoveryManager:
     """Combines live bridge links, USB port hints, mDNS discovery, and manual IP fallbacks."""
 
@@ -211,13 +215,18 @@ class DeviceDiscoveryManager:
 
     def probe_ip(self, host: str, port: int = 80, bridge: Any = None, timeout_s: float = 2.0) -> Dict[str, Any]:
         host = host.strip()
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise ValueError("invalid port")
         try:
-            ip_obj = ipaddress.ip_address(host)
-            if ip_obj.is_multicast or ip_obj.is_unspecified:
-                raise ValueError("invalid device IP address")
+            ip_obj: Any = ipaddress.ip_address(host)
         except ValueError:
+            ip_obj = None
+        if ip_obj is not None:
+            if ip_obj.is_multicast or ip_obj.is_unspecified:                  # (this check used to raise inside the try that caught it, so it never took effect)
+                raise ValueError("invalid device IP address")
+        else:
             # Allow LAN hostnames like torqva-rig-1.local
-            if not host or "/" in host or ":" in host or " " in host:
+            if not _HOSTNAME.fullmatch(host):                       # letters, digits, dots and hyphens only: no "?", "#", "@", "/" or ":" that would change the probe URL
                 raise ValueError("invalid host or IP address")
 
         t0 = time.monotonic()

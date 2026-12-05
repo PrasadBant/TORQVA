@@ -19,6 +19,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
+
+from torqva.access.file_acl import write_private
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 SSID_MAX = 32
@@ -63,9 +65,10 @@ class SavedNetworks:
             except OSError:
                 self.secrets_dir.mkdir(parents=True, exist_ok=True)
                 key = Fernet.generate_key()
-                fd = os.open(str(kp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                with os.fdopen(fd, "wb") as fh:
-                    fh.write(key)
+                if kp.exists():                                       # created by a concurrent caller between the read and now: use theirs
+                    key = kp.read_bytes()
+                else:
+                    write_private(kp, key)                           # owner-only before the key is written (Windows ACL / POSIX 0600)
             self._fernet = Fernet(key)
         return self._fernet
 

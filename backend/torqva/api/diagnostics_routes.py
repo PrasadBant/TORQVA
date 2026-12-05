@@ -65,6 +65,7 @@ class InterventionIn(BaseModel):
     execution_state: Optional[str] = Field(None, max_length=32)
     execution_provenance: Optional[str] = Field(None, max_length=48)
     idempotency_key: Optional[str] = Field(None, max_length=128)
+    command_id: Optional[int] = Field(None, ge=0)                    # the device command this action produced; its state comes from the bridge, not from the caller
 
 
 class RecWhatIfIn(BaseModel):
@@ -530,6 +531,7 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
                 execution_state=body.execution_state,
                 execution_provenance=body.execution_provenance,
                 idempotency_key=body.idempotency_key,
+                command_id=body.command_id,
             )
         except RecommendationError as e:
             raise _rec_http(e)

@@ -35,6 +35,8 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "backend"))
+from torqva.access.file_acl import write_private  # noqa: E402  (owner-only private keys: POSIX 0600, Windows ACL)
 CR, LF = chr(13), chr(10)
 CRLF = CR + LF
 WS_ROUTE = "/api/torqva/device/link"          # the device's own WebSocket (wireless device link); authenticated by the device protocol, not here
@@ -101,9 +103,9 @@ def make_cert(a) -> int:
             .sign(ca_key, hashes.SHA256()))
     (out / "bench_ca.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))            # public: what the device trusts
     if not a.ca_dir:
-        (out / "bench_ca_key.pem").write_bytes(pem(ca_key))                                    # a reused CA's key stays where it is (never copied)
+        write_private(out / "bench_ca_key.pem", pem(ca_key))                                   # a reused CA's key stays where it is (never copied)
     (out / "gateway_cert.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    (out / "gateway_key.pem").write_bytes(pem(key))
+    write_private(out / "gateway_key.pem", pem(key))
     print(f"written: {out / 'bench_ca.pem'} (public CA certificate: provision_ota.py --ca){' - the existing CA from ' + a.ca_dir if a.ca_dir else ''}")
     print(f"written: {out / 'gateway_key.pem'}{'' if a.ca_dir else ', ' + str(out / 'bench_ca_key.pem')} (PRIVATE, development only)")
     print(f"written: {out / 'gateway_cert.pem'} for {ip}; device-facing URL: https://{ip}:8443")

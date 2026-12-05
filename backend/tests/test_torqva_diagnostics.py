@@ -328,6 +328,19 @@ def test_the_test_suite_records_sessions_outside_the_real_sessions_folder():
     assert Path(recorder.base_dir).resolve() != (ROOT / "backend" / "sessions").resolve()
 
 
+def test_session_ids_that_could_leave_the_sessions_directory_are_refused(tmp_path):
+    """A drive-relative id such as "D:x" replaces the base directory when joined on Windows, so the old separator-and-dots check let it through."""
+    (tmp_path / "20260101_000000_physical").mkdir()
+    diag = DiagnosticsService(FakeService(Clock()), IncidentRegistry(None), sessions_dir=tmp_path)
+    for bad in ("D:x", "C:..", "x:y", "..", "../x", "a/b", "a\b", "", "a b", "x" + chr(0)):
+        with pytest.raises(IncidentError):
+            diag.analyze_session("PHYSICAL", bad, "tester")
+        with pytest.raises(ValueError):
+            diag.anomaly._resolve_session_dir("PHYSICAL", bad)
+        with pytest.raises(ValueError):
+            diag.prediction.analyze_session("PHYSICAL", bad)
+
+
 def test_real_recorded_sessions_are_listed_and_analysed_when_present():
     base = ROOT / "backend" / "sessions"
     if not base.exists() or not any(base.glob("*/readings.csv")):

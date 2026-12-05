@@ -210,7 +210,7 @@ class SlowModel:
     def stream(self, msgs, **k):
         for i in range(40):
             time.sleep(0.05)
-            yield f"word{i} "
+            yield "vibration changing "
 
 
 def _timed(fn, n):

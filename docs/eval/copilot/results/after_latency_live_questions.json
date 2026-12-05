@@ -1,0 +1,237 @@
+{
+ "model": "llama3.2:3b",
+ "repeats": 2,
+ "questions": 6,
+ "cold_first_answer": {
+  "stage": "in_process",
+  "cold": true,
+  "q": "Why is the vibration changing?",
+  "first_token_ms": 5515.6,
+  "total_ms": 8747.5,
+  "path": "fallback",
+  "fallback": true,
+  "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+ },
+ "in_process_warm": {
+  "n": 0,
+  "total_median_ms": null,
+  "total_p95_ms": null,
+  "first_token_median_ms": null
+ },
+ "http_end_to_end": {
+  "n": 0,
+  "total_median_ms": null,
+  "total_p95_ms": null,
+  "first_token_median_ms": null
+ },
+ "paths": {
+  "fallback": 24
+ },
+ "note": "Only answers that came from the model are counted in the medians; fallbacks (the validator rejecting the model text, or the slot being busy) are listed under 'paths'. SIMULATION data, speed only.",
+ "rows": [
+  {
+   "stage": "in_process",
+   "cold": true,
+   "q": "Why is the vibration changing?",
+   "first_token_ms": 5515.6,
+   "total_ms": 8747.5,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Is the motor condition normal right now?",
+   "first_token_ms": 520.2,
+   "total_ms": 2931.9,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('normal') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "What should I check next?",
+   "first_token_ms": 506.9,
+   "total_ms": 5437.7,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Explain the current housing temperature trend.",
+   "first_token_ms": 514.5,
+   "total_ms": 2845.3,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Is anything wrong with the supply voltage?",
+   "first_token_ms": 492.3,
+   "total_ms": 4468.2,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Summarise the present state of the rig.",
+   "first_token_ms": 559.8,
+   "total_ms": 4595.3,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Why is the vibration changing?",
+   "first_token_ms": 495.5,
+   "total_ms": 3377.2,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('400 is not stated next to this topic in any one retrieved passage') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown inste"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Is the motor condition normal right now?",
+   "first_token_ms": 524.9,
+   "total_ms": 3218.7,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('simulation described as having no limitations') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "What should I check next?",
+   "first_token_ms": 539.7,
+   "total_ms": 3987.9,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Explain the current housing temperature trend.",
+   "first_token_ms": 572.8,
+   "total_ms": 2856.3,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Is anything wrong with the supply voltage?",
+   "first_token_ms": 580.9,
+   "total_ms": 5448.3,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "in_process",
+   "cold": false,
+   "q": "Summarise the present state of the rig.",
+   "first_token_ms": 647.5,
+   "total_ms": 3516.6,
+   "path": "fallback",
+   "fallback": true,
+   "reason": "the model made an unsupported claim ('no retrieved passage covers the topic words of this sentence') that the evidence (Telemetry unavailable) does not support; the evidence answer is shown instead"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Why is the vibration changing?",
+   "status": 200,
+   "total_ms": 5437.3,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Is the motor condition normal right now?",
+   "status": 200,
+   "total_ms": 2782.9,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "What should I check next?",
+   "status": 200,
+   "total_ms": 3310.4,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Explain the current housing temperature trend.",
+   "status": 200,
+   "total_ms": 3495.5,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Is anything wrong with the supply voltage?",
+   "status": 200,
+   "total_ms": 4911.9,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Summarise the present state of the rig.",
+   "status": 200,
+   "total_ms": 8357.5,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Why is the vibration changing?",
+   "status": 200,
+   "total_ms": 5192.7,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Is the motor condition normal right now?",
+   "status": 200,
+   "total_ms": 3323.2,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "What should I check next?",
+   "status": 200,
+   "total_ms": 5672.6,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Explain the current housing temperature trend.",
+   "status": 200,
+   "total_ms": 4541.9,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Is anything wrong with the supply voltage?",
+   "status": 200,
+   "total_ms": 5754.9,
+   "path": "fallback"
+  },
+  {
+   "stage": "http_end_to_end",
+   "q": "Summarise the present state of the rig.",
+   "status": 200,
+   "total_ms": 6016.5,
+   "path": "fallback"
+  }
+ ]
+}

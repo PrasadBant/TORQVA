@@ -33,6 +33,7 @@ LINK = "/api/torqva/device/link"
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("TORQVA_DEVICE_LINK", "1")
+    monkeypatch.setenv("TORQVA_DEVICE_LINK_PEERS", "testclient")          # the ASGI test client is the stand-in for the TLS gateway on this machine
     svc = SimulationService()
     ks = KeyStore(str(tmp_path / "keys.json")); ks._keys["RIG-1"] = KEY.hex()
     svc.bridge.keystore = ks
@@ -109,6 +110,50 @@ def test_the_link_is_off_unless_enabled(app, monkeypatch):
     assert refusal(c) == 4404
 
 
+def test_only_the_local_gateway_or_a_listed_peer_may_open_the_link(app, monkeypatch):
+    svc, c = app
+    monkeypatch.setenv("TORQVA_DEVICE_LINK_PEERS", "")                   # the test client is no longer a permitted peer: a stand-in for any other machine
+    assert refusal(c) == 4403
+    assert not svc.bridge.connected
+    ev = svc.bridge.snapshot()["wifi_link"]["events"][-1]
+    assert ev["kind"] == "refused" and ev["reason"] == "PEER_NOT_ALLOWED"
+    monkeypatch.setenv("TORQVA_DEVICE_LINK_PEERS", "testclient")
+    with c.websocket_connect(LINK) as ws:                                  # the same peer, once listed, connects normally
+        assert wait(lambda: svc.bridge.connected)
+        ws.close()
+
+
+def test_the_peer_policy_for_addresses_and_networks():
+    ok = dl.link_peer_allowed
+    for p in ("127.0.0.1", "127.5.5.5", "::1", "::ffff:127.0.0.1"):
+        assert ok(p, {}), p                                                # the gateway on this machine
+    for p in ("192.168.1.50", "10.0.0.7", "8.8.8.8", "fe80::1", "::ffff:192.168.1.50", "?", "", "testclient"):
+        assert not ok(p, {}), p                                            # any other machine, an unknown peer, a name
+    env = {"TORQVA_DEVICE_LINK_PEERS": "192.168.1.0/24, 10.9.9.9 ,not-an-address,"}
+    assert ok("192.168.1.50", env) and ok("10.9.9.9", env) and not ok("192.168.2.1", env) and not ok("10.9.9.10", env)
+    assert ok("testclient", {"TORQVA_DEVICE_LINK_PEERS": "testclient"}) and not ok("other", {"TORQVA_DEVICE_LINK_PEERS": "testclient"})
+
+
+def test_a_forwarded_address_from_a_listed_remote_peer_is_not_trusted(app, monkeypatch):
+    svc, c = app
+    with c.websocket_connect(LINK, headers={"x-forwarded-for": "10.1.2.3"}) as ws:           # the test client is not loopback, so the header is ignored
+        assert wait(lambda: svc.bridge.connected)
+        assert svc.bridge.snapshot()["transport"]["remote"] == "testclient"
+        ws.close()
+
+
+def test_malformed_frames_do_not_end_the_link_or_start_a_session(app):
+    svc, c = app
+    with c.websocket_connect(LINK) as ws:
+        d = WsDevice(ws); d.boot()
+        for junk in ("not json at all", "{", '{"t":', "[]", '{"t":"hello"}', '{"t":"status"}', "\x00\x01", '{"t":"hello_ok","sid":"x","m":"00"}'):
+            d.frame(junk)
+        assert wait(lambda: svc.bridge.connected)
+        assert not svc.bridge.session_active()                              # nothing above authenticates
+        assert d.handshake()                                                  # the real handshake still works afterwards
+        assert wait(lambda: svc.bridge.session_active())
+
+
 def test_a_device_authenticates_over_wifi_with_the_existing_mutual_handshake_and_disconnects_cleanly(app):
     svc, c = app
     b = svc.bridge
@@ -125,6 +170,26 @@ def test_a_device_authenticates_over_wifi_with_the_existing_mutual_handshake_and
     snap = b.snapshot()
     assert snap["transport"] is None and snap["connection"] == "DISCONNECTED" and not snap["session"]["active"]
     assert snap["wifi_link"]["active"] is False and snap["wifi_link"]["events"][-1]["kind"] == "disconnected"
+
+
+def test_a_device_that_disconnects_can_reconnect_and_gets_a_fresh_authenticated_session(app, monkeypatch):
+    svc, c = app
+    b = svc.bridge
+    monkeypatch.setattr(dl, "LINK_MIN_INTERVAL_S", 0.0)                          # the per-address rate limit is tested separately
+    with c.websocket_connect(LINK) as ws:
+        d = WsDevice(ws); d.boot(); assert d.handshake()
+        assert wait(lambda: b.session_active())
+        first_sid = b._auth.get("sid")                                           # the session id the first handshake produced
+        assert first_sid
+    assert wait(lambda: not b.connected)                                          # the first link is fully gone before the device comes back
+    with c.websocket_connect(LINK) as ws:
+        d2 = WsDevice(ws); d2.boot()
+        assert d2.handshake()                                                     # a new mutual handshake, not a resumed session
+        assert wait(lambda: b.session_active())
+        assert b._auth.get("sid") and b._auth["sid"] != first_sid               # a new session id: the old session was not resumed
+        rec = b.request_command("STOP", {}, "adam", Role.ADMIN)                  # the reliable STOP works on the new link
+        assert rec.state.value == "SENT"
+    assert wait(lambda: not b.connected)
 
 
 def test_the_raw_key_is_never_sent_to_the_device(app):
