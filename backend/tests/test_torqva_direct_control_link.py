@@ -363,3 +363,158 @@ def test_open_recordings_are_finalized_on_backend_shutdown(monkeypatch):
     assert calls == [1]
     monkeypatch.setattr(recording.recorder, "stop_session", lambda: (_ for _ in ()).throw(RuntimeError("x")))
     main.finalize_open_recordings()                                                   # never raises
+
+
+# ------------------------------------------------------------------------------------------ STOP priority and superseded motion
+# The earlier design pinned here (test_stop_queues_behind_a_command_waiting_for_session_renewal_for_a_bounded_time) made a STOP wait on the same lock as a command that
+# was waiting for a session renewal: measured 1.39 s behind one command and 4.37 s behind three. That design was removed on purpose: the firmware honours STOP with no
+# session, so the wait bought nothing. These tests pin the replacement: STOP is not queued behind motion commands, and it supersedes the ones that arrived before it.
+# All of it is software behaviour on an in-process MemoryTransport; physical STOP timing is NOT VERIFIED.
+import threading
+import time
+
+_MOTION = (("SET_SPEED", {"rpm": 1000}), ("START", {"duty_pct": 10}), ("SET_PWM", {"duty_pct": 12}))
+
+
+def _renewing_bridge():
+    clock = [100.0]
+    b, t = _bridge(clock)
+    _active(b, time.monotonic())
+    b._auth["state"] = "wait_challenge"                                   # an idle renewal is in flight and does not complete in this test
+    return b, t
+
+
+def _queue_motion(b, n):
+    results, ths = [], []
+    for i in range(n):
+        action, params = _MOTION[i % len(_MOTION)]
+        th = threading.Thread(target=lambda a=action, p=params: results.append(b.request_command(a, p, "o", Role.OPERATOR)), daemon=True)
+        th.start(); ths.append(th); time.sleep(0.03)
+    time.sleep(0.1)
+    return ths, results
+
+
+def _types(t):
+    return [m["type"] for m in _sent(t)]
+
+
+def test_stop_is_not_delayed_by_commands_waiting_for_session_renewal_and_supersedes_them():
+    b, t = _renewing_bridge()
+    ths, results = _queue_motion(b, 3)
+    t0 = time.perf_counter()
+    rec = b.request_command("STOP", {}, "o", Role.OPERATOR)
+    waited = time.perf_counter() - t0
+    for th in ths:
+        th.join(timeout=5)
+    assert rec.state == CmdState.SENT
+    assert waited < 0.25, waited                                          # it used to be 1.4 s behind one command and 4.4 s behind three
+    assert _types(t) == ["STOP"], _types(t)                               # no motion line reached the wire, before or after it
+    assert [r.state for r in results] == [CmdState.REJECTED] * 3
+    assert all(r.reasons == [manual.SUPERSEDED] for r in results)
+
+
+def test_a_superseded_command_stops_waiting_at_once_so_the_next_deliberate_command_is_not_held_up():
+    b, t = _renewing_bridge()
+    ths, results = _queue_motion(b, 1)
+    b.request_command("STOP", {}, "o", Role.OPERATOR)
+    t0 = time.perf_counter()
+    ths[0].join(timeout=5)
+    assert time.perf_counter() - t0 < 0.3                                 # not the 1.5 s renewal wait
+    b._auth["state"] = "active"                                           # the renewal finished; the operator starts again on purpose
+    b._hb_last = time.monotonic() + 1
+    rec = b.request_command("START", {"duty_pct": 10}, "o", Role.OPERATOR)
+    assert rec.state == CmdState.SENT and _types(t) == ["STOP", "START"]  # a command submitted after the STOP is an ordinary command
+
+
+def test_a_motion_command_that_is_already_at_the_wire_lock_when_stop_arrives_never_follows_it():
+    clock = [100.0]
+    b, t = _bridge(clock); _active(b, time.monotonic())
+    results = []
+    b._command_wire_lock.acquire()                                        # the single writer is busy (a heartbeat, a slow write)
+    try:
+        th = threading.Thread(target=lambda: results.append(b.request_command("SET_SPEED", {"rpm": 1000}, "o", Role.OPERATOR)), daemon=True); th.start()
+        time.sleep(0.1)                                                   # the motion command is now past every other check and queued for the wire
+        stop = []
+        sth = threading.Thread(target=lambda: stop.append(b.request_command("STOP", {}, "o", Role.OPERATOR)), daemon=True); sth.start()
+        time.sleep(0.1)                                                   # the STOP has raised the epoch and queues for the same wire
+    finally:
+        b._command_wire_lock.release()
+    th.join(timeout=5); sth.join(timeout=5)
+    assert _types(t) == ["STOP"], _types(t)
+    assert results[0].state == CmdState.REJECTED and results[0].reasons == [manual.SUPERSEDED]
+    assert stop[0].state == CmdState.SENT
+
+
+def test_motion_that_was_already_on_the_wire_before_the_stop_is_followed_by_it():
+    b, t = _bridge([100.0]); _active(b, time.monotonic())
+    assert b.request_command("SET_SPEED", {"rpm": 1000}, "o", Role.OPERATOR).state == CmdState.SENT
+    assert b.request_command("STOP", {}, "o", Role.OPERATOR).state == CmdState.SENT
+    assert _types(t) == ["SET_SPEED", "STOP"]
+    seqs = [m["seq"] for m in _sent(t)]
+    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)           # the single writer keeps the device's sequence order
+
+
+def test_a_stop_that_is_not_authorised_or_not_sent_supersedes_nothing():
+    b, t = _renewing_bridge()
+    ths, results = _queue_motion(b, 1)
+    epoch = b._stop_epoch
+    b._transport = None                                                   # no link: the STOP is rejected before it is authorised
+    assert b.request_command("STOP", {}, "o", Role.OPERATOR).reasons == ["DEVICE NOT CONNECTED"]
+    assert b._stop_epoch == epoch                                         # so the waiting command is not cancelled by a STOP that never happened
+    b._transport = t
+    b._auth["state"] = "active"; b._hb_last = time.monotonic() + 1
+    ths[0].join(timeout=5)
+    assert results[0].state == CmdState.SENT
+
+
+def test_stop_during_renewal_reports_a_failed_write_to_the_caller_and_still_supersedes():
+    b, t = _renewing_bridge()
+    ths, results = _queue_motion(b, 2)
+    t.fail_writes = True                                                  # communication failure
+    t0 = time.perf_counter()
+    rec = b.request_command("STOP", {}, "o", Role.OPERATOR)
+    assert time.perf_counter() - t0 < 0.25
+    for th in ths:
+        th.join(timeout=5)
+    assert rec.state == CmdState.FAILED and rec.reasons and "write failed" in rec.reasons[0]     # never reported as sent
+    assert all(r.reasons == [manual.SUPERSEDED] for r in results)         # and the waiting motion is still not sent after it
+
+
+def test_an_operator_stop_cancels_diagnostic_steps_but_a_diagnostic_steps_own_stop_does_not():
+    b, t = _bridge([100.0]); _active(b, time.monotonic())
+    g = b.diagnostic_guard()
+    assert b.request_command("STOP", {}, "diag", Role.OPERATOR, diagnostic_guard=g).state == CmdState.SENT
+    assert b.request_command("SET_SPEED", {"rpm": 500}, "diag", Role.OPERATOR, diagnostic_guard=g).state == CmdState.SENT      # the diagnostic continues
+    b.request_command("STOP", {}, "operator", Role.OPERATOR)                                                                    # an operator STOP ends it
+    late = b.request_command("SET_SPEED", {"rpm": 500}, "diag", Role.OPERATOR, diagnostic_guard=g)
+    assert late.state == CmdState.REJECTED and late.reasons == ["DIAGNOSTIC_INTERRUPTED"]
+
+
+def test_a_stop_still_waits_for_the_single_writer_it_never_writes_concurrently():
+    clock = [100.0]
+    b, t = _bridge(clock); _active(b, time.monotonic())
+    stop = []
+    b._command_wire_lock.acquire()
+    sth = threading.Thread(target=lambda: stop.append(b.request_command("STOP", {}, "o", Role.OPERATOR)), daemon=True); sth.start()
+    time.sleep(0.15)
+    assert stop == [] and t.written == []                                 # blocked on the one writer, not writing past it
+    b._command_wire_lock.release()
+    sth.join(timeout=5)
+    assert stop[0].state == CmdState.SENT and _types(t) == ["STOP"]
+
+
+def test_a_command_superseded_while_it_waits_is_not_recorded_as_a_drive_command(monkeypatch):
+    """The drive recorder auto-starts a recording on the first non-zero drive command. A command superseded during the renewal wait never reaches the recording step.
+    (One superseded in the few milliseconds between the recording and the wire lock still is: the recording is advisory, see control/manual.py.)"""
+    seen = []
+    monkeypatch.setattr(manual.recorder, "notify_drive_command", lambda mode, action, params, config=None: seen.append(action))
+    b, t = _renewing_bridge()
+    ths, results = _queue_motion(b, 2)
+    b.request_command("STOP", {}, "o", Role.OPERATOR)
+    for th in ths:
+        th.join(timeout=5)
+    assert all(r.reasons == [manual.SUPERSEDED] for r in results)
+    assert seen == ["STOP"], seen                                         # no START / SET_SPEED for motion that did not happen
+    b._auth["state"] = "active"; b._hb_last = time.monotonic() + 1
+    assert b.request_command("SET_SPEED", {"rpm": 900}, "o", Role.OPERATOR).state == CmdState.SENT
+    assert seen == ["STOP", "SET_SPEED"], seen

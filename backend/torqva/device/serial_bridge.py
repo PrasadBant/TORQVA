@@ -34,9 +34,9 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 from torqva.analysis.physical_adapter import analysis_status, compute_physical_diagnostics
 from torqva.models.schemas import Role
 from torqva.control.commands import CmdState, CommandRecord, _OPEN
-from torqva.control.manual import submit_manual_command
+from torqva.control.manual import is_stop_action, submit_manual_command
 from torqva.device.transport import ERROR_HELP, Transport, TransportError
-from torqva.device.wire_protocol import FrameError, UINT32, escape_sample, parse_frame
+from torqva.device.wire_protocol import FrameError, UINT32, escape_sample, parse_frame, wifi_canon_v2
 from torqva.safety.operating_policy import (
     EFFECTIVE_PWM_LIMIT_PCT,
     EXTENDED_PWM_CANDIDATE_MAX_PCT,
@@ -134,6 +134,8 @@ class DeviceBridge:
         self._stop_evt = threading.Event()
         self._manual_lock = threading.Lock()
         self._manual_revision = 0
+        self._revision_lock = threading.Lock()                 # guards _manual_revision and _stop_epoch only (held for one integer update; never across I/O or a wait)
+        self._stop_epoch = 0                                   # +1 for every authorised STOP; a motion command that arrived before it is superseded (see control/manual.py)
         self._command_wire_lock = threading.Lock()
         self._wlock = threading.Lock()                         # the single controlled writer
         self._lock = threading.RLock()                         # model / command table
@@ -876,13 +878,33 @@ class DeviceBridge:
         return rec
 
     def diagnostic_guard(self) -> tuple:
-        with self._manual_lock:
+        with self._revision_lock:
             return self._manual_revision, self._transport, self._auth.get("sid")
 
+    def _bump_manual_revision(self) -> None:
+        with self._revision_lock:
+            self._manual_revision += 1
+
+    def _supersede_pending_motion(self, cancel_diagnostic_steps: bool = True) -> None:
+        """An authorised STOP supersedes every motion command that arrived before it (epoch). An operator's STOP also cancels the future diagnostic steps (revision);
+        a diagnostic step's own STOP does not cancel the diagnostic that issued it."""
+        with self._revision_lock:
+            if cancel_diagnostic_steps:
+                self._manual_revision += 1
+            self._stop_epoch += 1
+
     def request_command(self, action: str, params: Optional[Dict[str, Any]], user: str, role: Role, *, diagnostic_guard: Optional[tuple] = None) -> CommandRecord:
-        """Serialize diagnostic steps with operator commands. A manual command cancels future steps."""
-        with self._manual_lock:
+        """Serialize diagnostic steps with operator commands. A manual command cancels future steps.
+
+        A STOP does not enter the manual lock: that lock is held by a command for as long as it waits for a session renewal (up to SESSION_RENEWAL_WAIT_S), and
+        commands queue behind it, so a STOP taking the same line waited behind all of them (measured). The STOP instead supersedes them (control/manual.py) and
+        goes straight to the single wire lock, so motion commands that arrived before it can never reach the wire after it."""
+        if is_stop_action(action):
             return submit_manual_command(self, action, params, user, role, diagnostic_guard)
+        with self._revision_lock:
+            arrival_epoch = self._stop_epoch                       # taken on arrival, before any wait: a STOP issued after this point supersedes the command
+        with self._manual_lock:
+            return submit_manual_command(self, action, params, user, role, diagnostic_guard, arrival_epoch)
 
     def _write_command(self, rec: CommandRecord, ty: str, params: Dict[str, Any], transport: Optional[Transport]) -> CommandRecord:
         p1 = float(params.get("ramp_up", 0)) if ty == "SET_RAMP" else (1.0 if params.get("mode") == "EXTENDED" else 0.0) if ty == "SET_OPMODE" else float(params.get("window_s", 0) if ty == "RFID_ENROLL" else params.get("slot", 0) if ty == "RFID_REMOVE" else params.get("duty_pct" if ty in ("START", "SET_PWM") else "rpm", 0))
@@ -1009,6 +1031,19 @@ class DeviceBridge:
             return False, "the serial/wireless link refused the write"
         return True, ""
 
+    def wifi_mac_gate(self) -> "tuple[int, str]":
+        """Which Wi-Fi configuration MAC to use for the connected device: (2, "") authenticates the passphrase; (1, "") is the legacy format that does NOT (only when an
+        administrator has allowed it with TORQVA_ALLOW_LEGACY_WIFI_MAC=1, and every use is logged); (0, reason) means a frame carrying a passphrase must not be sent."""
+        info = self.ota_info
+        if info is None:
+            return 0, "the device has not yet reported its Wi-Fi configuration capability (wait for its next ota_info frame)"
+        if int(info.get("wm", 0) or 0) >= 2:
+            return 2, ""
+        if os.environ.get("TORQVA_ALLOW_LEGACY_WIFI_MAC") == "1":
+            return 1, ""
+        return 0, ("WIFI_MAC_V2_UNSUPPORTED: the flashed firmware authenticates the Wi-Fi passphrase only with the legacy MAC, which does not cover it; "
+                   "reflash the current firmware, or an administrator may set TORQVA_ALLOW_LEGACY_WIFI_MAC=1 to accept that weakness knowingly")
+
     def request_wifi_config(self, ssid: str, password: str, base_url: str, user: str, role: Role) -> "tuple[bool, str]":
         if role != Role.ADMIN:
             return False, "ADMIN_REQUIRED"
@@ -1020,6 +1055,9 @@ class DeviceBridge:
             return False, "backend base URL must use https://"
         if not self.connected or self.model.conn not in (Conn.CONNECTED, Conn.STALE):
             return False, "device not connected"
+        ver, why = self.wifi_mac_gate()
+        if not ver:
+            return False, why
         with self._lock:
             a = self._auth
             seq = self._next_seq
@@ -1029,9 +1067,15 @@ class DeviceBridge:
             sid, sk = a.get("sid", ""), a.get("sk")
             if not sid or not sk or not self.session_active():
                 return False, "no authenticated session"
-            mac = hmac.new(sk, f"wifi|{cid}|{seq}|{sid}|{ssid}|{base_url}".encode(), hashlib.sha256).hexdigest()[:32]
+            canon = wifi_canon_v2("wifi2", cid, seq, sid, ssid, password, base_url) if ver == 2 else f"wifi|{cid}|{seq}|{sid}|{ssid}|{base_url}"
+            mac = hmac.new(sk, canon.encode(), hashlib.sha256).hexdigest()[:32]
+        if ver == 1:
+            self._append_log("WARN", f"Wi-Fi credentials sent by {user} with the LEGACY MAC that does not authenticate the passphrase (TORQVA_ALLOW_LEGACY_WIFI_MAC=1)")
         self._append_log("INFO", f"Wi-Fi credentials update sent by {user} (SSID={ssid})")
-        if not self._send_line({"t": "wifi_cfg", "id": cid, "seq": seq, "sid": sid, "ssid": ssid, "pass": password, "base": base_url, "m": mac}):
+        frame: Dict[str, Any] = {"t": "wifi_cfg", "id": cid, "seq": seq, "sid": sid, "ssid": ssid, "pass": password, "base": base_url, "m": mac}
+        if ver == 2:
+            frame["v"] = 2
+        if not self._send_line(frame):
             return False, "the device link refused the write"
         return True, ""
 
@@ -1077,8 +1121,17 @@ class DeviceBridge:
             return False, "invalid control characters in Wi-Fi configuration", None
         if base_url and not base_url.startswith("https://"):
             return False, "backend base URL must use https://", None
-        ok, why, cid = self._auth_frame("wifi_stage", lambda c, q, sid: f"wstage|{c}|{q}|{sid}|{ssid}|{base_url}|{trial_s}",
-                                        {"ssid": ssid, "pass": password, "base": base_url, "tr": trial_s}, user, role)
+        ver, gate = self.wifi_mac_gate()
+        if not ver:
+            return False, gate, None
+        if ver == 1:
+            canon = lambda c, q, sid: f"wstage|{c}|{q}|{sid}|{ssid}|{base_url}|{trial_s}"
+            extra: Dict[str, Any] = {"ssid": ssid, "pass": password, "base": base_url, "tr": trial_s}
+            self._append_log("WARN", f"Wi-Fi trial credentials sent by {user} with the LEGACY MAC that does not authenticate the passphrase (TORQVA_ALLOW_LEGACY_WIFI_MAC=1)")
+        else:
+            canon = lambda c, q, sid: wifi_canon_v2("wstage2", c, q, sid, ssid, password, base_url, trial_s)
+            extra = {"v": 2, "ssid": ssid, "pass": password, "base": base_url, "tr": trial_s}
+        ok, why, cid = self._auth_frame("wifi_stage", canon, extra, user, role)
         if ok:
             self._append_log("INFO", f"Wi-Fi trial requested by {user} (SSID={ssid})")
         return ok, why, cid

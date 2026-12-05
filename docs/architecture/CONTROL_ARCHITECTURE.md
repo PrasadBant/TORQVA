@@ -17,6 +17,8 @@ frontend/src/control/MotionPanel.jsx
 
 The backend API verifies the principal and calls the same command coordinator for both links. The coordinator validates the request and current operating state, preempts subsequent diagnostic steps, and sends the command through the bridge's single writer. The device validates the frame again and handles START, STOP, SET_SPEED, SET_PWM and SET_RAMP through its command dispatcher and drive controller. START and SET_SPEED may enable drive inside the operating envelope. STOP de-energizes the drive and cancels active diagnostics. Hardware protection can disable drive at any time.
 
+**STOP priority.** `DeviceBridge.request_command` (`backend/torqva/device/serial_bridge.py`) serialises START, SET_SPEED, SET_PWM and the other commands on `_manual_lock`, and a command that arrives during an idle session renewal waits there for up to `SESSION_RENEWAL_WAIT_S` (1.5 s). A STOP does not take that lock. It raises the bridge's stop epoch, which supersedes every motion command that arrived before it (they are rejected with `SUPERSEDED_BY_STOP`, never sent after the STOP), and it goes straight to `_command_wire_lock`, the single writer. Nothing is written concurrently; the one remaining wait is a write already in progress. The firmware accepts STOP without a session (`control/commands.cpp`), so a STOP sent during a renewal needs no waiting. A command submitted after the STOP carries the newer epoch and is an ordinary command. These are in-process software figures; the physical STOP latency is not measured.
+
 ```text
 Hall / INA219 / temperature / accelerometer / drive state
   -> ESP32 acquisition in firmware/src/main.cpp
