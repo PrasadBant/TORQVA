@@ -15,8 +15,8 @@ import numpy as np
 from torqva.research.c1_robust import AdaptiveBaselineDetector, CoherenceConfig, ReferenceConfig, ReferenceRegistry, assess_session
 from torqva.analysis.detection import BaselineDetector, ThermalTracker
 from torqva.analysis.diagnostics import DiagnosticsModel, obs_t1, obs_t3, obs_t4
-from torqva.legacy.dispatch import CommandDispatcher, CommandRecord
-from torqva.legacy.gate import GateConfig, GateInputs, TestOption, decide
+from torqva.incident_pipeline.dispatch import CommandDispatcher, CommandRecord
+from torqva.incident_pipeline.gate import GateConfig, GateInputs, TestOption, decide
 from torqva.analysis.hypotheses import HypothesisModel, Posterior
 from torqva.analysis.incident import E, Incident, S
 from torqva.analysis.learning import CaseRecord, LabelSource
@@ -26,7 +26,7 @@ from torqva.models.schemas import (ActionType, CommandStatus, Connection, Decisi
                       ProposalSource, ProposedAction, Provenance, RecoveryOutcome, Role)
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorContext, mandatory_stop_reasons
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorContext, mandatory_stop_reasons
 
 TEST_PARAMS = {"T1": {"test": 1, "fraction": 0.7, "hold_ms": 40000}, "T3": {"test": 3, "duration_ms": 300000},
                "T4": {"test": 4}}
@@ -124,7 +124,7 @@ class Orchestrator:
     def _ctx(self) -> SupervisorContext:
         w = self.buf[-1] if self.buf else None
         return SupervisorContext(
-            mode=self.mode, hardware_control_enabled=self.dev.control_enabled, connection=Connection.CONNECTED,
+            mode=self.mode, connection=Connection.CONNECTED,
             device_state=DeviceSafetyState.EMERGENCY_STOP if self.dev.estop else DeviceSafetyState.OK,
             telemetry_age_s=0.0, sensors_valid=bool(w and w.valid), motor_running=self.dev.sim.setpoint > 0,
             current_setpoint_rpm=self.dev.sim.setpoint, test_active=self.test_running is not None,
@@ -149,6 +149,8 @@ class Orchestrator:
     def _persist_cmd(self, rec: CommandRecord) -> None:
         self._put("command", str(rec.id), {"id": rec.id, "action": rec.action.value, "params": rec.params, "status": rec.status.value,
                        "reason": rec.reason, "history": rec.history, "incident": rec.incident_id,
+                       # Simulation seconds. Recovery Verification needs the time the action took effect to find the readings that follow it.
+                       "sent_at": rec.sent_at, "acked_at": rec.acked_at,
                        "counts_as_executed": rec.counts_as_executed()}, Provenance.SIMULATED.value, self.now)
 
     def approve(self, role: Role = Role.OPERATOR) -> None:
@@ -615,10 +617,6 @@ class Orchestrator:
 
     def _on_emergency_stop(self) -> None:
         pass
-
-    def human_close(self) -> None:
-        if self.inc and self.inc.state == S.HUMAN_INSPECTION_REQUIRED:
-            self._fire(E.CLOSE); self._close()
 
     def _record_prediction_check(self, cmd, executed: bool) -> None:
         """Predicted vs observed, stored SEPARATELY from the prediction and from the recovery outcome. A comparison exists only for an action

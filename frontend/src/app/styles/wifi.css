@@ -36,8 +36,31 @@
 .wifi-log { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--tq-border); border-radius: 8px; background: var(--tq-s1, transparent); font-family: var(--tq-mono); font-size: 11.5px; }
 .wifi-countdown { font-variant-numeric: tabular-nums; }
 
-/* history */
-.wifi-history { min-width: 0; overflow-x: auto; }
+/* current network: three facts first, the rest behind one disclosure */
+.wifi-nowwrap { display: grid; gap: 6px; }
+.wifi-more > summary { cursor: pointer; color: var(--tq-text-2); width: max-content; }
+.wifi-now-adv { margin-top: 6px; }
+
+/* history: compact rows (44-56 px), fixed column widths, the full message only on request */
+.wifi-history { min-width: 0; display: grid; gap: 6px; }
+.wifi-history-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.wifi-history-head h4 { margin: 0; }
+.wifi-hist-scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--tq-border); border-radius: 10px; }
+.wifi-hist-scroll.is-all { max-height: 340px; overflow-y: auto; }
+.wifi-hist { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.wifi-hist .c-when { width: 118px; } .wifi-hist .c-op { width: 112px; } .wifi-hist .c-res { width: 132px; } .wifi-hist .c-act { width: 76px; }
+.wifi-hist th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--tq-muted); padding: 6px 10px; background: var(--tq-s2); position: sticky; top: 0; z-index: 1; }
+.wifi-hist td { padding: 7px 10px; vertical-align: middle; border-top: 1px solid var(--tq-border); min-width: 0; }
+.wifi-hist tbody tr:not(.wifi-hist-detail) { height: 48px; }
+.wifi-hist tr.is-open td { background: color-mix(in srgb, var(--tq-accent) 6%, transparent); }
+.wifi-hist-net { display: grid; gap: 1px; }
+.wifi-hist-net strong, .wifi-hist-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wifi-hist-sum { color: var(--tq-text-2); font-size: 12px; }
+.wifi-hist .tq-pill { max-width: 100%; white-space: nowrap; }
+.wifi-hist-act { text-align: right; }
+.wifi-hist-detail td { background: var(--tq-s1); }
+.wifi-hist-full { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+@media (max-width: 760px) { .wifi-hist .c-when { width: 92px; } .wifi-hist .c-op, .wifi-hist .c-res { width: 100px; } }
 
 @media (max-width: 640px) {
   .wifi-actions > .tq-btn { flex: 1 1 100%; }

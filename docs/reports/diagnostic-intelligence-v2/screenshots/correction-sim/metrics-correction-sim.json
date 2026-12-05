@@ -1,0 +1,543 @@
+{
+ "metrics": [
+  {
+   "label": "correction-sim",
+   "route": "workflow",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 4054,
+   "h1": "Diagnostic Summary",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "workflow",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5403,
+   "h1": "Diagnostic Summary",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "workflow",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8382,
+   "h1": "Diagnostic Summary",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "diagnostics",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3635,
+   "h1": "Anomaly Detection",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "diagnostics",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 4635,
+   "h1": "Anomaly Detection",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "diagnostics",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 7344,
+   "h1": "Anomaly Detection",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "predictions",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 4772,
+   "h1": "Failure Prediction",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "predictions",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5679,
+   "h1": "Failure Prediction",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "predictions",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8613,
+   "h1": "Failure Prediction",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "tests",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3227,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "tests",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 3946,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "tests",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 6436,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "interventions",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3607,
+   "h1": "Action Recommendations",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "interventions",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5199,
+   "h1": "Action Recommendations",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "interventions",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8554,
+   "h1": "Action Recommendations",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "recovery",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3429,
+   "h1": "Recovery Verification",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "recovery",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5104,
+   "h1": "Recovery Verification",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "recovery",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 7425,
+   "h1": "Recovery Verification",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "learning",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 4139,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "learning",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5834,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "learning",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8107,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "evaluation",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2023,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "evaluation",
+   "theme": "light",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 2679,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "evaluation",
+   "theme": "light",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 3921,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "workflow",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 4054,
+   "h1": "Diagnostic Summary",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "workflow",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5403,
+   "h1": "Diagnostic Summary",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "workflow",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8382,
+   "h1": "Diagnostic Summary",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "diagnostics",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3635,
+   "h1": "Anomaly Detection",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "diagnostics",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 4635,
+   "h1": "Anomaly Detection",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "diagnostics",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 7366,
+   "h1": "Anomaly Detection",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "predictions",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 4772,
+   "h1": "Failure Prediction",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "predictions",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5679,
+   "h1": "Failure Prediction",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "predictions",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8613,
+   "h1": "Failure Prediction",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "tests",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3227,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "tests",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 3946,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "tests",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 6436,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "interventions",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3607,
+   "h1": "Action Recommendations",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "interventions",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5199,
+   "h1": "Action Recommendations",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "interventions",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8554,
+   "h1": "Action Recommendations",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "recovery",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3429,
+   "h1": "Recovery Verification",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "recovery",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5104,
+   "h1": "Recovery Verification",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "recovery",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 7425,
+   "h1": "Recovery Verification",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "learning",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 4139,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "learning",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 5834,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "learning",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 8107,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "evaluation",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2023,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "evaluation",
+   "theme": "dark",
+   "w": 1024,
+   "h": 768,
+   "overflowX": 0,
+   "height": 2679,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  },
+  {
+   "label": "correction-sim",
+   "route": "evaluation",
+   "theme": "dark",
+   "w": 390,
+   "h": 844,
+   "overflowX": 0,
+   "height": 3921,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  }
+ ],
+ "errors": [],
+ "nonGetRequests": [
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/prediction/what-if?mode=SIMULATION"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/prediction/what-if?mode=SIMULATION"
+  }
+ ]
+}

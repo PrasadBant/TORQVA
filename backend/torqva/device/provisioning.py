@@ -62,15 +62,17 @@ STAGED_KEYS = frozenset({("torqva_ota", k) for k in ("n_ssid", "n_pass", "n_base
 TERMINAL_STATES = frozenset({"PAIRED_WIRELESS", "WIRELESS_PENDING", "COMMITTED", "ROLLED_BACK", "FAILED", "INTERRUPTED"})
 STATES = ("QUEUED", "RELEASING_PORT", "READING_NVS", "WRITING_NVS", "VERIFYING_NVS", "RESTARTING", "RECONNECTING",
           "VERIFYING_DEVICE", "WIRELESS_WAIT", "COMMITTING", "PAIRED_WIRELESS", "WIRELESS_PENDING",
-          "STAGING", "SWITCHING", "VERIFYING_PAIRING", "WAITING_ROLLBACK", "COMMITTED", "ROLLED_BACK", "FAILED", "INTERRUPTED")
+          "LAPTOP_PREPARING", "LAPTOP_PROBING", "LAPTOP_RETURNING", "STAGING", "SWITCHING", "VERIFYING_PAIRING", "LAPTOP_RESTORING", "WAITING_ROLLBACK",
+          "COMMITTED", "ROLLED_BACK", "FAILED", "INTERRUPTED")
 _PROGRESS = {"QUEUED": 0, "RELEASING_PORT": 5, "READING_NVS": 15, "WRITING_NVS": 35, "VERIFYING_NVS": 60, "RESTARTING": 70,
              "RECONNECTING": 80, "VERIFYING_DEVICE": 90, "WIRELESS_WAIT": 95, "COMMITTING": 98, "PAIRED_WIRELESS": 100,
-             "WIRELESS_PENDING": 95, "STAGING": 15, "SWITCHING": 40, "VERIFYING_PAIRING": 70, "WAITING_ROLLBACK": 60, "COMMITTED": 100,
+             "WIRELESS_PENDING": 95, "LAPTOP_PREPARING": 3, "LAPTOP_PROBING": 8, "LAPTOP_RETURNING": 12, "STAGING": 18, "SWITCHING": 40, "VERIFYING_PAIRING": 70,
+             "LAPTOP_RESTORING": 50, "WAITING_ROLLBACK": 60, "COMMITTED": 100,
              "ROLLED_BACK": 100, "FAILED": 100, "INTERRUPTED": 100}
 
 PUBLIC_FIELDS = ("id", "kind", "device_id", "port", "ssid", "base_url", "requested_by", "state", "progress", "detail", "logs", "created_at", "updated_at",
                  "identity", "chip", "wireless", "checks", "recovery", "error_code", "staged", "stage_note", "previous_ssid", "write_state",
-                 "unknown_device_state", "wait_until", "trial_s")                    # error_code is added by _fail and persisted with the rest
+                 "unknown_device_state", "wait_until", "trial_s", "laptop")                    # error_code is added by _fail and persisted with the rest
 PUBLIC_FIELDS = PUBLIC_FIELDS + ("error_code",)
 
 
@@ -433,6 +435,9 @@ class JobHistory:
                                      "check the Device status.")
                     job["recovery"] = ["Open Device status and confirm which network the board is on.", "If it is offline, wait two minutes for it to restore its previous network, "
                                        "then reconnect it over USB if it does not return."]
+                    lap = job.get("laptop") or {}
+                    if lap.get("mode") == "follow" and lap.get("previous_ssid"):                 # this computer may have been left on the new network
+                        job["recovery"].insert(0, f"If this computer is not on {lap['previous_ssid']!r}, join it from the Windows Wi-Fi list (the board returns to it by itself).")
                 elif writing:
                     job["unknown_device_state"] = True
                     job["detail"] = ("The backend stopped while the board's network settings were being written. The board's configuration is unknown. "
@@ -597,6 +602,7 @@ class WifiProvisioner:
         self.jobs: Dict[str, Dict[str, Any]] = {}
         self._mu = threading.RLock()
         self._scan_cache: Dict[str, Any] = {}
+        self._pinned_ip = ""
         self.history.reconcile()                  # jobs that were running when the backend stopped are marked INTERRUPTED (and may quarantine the lock)
         self.restore_quarantine()
 
@@ -612,9 +618,24 @@ class WifiProvisioner:
         self.lock.clear_quarantine()
 
     # ---- addresses and status (no secrets)
+    def pin_lan_ip(self, ip: str) -> None:
+        """After a committed coordinated switch: the address this computer has on the board's network (used while this computer still has it)."""
+        self._pinned_ip = ip
+
+    def _pinned(self) -> str:
+        ip = getattr(self, "_pinned_ip", "")
+        if not ip:
+            return ""
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:                 # binds only if the address is one of this computer's right now
+                s.bind((ip, 0))
+            return ip
+        except OSError:
+            return ""
+
     def default_base_url(self) -> str:
         """Automatic backend address: the LAN interface the laptop routes through, on the gateway port."""
-        ip = self.lan_ip()
+        ip = self._pinned() or self.lan_ip()
         if not ip:
             raise ProvisioningError("LAN_ADDRESS_UNKNOWN", "could not detect the laptop's LAN address; enter the backend address in Advanced settings", 409)
         return f"https://{ip}:{self.gateway_port}"
@@ -663,6 +684,7 @@ class WifiProvisioner:
             esptool_ok = False
         busy = self.lock.active
         quarantine = self.lock.quarantined
+        ip = self._pinned() or ip
         gw_ok, gw_detail = True, ""
         if ip and ca is not None and not pki.gateway_cert_covers(self.secrets_dir, ip):
             gw_ok, gw_detail = False, f"the gateway certificate does not name this laptop's address {ip}"

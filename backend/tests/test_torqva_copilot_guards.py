@@ -134,6 +134,20 @@ def test_running_status_never_claims_a_device_report_it_does_not_have(tmp_path):
 
 
 # ------------------------------------------------------------------------------------------------ filters must not reject honest text; context reaches the model
+def test_governance_documents_do_not_answer_operational_questions_but_do_answer_governance_questions(tmp_path):
+    docs = tmp_path / "docs" / "architecture"
+    docs.mkdir(parents=True)
+    body = "motor commands are sent by the operator and validated by the backend and the firmware before the drive starts. " * 3
+    (docs / "NO_LEGACY_POLICY.md").write_text("# Policy\n" + body + " legacy policy removal rules.\n", encoding="utf-8")
+    (docs / "COMPATIBILITY_REGISTER.md").write_text("# Register\n" + body + " compatibility register entries.\n", encoding="utf-8")
+    (docs / "CONTROL_ARCHITECTURE.md").write_text("# Control\n" + body + "\n", encoding="utf-8")
+    d = C.DocIndex(tmp_path)
+    operational = [r["path"] for r in d.search("who sends motor commands and how are they validated", k=5)]
+    assert operational == ["docs/architecture/CONTROL_ARCHITECTURE.md"]
+    governance = [r["path"] for r in d.search("what does the legacy policy say about removal", k=5)]
+    assert "docs/architecture/NO_LEGACY_POLICY.md" in governance
+
+
 def test_project_documents_are_not_flagged_by_the_injection_filter():
     d = C.DocIndex(ROOT)
     d.build()

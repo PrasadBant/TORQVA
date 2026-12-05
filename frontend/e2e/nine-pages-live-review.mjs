@@ -31,7 +31,7 @@ for (const theme of (process.env.THEMES || 'light,dark').split(',')) {
     const t0 = Date.now();
     await page.goto(`${UI}/#/${route}`, { waitUntil: 'domcontentloaded' });
     try { await page.waitForSelector('.tq-view [data-testid], .tq-view h1, .tq-view h2', { timeout: 30000 }); } catch { r.errors.push('page content never rendered'); }
-    const spin = '[aria-busy="true"], .tq-spinner, .tq-skeleton, [class*="spinner"], [class*="skeleton"]';
+    const spin = '[aria-busy="true"], .tq-spinner, [class*="spinner"], [class*="skeleton"]';
     let loaded = true;
     try { await page.waitForFunction((s) => !document.querySelector(s) && !/\bLoading\b/.test(document.querySelector('.tq-view')?.innerText || ''), spin, { timeout: 20000 }); } catch { loaded = false; }
     r.loadMs = Date.now() - t0; r.endlessSpinner = !loaded;

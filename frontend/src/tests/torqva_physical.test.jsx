@@ -115,7 +115,7 @@ describe('physical-device-first application', () => {
   });
 
   it('navigating across physical intelligence pages never polls simulator /status or /simulation routes', async () => {
-    const calls = await open(DISCONNECTED, 'Diagnostic Workflow');
+    const calls = await open(DISCONNECTED, 'Diagnostic Summary');
     expect(await screen.findByTestId('dg-page')).toHaveAttribute('data-mode', 'PHYSICAL');
     fireEvent.click(screen.getByRole('button', { name: /^Action Recommendations/ }));
     await waitFor(() => expect(document.querySelector('[data-page="interventions"]')).toHaveAttribute('data-mode', 'PHYSICAL'));
@@ -132,7 +132,7 @@ describe('physical-device-first application', () => {
     expect(within(screen.getByTestId('tile-Measured speed (Hall)')).getByText(/STALE/)).toBeInTheDocument();
   });
 
-  it.each([['Anomaly Detection', 'C1'], ['Failure Prediction', 'C2'], ['Diagnostic Investigation', 'C4'], ['Recovery Verification', 'C5']])('%s waits for valid physical telemetry and shows no simulated result', async (page, layer) => {
+  it.each([['Anomaly Detection', 'C1'], ['Failure Prediction', 'C2'], ['Root Cause Analysis', 'C4'], ['Recovery Verification', 'C5']])('%s waits for valid physical telemetry and shows no simulated result', async (page, layer) => {
     await open(DISCONNECTED, page);
     const box = await screen.findByTestId(`layer-${layer}`);
     expect(box).toHaveTextContent('WAITING FOR VALID PHYSICAL TELEMETRY');

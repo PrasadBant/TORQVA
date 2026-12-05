@@ -218,7 +218,8 @@ void Device::emit_frames(const HalIn& in) {
         last_ota_info_ms_ = in.now_ms;
         const char* blk = ota_block_reason(in.now_ms);
         OtaInfo oi = {cfg_.ota_capable, cfg_.ota_capable ? "" : (cfg_.ota_why ? cfg_.ota_why : "OTA_NOT_CONFIGURED"), ota_running_, ota_psz_, ota_pending_verify_,
-                      ota_last_, ota_last_ver_, blk ? blk : "", ota_active_, cfg_.ota_led_bench ? "ota_led_bench" : ""};
+                      ota_last_, ota_last_ver_, blk ? blk : "", ota_active_, cfg_.ota_led_bench ? "ota_led_bench" : "",
+                      (uint8_t)((cfg_.on_wifi_cfg || cfg_.wifi_stage_supported) ? 2 : 0)};
         queue_line(b, encode_ota_info(b, sizeof(b), oi, seq_++, in.now_ms));
     }
     // Raw acoustic capture (lowest priority, last in the step): at most ONE line per step, and only while the output queue is at most a third full, so acknowledgements,

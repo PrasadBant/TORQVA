@@ -267,14 +267,6 @@ class ReferenceRegistry:
             self._flush()
             return copy.deepcopy(self.collecting)
 
-    def stop_collecting(self, by: str) -> Optional[Dict[str, Any]]:
-        with self._mu:
-            c, self.collecting = self.collecting, None
-            if c:
-                self._log("collecting_stopped", by)
-                self._flush()
-            return c
-
     # -------------------------------------------------------------- lifecycle
     def capture(self, rows: List[Dict[str, Any]], *, by: str, physical: bool, device_id: Optional[str], incident_active: bool, trip_reported: Optional[str],
                 session: Optional[str] = None) -> Dict[str, Any]:

@@ -58,7 +58,7 @@ await shot('overview-1440');
 
 const pages = [['Live Monitor', 'Current readings'], ['Diagnostic Workflow', 'Diagnostic Workflow'], ['Anomaly Detection', 'Multivariate anomaly timeline|Detection status'], ['Failure Prediction', 'Candidate|Failure Prediction'],
   ['Action Recommendations', 'Decision gate|decision gate'], ['Diagnostic Investigation', 'Competing hypotheses|Evidence matrix'], ['Recovery Verification', 'Outcomes'], ['Continuous Intelligence', 'Evidence qualification funnel|Learning readiness'],
-  ['Performance Evaluation', 'Conventional vs TORQVA|Research summary'], ['Scenario Studio', 'Scenario'], ['Lab', 'Lab|session|Session'], ['Hardware Manager', 'Device inventory'], ['Firmware Manager', 'Firmware']];
+  ['Performance Evaluation', 'Conventional vs TORQVA|Research summary'], ['Scenario Studio', 'Scenario'], ['Lab', 'Lab|session|Session'], ['Hardware Manager', 'Saved networks|Wi-Fi|Serial port'], ['Firmware Manager', 'Firmware']];
 for (const [nav, expect] of pages) {
   await page.click(`nav button.tq-nav:has-text("${nav}")`);
   await page.waitForFunction(
@@ -81,17 +81,17 @@ for (const [nav, expect] of pages) {
   await shot(nav.replace(/\W+/g, '-').toLowerCase() + '-1440');
 }
 await page.click('nav button.tq-nav:has-text("Hardware Manager")'); await page.waitForTimeout(600);
-await page.click('[role=tab]:has-text("Connection & Readiness")'); await page.waitForTimeout(400);
+await page.click('[role=tab]:has-text("Connections")'); await page.waitForTimeout(400);
 const devTxt = await page.textContent('main');
 check('Device page keeps simulation controls separate from device data', !devTxt.includes('Request START') && devTxt.length > 100);
 check('simulation mode lists no Motor Control and offers no physical START/STOP', await page.locator('nav button.tq-nav:has-text("Motor Control")').count() === 0 && await page.locator('button:has-text("Request START"), button:has-text("Send STOP to device")').count() === 0);
 await page.click('nav button.tq-nav:has-text("Scenario Studio")'); await page.waitForTimeout(600);
-check('Device & Safety links the simulator controls to Scenario Studio', (await page.textContent('main h2')).includes('Scenario Studio'));
+check('the Hardware Manager and Scenario Studio are separate pages: Scenario Studio opens its own page', (await page.textContent('main h2')).includes('Scenario Studio'));
 await page.click('nav button.tq-nav:has-text("Hardware Manager")'); await page.waitForTimeout(400);
 check('simulation mode has no Safety & Commissioning section', (await page.locator('[role=tab]:has-text("Safety & Commissioning")').count()) === 0);
-await page.getByRole('tab', { name: 'Device', exact: true }).click(); await page.waitForTimeout(400);
+for (const t of ['Hardware', 'Configuration', 'Diagnostics']) { await page.getByRole('tab', { name: t, exact: true }).click(); await page.waitForTimeout(400); }
 const dev = await page.textContent('main');
-check('Device page renders in simulation mode', dev.length > 100);
+check('The four Hardware Manager tabs render in simulation mode', dev.length > 100);
 
 // simulator controls: start a faulty run, run it, and watch for an incident
 await page.click('nav button.tq-nav:has-text("Scenario Studio")');     // scenarios are configured, started and run only in Scenario Studio

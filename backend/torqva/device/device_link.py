@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import queue
@@ -26,7 +27,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from torqva.telemetry.device_state import Conn
 from torqva.device.transport import Transport, TransportError
@@ -39,6 +40,38 @@ LINK_MIN_INTERVAL_S = 1.0          # per remote address (the board's own backoff
 
 def link_enabled() -> bool:
     return os.environ.get("TORQVA_DEVICE_LINK", "0") == "1"
+
+
+def link_peer_allowed(peer: str, env: Optional[Mapping[str, str]] = None) -> bool:
+    """May this network peer open the device-link WebSocket on the backend?
+
+    The board never dials the backend directly: it opens ``wss://<pc>:8443/api/torqva/device/link`` against the provisioned CA, and the TLS gateway
+    (scripts/development/ota_https_gateway.py, which refuses a backend that is not on loopback) relays that one route to the loopback backend. The only legitimate
+    peer is therefore the gateway on this machine. Anything else that reaches the port (another machine on the LAN, when a launcher bound the backend wide) is refused
+    before the socket is accepted; it could not pass the device-key handshake, but it could hold the single link slot, close an unhandshaken USB board or fill the log.
+    Deployments that terminate TLS on another host list that host in TORQVA_DEVICE_LINK_PEERS (comma-separated addresses or networks)."""
+    env = os.environ if env is None else env
+    try:
+        ip = ipaddress.ip_address(peer)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+    except ValueError:
+        ip = None
+    if ip is not None and ip.is_loopback:
+        return True
+    for item in (env.get("TORQVA_DEVICE_LINK_PEERS", "") or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if ip is not None:
+            try:
+                if ip in ipaddress.ip_network(item, strict=False):
+                    return True
+            except ValueError:
+                pass
+        elif item == peer:                                       # a literal peer name (the ASGI test client)
+            return True
+    return False
 
 
 class WsTransport(Transport):
@@ -186,6 +219,7 @@ class DeviceLinkManager:
         self.active: Optional[WsTransport] = None
         self.standby: Optional[WsTransport] = None
         self.paused_usb = False
+        self.held_by: Optional[str] = None                # an operator ended the Wi-Fi link on purpose: redials are refused until released (Hardware Manager)
         self.history: list = []                           # recent link events (bounded) for Connection diagnostics
         self.attempts = 0
         self.promotions = 0
@@ -304,6 +338,10 @@ class DeviceLinkManager:
         with self._lock:
             now = self.clock()
             self.attempts += 1
+            if self.held_by:
+                self._event("refused", remote=remote, reason="HELD_BY_OPERATOR")
+                return False, f"HELD_BY_OPERATOR: the Wi-Fi link was ended by {self.held_by}"
+
             last = self._last_attempt.get(remote)
             self._last_attempt[remote] = now
             if last is not None and now - last < LINK_MIN_INTERVAL_S:
@@ -345,6 +383,22 @@ class DeviceLinkManager:
             b.disconnect(disconnect_reason)
         return True, ""
 
+    def hold(self, user: str) -> None:
+        """End the Wi-Fi link on purpose and refuse the board's redials until ``release``. The board keeps its network; nothing is replayed."""
+        with self._lock:
+            self.held_by = user or "an operator"
+            a, s = self.active, self.standby
+        self._event("held", reason=f"ended by {self.held_by}")
+        if s is not None:
+            s.gone("ended by an operator")
+        if a is not None:
+            self.bridge.disconnect("Wi-Fi link ended by " + self.held_by)
+
+    def release(self) -> None:
+        with self._lock:
+            self.held_by = None
+        self._event("released", reason="operator allowed Wi-Fi links again")
+
     def attached(self, tr: WsTransport) -> None:
         with self._lock:
             if tr.mode == "standby":
@@ -376,4 +430,4 @@ class DeviceLinkManager:
                            "identity_failures": s.id_failures}
             return {"enabled": link_enabled(), "active": a is not None, "remote": a.remote if a else None, "since": a.since if a else None,
                     "silent_s": round(now - a.last_rx, 1) if a else None, "standby": standby, "promotions": self.promotions,
-                    "attempts": self.attempts, "usb_autoconnect_paused": self.paused_usb, "events": list(self.history[-20:])}
+                    "attempts": self.attempts, "usb_autoconnect_paused": self.paused_usb, "held_by": self.held_by, "events": list(self.history[-20:])}

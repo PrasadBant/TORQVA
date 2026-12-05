@@ -42,7 +42,7 @@ The two device environments differ only in which port carries `Serial`; they are
 ### Start Backend Server:
 ```powershell
 cd backend
-python -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000      # loopback; the ESP32 TLS gateway connects from this machine. Another host needs its own token (LAN_WIFI_CONFIGURATION.md)
 ```
 - Swagger API Docs: `http://localhost:8000/docs`
 - TCP Server automatically listens on Port `5001`.
@@ -73,11 +73,9 @@ cd frontend
 npm test
 ```
 
-> **Firmware status:** the supported firmware is `firmware`; motor commands are refused by default (commissioning interlocks, no secured transport yet). See `docs/hardware/TORQVA_HARDWARE_READINESS.md` for the current blockers. Physical operation is prohibited until they are closed.
+> **Firmware status:** the supported firmware is `firmware`. Manual commands (START, STOP, SET_SPEED, SET_PWM, SET_RAMP) are authenticated, validated against the operating mode and sent through one writer over USB or Wi-Fi; see `docs/architecture/CONTROL_ARCHITECTURE.md`. Limits and link-loss behaviour are in `docs/architecture/OPERATING_LIMITS.md`.
 
-> **Device transport:** a secure transport foundation exists in the backend (`backend/torqva/legacy/device_transport.py`, protocol `tqv1`) and is tested with a Python device stand-in. No firmware network client exists and nothing is wired into live dispatch; see `docs/hardware/TORQVA_HARDWARE_READINESS.md` (Phase 15B).
-
-> **USB device bridge:** an admin can connect an ESP32 from the Device page; the backend owns the serial port and streams telemetry over a read-only WebSocket. Only STOP can be sent; START and speed commands are blocked (see `docs/hardware/TORQVA_HARDWARE_READINESS.md`, Phase 16). Without a device the app stays in SIMULATION.
+> **Device bridge:** an admin can connect an ESP32 from the Device page (USB serial or Wi-Fi); the backend owns the link and streams telemetry over a WebSocket. Without a device the app stays in SIMULATION.
 
 ## Troubleshooting: "Access is denied" when connecting a serial port (Windows)
 

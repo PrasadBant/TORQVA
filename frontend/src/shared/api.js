@@ -18,7 +18,7 @@ const PASSIVE_POST = /^\/(diagnostics|anomaly|prediction|recommendations|investi
 const RAW = /^\/simulation\/workbench\/receipts/;
 // Network names, device ids and job text come from the user's router and the board, not from TORQVA's analysis layers. An SSID such as "C4 Lab" must never be
 // reworded into product language, so provisioning responses and their error messages are shown exactly as received.
-const VERBATIM = /^\/provisioning\//;
+const VERBATIM = /^\/(provisioning\/|device\/networks)/;
 
 // Identical reads that are already in flight share one request. Pages poll on a timer and also refresh on every live frame, so while the backend
 // is busy the same URL used to be queued again and again, which made a slow answer slower. A shared read costs the backend nothing extra.
@@ -67,11 +67,11 @@ async function send(path, { method = 'GET', body } = {}) {
   return res.json().then(plainify);
 }
 
-/** Source or firmware upload (multipart) with real upload progress via XMLHttpRequest. */
-function uploadSourceOrFirmware(endpoint, file, fields, onProgress) {
+/** Firmware upload (multipart) with real upload progress via XMLHttpRequest. A field that is a File (the signature file) is sent as a file, any other as text. */
+function uploadFirmware(file, fields, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open('POST', `${BASE}/api/torqva${endpoint}`);
+    x.open('POST', `${BASE}/api/torqva/firmware/releases`);
     x.setRequestHeader('Authorization', `Bearer ${getToken()}`);
     if (onProgress && x.upload) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
     x.onerror = () => reject(new Error('The upload did not reach the backend'));
@@ -86,39 +86,54 @@ function uploadSourceOrFirmware(endpoint, file, fields, onProgress) {
     };
     const f = new FormData();
     f.append('file', file, file.name);
-    Object.entries(fields || {}).forEach(([k, v]) => f.append(k, v ?? ''));
+    Object.entries(fields || {}).forEach(([k, v]) => { if (typeof Blob !== 'undefined' && v instanceof Blob) f.append(k, v, v.name || k); else f.append(k, v ?? ''); });
     x.send(f);
   });
 }
 
-function uploadFirmware(file, fields, onProgress) {
-  return uploadSourceOrFirmware('/firmware/releases', file, fields, onProgress);
+// A binary the backend built (an experiment image): sent with the token, returned as a Blob for the browser to save.
+async function downloadBlob(path) {
+  const res = await fetch(`${BASE}/api/torqva${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
+  return res.blob();
+}
+
+// A file the backend builds (export, backup). Sent with the token, returned as text; the caller offers it to the browser as a download.
+async function download(path) {
+  const res = await fetch(`${BASE}/api/torqva${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    const d = j.detail;
+    throw new ApiError(res.status, typeof d === 'string' ? d : d && typeof d.message === 'string' ? d.message : `HTTP ${res.status}`);
+  }
+  return res.text();
 }
 
 export const api = {
+  // Firmware Manager: Update Firmware, Code Editor, History. The backend owns every state, percentage and result.
   fwStatus: () => req('/firmware/status'),
+  fwHistory: () => req('/firmware/history'),
   fwReleases: () => req('/firmware/releases'),
   fwRelease: (id) => req(`/firmware/releases/${encodeURIComponent(id)}`),
-  fwUpdateRelease: (id, body) => req(`/firmware/releases/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
-  fwLastKnownGood: (deviceId = '') => req(`/firmware/last-known-good?device_id=${encodeURIComponent(deviceId)}`),
-  fwRestoreLastKnownGood: (body) => req('/firmware/last-known-good/restore', { method: 'POST', body }),
-  fwDeployments: () => req('/firmware/deployments'),
-  fwDeploy: (body) => req('/firmware/deployments', { method: 'POST', body }),
-  fwRollback: (body) => req('/firmware/rollback', { method: 'POST', body }),
   fwUpload: uploadFirmware,
-  fwDocker: () => req('/firmware/docker'),
-  fwTemplates: () => req('/firmware/workspace/templates'),
-  fwWorkspaceFiles: () => req('/firmware/workspace/files'),
-  fwCompileEditor: (body) => req('/firmware/compile/editor', { method: 'POST', body }),
-  fwCompileUpload: (file, fields, onProgress) => uploadSourceOrFirmware('/firmware/compile/upload', file, fields, onProgress),
-  fwCompileJobs: () => req('/firmware/compile'),
-  fwCompileJob: (id) => req(`/firmware/compile/${encodeURIComponent(id)}`),
-  fwCancelCompile: (id) => req(`/firmware/compile/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  fwFlash: (body) => req('/firmware/flash', { method: 'POST', body }),
+  fwBuildFlash: (body) => req('/firmware/build-flash', { method: 'POST', body }),
+  fwBuild: (body) => req('/firmware/builds', { method: 'POST', body }),
+  fwRestore: (body) => req('/firmware/restore', { method: 'POST', body }),
+  fwJobs: () => req('/firmware/jobs'),
+  fwJob: (id) => req(`/firmware/jobs/${encodeURIComponent(id)}`),
+  fwJobLog: (id) => download(`/firmware/jobs/${encodeURIComponent(id)}/log`),
+  fwExperimentArtifact: (sha) => downloadBlob(`/firmware/experiment/artifacts/${encodeURIComponent(sha)}`),
+  fwCancelJob: (id) => req(`/firmware/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  fwStudioTree: (project) => req(`/firmware/studio/${project}/tree`),
+  fwStudioFile: (project, path) => req(`/firmware/studio/${project}/file?path=${encodeURIComponent(path)}`),
+  fwStudioSave: (project, body) => req(`/firmware/studio/${project}/files`, { method: 'PUT', body }),
+  fwStudioReset: (project, path) => req(`/firmware/studio/${project}/reset`, { method: 'POST', body: { path } }),
+  fwStudioConfig: (project, body) => req(`/firmware/studio/${project}/config`, { method: 'PUT', body }),
+  fwStudioRevisions: (project) => req(`/firmware/studio/${project}/revisions`),
+  fwDeployments: () => req('/firmware/deployments'),
   fwAssistantStatus: () => req('/firmware/assistant/status'),
   fwAssistantAnalyze: (body) => req('/firmware/assistant/analyze', { method: 'POST', body }),
-  fwUsbStatus: () => req('/firmware/usb/status'),
-  fwUsbStart: (body) => req('/firmware/usb/jobs', { method: 'POST', body }),
-  fwUsbJob: (id) => req(`/firmware/usb/jobs/${encodeURIComponent(id)}`),
   // Wi-Fi provisioning over USB. The password travels only in the POST body and is never part of a URL or a response.
   provStatus: () => req('/provisioning/status'),
   provStart: (body) => req('/provisioning/jobs', { method: 'POST', body }),
@@ -141,6 +156,37 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
     return res.text();
   },
+  // Hardware Manager: one registry, one evidence model. Reads never send anything to the device.
+  hwDescriptor: () => req('/hardware/descriptor'),
+  hwStates: () => req('/hardware/states'),
+  hwPins: () => req('/hardware/pins'),
+  hwPinsExport: (format = 'csv') => download(`/hardware/pins/export?format=${encodeURIComponent(format)}`),
+  hwEvents: (limit = 200, component = '', search = '') => req(`/hardware/events?limit=${Number(limit)}&component=${encodeURIComponent(component)}&search=${encodeURIComponent(search)}`),
+  hwVerify: (component, note = '') => req('/hardware/verification', { method: 'POST', body: { component, note } }),
+  hwUnverify: (component) => req(`/hardware/verification/${encodeURIComponent(component)}`, { method: 'DELETE' }),
+  hwCalibration: () => req('/hardware/calibration'),
+  hwCalCapture: (channel, seconds = 8) => req(`/hardware/calibration/${encodeURIComponent(channel)}/capture`, { method: 'POST', body: { seconds } }),
+  hwCalPreview: (channel, body) => req(`/hardware/calibration/${encodeURIComponent(channel)}/preview`, { method: 'POST', body }),
+  hwCalSave: (channel, body) => req(`/hardware/calibration/${encodeURIComponent(channel)}/save`, { method: 'POST', body }),
+  hwCalRestore: (channel, record_id) => req(`/hardware/calibration/${encodeURIComponent(channel)}/restore`, { method: 'POST', body: { record_id } }),
+  hwMotor: () => req('/hardware/motor'),
+  hwPeripherals: () => req('/hardware/peripherals'),
+  hwBackup: () => download('/hardware/backup'),
+  hwRestore: (document, apply = false) => req('/hardware/restore', { method: 'POST', body: { document, apply } }),
+  hwComms: () => req('/hardware/comms'),
+  hwCheck: () => req('/hardware/check', { method: 'POST' }),
+  hwLogs: (limit = 300, search = '', source = '') => req(`/hardware/logs?limit=${Number(limit)}&search=${encodeURIComponent(search)}&source=${encodeURIComponent(source)}`),
+  hwLogsExport: (format = 'csv', search = '', source = '') => download(`/hardware/logs/export?format=${encodeURIComponent(format)}&search=${encodeURIComponent(search)}&source=${encodeURIComponent(source)}`),
+  hwRecoveryPlan: () => req('/hardware/recovery'),
+  hwRecover: () => req('/hardware/recovery', { method: 'POST' }),
+  portsIdentified: () => req('/device/ports/identified'),
+  netList: () => req('/device/networks'),
+  netSave: (ssid, password) => req('/device/networks', { method: 'POST', body: { ssid, password: password || null } }),
+  netRemove: (id) => req(`/device/networks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  netConnect: (id) => req(`/device/networks/${encodeURIComponent(id)}/connect`, { method: 'POST' }),
+  netLaptop: (ssid = '', adapter = '') => req(`/device/networks/laptop?ssid=${encodeURIComponent(ssid)}&adapter=${encodeURIComponent(adapter)}`),
+  wifiLinkHold: () => req('/device/wifi-link/hold', { method: 'POST' }),
+  wifiLinkRelease: () => req('/device/wifi-link/release', { method: 'POST' }),
   me: () => req('/me'),
   status: () => req('/status'),
   telemetry: (last = 300) => req(`/telemetry?last=${last}`),
@@ -156,7 +202,6 @@ export const api = {
   evaluationC2C4: () => req('/evaluation/c2c4'),
   predictionChecks: () => req('/prediction-checks'),
   deviceDiagnostics: () => req('/device/diagnostics'),
-  deviceTestRun: (body) => req('/device/test/run', { method: 'POST', body }),
   deviceStatus: () => req('/device/status'),
   deviceCommands: () => req('/device/commands'),
   deviceHistory: (signal, seconds) => req(`/device/history?signal=${encodeURIComponent(signal)}&seconds=${Number(seconds)}`),

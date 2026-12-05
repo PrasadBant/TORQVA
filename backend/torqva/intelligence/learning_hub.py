@@ -29,7 +29,6 @@ import hashlib
 import json
 import math
 import os
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -694,9 +693,6 @@ class ContinuousIntelligenceEngine:
         out = self._iter_sessions_uncached(mode)
         c[mode] = (time.monotonic(), out, sig)
         return list(out)
-
-    def invalidate_session_cache(self) -> None:
-        self._iter_cache = {}
 
     def _iter_sessions_uncached(self, mode: str) -> List[Tuple[Path, Dict[str, Any], Dict[str, Any]]]:
         roots = [r for r in self._session_roots() if r.is_dir()]

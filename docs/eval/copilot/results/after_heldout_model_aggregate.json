@@ -1,0 +1,116 @@
+{
+ "set": "heldout",
+ "model_used": true,
+ "items_sha256": "8d981ddef71004757a074b8c7965adeab89617937dd49f937a713e933a41a0dd",
+ "invalid_gold_items": [],
+ "aggregate": {
+  "label": "heldout",
+  "items": 43,
+  "valid": 43,
+  "answer_correct": "34/43 = 79.1%",
+  "answerable_correct": "30/37 = 81.1%",
+  "wrong_answers_given": 5,
+  "unanswerable_abstained": "4/6",
+  "abstention_precision": 66.7,
+  "abstention_recall": 66.7,
+  "false_abstention_rate": 5.4,
+  "retrieval_docs_n": 12,
+  "retrieval_source_hit@1/3/5": [
+   91.7,
+   100.0,
+   100.0
+  ],
+  "retrieval_fact_hit@1/3/5": [
+   83.3,
+   83.3,
+   83.3
+  ],
+  "retrieval_MRR_fact": 0.833,
+  "citation": {
+   "answers_with_a_citable_truth": 28,
+   "cited_at_least_one_source": 25,
+   "cited_source_contains_the_fact": 22
+  },
+  "latency_ms_by_path_warm": {
+   "command_advisory": {
+    "n": 2,
+    "median_ms": 0.1,
+    "p95_ms": 0.1,
+    "max_ms": 0.1
+   },
+   "direct_telemetry": {
+    "n": 2,
+    "median_ms": 0.9,
+    "p95_ms": 1.3,
+    "max_ms": 1.3
+   },
+   "document_abstain": {
+    "n": 5,
+    "median_ms": 9.4,
+    "p95_ms": 10.4,
+    "max_ms": 10.4
+   },
+   "document_extract": {
+    "n": 16,
+    "median_ms": 11.4,
+    "p95_ms": 17.0,
+    "max_ms": 17.0
+   },
+   "fallback": {
+    "n": 1,
+    "median_ms": 3351.2,
+    "p95_ms": 3351.2,
+    "max_ms": 3351.2
+   },
+   "hardware_fact_capability": {
+    "n": 3,
+    "median_ms": 1.1,
+    "p95_ms": 1.1,
+    "max_ms": 1.1
+   },
+   "hardware_fact_firmware": {
+    "n": 4,
+    "median_ms": 0.9,
+    "p95_ms": 1.0,
+    "max_ms": 1.0
+   },
+   "hardware_fact_not_fitted": {
+    "n": 2,
+    "median_ms": 1.1,
+    "p95_ms": 1.4,
+    "max_ms": 1.4
+   },
+   "hardware_fact_not_recorded": {
+    "n": 1,
+    "median_ms": 1.6,
+    "p95_ms": 1.6,
+    "max_ms": 1.6
+   },
+   "hardware_fact_pin": {
+    "n": 4,
+    "median_ms": 2.0,
+    "p95_ms": 2.2,
+    "max_ms": 2.2
+   },
+   "hardware_fact_state": {
+    "n": 2,
+    "median_ms": 0.3,
+    "p95_ms": 0.4,
+    "max_ms": 0.4
+   }
+  },
+  "by_category": {
+   "command": "2/2",
+   "doc": "9/12",
+   "firmware": "3/3",
+   "gpio": "6/8",
+   "oos": "4/6",
+   "premise": "2/2",
+   "sensor": "5/6",
+   "state": "3/4"
+  }
+ },
+ "cold_first_model_answer_ms": 11250.5,
+ "cold_first_token_ms": 8153.7,
+ "note": "aggregate only; per-item results were not stored. Code state: after the Targeted Closure changes (5 Dec 2026). Held-out set run once on this code."
+}

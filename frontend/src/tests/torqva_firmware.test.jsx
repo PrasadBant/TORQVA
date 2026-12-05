@@ -1,171 +1,367 @@
-// Firmware Manager page: what it shows comes only from /firmware/status, /releases and /deployments; uploads and deployments are admin-only and gated; stages
-// and results are derived from the deployment's own reports (a restart is "waiting for reconnection", never "failed" or "successful").
+// Firmware Manager (three tabs: Update Firmware, Code Editor, History). What the pages show comes only from /firmware/status, /jobs, /history and /studio; stages and results
+// are derived from the job's own recorded stages (never advanced by the page); every action is admin-only and its refusal reasons are shown, not hidden.
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { FirmwarePage, stageSteps, resultOf } from '../device/firmware.jsx';
+import { api } from '../shared/api.js';
+import { FirmwarePage } from '../firmware/FirmwareManager.jsx';
+import { jobSteps, jobOutcome, findAll, replaceAll } from '../firmware/fwUtil.js';
 import TorqvaApp from '../app/TorqvaApp.jsx';
 import { setToken } from '../access/token.js';
 
-const ok = (j) => ({ ok: true, status: 200, json: async () => j });
+// Monaco cannot run in jsdom: the editor surface is a textarea with the same props the real pane receives.
+vi.mock('../firmware/CodePane.jsx', () => ({
+  CodePane: ({ path, value, onChange, readOnly, markers, reveal }) => (
+    <div><textarea aria-label={`source ${path}`} data-testid="code" value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} />
+      <span data-testid="markers">{(markers || []).map((m) => `${m.line}:${m.message}`).join('|')}</span><span data-testid="reveal">{reveal ? `${reveal.line}:${reveal.col}` : ''}</span></div>),
+}));
+
+const ok = (j) => ({ ok: true, status: 200, json: async () => j, text: async () => JSON.stringify(j) });
+const fail = (status, detail) => ({ ok: false, status, json: async () => ({ detail }), text: async () => '' });
 const INFO = { cap: 1, why: '', run: 'ota_0', psz: 3342336, pend: 0, last: '', lver: '', blk: '', busy: 0 };
-const REL = { id: '0123456789ab', sha256: '0123456789ab' + '0'.repeat(52), version: '3.1.0', size: 956016, chip: 'esp32s3', uploaded_by: 'adam', uploaded_at: 1762190000, status: 'APPROVED', deployable: true,
-  checks: { image: { status: 'VERIFIED', detail: '5 segments' }, chip: { status: 'VERIFIED', detail: 'ESP32-S3' }, partition: { status: 'VERIFIED', detail: 'fits' }, integrity: { status: 'VERIFIED', detail: 'SHA-256 x' }, signature: { status: 'VERIFIED', detail: 'ECDSA P-256' } }, deployments: [] };
-function status({ info = INFO, current = null, connected = true, fw = '3.0.1' } = {}) {
-  return { device: { connected, connection: connected ? 'CONNECTED' : 'DISCONNECTED', handshake: connected, device_id: connected ? 'RIG-1' : null, firmware: connected ? fw : null, chip: connected ? 'ESP32-S3' : null, session_active: connected, safety_state: 'OK', drive: 'IDLE', ota: connected ? info : null, ota_age_s: 0.4 },
-    config: { signature_verification: 'AVAILABLE', key_fingerprint: '67a01148a1c4042f', device_url: 'https://ota.bench.lan', device_url_problem: '', max_image_bytes: 3342336, storage: 'OK' },
-    current, eligibility: [], motor_operation: 'Firmware updates never enable motor operation.' };
+const CHECKS = Object.fromEntries(['image', 'chip', 'partition', 'integrity', 'signature'].map((k) => [k, { status: 'VERIFIED', detail: 'ok' }]));
+const REL = { id: '0123456789ab', sha256: '0123456789ab' + '0'.repeat(52), version: '3.1.0', name: 'rig-3.1.0.bin', size: 956016, profile: '', deployable: true, source: 'uploaded', checks: CHECKS,
+  methods: { ota: { available: true, why: [] }, usb: { available: false, why: ['no serial port'], port: null }, recommended: 'ota' } };
+const DEVICE = { connected: true, connection: 'CONNECTED', handshake: true, device_id: 'RIG-1', firmware: '3.0.1', chip: 'ESP32-S3', transport: { kind: 'wifi', remote: '192.168.1.50' }, session_active: true, drive: 'IDLE', ota: INFO,
+  profile: '', profile_label: 'production', build: { src: 'abcdef0123456789', build: 'b', elf: 'e', ts_unix: 1 }, telemetry_fresh: true };
+function status(over = {}) {
+  return { device: DEVICE, config: {}, current: null, signing: { state: 'READY', ready: true, detail: 'signed' }, infrastructure: { torqva: { available: true, version: '6.1' }, experiment: { available: false, error: 'docker not found' }, default_env: 'esp32s3_uart_wireless', environments: {}, active: [] },
+    methods: { ota: { available: true, why: [] }, usb: { available: false, why: ['no serial port'] }, recommended: 'ota' }, usb: {}, installed_release: { id: 'aaaaaaaaaaaa', version: '3.0.1', build_env: 'esp32s3_uart_wireless' },
+    active: [], storage_problem: '', motor_operation: 'Firmware updates never enable motor operation.', ...over };
 }
-let posts;
-function server({ st = status(), releases = [REL], eligibility = [] } = {}) {
-  posts = [];
+const TREE = { revision: 4, files: [
+  { path: 'platformio.ini', editable: false, state: 'repository', size: 100 }, { path: 'src/main.cpp', editable: true, state: 'repository', size: 50 }, { path: 'src/drive.cpp', editable: true, state: 'repository', size: 40 },
+], deps: ['bblanchon/ArduinoJson@^7.0.0'], flags: [], build_files: ['platformio.ini'], load_problem: '', changed: [], environments: { esp32s3_uart_wireless: { label: 'CH343 UART + Wi-Fi link (rig default)' }, esp32s3: { label: 'Native USB' } } };
+const FILES = { 'platformio.ini': '[env:esp32s3]\n', 'src/main.cpp': 'void setup() {}\nint answer = 41;\n', 'src/drive.cpp': 'int answer = 40;\n' };
+const row = (over = {}) => ({ id: 'bbbbbbbbbbbb', version: '3.0.0', name: '3.0.0', status: 'PREVIOUS', recovered: false, installed: false, source: 'built', built_at: 1762100000, uploaded_at: null, at: 1762100000, size: 900000, sha256: 'b'.repeat(64), profile: '',
+  profile_label: 'production', deployable: true, signature: 'VERIFIED', checks: CHECKS, source_hash: 'c'.repeat(64), build_env: 'esp32s3_uart_wireless', workspace_revision: 2, changed_files: ['src/main.cpp'], built_by: 'adam', build_seconds: 61, attempts: [],
+  last_result: null, restore: { available: true, kind: 'slot', why: [], label: 'Switch to the previous slot (rollback supported by the bootloader)' }, ...over });
+
+let calls; let state;
+function server(over = {}) {
+  calls = [];
+  state = { st: status(), job: null, tree: TREE, files: FILES, history: { rows: [], installed: { version: '3.0.1', source_hash: null, release_id: null, listed: false, connected: true, device_id: 'RIG-1' } }, ...over };
   vi.stubGlobal('fetch', vi.fn(async (url, o = {}) => {
-    const path = String(url).replace('/api/torqva', '').split('?')[0];
-    if ((o.method || 'GET') !== 'GET') { posts.push({ path, body: o.body ? JSON.parse(o.body) : null }); return ok({ id: 'dep1', state: 'REQUESTED', events: [] }); }
-    if (path === '/firmware/status') return ok(st);
-    if (path === '/firmware/releases') return ok({ releases, config: st.config });
-    if (path.startsWith('/firmware/releases/')) return ok({ ...REL, eligibility });
-    if (path === '/firmware/deployments') return ok({ current: st.current, history: [{ kind: 'deployment_result', release: REL.id, version: '3.0.9', result: 'CONFIRMED', at: 1762100000, device: 'RIG-1' }] });
+    const raw = String(url).replace('/api/torqva', '');
+    const path = raw.split('?')[0];
+    const method = o.method || 'GET';
+    const body = o.body ? JSON.parse(o.body) : null;
+    if (method !== 'GET') calls.push({ method, path, body });
+    if (state.handler) { const r = state.handler({ method, path, raw, body }); if (r) return r; }
+    if (path === '/firmware/status') return ok(state.st);
+    if (path === '/firmware/releases') return ok({ releases: state.releases || [REL], config: {} });
+    if (path.startsWith('/firmware/releases/')) return ok(REL);
+    if (path === '/firmware/history') return ok(state.history);
+    if (path.startsWith('/firmware/jobs/')) return ok(state.job);
+    if (path === '/firmware/flash' || path === '/firmware/restore' || path === '/firmware/build-flash' || path === '/firmware/builds') return ok(state.started || { id: 'job1', kind: 'flash', state: 'QUEUED', stages: [] });
+    if (path === '/firmware/studio/torqva/tree') return ok(state.tree);
+    if (path === '/firmware/studio/torqva/file') return ok({ path: new URL(raw, 'http://x').searchParams.get('path'), text: state.files[new URL(raw, 'http://x').searchParams.get('path')], editable: !raw.includes('platformio'), origin: 'repository' });
+    if (path === '/firmware/studio/torqva/files') return ok({ revision: 5, changed: Object.keys(body.files) });
+    if (path === '/firmware/studio/torqva/revisions') return ok({ revisions: [{ revision: 4, at: 1762100000, by: 'adam', what: 'save', paths: ['src/main.cpp'] }] });
     return ok({});
   }));
 }
-beforeEach(() => { vi.unstubAllGlobals(); setToken('t'); });
-const openWorkspace = async (name) => { fireEvent.click(await screen.findByRole('tab', { name: new RegExp(name, 'i') })); };
+beforeEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); window.localStorage.clear(); setToken('t'); });
+const page = (role = 'admin') => render(<FirmwarePage role={role} stream={{ events: [], snap: {} }} />);
+const tab = async (name) => { fireEvent.click(await screen.findByRole('tab', { name })); };
 
 describe('Firmware Manager page', () => {
-  it('shows the device firmware facts', async () => {
-    server(); render(<FirmwarePage role="admin" go={() => {}} />);
-    const dev = await screen.findByTestId('fw-device');
-    await waitFor(() => expect(dev).toHaveTextContent('3.0.1'));
-    expect(dev).toHaveTextContent('OTA capable'); expect(dev).toHaveTextContent('running ota_0');
-    expect(screen.queryByTestId('fw-banner')).toBeNull();
+  it('has exactly three tabs and a device strip made from the backend status', async () => {
+    server(); page();
+    const strip = await screen.findByTestId('fw-strip');
+    await waitFor(() => expect(strip).toHaveTextContent('RIG-1'));
+    expect(strip).toHaveTextContent('3.0.1'); expect(strip).toHaveTextContent('Wi-Fi'); expect(strip).toHaveTextContent('Ready: Wi-Fi OTA'); expect(strip).toHaveTextContent('ESP32-S3');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Update Firmware', 'Code Editor', 'History']);
   });
 
-  it('a device without OTA support says OTA NOT CONFIGURED and needs the initial USB installation', async () => {
-    server({ st: status({ info: { ...INFO, cap: 0, why: 'NO_OTA_PARTITIONS' } }) }); render(<FirmwarePage role="admin" go={() => {}} />);
-    expect(await screen.findByTestId('fw-not-configured')).toHaveTextContent(/OTA NOT CONFIGURED.*initial USB installation/);
-    expect(screen.getByTestId('fw-device')).toHaveTextContent('NO_OTA_PARTITIONS');
+  it('with no device the strip says so and Flash Firmware says why it is unavailable', async () => {
+    server({ st: status({ device: { ...DEVICE, connected: false, handshake: false, device_id: null, firmware: null, ota: null }, methods: { ota: { available: false, why: ['device not connected'] }, usb: { available: false, why: ['no serial port'] }, recommended: null } }) });
+    page();
+    expect(await screen.findByTestId('fw-strip')).toHaveTextContent('No device connected');
+    expect(screen.getByTestId('fw-flash-btn')).toBeDisabled();
+    expect(screen.getByTestId('fw-why')).toHaveTextContent('choose a firmware file');
   });
 
-  it('operators and viewers see the records but cannot upload or deploy', async () => {
-    server(); render(<FirmwarePage role="operator" go={() => {}} />);
-    await screen.findByTestId('fw-device');
-    await openWorkspace('Development');
-    expect(screen.getByText('Source compilation and OTA deployment require the admin role.')).toBeInTheDocument();
-    expect(screen.queryByTestId('fw-source-file')).toBeNull();
-    await openWorkspace('Firmware Library');
-    fireEvent.click(await screen.findByRole('button', { name: '3.1.0' }));
-    await openWorkspace('Deployment');
-    expect(await screen.findByText('Deploying firmware requires the admin role.')).toBeInTheDocument();
-    expect(screen.queryByTestId('fw-deploy')).toBeNull();
-  });
-
-  it('accepts source, zip, and bin files in the workspace and rejects unsupported extensions', async () => {
-    server(); render(<FirmwarePage role="admin" go={() => {}} />);
-    await openWorkspace('Development');
-    const input = await screen.findByTestId('fw-source-file');
-    await act(async () => { fireEvent.change(input, { target: { files: [new File(['bad'], 'readme.txt')] } }); });
-    expect(await screen.findByText(/Supported uploads:/)).toBeInTheDocument();
-    const good = new Uint8Array(64); good[0] = 0xE9; good[12] = 9;
-    await act(async () => { fireEvent.change(input, { target: { files: [new File([good], 'firmware.bin')] } }); });
-    expect(await screen.findByText('Validate & Deploy .bin')).toBeInTheDocument();
-  });
-
-  it('shows each validation result separately for the selected release', async () => {
-    server({ releases: [{ ...REL, deployable: false, status: 'NOT DEPLOYABLE', checks: { ...REL.checks, signature: { status: 'FAILED', detail: 'does not match' } } }] });
-    render(<FirmwarePage role="admin" go={() => {}} />);
-    await openWorkspace('Firmware Library');
-    fireEvent.click(await screen.findByRole('button', { name: '3.1.0' }));
-    const v = screen.getByTestId('fw-validation');
-    expect(within(v).getByText('Signature verification').closest('li')).toHaveTextContent('FAILED');
-    expect(within(v).getByText('SHA-256 integrity').closest('li')).toHaveTextContent('VERIFIED');
-    expect(within(v).getByText('not deployable')).toBeInTheDocument();
-  });
-
-  it('an OTA LED bench device and release are named as such, and nothing is claimed as measured', async () => {
-    const st = status({ info: { ...INFO, prof: 'ota_led_bench' } });
-    st.device = { ...st.device, profile: 'ota_led_bench', profile_label: 'OTA LED bench (no motor control)' };
-    server({ st, releases: [{ ...REL, profile: 'ota_led_bench' }] });
-    render(<FirmwarePage role="admin" go={() => {}} />);
-    const dev = await screen.findByTestId('fw-device');
-    await waitFor(() => expect(dev).toHaveTextContent('OTA LED bench (no motor control)'));
-    await openWorkspace('Firmware Library');
-    fireEvent.click(await screen.findByRole('button', { name: '3.1.0' }));
-    await openWorkspace('Deployment');
-    const upd = await screen.findByTestId('fw-update');
-    await waitFor(() => expect(upd).toHaveTextContent('LED bench device: no motor hardware'));
-    expect(upd).not.toHaveTextContent('as measured by the device');
-  });
-
-  it('a production device is named production and keeps the measured-standstill statement', async () => {
-    const st = status(); st.device = { ...st.device, profile: '', profile_label: 'production' };
-    server({ st }); render(<FirmwarePage role="admin" go={() => {}} />);
-    await waitFor(() => expect(screen.getByTestId('fw-device')).toHaveTextContent('production'));
-    await openWorkspace('Firmware Library');
-    fireEvent.click(await screen.findByRole('button', { name: '3.1.0' }));
-    await openWorkspace('Deployment');
-    await waitFor(() => expect(screen.getByTestId('fw-update')).toHaveTextContent('as measured by the device'));
-  });
-
-  it('an eligible signed release deploys with one action', async () => {
-    server(); render(<FirmwarePage role="admin" go={() => {}} />);
-    await openWorkspace('Firmware Library');
-    fireEvent.click(await screen.findByRole('button', { name: '3.1.0' }));
-    await openWorkspace('Deployment');
-    const btn = await screen.findByTestId('fw-deploy');
-    expect(btn).not.toBeDisabled();
-    fireEvent.click(btn);
-    await waitFor(() => expect(posts).toHaveLength(1));
-    expect(posts[0]).toEqual({ path: '/firmware/deployments', body: { release_id: '0123456789ab', device_id: 'RIG-1' } });
-  });
-
-  it('an ineligible release lists the reasons and the update stays disabled', async () => {
-    server({ eligibility: ['the device refuses an update now: MOTOR_POWER_CONNECTED'] }); render(<FirmwarePage role="admin" go={() => {}} />);
-    await openWorkspace('Firmware Library');
-    fireEvent.click(await screen.findByRole('button', { name: '3.1.0' }));
-    await openWorkspace('Deployment');
-    expect(await screen.findByTestId('fw-readiness')).toHaveTextContent('MOTOR_POWER_CONNECTED');
-    expect(screen.getByTestId('fw-deploy')).toBeDisabled();
-  });
-
-  it('a device restart shows WAITING FOR DEVICE RECONNECTION, not a failure', async () => {
-    const dep = { id: 'd1', release: REL.id, version: '3.1.0', from_version: '3.0.1', requested_by: 'adam', state: 'WAITING_FOR_RECONNECTION', reason: '', bytes: 956016, total: 956016,
-      events: ['REQUESTED', 'AUTHORIZED', 'WIFI', 'MANIFEST', 'DOWNLOADING', 'VERIFYING', 'READY', 'REBOOTING', 'WAITING_FOR_RECONNECTION'].map((s, i) => ({ state: s, at: 1762190000 + i, detail: '' })) };
-    server({ st: status({ current: dep, connected: false }) }); render(<FirmwarePage role="admin" go={() => {}} />);
-    expect(await screen.findByTestId('fw-result')).toHaveTextContent('WAITING FOR DEVICE RECONNECTION');
-    expect(screen.getByTestId('fw-result')).not.toHaveTextContent(/failed|successful/i);
-  });
-
-  it('a confirmed update says so and links back to Hardware Manager', async () => {
-    const go = vi.fn();
-    const dep = { id: 'd1', release: REL.id, version: '3.1.0', from_version: '3.0.1', requested_by: 'adam', state: 'CONFIRMED', reason: '', bytes: 1, total: 1, events: [{ state: 'REQUESTED', at: 1 }, { state: 'CONFIRMED', at: 2 }] };
-    server({ st: status({ current: dep, fw: '3.1.0' }) }); render(<FirmwarePage role="admin" go={go} />);
-    const r = await screen.findByTestId('fw-result');
-    expect(r).toHaveTextContent('Update successful'); expect(r).toHaveTextContent('completed without starting the motor');
-    fireEvent.click(within(r).getByRole('button', { name: /Return to Hardware Manager/ }));
-    expect(go).toHaveBeenCalledWith('device');
+  it('a viewer or operator cannot upload or flash and is told which role is needed', async () => {
+    server(); page('operator');
+    await screen.findByTestId('fw-update');
+    expect(screen.getByTestId('fw-choose')).toBeDisabled();
+    expect(screen.getByTestId('fw-flash-btn')).toBeDisabled();
   });
 });
 
-describe('stages and results come only from the deployment record', () => {
-  const ev = (...s) => s.map((x, i) => ({ state: x, at: i }));
-  it('no stage is done without a report, and the current one is in progress', () => {
-    const st = stageSteps({ state: 'DOWNLOADING', bytes: 4096, total: 100000, events: ev('REQUESTED', 'AUTHORIZED', 'WIFI', 'MANIFEST', 'DOWNLOADING') });
-    expect(st.map((s) => s.state)).toEqual(['done', 'done', 'active', 'pending', 'pending', 'pending', 'pending', 'pending', 'pending']);
-    expect(st[2].sub).toMatch(/4\.0 KB of 97\.7 KB/);
-    const gap = stageSteps({ state: 'VERIFYING', events: ev('REQUESTED', 'VERIFYING') });       // Wi-Fi and download were never reported
-    expect(gap[1]).toMatchObject({ state: 'skipped', sub: 'not reported' });
+describe('Update Firmware tab', () => {
+  it('selecting a file stores it, shows each check, and Flash Firmware starts the OTA job with the release', async () => {
+    server();
+    vi.spyOn(api, 'fwUpload').mockResolvedValue(REL);
+    page();
+    const input = await screen.findByTestId('fw-file-input');
+    await act(async () => { fireEvent.change(input, { target: { files: [new File([new Uint8Array(8)], 'rig-3.1.0.bin')] } }); });
+    await waitFor(() => expect(screen.getByTestId('fw-rel')).toHaveTextContent('3.1.0'));
+    const checks = screen.getByTestId('fw-checklist');
+    for (const label of ['Image validity', 'ESP32-S3 compatibility', 'Partition capacity', 'SHA-256 integrity', 'Signature', 'Device identity and session', 'Motor stopped']) expect(within(checks).getByText(label).closest('li')).toHaveTextContent(/verified|authenticated|idle|matches/i);
+    const btn = screen.getByTestId('fw-flash-btn');
+    await waitFor(() => expect(btn).not.toBeDisabled());
+    fireEvent.click(btn);
+    await waitFor(() => expect(calls.find((c) => c.path === '/firmware/flash')).toBeTruthy());
+    expect(calls.find((c) => c.path === '/firmware/flash').body).toEqual({ release_id: REL.id, method: 'auto', device_id: 'RIG-1' });
   });
-  it('a failure marks the stage where it stopped; a rollback fails the self-test stage', () => {
-    expect(stageSteps({ state: 'FAILED', events: ev('REQUESTED', 'AUTHORIZED', 'WIFI', 'FAILED') }).map((s) => s.state).slice(0, 3)).toEqual(['done', 'failed', 'pending']);
-    expect(stageSteps({ state: 'ROLLBACK', events: ev('REQUESTED', 'REBOOTING', 'SELF_TEST', 'ROLLBACK') })[7].state).toBe('failed');
+
+  it('a signature pasted after the file is sent with the same file again and the completed release replaces the unsigned one', async () => {
+    server();
+    const unsigned = { ...REL, deployable: false, checks: { ...CHECKS, signature: { status: 'FAILED', detail: 'no signature supplied' } } };
+    const up = vi.spyOn(api, 'fwUpload').mockResolvedValueOnce(unsigned).mockResolvedValueOnce({ ...REL, already_exists: true });
+    page();
+    const input = await screen.findByTestId('fw-file-input');
+    await act(async () => { fireEvent.change(input, { target: { files: [new File([new Uint8Array(8)], 'rig-3.1.0.bin')] } }); });
+    await waitFor(() => expect(up).toHaveBeenCalledTimes(1));
+    expect(up.mock.calls[0][1]).toEqual({});
+    const sig = await screen.findByLabelText('Signature text');
+    fireEvent.change(sig, { target: { value: 'c2ln' } });
+    await act(async () => { fireEvent.blur(sig); });
+    await waitFor(() => expect(up).toHaveBeenCalledTimes(2));
+    expect(up.mock.calls[1][1]).toEqual({ signature: 'c2ln' });
+    await waitFor(() => expect(screen.getByTestId('fw-rel')).toHaveTextContent('already in the library'));
   });
-  it('results are named only from terminal states', () => {
-    expect(resultOf({ state: 'DOWNLOADING' })).toBeNull();
-    expect(resultOf({ state: 'CONFIRMED', version: '3.1.0' }, { firmware: '3.1.0' })[1]).toBe('Update successful');
-    expect(resultOf({ state: 'ROLLED_BACK', reason: 'r' }, { firmware: '3.0.1' })[1]).toBe('Update rolled back');
-    expect(resultOf({ state: 'REFUSED', reason: 'MOTOR_TURNING' })[1]).toBe('Update failed');
-    expect(resultOf({ state: 'VERIFICATION_PENDING', reason: 'x' })[1]).toBe('Update verification pending');
+
+  it('a release that failed a check cannot be flashed and says which', async () => {
+    const bad = { ...REL, deployable: false, checks: { ...CHECKS, signature: { status: 'FAILED', detail: 'does not match the trusted key' } } };
+    server({ handler: ({ path }) => (path.startsWith('/firmware/releases/') ? ok(bad) : null) });
+    vi.spyOn(api, 'fwUpload').mockResolvedValue(bad);
+    page();
+    const input = await screen.findByTestId('fw-file-input');
+    await act(async () => { fireEvent.change(input, { target: { files: [new File(['x'], 'bad.bin')] } }); });
+    await waitFor(() => expect(screen.getByTestId('fw-checklist')).toHaveTextContent('failed'));
+    expect(screen.getByTestId('fw-flash-btn')).toBeDisabled();
+    expect(screen.getByTestId('fw-why')).toHaveTextContent('did not pass every validation check');
+  });
+
+  it('a running job is adopted when the page opens and its percentage is only the board\'s reported transfer', async () => {
+    const job = { id: 'job1', kind: 'flash', state: 'TRANSFERRING', version: '3.1.0', method: 'ota', device_id: 'RIG-1', progress: 42.5, detail: 'the board is downloading the image', created_at: 1, stages: [{ state: 'VERIFYING', at: 1, detail: '' }, { state: 'TRANSFERRING', at: 2, detail: '' }] };
+    server({ st: status({ active: [job] }), job });
+    page();
+    expect(await screen.findByTestId('fw-percent')).toHaveAttribute('aria-valuenow', '43');
+    expect(screen.getByTestId('fw-steps')).toHaveTextContent('Transferring');
+  });
+
+  it('a verified install shows the outcome and the identity it was verified against', async () => {
+    const job = { id: 'job1', kind: 'flash', state: 'DONE', version: '3.1.0', method: 'ota', device_id: 'RIG-1', progress: null, detail: '', created_at: 1, finished_at: 9, duration_s: 8,
+      stages: ['VERIFYING', 'TRANSFERRING', 'INSTALLING', 'RESTARTING', 'VALIDATING', 'DONE'].map((s, i) => ({ state: s, at: i, detail: '' })),
+      result: { outcome: 'INSTALLED_VERIFIED', version: '3.1.0', previous: '3.0.1', identity: { device: 'RIG-1', version_matches: true, source_matches: true, authenticated: true }, essential: { telemetry_fresh: true, drive_idle: true } } };
+    server({ st: status({ active: [job] }), job });
+    page();
+    const outs = await screen.findAllByTestId('fw-outcome');
+    expect(outs[0]).toHaveTextContent('installed and verified');
+    expect(screen.getAllByTestId('fw-verified')[0]).toHaveTextContent('Identity verified');
+  });
+});
+
+describe('job stages come only from the job record', () => {
+  const stages = (...s) => s.map((x, i) => ({ state: x, at: i, detail: '' }));
+  it('OTA stages: done only when reported, the current one active, the rest pending', () => {
+    const s = jobSteps({ kind: 'flash', state: 'TRANSFERRING', progress: 10, stages: stages('VERIFYING', 'TRANSFERRING') });
+    expect(s.map((x) => x.state)).toEqual(['done', 'active', 'pending', 'pending', 'pending']);
+    expect(s[1].sub).toBe('10%');
+    expect(s.map((x) => x.label)).toEqual(['Verifying', 'Transferring', 'Installing', 'Restarting', 'Validating']);
+  });
+  it('a stage the job went past without reporting is skipped, never done', () => {
+    const s = jobSteps({ kind: 'flash', state: 'RESTARTING', stages: stages('VERIFYING', 'RESTARTING') });
+    expect(s.map((x) => x.state)).toEqual(['done', 'skipped', 'skipped', 'active', 'pending']);
+  });
+  it('Build & Flash and Restore use their own stage lists', () => {
+    expect(jobSteps({ kind: 'build_flash', state: 'COMPILING', stages: stages('SAVING', 'COMPILING') }).map((x) => x.label)).toEqual(['Saving', 'Compiling', 'Signing', 'Verifying', 'Transferring', 'Restarting', 'Validating']);
+    expect(jobSteps({ kind: 'restore', state: 'RESTORING', stages: stages('VERIFYING', 'RESTORING') }).map((x) => x.label)).toEqual(['Preparing', 'Restoring', 'Restarting', 'Validating']);
+  });
+  it('a failure marks the stage where it stopped; waiting and verification-pending are not failures', () => {
+    expect(jobSteps({ kind: 'flash', state: 'FAILED', stages: stages('VERIFYING', 'TRANSFERRING', 'FAILED') }).map((x) => x.state).slice(0, 3)).toEqual(['done', 'failed', 'pending']);
+    expect(jobSteps({ kind: 'flash', state: 'VERIFICATION_PENDING', stages: stages('VERIFYING', 'TRANSFERRING', 'INSTALLING', 'RESTARTING', 'VALIDATING', 'VERIFICATION_PENDING') })[4].state).toBe('waiting');
+    expect(jobSteps({ kind: 'flash', state: 'WAITING', stages: stages('WAITING') })[0]).toMatchObject({ state: 'waiting' });
+  });
+  it('outcomes are named only from terminal states', () => {
+    expect(jobOutcome({ kind: 'flash', state: 'TRANSFERRING' })).toBeNull();
+    expect(jobOutcome({ kind: 'flash', state: 'DONE', version: '3.1.0', result: { identity: {}, previous: '3.0.1' } })[1]).toBe('Version 3.1.0 installed and verified');
+    expect(jobOutcome({ kind: 'flash', state: 'ROLLED_BACK', detail: 'r' })[0]).toBe('warn');
+    expect(jobOutcome({ kind: 'flash', state: 'EXPIRED', detail: 'old' })[1]).toMatch(/nothing was changed/);
+    expect(jobOutcome({ kind: 'build_flash', state: 'FAILED', error: 'COMPILE_FAILED: x' })).toEqual(['crit', 'Build & Flash failed', 'COMPILE_FAILED: x']);
+  });
+  it('search and replace helpers count real matches', () => {
+    expect(findAll('a\nfoo Foo\n', 'foo')).toEqual([{ line: 2, col: 1, text: 'foo Foo' }, { line: 2, col: 5, text: 'foo Foo' }]);
+    expect(findAll('a\nfoo Foo\n', 'foo', true)).toHaveLength(1);
+    expect(replaceAll('x.y x.y', 'x.y', 'z')).toEqual({ text: 'z z', count: 2 });
+  });
+});
+
+describe('History tab', () => {
+  it('lists real releases with their status, kind of restore and attempts; nothing when there are none', async () => {
+    server(); page(); await tab('History');
+    expect(await screen.findByText(/No firmware has been built or uploaded yet/)).toBeInTheDocument();
+  });
+
+  it('distinguishes the bootloader slot rollback from reinstalling a stored image and starts the restore', async () => {
+    const rows = [row({ id: 'aaaaaaaaaaaa', version: '3.0.1', status: 'INSTALLED', installed: true, restore: { available: false, kind: null, why: ['this is the installed firmware'], label: '' } }),
+      row(), row({ id: 'cccccccccccc', version: '2.9.0', status: 'UPLOADED', source: 'uploaded', build_env: null, source_hash: null, workspace_revision: null, changed_files: [], restore: { available: true, kind: 'reinstall', why: [], label: 'Reinstall the stored image (verified, then transferred again)' } })];
+    server({ history: { rows, installed: { version: '3.0.1', source_hash: null, release_id: 'aaaaaaaaaaaa', listed: true, connected: true, device_id: 'RIG-1' } } });
+    page(); await tab('History');
+    const prev = await screen.findByTestId('fw-row-bbbbbbbbbbbb');
+    expect(prev).toHaveTextContent('Previous'); expect(screen.getByTestId('fw-kind-bbbbbbbbbbbb')).toHaveTextContent('previous slot (rollback supported by the bootloader)');
+    expect(screen.getByTestId('fw-kind-cccccccccccc')).toHaveTextContent('Reinstall the stored image');
+    expect(screen.getByTestId('fw-row-cccccccccccc')).toHaveTextContent('Uploaded, not deployed');
+    expect(screen.getByTestId('fw-row-aaaaaaaaaaaa')).toHaveTextContent('Installed');
+    expect(screen.queryByTestId('fw-restore-aaaaaaaaaaaa')).toBeNull();
+    fireEvent.click(screen.getByTestId('fw-restore-bbbbbbbbbbbb'));                               // first click arms, second confirms
+    fireEvent.click(screen.getByTestId('fw-restore-bbbbbbbbbbbb'));
+    await waitFor(() => expect(calls.find((c) => c.path === '/firmware/restore')).toBeTruthy());
+    expect(calls.find((c) => c.path === '/firmware/restore').body).toEqual({ release_id: 'bbbbbbbbbbbb', device_id: 'RIG-1' });
+    expect(await screen.findByTestId('fw-update')).toBeInTheDocument();                           // the progress is followed on the Update tab
+  });
+
+  it('a restore that is not available says why and its button is disabled', async () => {
+    server({ history: { rows: [row({ restore: { available: false, kind: 'reinstall', why: ['no device is connected'], label: '' } })], installed: { version: null, listed: null, connected: false } } });
+    page(); await tab('History');
+    expect(await screen.findByTestId('fw-restore-bbbbbbbbbbbb')).toBeDisabled();
+    expect(screen.getByTestId('fw-kind-bbbbbbbbbbbb')).toHaveTextContent('no device is connected');
+  });
+});
+
+describe('Code Editor tab', () => {
+  const openEditor = async (role = 'admin') => { page(role); await tab('Code Editor'); await screen.findByTestId('fw-editor'); return screen.findByTestId('code'); };
+
+  it('opens the real source tree, shows src/main.cpp, and marks read-only files', async () => {
+    server(); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    expect(screen.getByTestId('fw-files')).toHaveTextContent('drive.cpp');
+    expect(within(screen.getByTestId('fw-open-platformio.ini')).getByText('read-only')).toBeInTheDocument();
+  });
+
+  it('an edit is a draft (kept in this browser) until Save writes it against the current revision', async () => {
+    server(); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.change(code, { target: { value: 'int answer = 42;\n' } });
+    expect(await screen.findByText('1 unsaved')).toBeInTheDocument();
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('torqva.firmware.drafts.v2.torqva')).files['src/main.cpp']).toBe('int answer = 42;\n'), { timeout: 2000 });
+    fireEvent.click(screen.getByTestId('fw-save'));
+    await waitFor(() => expect(calls.find((c) => c.path === '/firmware/studio/torqva/files')).toBeTruthy());
+    expect(calls.find((c) => c.path === '/firmware/studio/torqva/files').body).toEqual({ files: { 'src/main.cpp': 'int answer = 42;\n' }, expect_revision: 4 });
+    await waitFor(() => expect(screen.queryByText('1 unsaved')).toBeNull());
+    expect(window.localStorage.getItem('torqva.firmware.drafts.v2.torqva')).toBeNull();
+  });
+
+  it('a stale revision is reported and the draft is kept', async () => {
+    server({ handler: ({ path, method }) => (path === '/firmware/studio/torqva/files' && method === 'PUT' ? fail(409, { code: 'STALE_REVISION', message: 'the workspace is at revision 5, not 4: another save came first; reload before saving' }) : null) });
+    const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.change(code, { target: { value: 'x' } });
+    fireEvent.click(screen.getByTestId('fw-save'));
+    expect(await screen.findByText(/another save came first/)).toBeInTheDocument();
+    expect(screen.getByText('1 unsaved')).toBeInTheDocument();
+  });
+
+  it('a draft made against an older revision is saved against that revision (so it is refused) until the operator chooses to overwrite', async () => {
+    window.localStorage.setItem('torqva.firmware.drafts.v2.torqva', JSON.stringify({ revision: 2, files: { 'src/main.cpp': 'old draft' } }));
+    server({ handler: ({ path, method, body }) => (path === '/firmware/studio/torqva/files' && method === 'PUT' && body.expect_revision !== 4 ? fail(409, { code: 'STALE_REVISION', message: 'the workspace is at revision 4, not 2' }) : null) });
+    await openEditor();
+    expect(await screen.findByText('Drafts made against an older revision')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 900));                                                  // past the autosave delay: the draft must still be tagged with revision 2
+    expect(JSON.parse(window.localStorage.getItem('torqva.firmware.drafts.v2.torqva')).revision).toBe(2);
+    fireEvent.click(screen.getByTestId('fw-save'));
+    expect(await screen.findByText(/the workspace is at revision 4, not 2/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === '/firmware/studio/torqva/files')[0].body.expect_revision).toBe(2);
+    expect(screen.getByText('1 unsaved')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('fw-stale-overwrite'));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('torqva.firmware.drafts.v2.torqva')).revision).toBe(4), { timeout: 2000 });   // only the explicit choice re-tags it
+    fireEvent.click(screen.getByTestId('fw-save'));
+    await waitFor(() => expect(calls.filter((c) => c.path === '/firmware/studio/torqva/files')).toHaveLength(2));
+    expect(calls.filter((c) => c.path === '/firmware/studio/torqva/files')[1].body.expect_revision).toBe(4);
+  });
+
+  it('Build saves the drafts first, then starts the build for the chosen environment', async () => {
+    server({ started: { id: 'job9', kind: 'build', state: 'QUEUED', stages: [] } }); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.change(code, { target: { value: 'changed' } });
+    fireEvent.click(screen.getByTestId('fw-build'));
+    await waitFor(() => expect(calls.some((c) => c.path === '/firmware/builds')).toBe(true));
+    const order = calls.map((c) => c.path);
+    expect(order.indexOf('/firmware/studio/torqva/files')).toBeLessThan(order.indexOf('/firmware/builds'));
+    expect(calls.find((c) => c.path === '/firmware/builds').body).toEqual({ project: 'torqva', env: 'esp32s3_uart_wireless' });
+  });
+
+  it('Build & Flash asks for confirmation, then starts a build-flash job; it is explained when signing is not ready', async () => {
+    server({ started: { id: 'job9', kind: 'build_flash', state: 'QUEUED', stages: [] } }); await openEditor();
+    const btn = await screen.findByTestId('fw-build-flash');
+    await waitFor(() => expect(btn).not.toBeDisabled());
+    fireEvent.click(btn);
+    expect(calls.some((c) => c.path === '/firmware/build-flash')).toBe(false);
+    fireEvent.click(btn);
+    await waitFor(() => expect(calls.some((c) => c.path === '/firmware/build-flash')).toBe(true));
+    expect(calls.find((c) => c.path === '/firmware/build-flash').body).toEqual({ env: 'esp32s3_uart_wireless', method: 'auto', device_id: 'RIG-1' });
+  });
+
+  it('Build & Flash is disabled with the reason when signing is not ready; Build still works', async () => {
+    server({ st: status({ signing: { state: 'PASSPHRASE_REQUIRED', ready: false, detail: 'The signing key is passphrase-encrypted.' } }) }); await openEditor();
+    expect(await screen.findByTestId('fw-build-flash')).toBeDisabled();
+    expect(screen.getByTestId('fw-action-why')).toHaveTextContent('passphrase-encrypted');
+    expect(screen.getByTestId('fw-build')).not.toBeDisabled();
+  });
+
+  it('compiler diagnostics are listed, drawn as markers on their file, and open the file at the line', async () => {
+    const job = { id: 'job9', kind: 'build', state: 'FAILED', error: 'COMPILE_FAILED: 1 error', detail: '', created_at: 1, stages: [{ state: 'COMPILING', at: 1, detail: '' }, { state: 'FAILED', at: 2, detail: '' }],
+      diagnostics: [{ file: 'src/drive.cpp', line: 7, col: 3, severity: 'error', message: "'foo' was not declared" }, { file: 'src/main.cpp', line: 1, col: 1, severity: 'warning', message: 'unused' }], logs: ['compiling...', 'src/drive.cpp:7:3: error'] };
+    server({ job, st: status({ active: [job] }) }); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.click(screen.getByTestId('fw-bottom-toggle'));
+    const probs = await screen.findAllByTestId('fw-problem');
+    expect(probs).toHaveLength(2);
+    await waitFor(() => expect(screen.getByTestId('markers')).toHaveTextContent('1:unused'));
+    fireEvent.click(probs[0]);
+    await waitFor(() => expect(screen.getByTestId('code')).toHaveValue(FILES['src/drive.cpp']));
+    await waitFor(() => expect(screen.getByTestId('reveal')).toHaveTextContent('7:3'));
+    expect(screen.getByTestId('markers')).toHaveTextContent("7:'foo' was not declared");
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    expect(await screen.findByTestId('fw-output')).toHaveTextContent('src/drive.cpp:7:3: error');
+  });
+
+  it('project-wide search finds matches in every file; replace changes drafts of editable files only', async () => {
+    server(); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.click(screen.getByRole('tab', { name: 'Search' }));
+    fireEvent.change(await screen.findByTestId('fw-find'), { target: { value: 'answer' } });
+    fireEvent.change(screen.getByTestId('fw-replace'), { target: { value: 'result' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find all' }));
+    expect(await screen.findByText(/2 matches in 2 file\(s\)/)).toBeInTheDocument();
+    const rb = screen.getByTestId('fw-replace-all'); fireEvent.click(rb); fireEvent.click(rb);
+    expect(await screen.findByText('2 unsaved')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
+    fireEvent.click(screen.getByTestId('fw-open-src/drive.cpp'));
+    await waitFor(() => expect(screen.getByTestId('code')).toHaveValue('int result = 40;\n'));
+  });
+
+  it('dependencies and compiler definitions are saved through the build-settings route and the backend\'s refusal is shown', async () => {
+    server({ handler: ({ path, method, body }) => (path === '/firmware/studio/torqva/config' && method === 'PUT' ? (body.flags.includes('-DTORQVA_FW_VERSION=1') ? fail(400, { code: 'BAD_DEFINE', message: "'-DTORQVA_FW_VERSION=1' is not accepted: never the version" }) : ok({ revision: 5 })) : null) });
+    await openEditor();
+    fireEvent.click(screen.getByRole('tab', { name: 'Build' }));
+    expect(await screen.findByText('bblanchon/ArduinoJson@^7.0.0')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('fw-flag'), { target: { value: '-DTORQVA_FW_VERSION=1' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /^Add$/ })[1]);
+    fireEvent.click(screen.getByTestId('fw-config-save'));
+    expect(await screen.findByText(/never the version/)).toBeInTheDocument();
+  });
+
+  it('the Experiment project is build-only: no Build & Flash, and a missing Docker is explained', async () => {
+    server({ handler: ({ path }) => (path === '/firmware/studio/experiment/tree' ? ok({ ...TREE, files: [{ path: 'src/main.cpp', editable: true, state: 'repository', size: 5 }], environments: { experiment_s3: { label: 'Experiment' } } })
+      : path === '/firmware/studio/experiment/file' ? ok({ path: 'src/main.cpp', text: '// blink', editable: true, origin: 'repository' }) : null) });
+    await openEditor();
+    fireEvent.change(screen.getByTestId('fw-project'), { target: { value: 'experiment' } });
+    expect(await screen.findByTestId('fw-experiment-note')).toHaveTextContent('never flashed');
+    expect(screen.queryByTestId('fw-build-flash')).toBeNull();
+    expect(screen.getByTestId('fw-build')).toBeDisabled();
+    expect(screen.getByTestId('fw-action-why')).toHaveTextContent('Docker is required');
+  });
+
+  it('a non-admin can read the source but not edit it', async () => {
+    server(); const code = await openEditor('operator');
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    expect(code).toHaveAttribute('readonly');
+    expect(screen.getByTestId('fw-save')).toBeDisabled();
   });
 });
 

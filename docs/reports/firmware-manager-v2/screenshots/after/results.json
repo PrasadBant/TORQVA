@@ -1,0 +1,188 @@
+{
+  "phase": "after",
+  "base": "http://127.0.0.1:5181",
+  "results": [
+    {
+      "view": "Update Firmware",
+      "theme": "light",
+      "width": 1366,
+      "height": 768,
+      "file": "update-firmware_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Update Firmware",
+      "theme": "light",
+      "width": 1440,
+      "height": 1122,
+      "file": "update-firmware_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Update Firmware",
+      "theme": "light",
+      "width": 1920,
+      "height": 1114,
+      "file": "update-firmware_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Code Editor",
+      "theme": "light",
+      "width": 1366,
+      "height": 997,
+      "file": "code-editor_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Code Editor",
+      "theme": "light",
+      "width": 1440,
+      "height": 1129,
+      "file": "code-editor_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Code Editor",
+      "theme": "light",
+      "width": 1920,
+      "height": 1323,
+      "file": "code-editor_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "History",
+      "theme": "light",
+      "width": 1366,
+      "height": 768,
+      "file": "history_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "History",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "file": "history_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "History",
+      "theme": "light",
+      "width": 1920,
+      "height": 1080,
+      "file": "history_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Update Firmware",
+      "theme": "dark",
+      "width": 1366,
+      "height": 1160,
+      "file": "update-firmware_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Update Firmware",
+      "theme": "dark",
+      "width": 1440,
+      "height": 1122,
+      "file": "update-firmware_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Update Firmware",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1114,
+      "file": "update-firmware_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Code Editor",
+      "theme": "dark",
+      "width": 1366,
+      "height": 997,
+      "file": "code-editor_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Code Editor",
+      "theme": "dark",
+      "width": 1440,
+      "height": 1129,
+      "file": "code-editor_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "Code Editor",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1323,
+      "file": "code-editor_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "History",
+      "theme": "dark",
+      "width": 1366,
+      "height": 768,
+      "file": "history_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "History",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "file": "history_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "History",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1080,
+      "file": "history_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    }
+  ],
+  "errors": [],
+  "writes": []
+}

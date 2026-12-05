@@ -25,19 +25,9 @@ import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from torqva.intelligence.recordings import (
-    DEFAULT_INDEX_PATH,
-    INDEX_VERSION,
-    _channel_info,
-    _is_under,
-    _REPO_ROOT,
-    batch_dir_file_stats,
-    classify_session,
-    dir_file_stats,
-    load_recording_index,
-)
+from torqva.intelligence.recordings import DEFAULT_INDEX_PATH, _channel_info, _is_under, _REPO_ROOT, batch_dir_file_stats, classify_session, load_recording_index
 from torqva.intelligence.snapshots import write_json_atomic
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -117,7 +107,7 @@ EXPERIMENT_TEMPLATES: List[Dict[str, Any]] = [
     {
         "id": "rfid_control_verification",
         "name": "RFID Control Verification",
-        "description": "Verify RFID operator authorization events, gate transitions, and safety interlock logging.",
+        "description": "Verify RFID operator authorization events, accepted and rejected tag presentations, and the resulting log entries.",
         "default_tags": ["rfid", "safety", "verification"],
         "recommended_mode": "PHYSICAL",
         "fields": [

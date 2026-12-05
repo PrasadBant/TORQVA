@@ -29,7 +29,9 @@ struct DeviceConfig {
     char key[32];                // shared secret expected in command field "k"
     bool control_enabled;        // false: motor commands rejected
     float kp, ki;
-    // Start gate (see interlock.h). relaxed_interlocks is for host simulation only (SimPlant / fitl / tests): no authenticated session is required there.
+    // Start gate (see interlock.h). relaxed_interlocks relaxes the session requirement for host simulation (SimPlant / fitl / tests). The motor builds set it too (see
+    // apply_build_policy below), together with direct_mode, which re-imposes the authenticated-session gate on every non-STOP command. Neither flag is read by the
+    // over-the-air update path: an update request is authenticated and gated on the machine's state in every build (handle_ota).
     const char* device_id;       // optional identity echoed in every acknowledgement ("dev"); the backend can require it. NOT a secret and NOT authentication by itself
     bool accel_supported;        // an ADXL345 is read by this build: "accel" frames are emitted (ok=0 when the reading is invalid). False in host simulation: no frames, nothing invented
     bool vib_supported;          // the ADXL345 FIFO acquisition runs in this build: "vib" frames are emitted (ok=0 when no valid window). False when zero-initialised
@@ -158,7 +160,7 @@ public:
     void submit_rfid_tap(const RfidEvent& ev, float target_rpm = RFID_DEFAULT_TARGET_RPM);
     void report_rfid_health(uint8_t rfid_health, uint32_t now_ms);
     bool extended_mode() const { return extended_mode_; }
-    // Latch a fault detected before the control loop starts (reset reason). Cleared only by the normal intentional reset (authorised RESET_ESTOP + local button).
+    // Latch a fault detected before the control loop starts (reset reason). Cleared like any latched trip: by the 1 s auto-clear once every cause is gone (not OUTPUT_INIT_FAULT), or by an authorised RESET_ESTOP (plus the local button outside direct mode).
     void latch_boot_fault(TripReason r) { safety_.latch_external(r); }
     // Whether a motor-energising command would currently be permitted, and if not why (static string). Same logic the command path uses.
     const char* start_blocked_reason(uint32_t now_ms) const;
@@ -169,6 +171,9 @@ public:
     // Why an update may not start now (static string), nullptr = eligible. Never relaxes anything: a latched trip, any drive demand, an unverified or turning
     // shaft, an unverified or present motor supply all refuse (an unavailable reading is never taken as zero).
     const char* ota_block_reason(uint32_t now_ms) const;
+    // The machine-state part of that gate, shared with the slot rollback: fresh measurements, no latched trip or running test, the drive stopped and measured
+    // standing still, the motor supply absent. nullptr = the machine is in a state where the image may be replaced or reselected.
+    const char* maintenance_block_reason(uint32_t now_ms) const;
     // The OTA task takes the authorised request (once). False when there is none.
     bool take_ota_request(OtaRequest* out);
     // Progress reported by the OTA task; queued as an "ota" line. A terminal FAILED ends the update and lifts the motion refusal.
@@ -252,5 +257,15 @@ private:
     int q_head_, q_tail_, q_count_;
     uint32_t dropped_;
 };
+
+// The security and start-gate policy of a firmware build, in ONE place so the target (main.cpp) and the tests that claim to test the production configuration cannot
+// drift apart. The USB link is authenticated in every build. A motor build relaxes the host-simulation interlocks and runs in direct operator mode (no AI or
+// workflow approval; motion still needs the authenticated session and the equipment gates); the OTA LED bench build keeps the strict gates. Nothing here decides who
+// may update the firmware: that is authenticated unconditionally in Device::handle_ota.
+inline void apply_build_policy(DeviceConfig& c, bool led_bench) {
+    c.transport_secured = true;
+    c.relaxed_interlocks = !led_bench;
+    c.direct_mode = !led_bench;
+}
 
 }  // namespace torqva

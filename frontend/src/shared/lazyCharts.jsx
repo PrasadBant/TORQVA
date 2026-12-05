@@ -2,9 +2,6 @@
 import React, { Suspense, lazy } from 'react';
 
 const loadCharts = () => import('./charts.jsx');
-/** Fetch the chart code ahead of use (e.g. right after sign-in); failures are ignored because the lazy components retry on render. */
-export const prefetchCharts = () => { loadCharts().catch(() => {}); };
-
 const wrap = (name) => {
   const Chart = lazy(() => loadCharts().then((m) => ({ default: m[name] })));
   function LazyChart({ height = 240, ...props }) {

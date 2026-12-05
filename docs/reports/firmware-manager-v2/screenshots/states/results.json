@@ -1,0 +1,126 @@
+{
+ "results": [
+  {
+   "file": "update-running_light_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-running_light_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-running_light_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-verified_light_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-verified_light_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-verified_light_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "editor-problems_light_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "editor-problems_light_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "editor-problems_light_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "history_light_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "history_light_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "history_light_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-running_dark_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-running_dark_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-running_dark_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-verified_dark_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-verified_dark_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "update-verified_dark_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "editor-problems_dark_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "editor-problems_dark_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "editor-problems_dark_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "history_dark_1366x768.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "history_dark_1440x900.png",
+   "overflowX": 0,
+   "clipped": []
+  },
+  {
+   "file": "history_dark_1920x1080.png",
+   "overflowX": 0,
+   "clipped": []
+  }
+ ],
+ "errors": [],
+ "writes": []
+}

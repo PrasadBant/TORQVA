@@ -1,5 +1,8 @@
 # TORQVA firmware and integration readiness (Phase 14)
 
+> **Status: historical phase log (Phases 14 to 27).** Each phase records what was true when it was written. Later phases retired the strict start interlocks, the commissioning record and approvals, the E-stop input, the second DS18B20 (ambient) and the `tqv1` transport described in earlier sections; those sections, and the files they name (for example `backend/torqva/commissioning.py`, `backend/tcp_server.py`, `backend/torqva/legacy/device_protocol.py`), no longer exist. The current control architecture is in [CONTROL_ARCHITECTURE.md](../architecture/CONTROL_ARCHITECTURE.md); open motor-safety items are in [MOTOR_SAFETY_OPEN_ITEMS.md](../reports/MOTOR_SAFETY_OPEN_ITEMS.md).
+
+
 **This is not hardware commissioning.** Nothing was flashed, no motor was operated, nothing was wired or measured. Everything below was checked in software: the C++ firmware core on the host, the ESP32-S3 target compile, and the Python backend.
 
 ## What was verified (and how)
@@ -256,7 +259,7 @@ Per-device client certificate (CN = device id) issued by an offline CA; pinned i
 | Python device stand-in used by the tests (`PythonMockDevice`), `MockLink` | **Mock** (not firmware, not a physical transport) |
 | Firmware session binding (`begin_session`, `sid` checks, ack binding) | Implemented and native-tested; **never called by `main.cpp`** (no transport) |
 | Firmware TLS client / WiFi or serial bridge, device key storage, firmware-side frame decoder for `tqv1` | **Not implemented** (needs the transport/topology decision, a target and a peer) |
-| Backend wiring of the gateway into the pipeline/dispatcher for live use | **Not implemented** (only the read-only `/devices` status and the gateway API); simulation still uses `SimDevice` |
+| Backend wiring of the gateway into the pipeline/dispatcher for live use | **Not implemented** (only the read-only `/devices` status, since removed in the No-Legacy cleanup together with the unused gateway, and the gateway API); simulation still uses `SimDevice` |
 
 ### Tests and results (this phase)
 `backend/tests/test_torqva_p15b_transport.py`: 41 tests (protocol validation 25; TLS: valid mutual handshake, no client certificate, certificate from another CA, expired certificate, CRL-revoked certificate, server certificate not trusted by the client, unknown/mismatched/unpinned identity, rotation, runtime revocation, TLS version and cipher policy, authentication timeout, command lifecycle, protocol violations (replayed counter, wrong session, wrong device, unknown command id, malformed, oversize, bad version), old-session traffic and no replay after reconnect, device reboot and server restart, idle expiry, STOP vs commissioning, mock-link rules, supervisor-only dispatch, expiry without resend, fail-closed security configuration, `/devices` honesty). Mutation checks: removing the CRL flag, the session check, the certificate pinning or `CERT_REQUIRED` each fails a test. Native firmware: 100/100 (3 new session-binding tests); real-core contract tests 19/19. Full regression: backend 522 passed, frontend 67 passed + build OK, firmware native 100/100, ESP32-S3 default build compiles (compile only), control-enabled build with the placeholder key still fails by design.

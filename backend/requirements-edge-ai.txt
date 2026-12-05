@@ -1,0 +1,10 @@
+# Edge Neural AI toolchain (backend/torqva/edge_ai) and the Edge AI tests. Install it in addition to requirements.txt:
+#     python -m pip install -r backend/requirements.txt -r backend/requirements-edge-ai.txt
+# The floors are the versions the suite was last run with (torch 2.7.1, onnx 1.20.1, onnxruntime 1.20.1, scipy 1.14.1, scikit-learn 1.6.1, psutil 6.1.1);
+# an older release was not tried.
+torch>=2.7
+onnx>=1.20
+onnxruntime>=1.20
+scipy>=1.14
+scikit-learn>=1.6
+psutil>=6.1  # memory figures in the model benchmarks; every use is guarded, so only those figures are missing without it

@@ -3,6 +3,7 @@
 Everything here is simulation. A blocked or aborted action must never be recorded as a successful recovery.
 """
 import copy
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from torqva.models.schemas import ActionType, Hypothesis, Mode, Provenance, Role
 from torqva.simulation.simdevice import SimDevice
 from torqva.simulation.sim import MotorSim
 from torqva.shared.store import Store
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorLimits
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 
 LIM = SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0)
 
@@ -185,14 +186,8 @@ def test_invalid_sensors_block_all_actions_except_stop(stack, predictor):
     assert not o.cases
 
 
-def test_hardware_mode_without_control_enabled_never_dispatches(stack, predictor):
-    o = build(stack, predictor, fault=Hypothesis.IMBALANCE, sev=0.5, mode=Mode.HARDWARE, control=False)
-    run(o, lambda x: x.inc is not None and x.inc.state in (S.HUMAN_INSPECTION_REQUIRED, S.CLOSED), 600)
-    assert not [c for c in o.disp.records.values() if c.action not in (ActionType.HEARTBEAT, ActionType.STOP)]
-
-
-def test_hardware_mode_waits_for_human_approval_then_executes(stack, predictor):
-    o = build(stack, predictor, fault=Hypothesis.IMBALANCE, sev=0.5, clears_below=1500.0, mode=Mode.HARDWARE, control=True)
+def test_with_auto_approval_off_the_pipeline_waits_for_human_approval_then_executes(stack, predictor):
+    o = build(stack, predictor, fault=Hypothesis.IMBALANCE, sev=0.5, clears_below=1500.0, lim=dataclasses.replace(LIM, auto_approve_in_simulation=False))
     assert run(o, lambda x: x.pending is not None, 800)
     assert o.inc.state == S.AWAITING_APPROVAL
     assert not [c for c in o.disp.records.values() if c.action == ActionType.REDUCE_SPEED]    # nothing sent yet

@@ -38,6 +38,16 @@ def _num(o: Dict[str, Any], k: str, lo: float, hi: float) -> float:
     return float(v)
 
 
+def wifi_canon_v2(tag: str, cid: int, seq: int, sid: str, ssid: str, password: str, base_url: str, trial_s: "int | None" = None) -> str:
+    """The string the Wi-Fi configuration MAC (version 2) covers: EVERY field the frame acts on, the passphrase included, each variable-length field prefixed with its
+    length in bytes so that no value can shift into its neighbour whatever characters it holds. Must stay byte-identical to wifi_canon_v2 in firmware
+    lib/torqva_core/shared/device.cpp (pinned by the same golden vector in both test suites). tag: "wifi2" (wifi_cfg) or "wstage2" (wifi_stage, with trial_s)."""
+    def f(s: str) -> str:
+        return f"{len(s.encode('utf-8'))}:{s}"
+    out = f"{tag}|{cid}|{seq}|{sid}|{f(ssid)}|{f(password)}|{f(base_url)}"
+    return out if trial_s is None else f"{out}|{trial_s}"
+
+
 def _uint(o: Dict[str, Any], k: str, hi: int = UINT32) -> int:
     v = o.get(k)
     if isinstance(v, bool) or not isinstance(v, int) or not (0 <= v <= hi):
@@ -362,7 +372,8 @@ def parse_frame(line: "bytes | str") -> Dict[str, Any]:
         if any(v not in (0, 1) or isinstance(v, bool) for v in (cap, pend, busy)):
             raise FrameError("BAD_FIELD", "cap")
         return {"t": t, "seq": _uint(o, "seq"), "ts": _uint(o, "ts"), "cap": cap, "why": _str(o, "why", 32), "run": _str(o, "run", 8), "psz": _uint(o, "psz"), "pend": pend, "last": _str(o, "last", 16),
-                "lver": _str(o, "lver", 23), "blk": _str(o, "blk", 32), "busy": busy, "prof": _str(o, "prof", 24) if "prof" in o else ""}   # prof: additive (LED bench firmware only)
+                "lver": _str(o, "lver", 23), "blk": _str(o, "blk", 32), "busy": busy, "prof": _str(o, "prof", 24) if "prof" in o else "",
+                "wm": _uint(o, "wm", 9) if "wm" in o else 0}   # prof: additive (LED bench firmware only)
     raise FrameError("UNKNOWN_TYPE", str(t)[:16])
 
 

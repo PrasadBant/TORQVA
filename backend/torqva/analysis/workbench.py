@@ -26,7 +26,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from torqva.analysis.diagnostics import TESTS, obs_t1, run_test_on_sim
-from torqva.legacy.gate import decide
+from torqva.incident_pipeline.gate import decide
 from torqva.analysis.hypotheses import HYPS, Posterior
 from torqva.analysis.incident import S
 from torqva.analysis.lab import LabError, validate_profile
@@ -259,8 +259,6 @@ def run_sequence(orch, dm, hm, steps: Sequence[Dict[str, Any]], stop_when_confid
     signature updated it (the unified workflow carries these into C2 and the gate; the HTTP record is unchanged)."""
     lim = orch.sup.limits
     seq = validate_sequence(steps, lim.max_rpm)
-    if False:
-        raise WorkbenchError("")
     if orch.test_running:
         raise WorkbenchError(f"the pipeline is running test {orch.test_running} on the live simulation; wait for it to finish")
     if orch.dev.sim.setpoint <= 0:
@@ -713,8 +711,6 @@ def run_adaptive(orch, dm, hm, budget: int = 3, user: str = "", scenario: Option
     `capture` receives the final Posterior object (see run_sequence)."""
     if not (1 <= int(budget) <= MAX_ADAPTIVE_BUDGET):
         raise WorkbenchError(f"budget must be 1–{MAX_ADAPTIVE_BUDGET} tests", 422)
-    if False:
-        raise WorkbenchError("")
     if orch.test_running:
         raise WorkbenchError(f"the pipeline is running test {orch.test_running} on the live simulation; wait for it to finish")
     lim, gcfg = orch.sup.limits, orch.gate_cfg

@@ -147,12 +147,34 @@ static bool extract_json_u32(const char* s, const char* key, uint32_t* out) {
     return true;
 }
 
+// Wi-Fi frames that carry a passphrase (wifi_cfg, wifi_stage) are authenticated with MAC version 2: the HMAC covers EVERY field the frame acts on, in a canonical
+// string whose fields are length-prefixed (byte lengths), so no value can shift into a neighbouring field whatever characters it holds:
+//   <tag>|<id>|<seq>|<sid>|<len>:<ssid>|<len>:<pass>|<len>:<base>[|<trial seconds>]      tag = "wifi2" (wifi_cfg) or "wstage2" (wifi_stage)
+// Version 1 (no passphrase, "|"-joined fields) let anyone able to alter a frame in transit swap the passphrase and keep a valid MAC, and let an SSID containing "|"
+// collide with a different SSID/URL pair. A frame without "v":2 is therefore refused (WIFI_MAC_V2_REQUIRED) and never verified; there is no fallback. The host learns
+// this from the "wm" field of ota_info and, for a device that does not report it, refuses to send a passphrase unless an administrator explicitly allows the legacy format.
+static bool wifi_canon_v2(char* out, size_t n, const char* tag, uint32_t id, uint32_t seq, const char* sid, const char* ssid, const char* pass, const char* base,
+                          bool with_trial, uint32_t trial_s) {
+    const int w = snprintf(out, n, "%s|%lu|%lu|%s|%u:%s|%u:%s|%u:%s", tag, (unsigned long)id, (unsigned long)seq, sid, (unsigned)strlen(ssid), ssid, (unsigned)strlen(pass), pass,
+                           (unsigned)strlen(base), base);
+    if (w < 0 || (size_t)w >= n) return false;
+    if (!with_trial) return true;
+    const int x = snprintf(out + w, n - (size_t)w, "|%lu", (unsigned long)trial_s);
+    return x >= 0 && (size_t)x < n - (size_t)w;
+}
+
+static const char* wifi_mac_version_reason(const char* line) {
+    uint32_t v = 0;
+    if (!extract_json_u32(line, "v", &v)) return "WIFI_MAC_V2_REQUIRED";                  // absent: a version 1 frame
+    return v == 2 ? nullptr : (v == 1 ? "WIFI_MAC_V2_REQUIRED" : "BAD_WIFI_MSG");
+}
+
 // Staged Wi-Fi network frames: wifi_stage (try a new network), wifi_commit (make it permanent), wifi_scan (list nearby networks). Same authentication as every other
 // host request: authenticated session, matching session id, fresh sequence number and an HMAC over a canonical string. Staging also needs a stopped drive because it
 // drops the link (losing the session stops a running motor anyway); commit and scan never interrupt the link.
 void Device::handle_wifi_frame(const char* ty, const char* line, uint32_t now_ms) {
     uint32_t id = 0, seq = 0, tr = 0;
-    char sid[33] = "", mac[33] = "", ssid[34] = "", pass[66] = "", base[130] = "", canon[320];
+    char sid[33] = "", mac[33] = "", ssid[34] = "", pass[66] = "", base[130] = "", canon[400];
     const bool stage = strcmp(ty, "wifi_stage") == 0, commit = strcmp(ty, "wifi_commit") == 0;
     const char* why = (!extract_json_u32(line, "id", &id) || !extract_json_u32(line, "seq", &seq)
                        || !extract_json_str(line, "sid", sid, sizeof(sid)) || !extract_json_str(line, "m", mac, sizeof(mac))) ? "BAD_WIFI_MSG" : nullptr;
@@ -162,7 +184,8 @@ void Device::handle_wifi_frame(const char* ty, const char* line, uint32_t now_ms
     if (stage) {
         if (!why && (!extract_json_str(line, "ssid", ssid, sizeof(ssid)) || !extract_json_str(line, "pass", pass, sizeof(pass)) || !extract_json_str(line, "base", base, sizeof(base)))) why = "BAD_WIFI_MSG";
         extract_json_u32(line, "tr", &tr);                                              // optional trial length in seconds (0 / absent = default)
-        snprintf(canon, sizeof(canon), "wstage|%lu|%lu|%s|%s|%s|%lu", (unsigned long)id, (unsigned long)seq, sid, ssid, base, (unsigned long)tr);
+        if (!why) why = wifi_mac_version_reason(line);
+        if (!why && !wifi_canon_v2(canon, sizeof(canon), "wstage2", id, seq, sid, ssid, pass, base, true, tr)) why = "BAD_WIFI_MSG";
     } else {
         snprintf(canon, sizeof(canon), "%s|%lu|%lu|%s", commit ? "wcommit" : "wscan", (unsigned long)id, (unsigned long)seq, sid);
     }
@@ -259,6 +282,9 @@ void Device::on_line(const char* line, uint32_t now_ms) {
                 snprintf(canon, sizeof(canon), "sys|%lu|%lu|%s|%s", (unsigned long)id, (unsigned long)seq, sid, cmd);
                 if (!why) why = auth_.verify_message(canon, sid, seq, mac, now_ms);
                 if (!why && drive_.mode() != DriveMode::IDLE) why = "MOTOR_NOT_STOPPED";
+                // Selecting the other image slot changes what the next boot runs, so it needs the same machine state as an update (measured standstill, no motor
+                // supply, no latched trip) and cannot interrupt a running update. It stays possible while the new image is still unconfirmed: that is its purpose.
+                if (!why && strcmp(cmd, "ota_rollback") == 0) why = ota_active_ ? "OTA_BUSY" : maintenance_block_reason(now_ms);
                 Ack a = {id, why ? AckStatus::REJECTED : AckStatus::ACCEPTED, why ? why : "OK"};
                 queue_ack(a);
                 if (!why && cfg_.on_sys_cmd) cfg_.on_sys_cmd(cmd, cfg_.sys_ctx);
@@ -267,9 +293,13 @@ void Device::on_line(const char* line, uint32_t now_ms) {
                 if (!why && (!extract_json_str(line, "ssid", ssid, sizeof(ssid))
                              || !extract_json_str(line, "pass", pass, sizeof(pass))
                              || !extract_json_str(line, "base", base, sizeof(base)))) why = "BAD_WIFI_MSG";
-                char canon[240];
-                snprintf(canon, sizeof(canon), "wifi|%lu|%lu|%s|%s|%s", (unsigned long)id, (unsigned long)seq, sid, ssid, base);
+                char canon[400];
+                if (!why) why = wifi_mac_version_reason(line);
+                if (!why && !wifi_canon_v2(canon, sizeof(canon), "wifi2", id, seq, sid, ssid, pass, base, false, 0)) why = "BAD_WIFI_MSG";
                 if (!why) why = auth_.verify_message(canon, sid, seq, mac, now_ms);
+                // Saving the credentials writes flash while the main mutex is held, and the control task only waits 5 ms for that mutex before it forces the outputs off: during a run
+                // that is a motor outage. Same standstill rule as wifi_stage and the sys frames.
+                if (!why && drive_.mode() != DriveMode::IDLE) why = "MOTOR_NOT_STOPPED";
                 Ack a = {id, why ? AckStatus::REJECTED : AckStatus::ACCEPTED, why ? why : "OK"};
                 queue_ack(a);
                 if (!why && cfg_.on_wifi_cfg) cfg_.on_wifi_cfg(ssid, pass, base, cfg_.sys_ctx);
@@ -640,7 +670,7 @@ HalOut Device::step(const HalIn& in) {
     last_dt_s_ = dt;
     if (auth_.enabled() && auth_.expired(in.now_ms)) { auth_.end(); set_secure_session(false); }      // expiry stops motion in direct mode too; a new authenticated handshake is needed
 
-    // Local-button reset of a latched trip (needs a prior authorized RESET_ESTOP command).
+    // Reset of a latched trip requested by an authorized RESET_ESTOP command: in direct mode the command alone clears it once every cause is gone; elsewhere the local button must also be pressed.
     if (reset_pending_) {
         if ((int32_t)(in.now_ms - reset_deadline_ms_) > 0) {
             reset_pending_ = false;
@@ -685,8 +715,9 @@ HalOut Device::step(const HalIn& in) {
     si.drive_active = drive_.mode() != DriveMode::IDLE;
     SafetyOutput so = safety_.update(si);
     if (so.state == SafetyState::EMERGENCY_STOP) { rfid_drive_ = false; drive_.stop(); }
-    // Direct control never auto-clears a protective trip. The condition must first be demonstrably clear, then an authenticated RESET_ESTOP explicitly clears it;
-    // reset leaves the drive IDLE, so there is no automatic restart.
+    // A protective trip stops the drive at once and is held until every latched cause is demonstrably gone (protective_fault_clear). It then clears by itself after 1 s (the
+    // auto-clear block above; an OUTPUT_INIT_FAULT never does), or earlier through an authenticated RESET_ESTOP once the causes are gone. Neither restarts the drive: it stays
+    // IDLE until a new START.
 
     // Diagnostic test executor: setpoint override, runs on-device.
     const bool link_ok = (hb_seen_ && (int32_t)(in.now_ms - last_hb_ms_) < (int32_t)lim_.heartbeat_timeout_ms);
@@ -719,10 +750,9 @@ HalOut Device::step(const HalIn& in) {
 }
 
 // ---------------------------------------------------------------------------------------------------- over-the-air update
-const char* Device::ota_block_reason(uint32_t now_ms) const {
-    if (!cfg_.ota_capable) return "OTA_NOT_CONFIGURED";
-    if (ota_active_) return "OTA_BUSY";
-    if (ota_pending_verify_) return "PENDING_VERIFY";                                  // this image is not confirmed yet: no second update on top of it
+// The part of the update gate that is about the machine: fresh measurements, no latched trip, nothing running, the drive stopped and the motor supply absent.
+// Shared by an image update and by a slot rollback (both change the image the next boot runs), so neither can run while the motor could move.
+const char* Device::maintenance_block_reason(uint32_t now_ms) const {
     if (cfg_.ota_led_bench && cfg_.control_enabled) return "BENCH_PROFILE_INVALID";     // a bench profile with motor control is a build error, never an update path
     if (!have_in_ || (uint32_t)(now_ms - last_in_.now_ms) > kFreshMs) return "TELEMETRY_STALE";
     if (safety_.state() == SafetyState::EMERGENCY_STOP) return "SAFETY_TRIP_LATCHED";  // a restart must never be the way a latched trip is cleared
@@ -738,18 +768,25 @@ const char* Device::ota_block_reason(uint32_t now_ms) const {
     return nullptr;
 }
 
+const char* Device::ota_block_reason(uint32_t now_ms) const {
+    if (!cfg_.ota_capable) return "OTA_NOT_CONFIGURED";
+    if (ota_active_) return "OTA_BUSY";
+    if (ota_pending_verify_) return "PENDING_VERIFY";                                  // this image is not confirmed yet: no second update on top of it
+    return maintenance_block_reason(now_ms);
+}
+
 void Device::handle_ota(const char* line, uint32_t now_ms) {
     char b[kLine];
     OtaRequest r;
     const char* why = parse_ota(line, &r);
     if (!why) {
-        if (!cfg_.relaxed_interlocks) {
-            char canon[200];
-            ota_canonical(r, canon, sizeof(canon));
-            why = auth_.enabled() ? auth_.verify_message(canon, r.sid, r.seq, r.mac, now_ms) : "NO_SECURE_SESSION";     // only the authenticated backend may request an update
-            if (!why && (!session_active_ || (session_sid_[0] && strcmp(r.sid, session_sid_) != 0))) why = "WRONG_SESSION";
-            if (!why) why = ota_block_reason(now_ms);
-        }
+        // An update request is authenticated and gated on the machine's state in EVERY build. Neither check reads relaxed_interlocks or direct_mode: those are
+        // application settings about the motion start gate and must never decide who may replace the firmware.
+        char canon[200];
+        ota_canonical(r, canon, sizeof(canon));
+        why = auth_.enabled() ? auth_.verify_message(canon, r.sid, r.seq, r.mac, now_ms) : "NO_SECURE_SESSION";     // only the authenticated backend may request an update
+        if (!why && (!session_active_ || (session_sid_[0] && strcmp(r.sid, session_sid_) != 0))) why = "WRONG_SESSION";
+        if (!why) why = ota_block_reason(now_ms);
     }
     OtaProgress p = {why ? OtaState::REFUSED : OtaState::AUTHORIZED, why ? why : "", 0, 0};
     if (!why) {

@@ -1,17 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Gauge, Thermometer, Waves, Zap, Plug, History } from 'lucide-react';
-import { Card, Empty, ErrorBox, Pill, ProvBadge, fmt, title, PageHead, AlertPanel, ChartPanel, MetricList, DataTable, SourceTag, LinkButton, Disclosure } from '../../components/components.jsx';
+import { Card, Empty, Pill, ProvBadge, fmt, title, PageHead, AlertPanel, ChartPanel, MetricList, DataTable, SourceTag, LinkButton, Disclosure } from '../../components/components.jsx';
 import { Sparkline, TrendLines } from '../../shared/lazyCharts.jsx';
 import { C2C4Validation } from './c2c4.jsx';
 import { FAULTS, canControl } from './scenario.jsx';
 import { TEST_SPECS } from '../../shared/diagnostics.js';
 import { isPhysOf, samplesOf } from './simdata.js';
-import { plainLabel } from '../../shared/plain.js';
 import { EventTimeline } from './events.jsx';
 import { CopySummaryButton } from '../../shared/recording.jsx';
 import { TelemetryWindowControl, windowName } from '../../shared/windows.jsx';
 import { useAlarmContext, RpmAlarmBanner } from '../../safety/alarmContext.jsx';
-import { LimitsPanel } from '../../safety/limits.jsx';
 
 export { TEST_SPECS };
 export { FAULTS, canControl };
@@ -184,56 +182,6 @@ export function LivePage({ d, role, actions, running, setRunning, busy, error, s
         </div>
       </div>
     </>
-  );
-}
-
-/* ------------------------------------------------------------------ 10. Device tab of Device & Safety: inventory, session, audit */
-// An audit entry's detail as short plain text (key: value), not raw JSON.
-const auditText = (x) => (x && typeof x === 'object' ? Object.entries(x).map(([k, v]) => `${plainLabel(k)}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : String(x ?? '')).slice(0, 140);
-export function DevicesPage({ d, user, role, rows, auditError, device, go, running, physicalMode }) {
-  const snap = device?.snap;
-  const conn = snap?.connection; const port = snap?.port;
-  const s = d.status || {}; const hasSim = s.t !== undefined && s.t !== null;
-  const admin = role === 'admin';
-  const inventory = [
-    { key: 'phys', name: 'Physical ESP32 motor controller', type: 'physical device (USB serial)', fw: snap?.handshake ? (snap.firmware || null) : null, id: snap?.handshake ? (snap.device_id || null) : null,
-      status: conn === 'CONNECTED' ? <Pill tone="ok">{port ? `connected (${port})` : 'connected'}</Pill> : <Pill tone="off">not connected</Pill>,
-      open: go ? <button type="button" className="tq-linkbtn" onClick={() => go('connection')}>Connection and diagnostics</button> : null },
-    { key: 'sim', name: 'Simulated motor 01', type: <><ProvBadge kind="SIMULATED" /> software simulator</>, fw: null, id: null,
-      status: physicalMode ? <Pill tone="off">not used in Physical mode</Pill> : running ? <Pill tone="ok">simulator running</Pill> : hasSim ? <Pill tone="info">paused</Pill> : <Pill tone="off">idle</Pill>,
-      open: go ? <button type="button" className="tq-linkbtn" onClick={() => go('scenario')}>Scenario Studio</button> : null },
-  ];
-  return (
-    <div className="tq-device-management">
-      <div className="tq-mt">
-        <Card title="Device inventory" id="c-devices">
-          {/* The page link sits under the device name (no separate column), so the table fits laptop widths and stacks on phones. */}
-          <DataTable caption="Devices" rows={inventory} rowKey={(r) => r.key} testid="dev-inventory" stack
-            columns={[{ key: 'name', label: 'Device', render: (r) => <span className="tq-inv-name"><strong>{r.name}</strong>{r.open}</span> }, { key: 'type', label: 'Type', render: (r) => r.type },
-              { key: 'id', label: 'Device id', render: (r) => r.id || '—' }, { key: 'fw', label: 'Firmware', render: (r) => r.fw || '—' },
-              { key: 'status', label: 'Connection', render: (r) => r.status }]} />
-        </Card>
-      </div>
-      <div className="tq-mt">
-        <Card title="Current session" id="c-session">
-          <dl className="tq-kv"><dt>Signed in as</dt><dd>{user.user} ({role})</dd>
-            <dt>Simulator controls</dt><dd>{role === 'operator' || role === 'admin' ? 'start, step and approve' : 'read-only'}</dd>
-            <dt>Physical motor</dt><dd>{admin ? 'START and speed requests (still checked by the backend) and STOP' : 'STOP only'}</dd>
-            <dt>Token storage</dt><dd>this browser tab only</dd></dl>
-        </Card>
-      </div>
-      <LimitsPanel role={role} />
-      <div className="tq-mt">
-        <Card title="Audit history (append-only)" id="c-aud" sub={admin && rows?.length > 30 ? `Latest 30 of ${rows.length} entries` : null}>
-          {!admin ? <Empty>The audit log is visible to admins only.</Empty> : (<>
-            <ErrorBox error={auditError} />
-            <DataTable testid="audit-trail" caption="Audit history" rows={(rows || []).slice(-30).reverse()} rowKey={(r) => r.n} empty="No audit events yet."
-              columns={[{ key: 'n', label: '#', align: 'num' }, { key: 'kind', label: 'Event', render: (r) => plainLabel(r.kind) }, { key: 'actor', label: 'By' },
-                { key: 'detail', label: 'Detail', render: (r) => <span className="tq-muted">{auditText(r.detail)}</span> }]} />
-          </>)}
-        </Card>
-      </div>
-    </div>
   );
 }
 

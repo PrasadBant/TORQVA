@@ -71,7 +71,7 @@
   --tq-sim: #6941C6;
   --tq-learning: #0B6BB8;
   --tq-teal: #0E8478;
-  --tq-off: #667085;
+  --tq-off: #626B7F;                /* neutral status text on its own 8 % tint: 4.57:1 (was #667085, 4.3-4.4) */
 
   --tq-chart-1: #1D4ED8; --tq-chart-2: #D96B16; --tq-chart-3: #0E8478; --tq-chart-4: #6D4AE8; --tq-chart-ink: #243042;
   --tq-grid: #E4EAF2;
@@ -103,14 +103,14 @@
   --tq-bg: #0E1218; --tq-s1: #161B24; --tq-s2: #1D2430; --tq-s3: #273040;
   --tq-border: #2B3444; --tq-border-soft: #222936; --tq-border-strong: #3E4A5E;
   --tq-text: #F1F5F9; --tq-text-2: #CFD8E5; --tq-muted: #A3B0C2; --tq-faint: #8E9CB0;
-  --tq-accent: #82A8FF; --tq-accent-solid: #3B6EF5; --tq-accent-hover: #5280F8; --tq-accent-soft: #1B2844;
+  --tq-accent: #82A8FF; --tq-accent-solid: #3A6BF0; --tq-accent-hover: #5280F8; --tq-accent-soft: #1B2844;
   --tq-ok: #3CCB91; --tq-warn: #F2B44F; --tq-crit: #FF6B6B; --tq-stop: #FF6B6B; --tq-sim: #A78BFA; --tq-learning: #5CB5F2; --tq-teal: #3CC9B8; --tq-off: #94A0B2;
   --tq-viz-1: #56B4E9; --tq-viz-2: #F28E5B; --tq-viz-3: #53D6A4; --tq-viz-4: #E78AC3;
   --tq-viz-5: #F2C14E; --tq-viz-6: #8CC8FF; --tq-viz-7: #D4CF62;
   --tq-chart-1: #82A8FF; --tq-chart-2: #F5A35B; --tq-chart-3: #3CC9B8; --tq-chart-4: #A78BFA; --tq-chart-ink: #CFD8E5;
   --tq-grid: #293242;
   --tq-nav-bg: #101216; --tq-nav-border: #1E2127;
-  --tq-nav-text: #A3A9B4; --tq-nav-strong: #F2F4F7; --tq-nav-heading: #787F8C;
+  --tq-nav-text: #A3A9B4; --tq-nav-strong: #F2F4F7; --tq-nav-heading: #7A818E;
   --tq-nav-hover: rgba(255, 255, 255, .05); --tq-nav-active: rgba(255, 255, 255, .07); --tq-nav-active-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05);
   --tq-nav-indicator: #82A8FF; --tq-nav-tag: rgba(255, 255, 255, .06);
   --tq-shadow-1: 0 1px 2px rgba(0, 0, 0, .3);
@@ -646,18 +646,8 @@
 .tq-kpi-primary .tq-kpi-value { font-size: var(--tq-fs-metric-lg); letter-spacing: -.025em; }
 .tq-kpi-primary { background: linear-gradient(180deg, color-mix(in srgb, var(--tq-accent) 4%, var(--tq-s1)), var(--tq-s1) 60%); }
 
-/* Device status summary: four labelled cells, then supporting detail */
-.tq-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--tq-border); border-radius: var(--tq-r-l); background: var(--tq-s1); box-shadow: var(--tq-shadow-1); overflow: hidden; }
-.tq-summary-cell { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-content: start; padding: 14px 18px; min-width: 0; }
-.tq-summary-cell + .tq-summary-cell { border-left: 1px solid var(--tq-border-soft); }
-.tq-summary-cell > .tq-kpi-icon { grid-row: span 3; margin-top: 1px; }
-.tq-summary-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--tq-muted); }
-.tq-summary-cell .tq-row { gap: 6px; }
-.tq-summary-meta { font-size: 12px; color: var(--tq-muted); }
 .tq-status-strip.tq-status-v2 { padding: 0; border: 0; background: none; box-shadow: none; gap: 10px; }
 .tq-status-v2 .tq-status-limits { padding: 0 4px; }
-@media (max-width: 1100px) { .tq-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tq-summary-cell:nth-child(3) { border-left: 0; } .tq-summary-cell:nth-child(n+3) { border-top: 1px solid var(--tq-border-soft); } }
-@media (max-width: 560px) { .tq-summary { grid-template-columns: minmax(0, 1fr); } .tq-summary-cell + .tq-summary-cell { border-left: 0; border-top: 1px solid var(--tq-border-soft); } }
 
 /* Buttons and controls: slightly more tactile */
 .tq-btn { transition: background .15s var(--tq-ease), border-color .15s var(--tq-ease), color .15s var(--tq-ease), box-shadow .15s var(--tq-ease), transform .08s var(--tq-ease); }
@@ -896,26 +886,6 @@
 .tq-grid > .tq-disclosure { margin-top: 0; }           /* a grid already spaces its items */
 .tq-stack > .tq-disclosure, .tq-stack > .tq-disclosure + .tq-card { margin-top: 0; }   /* a stack already spaces its items */
 
-/* Investigation progress (simulation analyst pages): the pipeline's own stage states in the order an analyst works. */
-.tq-journey { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; margin: 0 0 20px; padding: 12px 16px; background: var(--tq-s1); border: 1px solid var(--tq-border); border-radius: var(--tq-r); }
-.tq-journey-label { font-size: 13px; font-weight: 600; color: var(--tq-text-2); white-space: nowrap; }
-.tq-journey ol { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; flex: 1 1 auto; }
-.tq-journey li { flex: 1 1 140px; min-width: 0; }
-.tq-journey button { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; width: 100%; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--tq-text); font: inherit; text-align: left; cursor: pointer; }
-.tq-journey button:hover { background: var(--tq-s2); }
-.tq-journey button:focus-visible { outline: 2px solid var(--tq-accent); outline-offset: 1px; }
-.tq-journey .is-here button { border-color: var(--tq-accent); background: var(--tq-accent-soft); }
-.tq-journey-dot { grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; background: var(--tq-off); }
-.tq-journey .is-ok .tq-journey-dot { background: var(--tq-ok); }
-.tq-journey .is-active .tq-journey-dot { background: var(--tq-accent); }
-.tq-journey .is-wait .tq-journey-dot { background: var(--tq-warn); }
-.tq-journey .is-stop .tq-journey-dot, .tq-journey .is-fail .tq-journey-dot { background: var(--tq-crit); }
-.tq-journey .is-idle .tq-journey-dot, .tq-journey .is-na .tq-journey-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--tq-border-strong); }
-.tq-journey-name { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tq-journey-name small { font: 600 11px/1 var(--tq-mono); color: var(--tq-muted); margin-right: 5px; }
-.tq-journey-state { font-size: 12.5px; color: var(--tq-muted); }
-.tq-journey-note { flex: 1 0 100%; margin: 0; padding: 8px 2px 0; border-top: 1px solid var(--tq-border-soft); font-size: 13px; line-height: 1.5; color: var(--tq-text-2); }
-.tq-journey .is-stop .tq-journey-state, .tq-journey .is-fail .tq-journey-state { color: var(--tq-crit); font-weight: 600; }
 
 /* Scenario Studio presets: fill the form only. */
 .tq-scn-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }

@@ -304,6 +304,17 @@ def test_api_requires_authentication_and_is_read_only(client):
     assert not any(any(w in p for w in ("command", "deploy", "train", "flash", "activate")) for p in paths if p.startswith(P))
 
 
+def test_the_evaluation_route_refuses_a_version_that_is_not_a_plain_artifact_name(client):
+    for bad in ("D:x", "..", "a%5Cb", "%2e%2e", "x" * 65, "a b"):
+        r = client.get(f"{P}/evaluation/{bad}", headers=H("v"))
+        assert r.status_code in (404, 422), (bad, r.status_code)
+    assert client.get(f"{P}/evaluation/D:x").status_code == 401                                   # authentication still comes first
+    from torqva.edge_ai.service import DEVICE_VERSION, SIM_VERSION
+    for good in (DEVICE_VERSION, SIM_VERSION):                                                    # the real artifact names must still get past the name check
+        r = client.get(f"{P}/evaluation/{good}", headers=H("v"))
+        assert r.status_code == 200 or "unknown model version" not in r.text, (good, r.status_code, r.text[:80])
+
+
 def test_unavailable_edge_ai_degrades_to_a_reasoned_answer_not_an_error(client):
     r = client.get(f"{P}/overview", params={"mode": "PHYSICAL"}, headers=H("v"))
     assert r.status_code == 200 and r.json()["available"] is False and r.json()["execution_source"] == "unavailable"

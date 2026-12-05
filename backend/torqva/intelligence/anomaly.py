@@ -16,14 +16,13 @@ Strict engineering & honesty boundaries:
 from __future__ import annotations
 
 import collections
-import copy
 import csv
 import math
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -403,13 +402,6 @@ class AnomalyEngine:
             for m in targets:
                 if m in self._modes:
                     self._modes[m] = _ModeState()
-
-    def invalidate_cache(self, mode: Optional[str] = None) -> None:
-        with self._mu:
-            targets = [mode.upper()] if mode else ["PHYSICAL", "SIMULATION"]
-            for m in targets:
-                if m in self._modes:
-                    self._modes[m].cache_key = None
 
     def acknowledge(self, mode: str, anomaly_id: str, user: str, note: str = "") -> Dict[str, Any]:
         mode = mode.upper()
@@ -2489,7 +2481,8 @@ class AnomalyEngine:
         }
 
     def _resolve_session_dir(self, mode: str, session_id: str) -> Path:
-        if "/" in session_id or "\\" in session_id or ".." in session_id:
+        from torqva.telemetry.recording_workspace import validate_session_id      # also rejects drive-relative ids such as "D:x"
+        if not validate_session_id(session_id):
             raise ValueError("Invalid session_id")
         # Delegate lookup to DiagnosticsService.sessions_dir and known project session directories safely
         roots = []

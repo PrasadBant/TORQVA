@@ -15,6 +15,8 @@ import threading
 from pathlib import Path
 from typing import Dict, Optional
 
+from torqva.access.file_acl import write_private
+
 _ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 FACTORY_IDS = ("", "UNPROVISIONED")
@@ -47,9 +49,6 @@ class KeyStore:
             h = self._keys.get(device_id or "")
             return bytes.fromhex(h) if h else None
 
-    def has(self, device_id: Optional[str]) -> bool:
-        return self.get(device_id) is not None
-
     def provision(self, device_id: str, rotate: bool = False) -> bytes:
         """Creates and stores a new random 32-byte key. Refuses factory ids and an existing key unless rotate=True. Returns the key ONCE, for writing into the device."""
         if not _ID.match(device_id or "") or device_id in FACTORY_IDS:
@@ -63,11 +62,14 @@ class KeyStore:
             self._keys[device_id] = key.hex()
             self._path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=str(self._path.parent), prefix=".keys-", suffix=".tmp")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump({"keys": self._keys}, f, indent=1)
+            os.close(fd)
             try:
-                os.chmod(tmp, 0o600)
-            except OSError:
-                pass
-            os.replace(tmp, self._path)
+                write_private(tmp, json.dumps({"keys": self._keys}, indent=1).encode("utf-8"))        # owner-only BEFORE the keys are written (Windows ACL / POSIX 0600)
+                os.replace(tmp, self._path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
             return key

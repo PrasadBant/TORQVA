@@ -34,9 +34,9 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 from torqva.analysis.physical_adapter import analysis_status, compute_physical_diagnostics
 from torqva.models.schemas import Role
 from torqva.control.commands import CmdState, CommandRecord, _OPEN
-from torqva.control.manual import submit_manual_command
+from torqva.control.manual import is_stop_action, submit_manual_command
 from torqva.device.transport import ERROR_HELP, Transport, TransportError
-from torqva.device.wire_protocol import FrameError, UINT32, WIRE_PROTOCOL, escape_sample, parse_frame
+from torqva.device.wire_protocol import FrameError, UINT32, escape_sample, parse_frame, wifi_canon_v2
 from torqva.safety.operating_policy import (
     EFFECTIVE_PWM_LIMIT_PCT,
     EXTENDED_PWM_CANDIDATE_MAX_PCT,
@@ -116,13 +116,16 @@ class DeviceBridge:
         self.keystore = None                                       # optional KeyStore (per-device authentication keys); None = no authenticated session can ever start
         self._auth: Dict[str, Any] = {"state": "none"}
         self._hb_ids: "collections.deque[int]" = collections.deque(maxlen=64)       # ids of the periodic authenticated heartbeats (their acknowledgements are not command results)
+        self._hb_sent: Dict[int, float] = {}                       # heartbeat id -> monotonic send time, bounded: the source of the measured round-trip time
+        self._rtt: "collections.deque[float]" = collections.deque(maxlen=120)       # seconds, host heartbeat sent -> its acknowledgement received
+        self._hb_stats = {"sent": 0, "acked": 0}
         self._hb_last = 0.0
         self._cfg: Dict[str, Any] = {}                             # runtime-limit push state: {sent_ver, sent_at, ack_ok, ack_reason}
         self.ota_info: Optional[Dict[str, Any]] = None             # the latest "ota_info" frame (+ _at); None until the device reports one
         self.ota_last: Optional[Dict[str, Any]] = None             # the latest "ota" progress frame
         self.ota_listener: Optional[Callable[[Dict[str, Any]], None]] = None   # the Firmware Manager (firmware.py)
         self._auth_next = 0.0
-        self.commissioning = None                                  # optional human commissioning record (torqva.commissioning); None = nothing is attested
+        self.operating_config = None                               # the OperatingConfigManager (operating limits, DS18B20 housing ROM); None until the service attaches one
         self.policy = policy or PhysicalControlPolicy()
         self.model = DeviceModel(expected_device_id=expected_device_id)
         self._clock, self._wall = clock, wall
@@ -131,6 +134,8 @@ class DeviceBridge:
         self._stop_evt = threading.Event()
         self._manual_lock = threading.Lock()
         self._manual_revision = 0
+        self._revision_lock = threading.Lock()                 # guards _manual_revision and _stop_epoch only (held for one integer update; never across I/O or a wait)
+        self._stop_epoch = 0                                   # +1 for every authorised STOP; a motion command that arrived before it is superseded (see control/manual.py)
         self._command_wire_lock = threading.Lock()
         self._wlock = threading.Lock()                         # the single controlled writer
         self._lock = threading.RLock()                         # model / command table
@@ -197,7 +202,7 @@ class DeviceBridge:
 
     def check_ds18b20(self, f: Dict[str, Any]) -> None:
         """Only the housing DS18B20 is fitted; warn when the device reports a ROM id that is not the configured one."""
-        c = self.commissioning
+        c = self.operating_config
         mapping = (c.ds18b20_mapping if c is not None else {}) or {}
         configured = mapping.get("housing")
         rom = f.get("rom0") or f.get("rom_housing")
@@ -259,6 +264,7 @@ class DeviceBridge:
         with self._lock:
             tr, self._transport = self._transport, None
             self._auth_reset()
+            self._hb_sent.clear(); self._rtt.clear(); self._hb_stats.update(sent=0, acked=0)       # link-quality figures belong to one link
             was = self.model.conn != Conn.DISCONNECTED
             self.model.conn = Conn.DISCONNECTED
             for rec in self.commands.values():
@@ -519,6 +525,10 @@ class DeviceBridge:
             if a["id"] in self._hb_ids:
                 if a.get("status") != "ACCEPTED":
                     log.warning("HEARTBEAT NON-ACCEPTED: %s", a)
+                t0 = self._hb_sent.pop(a["id"], None)
+                if t0 is not None:
+                    self._rtt.append(self._clock() - t0)
+                    self._hb_stats["acked"] += 1
                 return                                              # acknowledgement of a periodic heartbeat, not a user command
             if self._on_renew_ack(a):
                 self._sys_ids.pop(a["id"], None)
@@ -567,8 +577,6 @@ class DeviceBridge:
                 self.store.persist_command("PHYSICAL", str(rec.id), rec.public(), "MEASURED")
 
     # ---- control path
-    def _hardware_control_enabled(self) -> bool:
-        return True
 
     def device_profile(self) -> str:
         """The firmware profile the connected device reports in ota_info ("" = production)."""
@@ -576,7 +584,7 @@ class DeviceBridge:
 
     @property
     def policy(self) -> PhysicalControlPolicy:
-        c = self.commissioning
+        c = self.operating_config
         cap = pwm_cap_for_mode(self.model.operating_mode())      # REGULAR 70, EXTENDED 100 (the firmware lifts its own limit in EXTENDED)
         if c is None:
             return PhysicalControlPolicy(
@@ -667,6 +675,22 @@ class DeviceBridge:
         self._auth_next = self._clock() + 5.0
         self.hub.publish("auth_failed", {"reason": why})
 
+    def retry_authentication(self) -> "tuple[bool, str]":
+        """Ask the session state machine to try again now instead of waiting for its back-off. Only while the drive is idle: a new hello ends the device's session and stops a running drive."""
+        with self._lock:
+            if self.model.conn != Conn.CONNECTED or self._transport is None:
+                return False, "no connected link to authenticate over"
+            if (self.model.status or {}).get("drive") != "IDLE":
+                return False, "the drive is not idle; a new session would stop it, so authentication was not restarted"
+            st = self._auth.get("state")
+            if st == "active":
+                return False, "the authenticated session is already active"
+            if st in ("wait_challenge", "wait_ok"):
+                return False, "authentication is already in progress"
+            self._auth = {"state": "none"}
+            self._auth_next = 0.0
+        return True, "authentication restarted; the session is verified by the next status frames"
+
     def _send_line(self, obj: Dict[str, Any]) -> bool:
         try:
             with self._wlock:
@@ -711,12 +735,12 @@ class DeviceBridge:
         return int((self.model.status or {}).get("cfg", 0))
 
     def limits_confirmed(self) -> bool:
-        c = self.commissioning
+        c = self.operating_config
         lim = getattr(c, "limits", None)
         return bool(lim and int(lim.get("version", 0)) > 0 and self.device_cfg_version() == int(lim["version"]))
 
     def _cfg_tick(self, now: float) -> None:
-        c = self.commissioning
+        c = self.operating_config
         lim = getattr(c, "limits", None)
         if c is None or lim is None or not self.session_active() or self.limits_confirmed():
             return
@@ -766,6 +790,11 @@ class DeviceBridge:
             self._next_id = (self._next_id + 1) & 0x7FFFFFFF or 1
             self._hb_last = now
             self._hb_ids.append(cid)
+            self._hb_sent[cid] = self._clock()
+            self._hb_stats["sent"] += 1
+            if len(self._hb_sent) > 64:
+                for k in sorted(self._hb_sent)[:len(self._hb_sent) - 64]:
+                    self._hb_sent.pop(k, None)
             if a.get("sid") and a.get("sk"):
                 canon = f"{cid}|HEARTBEAT|0.000|0.000|0.000|5000|{seq}|0|{a['sid']}"
                 mac = hmac.new(a["sk"], canon.encode(), hashlib.sha256).hexdigest()[:32]
@@ -849,13 +878,33 @@ class DeviceBridge:
         return rec
 
     def diagnostic_guard(self) -> tuple:
-        with self._manual_lock:
+        with self._revision_lock:
             return self._manual_revision, self._transport, self._auth.get("sid")
 
+    def _bump_manual_revision(self) -> None:
+        with self._revision_lock:
+            self._manual_revision += 1
+
+    def _supersede_pending_motion(self, cancel_diagnostic_steps: bool = True) -> None:
+        """An authorised STOP supersedes every motion command that arrived before it (epoch). An operator's STOP also cancels the future diagnostic steps (revision);
+        a diagnostic step's own STOP does not cancel the diagnostic that issued it."""
+        with self._revision_lock:
+            if cancel_diagnostic_steps:
+                self._manual_revision += 1
+            self._stop_epoch += 1
+
     def request_command(self, action: str, params: Optional[Dict[str, Any]], user: str, role: Role, *, diagnostic_guard: Optional[tuple] = None) -> CommandRecord:
-        """Serialize diagnostic steps with operator commands. A manual command cancels future steps."""
-        with self._manual_lock:
+        """Serialize diagnostic steps with operator commands. A manual command cancels future steps.
+
+        A STOP does not enter the manual lock: that lock is held by a command for as long as it waits for a session renewal (up to SESSION_RENEWAL_WAIT_S), and
+        commands queue behind it, so a STOP taking the same line waited behind all of them (measured). The STOP instead supersedes them (control/manual.py) and
+        goes straight to the single wire lock, so motion commands that arrived before it can never reach the wire after it."""
+        if is_stop_action(action):
             return submit_manual_command(self, action, params, user, role, diagnostic_guard)
+        with self._revision_lock:
+            arrival_epoch = self._stop_epoch                       # taken on arrival, before any wait: a STOP issued after this point supersedes the command
+        with self._manual_lock:
+            return submit_manual_command(self, action, params, user, role, diagnostic_guard, arrival_epoch)
 
     def _write_command(self, rec: CommandRecord, ty: str, params: Dict[str, Any], transport: Optional[Transport]) -> CommandRecord:
         p1 = float(params.get("ramp_up", 0)) if ty == "SET_RAMP" else (1.0 if params.get("mode") == "EXTENDED" else 0.0) if ty == "SET_OPMODE" else float(params.get("window_s", 0) if ty == "RFID_ENROLL" else params.get("slot", 0) if ty == "RFID_REMOVE" else params.get("duty_pct" if ty in ("START", "SET_PWM") else "rpm", 0))
@@ -982,6 +1031,19 @@ class DeviceBridge:
             return False, "the serial/wireless link refused the write"
         return True, ""
 
+    def wifi_mac_gate(self) -> "tuple[int, str]":
+        """Which Wi-Fi configuration MAC to use for the connected device: (2, "") authenticates the passphrase; (1, "") is the legacy format that does NOT (only when an
+        administrator has allowed it with TORQVA_ALLOW_LEGACY_WIFI_MAC=1, and every use is logged); (0, reason) means a frame carrying a passphrase must not be sent."""
+        info = self.ota_info
+        if info is None:
+            return 0, "the device has not yet reported its Wi-Fi configuration capability (wait for its next ota_info frame)"
+        if int(info.get("wm", 0) or 0) >= 2:
+            return 2, ""
+        if os.environ.get("TORQVA_ALLOW_LEGACY_WIFI_MAC") == "1":
+            return 1, ""
+        return 0, ("WIFI_MAC_V2_UNSUPPORTED: the flashed firmware authenticates the Wi-Fi passphrase only with the legacy MAC, which does not cover it; "
+                   "reflash the current firmware, or an administrator may set TORQVA_ALLOW_LEGACY_WIFI_MAC=1 to accept that weakness knowingly")
+
     def request_wifi_config(self, ssid: str, password: str, base_url: str, user: str, role: Role) -> "tuple[bool, str]":
         if role != Role.ADMIN:
             return False, "ADMIN_REQUIRED"
@@ -993,6 +1055,9 @@ class DeviceBridge:
             return False, "backend base URL must use https://"
         if not self.connected or self.model.conn not in (Conn.CONNECTED, Conn.STALE):
             return False, "device not connected"
+        ver, why = self.wifi_mac_gate()
+        if not ver:
+            return False, why
         with self._lock:
             a = self._auth
             seq = self._next_seq
@@ -1002,9 +1067,15 @@ class DeviceBridge:
             sid, sk = a.get("sid", ""), a.get("sk")
             if not sid or not sk or not self.session_active():
                 return False, "no authenticated session"
-            mac = hmac.new(sk, f"wifi|{cid}|{seq}|{sid}|{ssid}|{base_url}".encode(), hashlib.sha256).hexdigest()[:32]
+            canon = wifi_canon_v2("wifi2", cid, seq, sid, ssid, password, base_url) if ver == 2 else f"wifi|{cid}|{seq}|{sid}|{ssid}|{base_url}"
+            mac = hmac.new(sk, canon.encode(), hashlib.sha256).hexdigest()[:32]
+        if ver == 1:
+            self._append_log("WARN", f"Wi-Fi credentials sent by {user} with the LEGACY MAC that does not authenticate the passphrase (TORQVA_ALLOW_LEGACY_WIFI_MAC=1)")
         self._append_log("INFO", f"Wi-Fi credentials update sent by {user} (SSID={ssid})")
-        if not self._send_line({"t": "wifi_cfg", "id": cid, "seq": seq, "sid": sid, "ssid": ssid, "pass": password, "base": base_url, "m": mac}):
+        frame: Dict[str, Any] = {"t": "wifi_cfg", "id": cid, "seq": seq, "sid": sid, "ssid": ssid, "pass": password, "base": base_url, "m": mac}
+        if ver == 2:
+            frame["v"] = 2
+        if not self._send_line(frame):
             return False, "the device link refused the write"
         return True, ""
 
@@ -1050,8 +1121,17 @@ class DeviceBridge:
             return False, "invalid control characters in Wi-Fi configuration", None
         if base_url and not base_url.startswith("https://"):
             return False, "backend base URL must use https://", None
-        ok, why, cid = self._auth_frame("wifi_stage", lambda c, q, sid: f"wstage|{c}|{q}|{sid}|{ssid}|{base_url}|{trial_s}",
-                                        {"ssid": ssid, "pass": password, "base": base_url, "tr": trial_s}, user, role)
+        ver, gate = self.wifi_mac_gate()
+        if not ver:
+            return False, gate, None
+        if ver == 1:
+            canon = lambda c, q, sid: f"wstage|{c}|{q}|{sid}|{ssid}|{base_url}|{trial_s}"
+            extra: Dict[str, Any] = {"ssid": ssid, "pass": password, "base": base_url, "tr": trial_s}
+            self._append_log("WARN", f"Wi-Fi trial credentials sent by {user} with the LEGACY MAC that does not authenticate the passphrase (TORQVA_ALLOW_LEGACY_WIFI_MAC=1)")
+        else:
+            canon = lambda c, q, sid: wifi_canon_v2("wstage2", c, q, sid, ssid, password, base_url, trial_s)
+            extra = {"v": 2, "ssid": ssid, "pass": password, "base": base_url, "tr": trial_s}
+        ok, why, cid = self._auth_frame("wifi_stage", canon, extra, user, role)
         if ok:
             self._append_log("INFO", f"Wi-Fi trial requested by {user} (SSID={ssid})")
         return ok, why, cid
@@ -1128,7 +1208,7 @@ class DeviceBridge:
                 is_20v = cfgx.get("vprof") == 20 or (isinstance(v_val, (int, float)) and float(v_val) >= 16.5)
                 build = {**cfgx, "supply_profile": "20V" if is_20v else "12V"}
             confirmed, dev_ver = self.limits_confirmed(), self.device_cfg_version()
-            c = self.commissioning
+            c = self.operating_config
             lim = getattr(c, "limits", None) if c is not None else None
             runtime = {"limits": ({k: lim.get(k) for k in ("max_current_a", "min_voltage_v", "max_voltage_v", "max_temp_c", "max_rpm", "max_duty_pct")} if lim else None),
                        "approved_version": lim.get("version") if lim else None, "device_version": dev_ver, "confirmed": confirmed}
@@ -1138,7 +1218,7 @@ class DeviceBridge:
 
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
-            c = self.commissioning
+            c = self.operating_config
             lim_duty = (c.limits.get("max_duty_pct") if (c is not None and getattr(c, "limits", None)) else None)
             cfgx = getattr(self, "device_cfgx", None)
             if isinstance(cfgx, dict) and isinstance(cfgx.get("max_duty"), (int, float)) and self.limits_confirmed():
@@ -1180,7 +1260,7 @@ class DeviceBridge:
                     s["analysis"] = live
             s["physical_diagnostics"] = compute_physical_diagnostics(s, self.model) if s.get("handshake") and s.get("origin") == "physical_device" and s.get("telemetry_fresh") else None
             s["ds18b20_warning"] = self.ds18b20_warning
-            s["ds18b20_mapping"] = self.commissioning.ds18b20_mapping if self.commissioning else {}
+            s["ds18b20_mapping"] = self.operating_config.ds18b20_mapping if self.operating_config else {}
             s["device_profile"] = self.device_profile()
             s["ota"] = None if self.ota_info is None else {**{k: v for k, v in self.ota_info.items() if not k.startswith("_")}, "age_s": round(self._clock() - self.ota_info["_at"], 1)}
             s["autoconnect"] = self.autoconnect.status() if self.autoconnect is not None else {"configured": False, "note": "no device port is configured (set TORQVA_DEVICE_PORT); connect from the Device page"}
@@ -1195,6 +1275,10 @@ class DeviceBridge:
             # The transport the device is reached over RIGHT NOW (None = no link). "wifi" = the device's own WebSocket over TLS (device_link.py).
             s["transport"] = None if tr is None else {"kind": getattr(tr, "kind", "usb"), "remote": getattr(tr, "remote", None), "port": getattr(tr, "port", None), "since": getattr(tr, "since", None)}
             s["wifi_link"] = self.link.status() if getattr(self, "link", None) is not None else None
+            rt = sorted(self._rtt)
+            s["link_quality"] = {"heartbeat_rtt_ms": None if not rt else {"median": round(rt[len(rt) // 2] * 1000.0, 1), "p95": round(rt[min(len(rt) - 1, int(len(rt) * 0.95))] * 1000.0, 1),
+                                                                            "max": round(rt[-1] * 1000.0, 1), "samples": len(rt)},
+                                 "heartbeats_sent": self._hb_stats["sent"], "heartbeats_acked": self._hb_stats["acked"]}
             s["net_info"] = dict(self.device_net_info) if self.device_net_info else None
             ws = self.wifi_state
             s["wifi_state"] = None if ws is None else {**{k: v for k, v in ws.items() if not k.startswith("_")}, "age_s": round(self._clock() - ws["_at"], 1)}

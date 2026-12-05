@@ -20,6 +20,8 @@ from torqva.api.routes import create_router, install_error_handlers
 from torqva.api.recording_routes import create_recording_router
 from torqva.api.simulation_routes import create_simulation_router
 from torqva.access.auth import TokenAuth
+from torqva.access.hardening import install_access_log_redaction, without_public_dev_token
+from torqva.api.request_guard import RequestGuard
 from torqva.service import SimulationService
 from torqva.telemetry.recording import recorder as _global_recorder
 
@@ -31,6 +33,12 @@ try:
 except Exception as _e:                      # malformed configuration must never open the API
     logger.error(f"TORQVA_TOKENS invalid ({_e}); the TORQVA API stays disabled")
     _auth = TokenAuth([])
+
+_auth, _dropped_public = without_public_dev_token(_auth)
+if _dropped_public:
+    logger.error("the published development token is not accepted by this backend (it is only honoured when the launcher reports loopback-only listeners); "
+                 + ("no other token is configured, so the TORQVA API stays disabled" if not _auth.configured else "the other configured tokens are unaffected"))
+install_access_log_redaction()
 
 _torqva_service = SimulationService()
 
@@ -63,7 +71,9 @@ def finalize_open_recordings() -> None:
 async def lifespan(app: FastAPI):
     _torqva_service.warm_up()                # simulation models only; touches no device
     _torqva_service.diagnostics.start()      # live diagnostic monitoring: reads telemetry about once a second, never writes to the device
+    _torqva_service.hardware_watch.start(_torqva_service.bridge.snapshot)    # hardware registry memory: reads the snapshot every 2 s, sends nothing
     yield
+    _torqva_service.hardware_watch.stop()
     _torqva_service.diagnostics.stop()
     finalize_open_recordings()
     shutdown_torqva_bridge()
@@ -80,6 +90,9 @@ class _SmartGZipMiddleware(GZipMiddleware):
             return
         await super().__call__(scope, receive, send)
 
+
+# Innermost layer: authenticate a request that carries a body and bound its size before the framework reads it (CORS and compression wrap its answers).
+app.add_middleware(RequestGuard, auth=_auth)
 
 # Compress HTTP payloads > 1 KB (~80-90% wire reduction for JSON state responses).
 app.add_middleware(_SmartGZipMiddleware, minimum_size=1024, compresslevel=6)

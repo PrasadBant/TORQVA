@@ -21,7 +21,7 @@ from torqva.models.schemas import Hypothesis, Mode
 from torqva.simulation.sim import MotorSim
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorLimits
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 from torqva.research.c1_study import Condition, build_session, train_models
 
 

@@ -1,0 +1,585 @@
+{
+ "at": "2026-12-05T08:47:53.742Z",
+ "note": "Contrast is an estimate from computed colours (WCAG ratio against the nearest opaque ancestor background); it is not a certification.",
+ "rows": [
+  {
+   "detailsTotal": 4,
+   "detailsMouse": 4,
+   "detailsKeyboard": 4,
+   "theme": "light",
+   "route": "workflow",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 156,
+   "lowContrast": 6,
+   "shellLowContrast": 7,
+   "contrastSample": [
+    {
+     "t": "Anomaly detection",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "dg-matrix-detection-2"
+    },
+    {
+     "t": "Failure prediction",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "dg-matrix-prediction-2"
+    },
+    {
+     "t": "Communication or telemetry link degradat",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "dg-matrix-investigation-0"
+    },
+    {
+     "t": "Diagnostic investigation",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "dg-matrix-investigation-2"
+    },
+    {
+     "t": "Action recommendations",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "dg-matrix-recommendation-2"
+    },
+    {
+     "t": "Recovery verification",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "dg-matrix-recovery-2"
+    }
+   ],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 11,
+   "expandersToggled": 2,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 1,
+   "detailsMouse": 1,
+   "detailsKeyboard": 1,
+   "theme": "light",
+   "route": "diagnostics",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 142,
+   "lowContrast": 1,
+   "shellLowContrast": 7,
+   "contrastSample": [
+    {
+     "t": "active",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "an2-live"
+    }
+   ],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 10,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 1,
+   "detailsMouse": 1,
+   "detailsKeyboard": 1,
+   "theme": "light",
+   "route": "predictions",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 170,
+   "lowContrast": 1,
+   "shellLowContrast": 7,
+   "contrastSample": [
+    {
+     "t": "active",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "prediction-page"
+    }
+   ],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 13,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 3,
+   "detailsMouse": 3,
+   "detailsKeyboard": 3,
+   "theme": "light",
+   "route": "tests",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 323,
+   "lowContrast": 5,
+   "shellLowContrast": 7,
+   "contrastSample": [
+    {
+     "t": "Confirmed",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "inv5-status-key"
+    },
+    {
+     "t": "sensor health",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "inv5-upper"
+    },
+    {
+     "t": "ACTIVE",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "inv5-methods-table"
+    },
+    {
+     "t": "ACTIVE",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "inv5-methods-table"
+    },
+    {
+     "t": "ACTIVE",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "inv5-methods-table"
+    }
+   ],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 12,
+   "expandersToggled": 0,
+   "expandersStuck": [
+    "inv5-btn-confirm"
+   ],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 2,
+   "detailsMouse": 1,
+   "detailsKeyboard": 1,
+   "theme": "light",
+   "route": "interventions",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 182,
+   "lowContrast": 1,
+   "shellLowContrast": 7,
+   "contrastSample": [
+    {
+     "t": "Reject",
+     "ratio": 4.42,
+     "need": 4.5,
+     "size": 14.5,
+     "testid": "rc4-btn-reject"
+    }
+   ],
+   "tabStops": 39,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 8,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 4,
+   "detailsMouse": 4,
+   "detailsKeyboard": 4,
+   "theme": "light",
+   "route": "recovery",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 166,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 11,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 2,
+   "detailsMouse": 2,
+   "detailsKeyboard": 2,
+   "theme": "light",
+   "route": "learning",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 237,
+   "lowContrast": 19,
+   "shellLowContrast": 7,
+   "contrastSample": [
+    {
+     "t": "Yes",
+     "ratio": 4.03,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p7-evidence-matrix-VERIFIED_PHYSICAL-1"
+    },
+    {
+     "t": "No",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p7-evidence-matrix-PHYSICAL_UNVERIFIED-1"
+    },
+    {
+     "t": "No",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p7-evidence-matrix-TEST_GENERATED_PHYSICAL-1"
+    },
+    {
+     "t": "No",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p7-evidence-matrix-DEVELOPMENT_RUN-1"
+    },
+    {
+     "t": "No",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p7-evidence-matrix-UNKNOWN-1"
+    },
+    {
+     "t": "Ready",
+     "ratio": 4.03,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p7-task-matrix-healthy_reference-0"
+    }
+   ],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 11,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 0,
+   "detailsMouse": 0,
+   "detailsKeyboard": 0,
+   "theme": "light",
+   "route": "evaluation",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 120,
+   "lowContrast": 4,
+   "shellLowContrast": 7,
+   "contrastSample": [
+    {
+     "t": "Unverified",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p8-basis-matrix-anomaly-1"
+    },
+    {
+     "t": "Unverified",
+     "ratio": 4.38,
+     "need": 4.5,
+     "size": 14,
+     "testid": "p8-basis-matrix-forecast-1"
+    },
+    {
+     "t": "Higher is better",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "p8-metric-key"
+    },
+    {
+     "t": "Higher (> 0) is better",
+     "ratio": 4.09,
+     "need": 4.5,
+     "size": 13,
+     "testid": "p8-metric-key"
+    }
+   ],
+   "tabStops": 39,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 10,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 4,
+   "detailsMouse": 4,
+   "detailsKeyboard": 4,
+   "theme": "dark",
+   "route": "workflow",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 156,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 11,
+   "expandersToggled": 2,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 1,
+   "detailsMouse": 1,
+   "detailsKeyboard": 1,
+   "theme": "dark",
+   "route": "diagnostics",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 142,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 10,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 1,
+   "detailsMouse": 1,
+   "detailsKeyboard": 1,
+   "theme": "dark",
+   "route": "predictions",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 170,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 13,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 3,
+   "detailsMouse": 3,
+   "detailsKeyboard": 3,
+   "theme": "dark",
+   "route": "tests",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 323,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 12,
+   "expandersToggled": 0,
+   "expandersStuck": [
+    "inv5-btn-confirm"
+   ],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 2,
+   "detailsMouse": 1,
+   "detailsKeyboard": 1,
+   "theme": "dark",
+   "route": "interventions",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 182,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 39,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 8,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 4,
+   "detailsMouse": 4,
+   "detailsKeyboard": 4,
+   "theme": "dark",
+   "route": "recovery",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 166,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 11,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 2,
+   "detailsMouse": 2,
+   "detailsKeyboard": 2,
+   "theme": "dark",
+   "route": "learning",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 237,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 40,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 11,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  },
+  {
+   "detailsTotal": 0,
+   "detailsMouse": 0,
+   "detailsKeyboard": 0,
+   "theme": "dark",
+   "route": "evaluation",
+   "controlsWithoutName": 0,
+   "unnamedSample": [],
+   "chartsWithoutName": 0,
+   "chartSample": [],
+   "textChecked": 120,
+   "lowContrast": 0,
+   "shellLowContrast": 7,
+   "contrastSample": [],
+   "tabStops": 39,
+   "focusIndicatorMissing": 0,
+   "focusSample": [],
+   "expanders": 10,
+   "expandersToggled": 0,
+   "expandersStuck": [],
+   "scrollRegionsWithoutKeyboard": 0,
+   "scrollSample": []
+  }
+ ],
+ "checks": [
+  {
+   "id": "matrix: cells exist and are reachable controls",
+   "ok": true,
+   "evidence": "36 cells"
+  },
+  {
+   "id": "matrix: a cell is keyboard focusable",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "matrix: Enter on a cell opens its explanation",
+   "ok": true,
+   "evidence": "Communication or telemetry link de · Current \nUnavailable: Unavailable / Missing (never treated as contradiction) — current signal unavailab"
+  },
+  {
+   "id": "matrix: a cell has a text label, not colour alone",
+   "ok": true,
+   "evidence": "Communication or telemetry link de, Current: unavailable"
+  },
+  {
+   "id": "matrix: arrow keys move between cells (or Tab does)",
+   "ok": true,
+   "evidence": "BUTTON"
+  },
+  {
+   "id": "matrix: the legend is text and names all four meanings",
+   "ok": true,
+   "evidence": "Supports (towards +1)\nConsistent with the cause.\nNot decisive (around 0)\nDoes not tell the causes apart.\nContradicts (towards −1)\nArgues against the cause.\nDash"
+  }
+ ]
+}

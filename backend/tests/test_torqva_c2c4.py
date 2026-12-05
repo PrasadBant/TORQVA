@@ -5,6 +5,7 @@ insufficiently-validated handling, data-leakage prevention, diagnostic discrimin
 test aborts (mandatory stop, communication loss, timeout), authorization, prediction-versus-observation record integrity and C1-C6 regression.
 """
 import copy
+import dataclasses
 import hashlib
 import sys
 from pathlib import Path
@@ -19,7 +20,7 @@ import torqva.research.c2c4_study as study
 from torqva.research.c2_robust import (MIN_CELL_N, NONNEGATIVE, NoiseAwarePredictor, PREDICTION_TARGETS, PersistenceConformalPredictor, build_noise_aware, make_case)
 from torqva.research.c4_robust import ConflictGuard, StyleAwareDiagnosticsModel, TEST_SPECS, classify_test_result, style_regime
 from torqva.analysis.diagnostics import run_test_on_sim
-from torqva.legacy.gate import GateInputs, decide
+from torqva.incident_pipeline.gate import GateInputs, decide
 from torqva.analysis.hypotheses import HYPS, Posterior
 from torqva.analysis.incident import S
 from torqva.analysis.pipeline import Orchestrator, PipelineConfig
@@ -29,7 +30,7 @@ from torqva.models.schemas import ActionType, GateVerdict, Hypothesis, Mode, Pro
 from torqva.simulation.sim import REGIMES, MotorSim
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorLimits
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 
 LIM = SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0)
 Hy = Hypothesis
@@ -356,7 +357,7 @@ def test_prediction_check_record_integrity(stack, noise_aware):
 
 
 def test_a_prediction_comparison_exists_only_for_the_action_that_was_actually_executed(stack, noise_aware):
-    from torqva.legacy.dispatch import CommandRecord
+    from torqva.incident_pipeline.dispatch import CommandRecord
     from torqva.models.schemas import CommandStatus
     o = build(stack, noise_aware, warm=70)
     o._new_incident()
@@ -418,8 +419,8 @@ def test_lost_acks_make_a_test_time_out_and_record_an_abort_not_a_result(stack, 
     assert not any(c["counts_as_executed"] for c in o.records("command") if c["action"] == "RUN_TEST")
 
 
-def test_tests_need_the_supervisor_and_human_approval_in_hardware_mode(stack, control):
-    o = build(stack, control, mode=Mode.HARDWARE, control_enabled=True, warm=5)
+def test_tests_need_the_supervisor_and_human_approval_when_auto_approval_is_off(stack, control):
+    o = build(stack, control, lim=dataclasses.replace(LIM, auto_approve_in_simulation=False), warm=5)
     ctx = o._ctx()
     t1 = {"test": 1, "fraction": 0.7, "hold_ms": 40000}
     d = o.sup.check(ProposedAction(action=ActionType.RUN_TEST, params=dict(t1), source=ProposalSource.GATE, role=Role.OPERATOR), ctx)

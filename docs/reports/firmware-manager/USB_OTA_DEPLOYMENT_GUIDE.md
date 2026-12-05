@@ -1,3 +1,5 @@
 # USB and OTA deployment guide
 
+> **SUPERSEDED by Firmware Manager V2 (see `docs/reports/firmware-manager-v2/` and `docs/hardware/TORQVA_OTA_FIRMWARE_MANAGER.md`).** This record describes the earlier seven-workspace Firmware Manager (Docker source compilation of uploaded sketches, a browser-driven USB flasher, `compiler.py`, `usb_flasher.py`, last-known-good records). The current page has three tabs (Update Firmware, Code Editor, History), builds the rig's firmware on the host with PlatformIO and uses Docker only for isolated Experiment builds. Kept as the historical record of what was built and measured then; its design statements are not current.
+
 Wireless OTA requires an authenticated device session, HTTPS-reachable artifact endpoint, trusted signature, compatible profile and partition, idle motor drive, device-reported OTA readiness and admin authorization. USB remains a recovery/initial-install procedure outside the browser; the workstation does not claim browser USB flashing support.

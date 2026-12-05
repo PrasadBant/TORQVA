@@ -5,20 +5,23 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
 import EdgeEvidence from '../../shared/EdgeEvidence.jsx';
 import {
-  Activity, ArrowLeftRight, ArrowRight, CheckCircle2, Clock, Compass, Download,
-  FlaskConical, History, Layers, ListChecks, Loader2, RefreshCw, ShieldCheck, WifiOff,
+  Activity, ArrowLeftRight, ArrowRight, CheckCircle2, Clock, Download,
+  FlaskConical, History, Layers, Loader2, RefreshCw, ShieldCheck, WifiOff,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
 import {
   AlertPanel, Card, Empty, ErrorBox, PageHead, Pill, ProvBadge,
-  StatGrid, StatTile, Tabs, TabPanel, canControl, fmt, title,
+  canControl, fmt, title,
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { TimeSeriesChart } from '../../shared/viz/charts.jsx';
 import {
-  AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar,
+  AdvancedDisclosure, ChartGuide,
   TermHelp, WorkspaceSection, useAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
+import { Assessment, EngineeringSection, Expand, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
+import RecoveryAssessments from './RecoveryAssessments.jsx';
+import { COMMANDED_NOTE, OUTCOME_WORD, nextStep } from './outcome.js';
 import '../../app/styles/recovery.css';
 
 const SIGNAL_CHOICES = [
@@ -77,7 +80,6 @@ const STAGE_TONE = {
   UNAVAILABLE: 'off',
 };
 
-const toConclusionTone = (t) => (['ok', 'warn', 'crit', 'info'].includes(t) ? t : 'neutral');
 
 const MIN_GAP_MS = 2500;
 const numFmt = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : fmt(v, d));
@@ -153,7 +155,6 @@ export function RecoveryVerificationPage({
   const [histVerdict, setHistVerdict] = useState('');
   const [winStart, setWinStart] = useState('');
   const [winEnd, setWinEnd] = useState('');
-  const [recTab, setRecTab] = useState('verdict');
 
   const alive = useRef(true);
   useEffect(() => {
@@ -275,6 +276,8 @@ export function RecoveryVerificationPage({
   }, [pickIntId, interventions, state]);
 
   const currentRec = state?.current_record || null;
+  const primaryNext = nextStep(overall.verdict, { hasAction: interventions.length > 0 });
+  const onPrimaryNext = () => (primaryNext.kind === 'verify' ? verifyNow() : go?.(primaryNext.route));
   const inspectingOther = Boolean(pickIntId && currentRec?.intervention_id && pickIntId !== currentRec.intervention_id);
   const rec = (inspectingOther && inspectedRec) ? inspectedRec : currentRec;
 
@@ -323,10 +326,17 @@ export function RecoveryVerificationPage({
   };
 
   const [analysisCtx, setAnalysisCtx] = useAnalysisContext(mode);
+  // Arriving from Action Recommendations: open on the action that was just recorded (an identifier; the record is re-read from the backend).
+  useEffect(() => {
+    const id = analysisCtx?.actionId;
+    if (!pickIntId && id && id !== state?.selected_intervention_id && interventions.some((x) => x.intervention_id === id)) setPickIntId(id);
+  }, [analysisCtx?.actionId, interventions, state?.selected_intervention_id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!state) return;
     const patch = {};
-    if (rec?.incident_id && analysisCtx?.incidentId !== rec.incident_id) patch.incidentId = rec.incident_id;
+    // The incident is the person's current one. The action shown here may belong to an earlier incident (the latest recorded action is opened by default),
+    // so this page fills the shared incident only when none is selected; it never moves the person off the incident they are working on.
+    if (rec?.incident_id && !analysisCtx?.incidentId) patch.incidentId = rec.incident_id;
     if (state.session_id && analysisCtx?.sessionId !== state.session_id) patch.sessionId = state.session_id;
     if (selectedInt?.intervention_id) {
       const focus = `Intervention: ${selectedInt.intervention_id}`;
@@ -437,7 +447,7 @@ export function RecoveryVerificationPage({
     <>
       <PageHead
         title="Recovery Verification"
-        sub="Before & after intervention comparison, mandatory recovery criteria & sustained stability confirmation"
+        sub="Check whether the action helped, and how sure we can be."
         right={(
           <div className="tq-rec6-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
@@ -499,7 +509,7 @@ export function RecoveryVerificationPage({
         )}
       />
 
-      <div className="tq-rec6" data-testid="recovery-page" data-mode={mode}>
+      <div className="tq-rec6 dv2" data-testid="recovery-page" data-mode={mode}>
         {physical && !online && (
           <AlertPanel
             tone="off"
@@ -524,76 +534,39 @@ export function RecoveryVerificationPage({
           </AlertPanel>
         )}
 
-        <ConclusionBanner
-          tone={toConclusionTone(VERDICT_TONE[overall.verdict] || overall.tone)}
-          headline={`${title(overall.verdict)}${overall.label ? ` — ${overall.label}` : ''}`}
-          what={summary.what}
-          why={`${summary.why}${summary.changed && summary.changed !== '—' ? ` · ${summary.changed}` : ''}`}
-          reliability={rec
-            ? `Sustained stage: ${rec.sustained_assessment?.state || state?.stages?.sustained?.state || 'MONITORING'} · Comparability: ${rec.comparability?.classification || 'PENDING'} · Healthy ref: ${threeWay.available ? (threeWay.reference_provenance === 'MEASURED' || physical ? 'Validated hardware baseline' : 'Simulated baseline') : 'Not validated'}`
-            : (online ? 'Waiting for a recorded intervention window to evaluate sustained recovery.' : 'Telemetry offline — historical recovery records remain reviewable.')}
-          next={summary.next}
-          testId="rec6-conclusion-banner"
-          extra={rec?.incident_id ? <Pill tone="warn">Incident {rec.incident_id}</Pill> : null}
-        />
+        <Assessment tone={VERDICT_TONE[overall.verdict] || 'neutral'} state={overall.verdict} testid="rec6-conclusion-banner"
+          title={OUTCOME_WORD[overall.verdict] || title(overall.verdict)}
+          actions={(
+            <>
+              <button type="button" className="tq-btn tq-primary" disabled={primaryNext.kind === 'verify' ? (!ctl || busy === 'verify') : !go} onClick={onPrimaryNext} data-testid="rec6-next">
+                {primaryNext.label} <ArrowRight size={15} aria-hidden="true" />
+              </button>
+              {primaryNext.secondary.map((n) => <button key={n.route} type="button" className="tq-btn" onClick={() => go?.(n.route)} disabled={!go} data-testid={`rec6-next-${n.route}`}>{n.label}</button>)}
+            </>
+          )}>
+          {[overall.label, summary.what, summary.why, summary.changed && summary.changed !== '—' ? summary.changed : ''].filter(Boolean).map((x) => String(x).trim().replace(/[\s.·]+$/, '')).filter(Boolean).join('. ')}{'. '}
+          {rec
+            ? `Sustained stage: ${rec.sustained_assessment?.state || state?.stages?.sustained?.state || 'MONITORING'} · Comparability: ${rec.comparability?.classification || 'PENDING'}.`
+            : (online ? 'Waiting for a recorded action window to evaluate sustained recovery.' : 'Telemetry offline: historical recovery records remain reviewable.')}
+          {selectedInt?.execution_provenance === 'DEVICE_COMMAND' && <span className="dv2-note" data-testid="rec6-commanded-note"><br />{COMMANDED_NOTE}</span>}
+          {summary.next ? <span className="dv2-note"><br /><strong>Next:</strong> {summary.next}</span> : null}
+        </Assessment>
         {physical && <AcousticLevelsNote mode={mode} context="recovery" />}
 
-        {/* Section C: Concise 4-Tile KPI Strip */}
-        <WorkspaceSection
-          stepLabel="Section C · Key Metrics"
-          title="Recovery snapshot"
-          helpTerm="recovery_sustained"
-          compact
-        >
-          <StatGrid label="Recovery verification summary">
-            <StatTile
-              icon={ShieldCheck}
-              tone={VERDICT_TONE[overall.verdict] || 'info'}
-              label="Recovery verdict"
-              value={title(overall.verdict)}
-              sub={overall.attribution_scope ? `Scope: ${overall.attribution_scope.replaceAll('_', ' ')}` : 'Passive evaluation'}
-              testid="rec6-tile-verdict"
-            />
-            <StatTile
-              icon={Compass}
-              tone={selectedInt ? 'info' : 'off'}
-              label="Selected intervention"
-              value={selectedInt ? selectedInt.intervention_id : 'None recorded'}
-              sub={selectedInt ? `${selectedInt.execution_state} · ${selectedInt.execution_provenance}` : 'Optional: manual controls stay unblocked'}
-              testid="rec6-tile-int"
-            />
-            <StatTile
-              icon={ListChecks}
-              tone={overall.criteria_evaluated > 0 && overall.criteria_passed === overall.criteria_evaluated ? 'ok' : (overall.criteria_passed > 0 ? 'warn' : 'info')}
-              label="Criteria satisfied"
-              value={`${overall.criteria_passed ?? 0} / ${overall.criteria_evaluated ?? 0}`}
-              sub={rec?.comparability ? `Regime: ${rec.comparability.classification.replaceAll('_', ' ').toLowerCase()}` : 'Awaiting evaluation window'}
-              testid="rec6-tile-criteria"
-            />
-            <StatTile
-              icon={Clock}
-              tone={rec && rec.post_coverage_s >= 20 ? ((overall.verdict === 'RECOVERED' || overall.verdict === 'IMPROVED') ? 'ok' : 'info') : 'wait'}
-              label="Observation duration"
-              value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
-              sub={rec ? `${rec.post_n_samples} post samples` : 'Time duration (not recovery probability)'}
-              testid="rec6-tile-duration"
-            />
-          </StatGrid>
-        </WorkspaceSection>
+        <MeasureGrid cols={4} label="Recovery verification summary">
+          <Measure testid="rec6-tile-verdict" label="Outcome" value={OUTCOME_WORD[overall.verdict] || title(overall.verdict)}
+            tone={VERDICT_TONE[overall.verdict] === 'ok' || VERDICT_TONE[overall.verdict] === 'warn' || VERDICT_TONE[overall.verdict] === 'crit' ? VERDICT_TONE[overall.verdict] : undefined}
+            note={overall.attribution_scope ? `Scope: ${overall.attribution_scope.replaceAll('_', ' ')}` : 'Passive evaluation'} />
+          <Measure testid="rec6-tile-int" label="Action being verified" value={selectedInt ? selectedInt.intervention_id : 'None recorded'}
+            note={selectedInt ? `${selectedInt.execution_state} · ${selectedInt.execution_provenance}` : 'Optional: manual controls stay unblocked'} />
+          <Measure testid="rec6-tile-criteria" label="Criteria satisfied" value={`${overall.criteria_passed ?? 0} / ${overall.criteria_evaluated ?? 0}`}
+            note={rec?.comparability ? `Regime: ${rec.comparability.classification.replaceAll('_', ' ').toLowerCase()}` : 'Awaiting evaluation window'} />
+          <Measure testid="rec6-tile-duration" label="Observed after the action" value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
+            note={rec ? `${rec.post_n_samples} post samples` : 'Time duration (not recovery probability)'} />
+        </MeasureGrid>
 
-        <Tabs
-          label="Recovery Verification views"
-          idBase="tq-rec6"
-          value={recTab}
-          onChange={setRecTab}
-          tabs={[
-            { key: 'verdict', label: 'Verdict & Comparison', icon: ShieldCheck },
-            { key: 'history', label: 'History & Timeline', icon: History, count: histRows.length || undefined },
-          ]}
-        />
+        <RecoveryAssessments intervention={selectedInt} baRows={baRows} verdict={overall.verdict} comparability={rec?.comparability} p7={p7} />
 
-        {recTab === 'verdict' && (
-          <TabPanel tab="verdict" idBase="tq-rec6">
             <WorkspaceSection
               title="Before & after comparison & verification checklist"
               helpTerm="reference_calibration"
@@ -635,7 +608,7 @@ export function RecoveryVerificationPage({
               />
 
               {baRows.length > 0 && (
-                <div className="tq-table-wrap" style={{ marginTop: 12 }}>
+                <div className="tq-table-wrap" style={{ marginTop: 12 }} tabIndex={0} role="region" aria-label="Before and after readings table (scrolls sideways)">
                   <table className="tq-table tq-small" data-testid="rec6-ba-table">
                     <thead>
                       <tr>
@@ -785,6 +758,8 @@ export function RecoveryVerificationPage({
           </div>
         </WorkspaceSection>
 
+        <EngineeringSection sub="Stability checks, custom windows, predicted versus actual, acoustic and model context, the exports, and every earlier verification.">
+
         {/* Demoted Advanced Diagnostics: Custom Window, Rolling Stability MAD, n_eff table, Predicted vs Actual */}
         <AdvancedDisclosure
           title="Advanced stability diagnostics, custom window & predicted-vs-actual check"
@@ -854,7 +829,7 @@ export function RecoveryVerificationPage({
                   <Empty>Collecting at least 6 valid post-intervention observations to render rolling stability segments.</Empty>
                 )}
                 {baRows.length > 0 && (
-                  <div className="tq-table-wrap" style={{ marginTop: 10 }} data-testid="rec6-engineer-stats">
+                  <div className="tq-table-wrap" style={{ marginTop: 10 }} data-testid="rec6-engineer-stats" tabIndex={0} role="region" aria-label="Engineering statistics table (scrolls sideways)">
                     <table className="tq-table tq-small">
                       <thead><tr><th scope="col">Signal</th><th scope="col" className="tq-th-num">n / n_eff</th><th scope="col" className="tq-th-num">Lag-1 r</th><th scope="col" className="tq-th-num">Slope/min</th><th scope="col" className="tq-th-num">Effect (MAD)</th></tr></thead>
                       <tbody>
@@ -882,7 +857,7 @@ export function RecoveryVerificationPage({
                 {!pva.rows?.length ? (
                   <Empty>{pva.reason || 'No directly comparable prediction bound matches this intervention.'}</Empty>
                 ) : (
-                  <div className="tq-table-wrap" data-testid="rec6-pva-table">
+                  <div className="tq-table-wrap" data-testid="rec6-pva-table" tabIndex={0} role="region" aria-label="Predicted versus actual table (scrolls sideways)">
                     <table className="tq-table tq-small">
                       <thead><tr><th scope="col">Signal</th><th scope="col" className="tq-th-num">Predicted</th><th scope="col" className="tq-th-num">Interval</th><th scope="col" className="tq-th-num">Actual post</th><th scope="col">Inside band</th></tr></thead>
                       <tbody>
@@ -966,11 +941,7 @@ export function RecoveryVerificationPage({
                 {simWorkbenchNode}
               </AdvancedDisclosure>
             )}
-          </TabPanel>
-        )}
-
-        {recTab === 'history' && (
-          <TabPanel tab="history" idBase="tq-rec6">
+          <Expand title="Recovery history &amp; verification timeline" summary={`${histRows.length} verification record(s)`} testid="rec6-history-expand">
             <WorkspaceSection
               title="Recovery history & verification timeline"
               summary="Review historical recovery verdicts, re-evaluate policy rules, and trace state transitions."
@@ -988,7 +959,7 @@ export function RecoveryVerificationPage({
                   {!histRows.length ? (
                     <Empty>No historical recovery records match the current filter.</Empty>
                   ) : (
-                    <div className="tq-table-wrap" data-testid="rec6-hist-table">
+                    <div className="tq-table-wrap" data-testid="rec6-hist-table" tabIndex={0} role="region" aria-label="Verification history table (scrolls sideways)">
                       <table className="tq-table tq-small">
                         <thead><tr><th scope="col">ID</th><th scope="col">Verdict</th><th scope="col">Intervention</th><th scope="col">Re-evaluate</th></tr></thead>
                         <tbody>
@@ -1034,21 +1005,8 @@ export function RecoveryVerificationPage({
                 </Card>
               </div>
             </WorkspaceSection>
-          </TabPanel>
-        )}
-
-        <RelatedPagesBar
-          mode={mode}
-          currentRoute="recovery"
-          go={go}
-          maxLinks={3}
-          summary="Continue across root-cause investigation, anomaly/edge evidence, and continuous intelligence."
-          links={[
-            { route: 'tests', label: 'Diagnostic Investigation' },
-            { route: 'edgeai', label: 'Edge Neural AI' },
-            { route: 'learning', label: 'Continuous Intelligence', primary: true },
-          ]}
-        />
+          </Expand>
+        </EngineeringSection>
       </div>
     </>
   );

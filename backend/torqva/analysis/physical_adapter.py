@@ -97,7 +97,7 @@ def analysis_status(snapshot: Dict[str, Any]) -> Dict[str, Any]:
             "HYPOTHESES": {**blocked, "reason": "no anomaly evidence exists to rank hypotheses; missing data is never treated as evidence"},
             "C2": {**blocked, "reason": "no validated prediction model exists for physical data; there is no real baseline or held-out evaluation"},
             "C3": {"basis": "physical_device", "status": "DIRECT CONTROL ACTIVE", "reason": "operator direct motor control is enabled"},
-            "C4": {**blocked, "reason": "diagnostic tests depend on C1/C2 evidence that does not exist for physical data"},
+            "C4": {**blocked, "reason": "tests are not selected or scored by information gain: that needs C1/C2 evidence, which does not exist for physical data. A pattern can still be run from the Diagnostic Workflow: it sends SET_SPEED / STOP and records what the device measures"},
             "C5": {**blocked, "reason": "recovery is verified from observed telemetry after an intervention; no intervention has been executed on this device"},
             "C6": {**blocked, "reason": "nothing is learned from physical data: no verified outcomes exist and models change only after human approval"},
         },

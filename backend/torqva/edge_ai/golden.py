@@ -7,7 +7,6 @@ unnoticed. Windows are synthetic (labelled so); they carry no private audio.
 """
 from __future__ import annotations
 
-import json
 
 import numpy as np
 

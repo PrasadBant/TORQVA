@@ -13,12 +13,10 @@ on the board (ORT quantised operators are not available in the embedded runtime)
 from __future__ import annotations
 
 import hashlib
-import io
-import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import List, Tuple
 
 import numpy as np
 
@@ -287,12 +285,6 @@ def header_text(model: Int8Model, norm: Normalizer, thresholds: List[float], ver
     o.append("\n}}  // namespace torqva_edge::model\n")
     return "".join(o)
 
-
-def array_checksum(arrs) -> str:
-    h = hashlib.sha256()
-    for a in arrs:
-        h.update(np.ascontiguousarray(a).tobytes())
-    return h.hexdigest()
 
 
 def _f32_header(values) -> bytes:

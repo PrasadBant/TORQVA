@@ -147,7 +147,7 @@ def test_approved_limits_are_pushed_authenticated_and_applied_by_the_real_firmwa
     from torqva.safety.device_config import OperatingConfigManager
     c = OperatingConfigManager(str(tmp_path / "device_config.json"), auto_init=False)
     tr = FitlTransport("--strict", "--auth-key", KEY.hex())
-    b = DeviceBridge(expected_device_id="FITL-1"); b.keystore = keystore(tmp_path); b.commissioning = c; b.connect(tr)
+    b = DeviceBridge(expected_device_id="FITL-1"); b.keystore = keystore(tmp_path); b.operating_config = c; b.connect(tr)
     assert pump(b, tr, b.session_active), b._auth
     pump(b, tr, lambda: False, n=5)
     assert b.device_cfg_version() == 0
@@ -169,7 +169,7 @@ def test_a_device_that_refuses_the_configuration_keeps_motion_blocked_and_the_re
     c = OperatingConfigManager(str(tmp_path / "device_config.json"), auto_init=False)
     c.update_limits({"max_current_a": 3.0, "min_voltage_v": 18.0, "max_voltage_v": 24.0, "max_temp_c": 60.0, "max_rpm": 3000.0, "max_duty_pct": 30.0})
     tr = FitlTransport("--strict", "--auth-key", KEY.hex())
-    b = DeviceBridge(expected_device_id="FITL-1"); b.keystore = keystore(tmp_path); b.commissioning = c; b.connect(tr)
+    b = DeviceBridge(expected_device_id="FITL-1"); b.keystore = keystore(tmp_path); b.operating_config = c; b.connect(tr)
     assert pump(b, tr, b.session_active)
     assert pump(b, tr, b.limits_confirmed, n=80)
     c.limits["max_current_a"] = 99.0                                                                  # a corrupted record: the firmware's ceiling check must refuse it (version bumped to be pushed)

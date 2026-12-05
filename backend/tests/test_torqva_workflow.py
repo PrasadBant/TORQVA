@@ -1,5 +1,6 @@
 """Unified diagnostic workflow (workflow.py): one request runs a selected C4 pattern and carries its evidence through diagnosis, C2, the gate,
-the existing C3 path and C5 verification. Simulation runs end to end; physical mode is blocked at validation and never sends anything."""
+the existing C3 path and C5 verification. Simulation runs end to end. Physical mode sends only its own SET_SPEED / STOP steps, checks every one against
+what the device said, and is blocked at validation (nothing sent) when no device is connected."""
 import dataclasses
 import hashlib
 import sys
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from torqva.analysis import workbench as wb
-from torqva.legacy import workflow as wf
+from torqva.analysis import workflow as wf
 from torqva.api.routes import create_router
 from torqva.access.auth import TokenAuth
 from torqva.models.schemas import Role
@@ -91,17 +92,19 @@ def test_patterns_come_from_the_real_test_definitions_with_live_prerequisites(c)
     assert all(540 <= s["rpm"] <= 1800 for s in sweep["sequence"])                      # inside the envelope, never above the setpoint
     ad = p["patterns"][4]
     assert not ad["available"] and any("hypothesis ranking" in q["check"] and not q["ok"] for q in ad["prerequisites"])
-    assert all("not available" in x["availability"]["PHYSICAL"] for x in p["patterns"])
+    assert all(x["availability"]["PHYSICAL"].startswith("unavailable: no physical device is connected") for x in p["patterns"])    # nothing is connected here
 
 
-def test_physical_patterns_are_all_unavailable_for_the_firmware_reason_and_never_read_the_simulator(svc, c):
+def test_physical_patterns_are_unavailable_only_because_no_device_is_connected_and_never_read_the_simulator(svc, c):
     start(c)
     step(c, 10)
     n = len(svc.orch.log)
     p = c.get(f"{B}/workflow/patterns", params={"mode": "PHYSICAL"}, headers=H("v")).json()
     assert p["provenance"] == "MEASURED"
     assert all(not x["available"] and x["sequence"] == [] for x in p["patterns"])
-    assert all(any("no diagnostic-test command" in q["check"] for q in x["prerequisites"]) for x in p["patterns"])
+    assert all(any("disconnected" in q["check"] for q in x["prerequisites"]) for x in p["patterns"])
+    text = str(p)
+    assert "no test pattern can run" not in text and "no diagnostic-test command" not in text and "link loss does not" not in text   # the contradictory claims
     assert len(svc.orch.log) == n
 
 
@@ -329,7 +332,7 @@ def test_a_physical_workflow_is_blocked_at_validation_and_sends_nothing(svc, c):
     r = run(c, "T1", mode="PHYSICAL", policy="auto_when_permitted").json()
     assert r["status"] == "BLOCKED" and r["provenance"] == "MEASURED" and r["session"] is None
     assert [s["stage"] for s in r["stages"]] == ["VALIDATING"]
-    assert any("no diagnostic-test command" in b for b in r["blockers"])
+    assert any("disconnected" in b for b in r["blockers"]) and "no test pattern can run" not in str(r)
     assert r["context"]["initial_telemetry"]["values"] == {}                               # nothing fresh: no value is invented
     assert len(svc.bridge.command_list()) == cmds0 and len(svc.orch.log) == log0
     assert c.post(f"{B}/workflow/runs/{r['id']}/authorize", headers=H("o")).status_code == 409
@@ -337,7 +340,7 @@ def test_a_physical_workflow_is_blocked_at_validation_and_sends_nothing(svc, c):
     assert r["id"] not in [x["id"] for x in sims]                                           # the modes never share a list
 
 
-def test_even_fresh_physical_telemetry_cannot_satisfy_the_workflow(svc, c, monkeypatch):
+def test_fresh_telemetry_without_a_connected_link_does_not_start_a_physical_workflow(svc, c, monkeypatch):
     snap = {"handshake": True, "origin": "physical_device", "telemetry_fresh": True, "last_rx_unix": 1.0,
             "values": {"rpm": {"value": 1500.0, "valid": True, "stale": False}, "current": {"value": None, "valid": False, "stale": False}},
             "analysis": {"missing_inputs": ["vib_rms", "v1x", "v2x", "v3x", "vhf"]}, "control_blockers": []}
@@ -345,7 +348,7 @@ def test_even_fresh_physical_telemetry_cannot_satisfy_the_workflow(svc, c, monke
     r = run(c, "SWEEP", mode="PHYSICAL").json()
     assert r["status"] == "BLOCKED"
     assert r["context"]["initial_telemetry"]["values"] == {"rpm": 1500.0, "current": None}   # an invalid reading is null, never zero
-    assert any("missing vib_rms" in b for b in r["blockers"]) and any("no diagnostic-test command" in b for b in r["blockers"])
+    assert r["blockers"] == ["the physical device is disconnected: there is no TORQVA device handshake"] and len(svc.bridge.command_list()) == 0
 
 
 def test_the_bridge_really_rejects_a_test_command(svc):
@@ -372,7 +375,7 @@ def _v(label, action, target, risk, status="supported", env=True, default=False)
 
 
 def test_ranking_follows_the_pipeline_rule_and_never_prefers_a_lower_speed_for_its_own_sake():
-    from torqva.legacy.gate import GateConfig
+    from torqva.incident_pipeline.gate import GateConfig
     g = GateConfig()
     views = [_v("A", "REDUCE_SPEED", 1260, 0.0, default=True), _v("B", "REDUCE_SPEED", 1530, 0.0), _v("C", "REDUCE_SPEED", 900, 0.0),
              _v("Continue", "CONTINUE_MONITORING", None, 0.0), _v("Stop", "STOP", 0.0, 0.0)]
@@ -390,13 +393,22 @@ def test_ranking_follows_the_pipeline_rule_and_never_prefers_a_lower_speed_for_i
 
 
 # ------------------------------------------------------------------------------------------------ physical: honest after the test (Page 1 completion)
-class _FakeConnectedBridge:
-    """SYNTHETIC FIXTURE: a connected physical bridge that records commands instead of sending them."""
+class _FakeRecord:
+    def __init__(self, cid, state, reasons=(), ack_reason=""):
+        self.id, self.state, self.reasons, self.ack_reason = cid, type("S", (), {"value": state})(), list(reasons), ack_reason
 
-    def __init__(self, setpoint):
+
+class _FakeConnectedBridge:
+    """SYNTHETIC FIXTURE: a connected physical bridge that records commands instead of sending them.
+    `answers` maps a 1-based command number to the state its record ends in (default: SET_SPEED ACKNOWLEDGED, STOP EXECUTED) or to (state, reasons).
+    `echo` is what the device reports as its setpoint after an accepted SET_SPEED: "match", "other" (a different speed) or "none" (no valid report).
+    `takeover_after` makes the operator send a manual command during that command's dwell (the guard changes)."""
+
+    def __init__(self, setpoint, answers=None, echo="match", takeover_after=None):
         import collections
         self.connected = True
         self.sent = []
+        self.answers, self.echo, self.takeover_after, self.revision = dict(answers or {}), echo, takeover_after, 0
         self.model = type("M", (), {})()
         self.model.history = collections.deque([{"t": 1000.0 + i / 10, "rpm": 0.0, "setpoint": setpoint, "current": None, "voltage": 0.3, "housing": 24.5, "duty": 40.0}
                                                 for i in range(30)])
@@ -407,23 +419,32 @@ class _FakeConnectedBridge:
         return self._snap
 
     def diagnostic_guard(self):
-        return None
+        return (self.revision, "usb", None)
 
     def request_command(self, action, params, user, role, diagnostic_guard=None):
         self.sent.append((action, dict(params)))
-        return type("R", (), {"state": type("S", (), {"value": "SENT"})(), "public": lambda self: {}})()
+        n = len(self.sent)
+        state, reasons = self.answers.get(n, ("EXECUTED" if action == "STOP" else "ACKNOWLEDGED", []))
+        if state in ("ACKNOWLEDGED", "EXECUTED") and action == "SET_SPEED":
+            sp = {"match": float(params["rpm"]), "other": float(params["rpm"]) + 300.0}.get(self.echo)
+            self._snap["values"]["setpoint"] = {"value": sp, "valid": sp is not None, "stale": False}
+        if self.takeover_after == n:
+            self.revision += 1                                                          # the operator's manual command arrives during the dwell
+        return _FakeRecord(n, state, reasons, "ACCEPTED" if state in ("ACKNOWLEDGED", "EXECUTED") else "")
 
 
-def _run_phys(svc, monkeypatch, setpoint, pattern="T3"):
-    fake = _FakeConnectedBridge(setpoint)
+def _run_phys(svc, monkeypatch, setpoint, pattern="T3", **kw):
+    fake = _FakeConnectedBridge(setpoint, **kw)
     monkeypatch.setattr(svc, "bridge", fake)
     monkeypatch.setattr(wf, "_is_bridge_connected", lambda service: True)
-    monkeypatch.setattr(wf.time, "sleep", lambda s: None)
+    sleeps = []
+    monkeypatch.setattr(wf.time, "sleep", lambda s: sleeps.append(s))
     rec = {"id": "WF-PHYS-FIXTURE", "mode": "PHYSICAL", "status": "READY", "stages": [], "events": [], "context": {}, "execution_policy": "auto_when_permitted",
            "pattern": {"id": pattern, "name": pattern}, "requested_by": "olga", "role": "operator"}
     monkeypatch.setattr(wf, "_persist", lambda *a, **k: None)
     monkeypatch.setattr(wf, "_audit", lambda *a, **k: None)
     wf._run_physical(svc, rec)
+    rec["_sleeps"] = sleeps
     return rec, fake
 
 
@@ -435,6 +456,101 @@ def test_a_physical_test_run_records_evidence_but_never_recommends_or_sends_an_a
     assert fake.sent == [("SET_SPEED", {"rpm": 1000.0})]                       # only the test's own command; no corrective action
     series = rec["context"]["test"]["series"]
     assert all(r["current"] is None for r in series) and all(r["voltage"] == 0.3 for r in series)   # never 0 A or 12 V substituted
+    cmd = rec["context"]["commands"][0]
+    assert (cmd["state"], cmd["accepted"], cmd["applied"], cmd["problem"]) == ("ACKNOWLEDGED", True, True, None)   # read back, not assumed
+    assert rec["context"]["test"]["evidence_validity"] == "VALID" and rec["context"]["evidence"]["validity"] == "VALID"
+    assert rec["_sleeps"] == [2.0]                                              # the run time is the one this test always had
+
+
+def test_a_slow_motor_is_evidence_not_a_failed_command(svc, monkeypatch):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0, "T1")                       # the fixture's measured rpm is 0.0 against a 1000 rpm setpoint
+    assert rec["status"] == "PARTIAL" and rec["context"]["test"]["status"] == "COMPLETED"
+    assert fake.sent == [("SET_SPEED", {"rpm": 1000.0}), ("SET_SPEED", {"rpm": 700})] and all(s["problem"] is None for s in rec["context"]["commands"])
+    assert rec["_sleeps"] == [1.5, 1.5]
+
+
+@pytest.mark.parametrize("state,reasons", [("REJECTED", ["NO_SECURE_SESSION"]), ("FAILED", ["write failed: link closed"]), ("TIMED_OUT", ["no acknowledgement"]),
+                                           ("UNKNOWN_OUTCOME", ["link ended: lost"])])
+@pytest.mark.parametrize("failing", [1, 2])
+def test_a_command_the_device_did_not_execute_ends_the_test_with_invalid_evidence(svc, monkeypatch, state, reasons, failing):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0, "T1", answers={failing: (state, reasons)})
+    assert rec["status"] == "FAILED" and rec["outcome"] == "COMMAND_NOT_EXECUTED"
+    assert len(fake.sent) == failing and all(a != "STOP" for a, _ in fake.sent)           # nothing after the failed step, no retry, no extra stop
+    last = rec["context"]["commands"][-1]
+    assert last["state"] == state and last["problem"] == state and last["accepted"] is False
+    assert rec["context"]["test"]["status"] == "ABORTED" and rec["context"]["test"]["evidence_validity"] == "INVALID"
+    assert rec["context"]["evidence"]["validity"] == "INVALID" and rec["context"]["evidence"]["tested_setpoints_rpm"] == []
+    assert rec["context"]["diagnosis"]["condition"] == "EVIDENCE_INVALID" and rec["context"]["predictions"]["available"] is False
+    assert "stages" in rec["context"]["test"] and rec["context"]["test"]["stages"] == []     # no completed test stage is recorded for it
+    assert [s["stage"] for s in rec["stages"]][-1] == "RUNNING_DIAGNOSTIC_TEST" and rec["stages"][-1]["status"] == "failed"
+    assert reasons[0] in rec["headline"] + rec["context"]["diagnosis"]["detail"]
+
+
+def test_an_unanswered_command_is_waited_for_a_bounded_time_then_reported_never_resent(svc, monkeypatch):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0, "T1", answers={1: ("SENT", [])})
+    assert rec["status"] == "FAILED" and rec["context"]["commands"][0]["problem"] == "NO_ACKNOWLEDGEMENT"
+    assert len(fake.sent) == 1 and len(rec["_sleeps"]) == wf.COMMAND_POLLS
+    assert wf.COMMAND_POLLS * wf.COMMAND_POLL_S > 6.0                                       # longer than the bridge's own 6 s command timeout
+
+
+def test_a_stop_the_device_never_completed_is_reported_and_not_resent(svc, monkeypatch):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0, "T4", answers={2: ("ACKNOWLEDGED", [])})
+    assert [a for a, _ in fake.sent] == ["SET_SPEED", "STOP"]
+    assert rec["status"] == "FAILED" and rec["context"]["commands"][1]["problem"] == "NOT_COMPLETED"
+    assert rec["context"]["test"]["evidence_validity"] == "INVALID"
+
+
+def test_an_acknowledged_speed_the_device_does_not_report_is_not_executed(svc, monkeypatch):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0, "T1", echo="other")
+    assert rec["status"] == "FAILED" and rec["context"]["commands"][0]["problem"] == "SETPOINT_MISMATCH" and rec["context"]["commands"][0]["applied"] is False
+    assert len(fake.sent) == 1 and rec["context"]["test"]["evidence_validity"] == "INVALID"
+
+
+def test_an_acknowledged_speed_with_no_setpoint_report_leaves_the_evidence_incomplete(svc, monkeypatch):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0, "T1", echo="none")
+    assert rec["status"] == "FAILED" and rec["outcome"] == "COMMAND_UNCONFIRMED" and rec["context"]["commands"][0]["applied"] is None
+    assert rec["context"]["test"]["evidence_validity"] == "INCOMPLETE" and rec["context"]["diagnosis"]["condition"] == "TEST_ABORTED"
+    assert len(fake.sent) == 1
+
+
+@pytest.mark.parametrize("kw", [{"answers": {2: ("REJECTED", ["DIAGNOSTIC_INTERRUPTED"])}}, {"takeover_after": 1}])
+def test_a_manual_takeover_ends_the_test_and_the_workflow_never_overrides_it(svc, monkeypatch, kw):
+    rec, fake = _run_phys(svc, monkeypatch, 1000.0, "T1", **kw)
+    assert rec["status"] == "FAILED" and rec["outcome"] == "DIAGNOSTIC_INTERRUPTED" and rec["context"]["test"]["evidence_validity"] == "INCOMPLETE"
+    assert all(a != "STOP" for a, _ in fake.sent) and len(fake.sent) == (2 if "answers" in kw else 1)    # no stop and no further step after the operator's command
+
+
+def test_a_link_lost_before_the_first_command_sends_nothing_and_fails_the_run(svc, monkeypatch):
+    fake = _FakeConnectedBridge(1000.0)
+    fake.connected = False
+    monkeypatch.setattr(svc, "bridge", fake)
+    monkeypatch.setattr(wf, "_is_bridge_connected", lambda service: True)                # the check passed, then the link dropped
+    monkeypatch.setattr(wf, "_persist", lambda *a, **k: None)
+    monkeypatch.setattr(wf, "_audit", lambda *a, **k: None)
+    rec = {"id": "WF-PHYS-LOST", "mode": "PHYSICAL", "status": "READY", "stages": [], "events": [], "context": {}, "execution_policy": "auto_when_permitted",
+           "pattern": {"id": "T3", "name": "T3"}, "requested_by": "olga", "role": "operator"}
+    wf._run_physical(svc, rec)
+    assert rec["status"] == "FAILED" and fake.sent == [] and rec["context"]["test"]["evidence_validity"] == "INVALID"
+    assert "no command was accepted" in rec["next_step"].lower()
+
+
+def test_the_physical_description_is_accurate_when_a_device_is_connected(svc, monkeypatch):
+    fake = _FakeConnectedBridge(1200.0)
+    monkeypatch.setattr(svc, "bridge", fake)
+    monkeypatch.setattr(wf, "_is_bridge_connected", lambda service: True)
+    p = wf.patterns(svc, "PHYSICAL")
+    text = str(p)
+    assert all(x["available"] and x["availability"]["PHYSICAL"].startswith("available:") for x in p["patterns"])
+    assert "no test pattern can run" not in text and "link loss does not" not in text and "not available: the supported firmware" not in text
+    assert "HEARTBEAT_LOST" in text and "Not verified on the deployed board" in text                   # the source-defined link-loss behaviour, scoped
+    assert "estop" not in p["context"] and "human_approval_required" not in p["context"] and "never waits for approval" in p["context"]["execution_note"]
+    by = {x["id"]: x for x in p["patterns"]}
+    assert [(s["rpm"], s["hold_s"]) for s in by["T1"]["sequence"]] == [(1200.0, 1.5), (840.0, 1.5)] and by["T1"]["duration_s"] == 3.0     # what is really sent, not the 20 s + 40 s simulated holds
+    assert [s["hold_s"] for s in by["T4"]["sequence"]] == [1.5, 1.5] and by["T4"]["sequence"][1]["what"].startswith("STOP")
+    assert by["T3"]["sequence"][0]["hold_s"] == 2.0 and "300 s" not in by["T3"]["purpose"] and "SET_SPEED 1200 rpm for 2 s" in by["T3"]["purpose"]
+    sim = wf.patterns(svc, "SIMULATION")
+    assert all(x["availability"]["PHYSICAL"].startswith("available:") for x in sim["patterns"])         # the simulation listing reports the same link state
+    assert [s["hold_s"] for s in sim["patterns"][0]["sequence"]] == [20, 40] or sim["patterns"][0]["sequence"] == []   # the simulated holds are untouched
 
 
 def test_a_physical_test_without_a_setpoint_is_blocked_and_never_invents_a_speed(svc, monkeypatch):

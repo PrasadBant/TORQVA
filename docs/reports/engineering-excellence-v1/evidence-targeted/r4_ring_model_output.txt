@@ -1,0 +1,35 @@
+
+-- stop for 3 s after steady 1500 RPM; ring before restart gives 1500 RPM (last pulse is the only thing HALL_TIMEOUT_MS=2000 looks at)
+   restart pulse 1: period pushed = 3000000 us (the stop gap), median RPM shown = 1500   (true speed 300)
+   restart pulse 2: period pushed = 200000 us, median RPM shown = 1500
+   restart pulse 3: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 4: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 5: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 6: period pushed = 200000 us, median RPM shown = 300
+
+-- stop for 30 s after steady 1500 RPM; ring before restart gives 1500 RPM (last pulse is the only thing HALL_TIMEOUT_MS=2000 looks at)
+   restart pulse 1: period pushed = 30000000 us (the stop gap), median RPM shown = 1500   (true speed 300)
+   restart pulse 2: period pushed = 200000 us, median RPM shown = 1500
+   restart pulse 3: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 4: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 5: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 6: period pushed = 200000 us, median RPM shown = 300
+
+-- stop for 600 s after steady 1500 RPM; ring before restart gives 1500 RPM (last pulse is the only thing HALL_TIMEOUT_MS=2000 looks at)
+   restart pulse 1: period pushed = 600000000 us (the stop gap), median RPM shown = 1500   (true speed 300)
+   restart pulse 2: period pushed = 200000 us, median RPM shown = 1500
+   restart pulse 3: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 4: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 5: period pushed = 200000 us, median RPM shown = 300
+   restart pulse 6: period pushed = 200000 us, median RPM shown = 300
+
+== proposed rule (NOT in the firmware): gap > 2000 ms clears the ring and the first pulse only sets the timestamp ==
+   restart pulse 1: periods held = 0, median RPM shown = 0
+   restart pulse 2: periods held = 1, median RPM shown = 300
+   restart pulse 3: periods held = 2, median RPM shown = 300
+   restart pulse 4: periods held = 3, median RPM shown = 300
+   restart pulse 5: periods held = 4, median RPM shown = 300
+   restart pulse 6: periods held = 5, median RPM shown = 300
+
+== wrap aliasing: stop for 71.58 min + 0.5 s ==
+   period pushed after the long stop = 500000 us (should be about 4,295,467,296 us); median RPM = 1500

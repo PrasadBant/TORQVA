@@ -16,11 +16,9 @@ from __future__ import annotations
 
 import collections
 import copy
-import csv
 import json
 import math
 import os
-import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -186,6 +184,10 @@ def _estimate_step_noise(vals: Sequence[float]) -> float:
     return max(0.0, 1.4826 * mad / math.sqrt(2.0))
 
 
+def _hypot(a: float, b: float) -> float:
+    return math.sqrt(a * a + b * b)
+
+
 def _damped_holt_forecast(
     times: Sequence[float],
     vals: Sequence[float],
@@ -205,7 +207,7 @@ def _damped_holt_forecast(
 
     if n < 5 or (t_arr[-1] - t_arr[0]) < 3.0:
         means = [last_y for _ in grid_h]
-        halfs = [max(noise_floor, 1.645 * sigma_emp * math.sqrt(max(1.0, h / 5.0))) for h in grid_h]
+        halfs = [max(noise_floor, _hypot(1.645 * sigma_emp * math.sqrt(max(1.0, h / 5.0)), 1.645 * sigma_emp)) for h in grid_h]
         return {
             "method": "Persistence baseline (short observation span)",
             "mean": means,
@@ -251,13 +253,13 @@ def _damped_holt_forecast(
 
     if not use_trend:
         means = [last_y for _ in grid_h]
-        halfs = [max(noise_floor, 1.645 * sigma_emp * math.sqrt(max(1.0, h / 5.0))) for h in grid_h]
+        halfs = [max(noise_floor, _hypot(1.645 * sigma_emp * math.sqrt(max(1.0, h / 5.0)), 1.645 * sigma_emp)) for h in grid_h]
         method = "Persistence baseline (lowest empirical error / stable slope)"
         slope_used = 0.0
     else:
         means = [last_y + slope * tau_damp * (1.0 - math.exp(-h / tau_damp)) for h in grid_h]
         halfs = [
-            max(noise_floor, math.sqrt((1.645 * sigma_emp * math.sqrt(max(1.0, h / 4.0))) ** 2 + (1.645 * se * min(h, tau_damp)) ** 2))
+            max(noise_floor, math.sqrt((1.645 * sigma_emp * math.sqrt(max(1.0, h / 4.0))) ** 2 + (1.645 * sigma_emp) ** 2 + (1.645 * se * min(h, tau_damp)) ** 2))
             for h in grid_h
         ]
         method = "Damped local linear trend"

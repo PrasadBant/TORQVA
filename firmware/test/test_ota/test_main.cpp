@@ -247,7 +247,7 @@ struct OtaRig {
     static DeviceConfig cfg(uint8_t* key, bool capable, bool bench = false) {
         DeviceConfig c = {};
         c.fw_version = "3.0.1"; c.wiring_id = "W"; c.mode = "HW"; c.control_enabled = true; c.kp = 0.01f; c.ki = 0.03f;
-        c.transport_secured = true; c.relaxed_interlocks = false;
+        apply_build_policy(c, bench);                     // the SAME policy function main.cpp calls: a motor build is relaxed_interlocks + direct_mode, the LED bench build is strict
         c.device_id = "RIG-1"; c.auth_enabled = true; c.rand32 = rnd; c.ota_capable = capable; c.ota_why = capable ? "" : "NO_OTA_PARTITIONS";
         for (int i = 0; i < 32; i++) key[i] = c.auth_key[i] = (uint8_t)(i * 3 + 2);
         if (bench) { c.ota_led_bench = true; c.control_enabled = false; }   // the LED bench build
@@ -374,6 +374,98 @@ void test_ota_info_reports_capability_partition_and_the_current_blocker() {
 }
 
 
+// ---------------------------------------------------------------------------------------------------- the production configuration
+// Every OtaRig above is built with apply_build_policy(c, false): relaxed_interlocks = true and direct_mode = true, exactly what main.cpp sets for a motor build. An
+// earlier handle_ota skipped authentication, the session binding and the machine-state gate whenever relaxed_interlocks was true, so in the motor build an update request
+// needed no MAC. These tests pin that the request is authenticated whatever those two application flags are.
+static std::string g_sys_seen;
+static void record_sys(const char* cmd, void*) { g_sys_seen += cmd; g_sys_seen += ";"; }
+
+static std::string sys_cmd(OtaRig& r, const char* cmd, bool good_mac = true) {
+    r.seq++;
+    char canon[160], line[300];
+    snprintf(canon, sizeof(canon), "sys|%lu|%lu|%s|%s", (unsigned long)(700 + r.seq), (unsigned long)r.seq, r.sid.c_str(), cmd);
+    uint8_t d[32]; char m[33]; hmac_sha256(r.sk, 32, canon, strlen(canon), d); to_hex(d, 16, m); if (!good_mac) m[0] = (m[0] == 'a') ? 'b' : 'a';
+    snprintf(line, sizeof(line), "{\"t\":\"sys\",\"id\":%lu,\"seq\":%lu,\"sid\":\"%s\",\"cmd\":\"%s\",\"m\":\"%s\"}", (unsigned long)(700 + r.seq), (unsigned long)r.seq, r.sid.c_str(), cmd, m);
+    r.dev.on_line(line, r.now); return drain(r.dev);
+}
+
+void test_the_production_configuration_is_what_main_cpp_sets() {
+    uint8_t k[32]; DeviceConfig c = OtaRig::cfg(k, true);
+    TEST_ASSERT_TRUE(c.relaxed_interlocks); TEST_ASSERT_TRUE(c.direct_mode); TEST_ASSERT_TRUE(c.transport_secured);
+    DeviceConfig b = OtaRig::bench_cfg(k, false);
+    TEST_ASSERT_FALSE(b.relaxed_interlocks); TEST_ASSERT_FALSE(b.direct_mode); TEST_ASSERT_TRUE(b.transport_secured);
+}
+
+void test_the_production_build_refuses_an_unauthenticated_update_request() {
+    uint8_t k[32]; OtaRig r(k); r.step(r.bench()); drain(r.dev);
+    TEST_ASSERT_TRUE(refused(r.ota(), "NO_SECURE_SESSION"));                              // no session yet
+    TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); drain(r.dev);
+    TEST_ASSERT_TRUE(refused(r.ota("3.1.0", false), "BAD_MAC"));                          // a request without a valid MAC of the live session
+    TEST_ASSERT_TRUE(refused(r.ota("3.1.0", true, "ffffffffffffffff"), "WRONG_SESSION"));
+    OtaRequest got; TEST_ASSERT_FALSE(r.dev.take_ota_request(&got)); TEST_ASSERT_FALSE(r.dev.ota_active());
+    std::string seen = r.ota("3.1.0");                                                    // the genuine request is accepted
+    TEST_ASSERT_TRUE(seen.find("\"st\":\"AUTHORIZED\"") != std::string::npos);
+}
+
+void test_a_replayed_update_request_is_refused() {
+    uint8_t k[32]; OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); drain(r.dev);
+    r.seq++;
+    char canon[220], line[300];
+    snprintf(canon, sizeof(canon), "ota|%lu|%lu|%s|0123456789ab|3.1.0|00112233445566778899aabbccddeeff", (unsigned long)(900), (unsigned long)r.seq, r.sid.c_str());
+    uint8_t d[32]; char m[33]; hmac_sha256(r.sk, 32, canon, strlen(canon), d); to_hex(d, 16, m);
+    snprintf(line, sizeof(line), "{\"t\":\"ota\",\"id\":900,\"rel\":\"0123456789ab\",\"ver\":\"3.1.0\",\"tok\":\"00112233445566778899aabbccddeeff\",\"seq\":%lu,\"sid\":\"%s\",\"m\":\"%s\"}", (unsigned long)r.seq, r.sid.c_str(), m);
+    r.dev.on_line(line, r.now); std::string first = drain(r.dev);
+    TEST_ASSERT_TRUE(first.find("\"st\":\"AUTHORIZED\"") != std::string::npos);
+    OtaRequest got; TEST_ASSERT_TRUE(r.dev.take_ota_request(&got));
+    OtaProgress f = {OtaState::FAILED, "WIFI_UNAVAILABLE", 0, 0}; r.dev.ota_progress(f); drain(r.dev);       // the first attempt ended; the identical captured line is sent again
+    r.now += 10; r.step(r.bench()); drain(r.dev);
+    r.dev.on_line(line, r.now); std::string again = drain(r.dev);
+    TEST_ASSERT_TRUE(again.find("\"st\":\"REFUSED\"") != std::string::npos && again.find("AUTHORIZED") == std::string::npos);
+    TEST_ASSERT_FALSE(r.dev.ota_active());
+}
+
+void test_update_authentication_does_not_depend_on_the_application_flags() {
+    for (int relaxed = 0; relaxed < 2; relaxed++) for (int direct = 0; direct < 2; direct++) {
+        uint8_t k[32]; DeviceConfig c = OtaRig::cfg(k, true); c.relaxed_interlocks = relaxed != 0; c.direct_mode = direct != 0;
+        OtaRig r(k, c); r.step(r.bench()); drain(r.dev);
+        TEST_ASSERT_TRUE(refused(r.ota(), "NO_SECURE_SESSION"));
+        TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); drain(r.dev);
+        TEST_ASSERT_TRUE(refused(r.ota("3.1.0", false), "BAD_MAC"));
+        TEST_ASSERT_TRUE(refused(r.ota("3.1.0", true, "ffffffffffffffff"), "WRONG_SESSION"));
+    }
+}
+
+void test_the_production_build_applies_the_machine_state_gate_to_an_update() {
+    uint8_t k[32];
+    { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench(120)); drain(r.dev); TEST_ASSERT_TRUE(refused(r.ota(), "MOTOR_TURNING")); }
+    { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench(0, true, false, 24.0f)); drain(r.dev); TEST_ASSERT_TRUE(refused(r.ota(), "MOTOR_POWER_CONNECTED")); }
+    { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench(0, false)); drain(r.dev); TEST_ASSERT_TRUE(refused(r.ota(), "SPEED_UNVERIFIED")); }
+    { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); r.now += 1000; drain(r.dev); TEST_ASSERT_TRUE(refused(r.ota(), "TELEMETRY_STALE")); }
+}
+
+void test_the_slot_rollback_is_authenticated_and_needs_a_stopped_machine() {
+    uint8_t k[32]; DeviceConfig c = OtaRig::cfg(k, true); c.on_sys_cmd = record_sys;
+    { OtaRig r(k, c); g_sys_seen.clear(); r.step(r.bench()); drain(r.dev);
+      TEST_ASSERT_TRUE(sys_cmd(r, "ota_rollback").find("REJECTED") != std::string::npos);                 // no session: refused whatever the reason text, and never run
+      TEST_ASSERT_EQUAL_STRING("", g_sys_seen.c_str());
+      TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); drain(r.dev);
+      TEST_ASSERT_TRUE(sys_cmd(r, "ota_rollback", false).find("REJECTED") != std::string::npos);
+      TEST_ASSERT_EQUAL_STRING("", g_sys_seen.c_str());                                     // a bad MAC never reaches the platform
+      TEST_ASSERT_TRUE(sys_cmd(r, "ota_rollback").find("ACCEPTED") != std::string::npos);
+      TEST_ASSERT_EQUAL_STRING("ota_rollback;", g_sys_seen.c_str()); }
+    { OtaRig r(k, c); g_sys_seen.clear(); TEST_ASSERT_TRUE(r.login()); r.step(r.bench(120)); drain(r.dev);
+      TEST_ASSERT_TRUE(sys_cmd(r, "ota_rollback").find("MOTOR_TURNING") != std::string::npos); TEST_ASSERT_EQUAL_STRING("", g_sys_seen.c_str()); }
+    { OtaRig r(k, c); g_sys_seen.clear(); TEST_ASSERT_TRUE(r.login()); r.step(r.bench(0, true, false, 24.0f)); drain(r.dev);
+      TEST_ASSERT_TRUE(sys_cmd(r, "ota_rollback").find("MOTOR_POWER_CONNECTED") != std::string::npos); TEST_ASSERT_EQUAL_STRING("", g_sys_seen.c_str()); }
+    { OtaRig r(k, c); g_sys_seen.clear(); TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); drain(r.dev);       // an update in flight is never interrupted by a rollback
+      TEST_ASSERT_TRUE(r.ota().find("AUTHORIZED") != std::string::npos);
+      TEST_ASSERT_TRUE(sys_cmd(r, "ota_rollback").find("OTA_BUSY") != std::string::npos); TEST_ASSERT_EQUAL_STRING("", g_sys_seen.c_str()); }
+    { OtaRig r(k, c); g_sys_seen.clear(); r.dev.set_ota_boot("ota_1", 3342336, true, "", "3.1.0");     // the new image is unconfirmed: reselecting the old slot is its purpose
+      TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); drain(r.dev);
+      TEST_ASSERT_TRUE(sys_cmd(r, "ota_rollback").find("ACCEPTED") != std::string::npos); TEST_ASSERT_EQUAL_STRING("ota_rollback;", g_sys_seen.c_str()); }
+}
+
 // ---------------------------------------------------------------------------------------------------- LED bench profile (no motor hardware)
 void test_the_led_bench_profile_is_eligible_without_inventing_any_sensor_reading() {
     uint8_t k[32]; OtaRig r(k, OtaRig::bench_cfg(k, false)); r.step(r.nothing()); drain(r.dev);
@@ -449,6 +541,12 @@ int main(int, char**) {
     RUN_TEST(test_an_authorised_update_refuses_motion_keeps_stop_and_outputs_off_until_it_ends);
     RUN_TEST(test_an_unconfirmed_image_refuses_another_update_until_confirmed);
     RUN_TEST(test_ota_info_reports_capability_partition_and_the_current_blocker);
+    RUN_TEST(test_the_production_configuration_is_what_main_cpp_sets);
+    RUN_TEST(test_the_production_build_refuses_an_unauthenticated_update_request);
+    RUN_TEST(test_a_replayed_update_request_is_refused);
+    RUN_TEST(test_update_authentication_does_not_depend_on_the_application_flags);
+    RUN_TEST(test_the_production_build_applies_the_machine_state_gate_to_an_update);
+    RUN_TEST(test_the_slot_rollback_is_authenticated_and_needs_a_stopped_machine);
     RUN_TEST(test_the_led_bench_profile_is_eligible_without_inventing_any_sensor_reading);
     RUN_TEST(test_production_with_the_same_missing_readings_is_still_refused);
     RUN_TEST(test_a_bench_profile_with_motor_control_is_refused);

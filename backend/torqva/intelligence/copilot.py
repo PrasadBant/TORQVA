@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from torqva.intelligence import copilot_calc, copilot_edge, copilot_history, copilot_judge, copilot_router
+from torqva.intelligence import copilot_calc, copilot_edge, copilot_facts, copilot_history, copilot_judge, copilot_router, copilot_support
 from torqva.intelligence.copilot_models import PROFILES, ModelManager
 from torqva.intelligence.measurements import num
 
@@ -215,6 +215,16 @@ class DocIndex:
     TOK = re.compile(r"[a-z0-9]+")
     SELF_DOCS = frozenset({"TORQVA_AI_COPILOT_OPTIMIZATION_REPORT.md"})
     NAV = re.compile(r"(?:^|/)readme\.md$", re.I)                      # navigation pages mention everything, so they must not outrank the document that is about the topic
+    # Development-governance documents say how the code base is maintained (what may be deleted, what is kept on purpose). They mention motor commands, limits and protections in
+    # passing, so for an operational question about the rig they would outrank the document that answers it. They are retrieved only when the question is itself about that governance.
+    GOVERNANCE = re.compile(r"(?:^|/)(?:NO_LEGACY_POLICY|COMPATIBILITY_REGISTER)\.md$")
+    GOVERNANCE_TERMS = frozenset({"legacy", "nolegacy", "policy", "compatibility", "register", "retired", "retire", "integrity", "deprecated", "obsolete", "governance", "removal"})
+    GOVERNANCE_STEMS = frozenset(copilot_support.stem(w) for w in GOVERNANCE_TERMS)
+    # Source-type prior: a derived report restates the primary engineering documents (and carries its own caveats), so with equal term matches the primary document ranks first.
+    PRIOR = ((re.compile(r"^docs/reports/engineering-excellence-v1/"), 0.7), (re.compile(r"^docs/reports/"), 0.85))
+    # A document that says in its own opening that it is not authoritative ("not an approved or verified wiring contract", "carried over from the retired sketch") ranks below one that makes no such disclaimer.
+    DISCLAIMER = re.compile(r"not an? (?:approved|verified|authoritative)|not an approved or verified|carried over from the (?:wiring of the )?retired|retired legacy|superseded by|obsolete", re.I)
+    EXCLUDED_DIRS = ("docs/eval",)                                                 # evaluation material contains the questions and their answers: retrieving it would be circular
 
     @staticmethod
     def _norm(text: str) -> str:
@@ -259,7 +269,8 @@ class DocIndex:
         if base.exists():
             # AI-written documents about the Copilot itself are not established engineering facts: retrieving them would let the assistant cite its own unverified summary.
             for dirpath, dirs, filenames in os.walk(base):
-                dirs[:] = sorted(d for d in dirs if d != "history")
+                rel_dir = Path(dirpath).relative_to(self.root).as_posix()
+                dirs[:] = sorted(d for d in dirs if d != "history" and f"{rel_dir}/{d}" not in self.EXCLUDED_DIRS)
                 for fn in sorted(filenames):
                     if fn.endswith(".md") and fn not in self.SELF_DOCS:
                         out.append(Path(dirpath) / fn)
@@ -285,6 +296,7 @@ class DocIndex:
         except OSError:
             return []
         file_chunks: List[Dict[str, Any]] = []
+        self._prior_for = 0.5 if self.DISCLAIMER.search(text[:900]) else 1.0
         head, buf = rel, []
         for line in text.splitlines():
             if line.startswith("#"):
@@ -293,6 +305,7 @@ class DocIndex:
             else:
                 buf.append(line)
         self._make_chunks(rel, head, "\n".join(buf), file_chunks)
+        self._prior_for = 1.0                                                              # only the chunks of the file just read carry its disclaimer prior
         with _DOC_CHUNK_LOCK:
             if len(_DOC_CHUNK_CACHE) >= 2000:
                 _DOC_CHUNK_CACHE.clear()
@@ -313,18 +326,42 @@ class DocIndex:
             self._avg = sum(c["len"] for c in self.chunks) / n
             self._built = True
 
+    def _slices(self, body: str) -> List[str]:
+        """Pieces of at most max_chunk characters that break at line ends, so no piece starts in the middle of a sentence or a table row (a line longer than max_chunk is cut as before)."""
+        if len(body) <= self.max_chunk:
+            return [body]
+        out: List[str] = []
+        cur: List[str] = []
+        size = 0
+        for line in body.split("\n"):
+            while len(line) > self.max_chunk:
+                if cur:
+                    out.append("\n".join(cur))
+                    cur, size = [], 0
+                out.append(line[:self.max_chunk])
+                line = line[self.max_chunk:]
+            if size + len(line) + 1 > self.max_chunk and cur:
+                out.append("\n".join(cur))
+                cur, size = [], 0
+            cur.append(line)
+            size += len(line) + 1
+        if cur:
+            out.append("\n".join(cur))
+        return [p for p in out if p.strip()]
+
     def _make_chunks(self, path: str, heading: str, body: str, out: List[Dict[str, Any]]) -> None:
         body = BEARER.sub(r"\1[redacted]", body.strip())
         if len(body) < 40:
             return
         pathwords = re.sub(r"[_/.\-]+", " ", path)                                  # a file name is strong evidence of its topic ("TORQVA_GAP_AUDIT.md"), counted twice
-        for i in range(0, len(body), self.max_chunk):
-            part = body[i:i + self.max_chunk]
-            toks = self.TOK.findall(self._norm(heading + " " + part + " " + pathwords + " " + pathwords))
+        for part in self._slices(body):
+            toks = copilot_support.terms(heading + " " + part + " " + pathwords + " " + pathwords)
             tf: Dict[str, int] = {}
             for t in toks:
                 tf[t] = tf.get(t, 0) + 1
-            out.append({"path": path, "heading": heading, "text": part, "tf": tf, "len": len(toks)})
+            for t in copilot_support.terms(heading):                                         # a term in the heading says what the section is about: counted three times in all
+                tf[t] = tf.get(t, 0) + 2
+            out.append({"path": path, "heading": heading, "text": part, "tf": tf, "len": len(toks), "seq": " " + " ".join(toks) + " ", "prior": getattr(self, "_prior_for", 1.0)})
 
     def _add(self, path: str, heading: str, body: str) -> None:
         added: List[Dict[str, Any]] = []
@@ -345,17 +382,67 @@ class DocIndex:
         rest = sorted(dyn[1:] + static, key=lambda x: -x["score"])[:max(0, k - 1)]
         return sorted([dyn[0]] + rest, key=lambda x: -x["score"])
 
+    def _prior(self, path: str) -> float:
+        for rx, w in self.PRIOR:
+            if rx.search(path):
+                return w
+        return 1.0
+
+    def idf(self, term: str) -> float:
+        self.build()
+        return math.log(1 + (len(self.chunks) - self._df.get(term, 0) + 0.5) / (self._df.get(term, 0) + 0.5))
+
+    def known(self, term: str) -> bool:
+        """True when the (stemmed) term occurs in at least one indexed document."""
+        self.build()
+        return self._df.get(term, 0) > 0
+
+    def _phrase_bonus(self, q: List[str], c: Dict[str, Any]) -> float:
+        seq = c.get("seq", "")
+        bonus = 0.0
+        for a, b in zip(q, q[1:]):
+            if a != b and f" {a} {b} " in seq:
+                bonus += 0.5 * (self.idf(a) + self.idf(b)) / 2
+        return min(bonus, 4.0)
+
+    def _window(self, text: str, qset: set, width: int = 650) -> str:
+        """The part of a chunk that is about the query. The old [:650] cut the fact off whenever it sat in the second half of a section."""
+        if len(text) <= width:
+            return text
+        lines = text.splitlines()
+        if len(lines) < 2:
+            return text[:width]
+        sc = [sum(self.idf(t) for t in set(copilot_support.terms(l)) & qset) for l in lines]
+        i = max(range(len(lines)), key=lambda j: sc[j])
+        lo = hi = i
+        size = len(lines[i]) + 1
+        while True:
+            grow = False
+            for side in ((lo - 1, "lo"), (hi + 1, "hi")):
+                j, w = side
+                if 0 <= j < len(lines) and size + len(lines[j]) + 1 <= width:
+                    size += len(lines[j]) + 1
+                    lo, hi = (j, hi) if w == "lo" else (lo, j)
+                    grow = True
+            if not grow:
+                break
+        out = "\n".join(lines[lo:hi + 1])
+        return out[:width] if len(out) > width else out
+
     def _search_static(self, query: str, k: int = 3) -> List[Dict[str, Any]]:
         self.build()
         cache_k = (" ".join(query.lower().split())[:200], k)
         if cache_k in self._search_cache:
             return self._search_cache[cache_k]
-        q = [t for t in self.TOK.findall(self._norm(query)) if len(t) > 2]
+        q = copilot_support.terms(query)
         if not q or not self.chunks:
             return []
         n = len(self.chunks)
         scored = []
+        governance = any(w in self.GOVERNANCE_STEMS for w in q)
         for c in self.chunks:
+            if not governance and self.GOVERNANCE.search(c["path"]):
+                continue
             s = 0.0
             for t in q:
                 f = c["tf"].get(t)
@@ -364,14 +451,17 @@ class DocIndex:
                 idf = math.log(1 + (n - self._df[t] + 0.5) / (self._df[t] + 0.5))
                 s += idf * f * 2.2 / (f + 1.2 * (0.25 + 0.75 * c["len"] / self._avg))
             if s > 0:
-                scored.append((s * (0.45 if self.NAV.search(c["path"]) else 1.0), c))
+                scored.append((s * ((0.8 if c["path"] == "README.md" else 0.45) if self.NAV.search(c["path"]) else 1.0) * self._prior(c["path"]) * c.get("prior", 1.0), c))
+        scored.sort(key=lambda x: -x[0])
+        scored = [(s + self._phrase_bonus(q, c), c) for s, c in scored[:60]]                  # adjacent question words that are also adjacent in the passage ("hall sensor", "ota partition")
         scored.sort(key=lambda x: -x[0])
         res, seen = [], set()
+        qset = set(q)
         for s, c in scored:                                                                # one chunk per file: the top slots cover distinct sources, not one file repeated
             if c["path"] in seen:
                 continue
             seen.add(c["path"])
-            res.append({"path": c["path"], "heading": c["heading"], "text": c["text"][:650], "score": round(s, 2)})
+            res.append({"path": c["path"], "heading": c["heading"], "text": self._window(c["text"], qset), "full": c["text"], "score": round(s, 2)})
             if len(res) >= k:
                 break
         if len(self._search_cache) >= 64:
@@ -986,11 +1076,14 @@ _LOOKUP_WORDS = frozenset("what whats is are the a an tell me show give my motor
                           "power watts watt microphone mic sound noise acoustic accelerometer acceleration sensor sensors available connected working reporting".split())
 
 
-def _plain_lookup(q: str) -> bool:
+_SENSOR_LIST_WORDS = frozenset(("which", "list", "all", "of"))        # extra filler of a "which sensors are available" question
+
+
+def _plain_lookup(q: str, extra: frozenset = frozenset()) -> bool:
     """True only when every word is a filler word or a quantity name ("how hot is the motor right now", "current draw"). "How far off is the speed from the target" is a question
     ABOUT the speed, not a request for it, so it is not answered with a reading."""
     words = re.findall(r"[a-z0-9_]+(?:\.[0-9]+)?", (q or "").lower())                   # a trailing full stop is punctuation, not part of the last word
-    return bool(words) and all(w in _LOOKUP_WORDS for w in words)
+    return bool(words) and all(w in _LOOKUP_WORDS or w in extra for w in words)
 
 
 def _num(x: float) -> str:
@@ -1006,7 +1099,9 @@ def direct_telemetry_answer(diag: Any, mode: str, question: str) -> Optional[str
         return None
     meas = diag.measurements(mode.upper())
     vals = meas.get("values") or {}
-    if re.search(r"\b(which|what|list)\b.*\bsensors?\b|\bsensors?\b.*\b(available|connected|working)\b", q, re.I):
+    # Only a bare availability question gets the reporting list. "Which GPIO is the Hall sensor on?" also contains "which" and "sensor" but asks about wiring, so it goes to
+    # the evidence and documents path instead of being answered with a list of sensors that are not reporting.
+    if re.search(r"\b(which|what|list)\b.*\bsensors?\b|\bsensors?\b.*\b(available|connected|working)\b", q, re.I) and _plain_lookup(q, _SENSOR_LIST_WORDS):
         if not vals:
             return "No sensor readings are available: " + (meas.get("reason") or "no live telemetry.")
         ok = [v["label"] for v in vals.values() if v.get("source") in ("MEASURED", "DERIVED", "SIMULATED")]
@@ -1203,6 +1298,34 @@ class Copilot:
         self.prewarm_async()
         return self.client.status()
 
+    def _document_answer(self, question: str, mode: str, include: Sequence[str], t_start: float) -> Optional[Dict[str, Any]]:
+        """Extractive answer to a question about the documented design, or an explicit abstention. None means: this question is about the live measurements, use the evidence path."""
+        t0 = time.perf_counter()
+        if "documents" not in include:
+            if copilot_support.is_measurement_question(question):
+                return None
+            hits: List[Dict[str, Any]] = []
+        else:
+            hits = self.docs.search(question, k=5, mode=mode.upper())
+        retrieval = {"ms": round((time.perf_counter() - t0) * 1000, 1), "hits": len(hits)}
+        ex = copilot_support.extract_answer(question, hits, self.docs.idf, self.docs.known, strict=copilot_support.is_measurement_question(question)) if hits else {"answered": False, "reason": "no document matched", "citations": []}
+        asked = copilot_facts._UNDOCUMENTED.search(question)
+        if ex["answered"] and asked and not re.search(re.escape(asked.group(0).split()[-1]), ex["text"], re.I):      # "part number", "price", "serial number": the passage must itself state that attribute
+            ex = {"answered": False, "reason": f"the documents do not record a {asked.group(0).lower()}", "citations": []}
+        if ex["answered"]:
+            cites = ex["citations"]
+            used = sorted({c["n"] for c in cites})
+            src_lines = "\n".join(f"[doc {c['n']}] {c['path']} — {c['heading']}" for c in {c["n"]: c for c in cites}.values())
+            return {"text": f"**Answer** (quoted from the project documents)\n{ex['text']}\n\n**Sources**\n{src_lines}", "fast_path": "document_extract", "retrieval": retrieval,
+                    "sources": [{"n": n, "path": hits[n - 1]["path"], "heading": hits[n - 1]["heading"]} for n in used],
+                    "evidence": [{"path": c["path"], "snippet": c["unit"], "claim": c["heading"]} for c in cites]}
+        if copilot_support.is_measurement_question(question) and not copilot_support.asks_specification(question) and not asked:
+            return None                                                            # the live evidence answer is relevant to this question; the validator checks any model text
+        why = ex.get("reason") or "no document covers it"
+        if "documents" not in include:
+            why = "the Documents source is turned off for this answer"
+        return {"text": copilot_support.abstention(question, why, len(hits), hits), "fast_path": "document_abstain", "retrieval": retrieval, "sources": [], "evidence": []}
+
     def chat(self, *, mode: str, page: str, question: str, include: Sequence[str], incident: Optional[str] = None, evidence: Optional[str] = None,
              selection: Optional[Dict[str, Any]] = None, history: Sequence[Dict[str, str]] = (), use_model: bool = True,
              model: Optional[str] = None, speed: Optional[str] = None, judge: bool = False) -> Iterator[Dict[str, Any]]:
@@ -1220,11 +1343,17 @@ class Copilot:
             yield {"type": "final", "text": copilot_router.COMMAND_REPLY[route["command_kind"]], "fallback": False, "fast_path": "command_advisory", "reason": None, "validation": ok_val,
                    "route": route, "timing_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1)}}
             return
-        edge = copilot_edge.answer(question, mode, page, judge, self.edge_provider)      # Edge Neural AI questions: answered in code from artifact, evaluation and live evidence
+        edge = None if (not judge and copilot_support.asks_quantity(question) and copilot_edge.topic(question, page, judge) == "explain") else copilot_edge.answer(question, mode, page, judge, self.edge_provider)      # a question for one specific value is not answered by the general explanation; Edge Neural AI questions: answered in code from artifact, evaluation and live evidence
         if edge is not None:
             yield {**mini_meta, "model_reason": "not needed: the Edge AI answer is written from evidence in code"}
             yield {"type": "final", "text": edge["text"], "fallback": False, "fast_path": f"edge_ai_{edge['topic']}", "reason": None, "validation": ok_val, "route": route,
                    "edge_ai": {"topic": edge["topic"], "execution_source": edge["source"]}, "timing_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1)}}
+            return
+        fact = None if (judge or has_focus) else copilot_facts.answer(question, mode, self.diag)      # the rig's own GPIO, sensors, firmware and link state: read from the firmware source, never written by the model
+        if fact is not None:
+            yield {**mini_meta, "model_reason": "not needed: the answer is read from the firmware source and the live device status"}
+            yield {"type": "final", "text": fact["text"], "fallback": False, "fast_path": f"hardware_fact_{fact['topic']}", "reason": None, "validation": {**ok_val, "checked": len(fact["evidence"])}, "route": route,
+                   "evidence": fact["evidence"], "timing_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1)}}
             return
         if not judge and not has_focus and copilot_router.CALC in route["routes"]:   # calculations are done by validated deterministic functions, never by the model
             meas = self.diag.measurements(mode.upper())
@@ -1258,6 +1387,13 @@ class Copilot:
             yield {"type": "final", "text": direct, "fallback": False, "fast_path": "direct_telemetry", "reason": None, "validation": ok_val, "route": route,
                    "timing_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1)}}
             return
+        if not (has_focus or judge) and not copilot_support.is_live_question(question) and copilot_support.content_terms(question):      # a question with no subject at all ("?") is not a documents question
+            doc_ans = self._document_answer(question, mode, include, t_start)       # a question about the rig's documented design: answered from the passages themselves, or not answered
+            if doc_ans is not None:
+                yield {**mini_meta, "sources": doc_ans["sources"], "model_reason": "not needed: the answer is quoted from the project documents"}
+                yield {"type": "final", "text": doc_ans["text"], "fallback": False, "fast_path": doc_ans["fast_path"], "reason": None, "validation": {**ok_val, "checked": len(doc_ans["evidence"])}, "route": route,
+                       "evidence": doc_ans["evidence"], "retrieval": doc_ans["retrieval"], "timing_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1), "retrieval": doc_ans["retrieval"]["ms"]}}
+                return
         ctx, chips = self._cached_context(mode, page, include, incident, evidence, selection)
         if calc is not None:                                          # a calculation that also needs interpretation: the model explains the deterministic result, it does not compute it
             ctx["calculation"] = {"result": calc["text"], "formula": calc["formula"]}
@@ -1355,6 +1491,10 @@ class Copilot:
             val = grounding(text, ctx_text + "\n" + doc_text)
             bad_claims = claims(text, (ctx.get("condition") or {}).get("state"), mode, rec_ctx=ctx.get("recommendation"), inv_ctx=ctx.get("investigation"), rec6_ctx=ctx.get("recovery_verification"), p78_ctx=(ctx.get("continuous_intelligence") or ctx.get("performance_evaluation")))
             bad_claims = bad_claims + copilot_edge.claims(text, copilot_edge.source_of(self.edge_provider, mode))      # Edge AI wording rules also bind model-written text
+            sv = copilot_support.validate_answer(text, question, [d.get("full") or d["text"] for d in docs], self.docs.idf, ctx_text=json.dumps(ctx, indent=1, ensure_ascii=False, default=str))
+            val = {**val, "support": {"ok": sv["ok"], "relevance": sv.get("relevance"), "checked": sv["checked"], "issues": sv["issues"][:4]}}
+            if not judge and not sv["ok"]:                                                # relevance and claim-level support: a number or a citation that merely exists in the context is not support
+                bad_claims = bad_claims + [i["detail"] for i in sv["issues"][:2]]
             if bad_claims:
                 val = {**val, "ok": False, "unsupported_claims": bad_claims}
             now = time.perf_counter()

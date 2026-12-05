@@ -7,6 +7,22 @@
 >
 > **Not yet validated on a board:** nothing was flashed. The ESP32-S3 platform layer (`src/communication/ota_esp32.cpp`: Wi-Fi, TLS, `Update`, mbedTLS, rollback) is compiled for the target but has never run. The first bench run follows section 14. **OTA readiness and motor-operation readiness are separate:** this feature never enables, starts or commissions the motor, and physical operation remains blocked (`PROJECT_OVERVIEW.md` section 10, item 2).
 
+## 0. Firmware Manager V2: what runs where
+
+The page (`#/firmware`, `frontend/src/firmware/`) has three tabs: **Update Firmware**, **Code Editor**, **History**. The Hardware Manager owns the device connection (ports, USB, Wi-Fi networks and the coordinated network switch, discovery, the hardware registry); the Firmware Manager uses that one bridge and the same non-waiting operation lock (`DEVICE_OPERATIONS`), and never changes the network while it is transferring.
+
+| Part | File | Role |
+|---|---|---|
+| Source workspace | `backend/torqva/device/firmware/studio.py` | The real firmware tree plus the operator's overlay (revision log, stale-revision refusal, source policy, libraries and definitions), immutable build snapshots. |
+| Builder | `…/builder.py` | Host PlatformIO builds of the TORQVA project (one at a time, timeout, cancel, secrets stripped), isolated Docker build of Experiment projects only, diagnostics and memory parsing. |
+| Signing | `…/signing.py` | Signs on the backend host from `TORQVA_OTA_SIGNING_KEY` (+ passphrase env or file); reports not configured, missing, passphrase required, wrong passphrase, wrong key pair. |
+| Flash service | `…/flash.py` | Jobs `flash`, `build_flash`, `restore`: preflight, wait for the board with revalidation, Wi-Fi OTA through section 10's state machine or USB through `esptool` (application slot at 0x10000 only, NVS untouched), reconnect, identity and function validation. |
+| Jobs and history | `…/jobs.py`, `…/history.py` | Persistent job records (a job running when the backend stopped is shown as interrupted) and the History rows. |
+
+A job is **installed and verified** only after the board reconnected, an authenticated session exists, it reports the new version and, for an image built here, its source fingerprint (`TORQVA_SRC_HASH`, reported in the board's identity frame), and the drive is idle. A restart without that proof is **verification pending**, never success. After a verified install the Hardware Manager's registry is told (`capability_changed_after_firmware_update`, a `hardware_change` event) so identity, capabilities, pins, peripherals and calibration status are read again.
+
+**OTA security is separate from application approval.** The relaxed-interlock configuration (`relaxed_interlocks`) changes only the application's start approvals; it never bypasses OTA authentication. A regression test runs the production configuration (`firmware/test/test_ota/test_main.cpp`).
+
 ## 1. Architecture
 
 ```text
@@ -98,7 +114,7 @@ Wrong-chip and badly signed images are stored as **NOT DEPLOYABLE**. Empty, over
 
 ## 10. Deployment
 
-Admin only, one at a time, at most one per device per minute, audited. **Update Firmware** stays disabled until every check passes:
+Admin only, one at a time, at most one per device per minute, audited. **Flash Firmware** stays disabled, and the page lists what is missing, until every check passes:
 
 - **Backend checks:**
   - storage OK;
@@ -108,7 +124,7 @@ Admin only, one at a time, at most one per device per minute, audited. **Update 
   - device reports OTA capability and no blocker;
   - no latched trip, drive idle;
   - release deployable, fits the device's slot and is newer than the installed version.
-- **Then the administrator** selects the compatible release and clicks **Upload wirelessly** once. The device's measured idle, output-off, zero-speed and absent-motor-supply checks remain mandatory; the backend and device repeat eligibility checks before any flash write.
+- **Then the administrator** selects the compatible release and clicks **Flash Firmware** once (Wi-Fi OTA is chosen automatically when the board supports it; USB is the other method). The device's measured idle, output-off, zero-speed and absent-motor-supply checks remain mandatory; the backend and device repeat eligibility checks before any flash write.
 - **The device re-checks on its own, in `Device::ota_block_reason`:**
   - OTA-capable, not busy, not unconfirmed;
   - fresh telemetry;
@@ -119,7 +135,7 @@ Admin only, one at a time, at most one per device per minute, audited. **Update 
 
 While an update runs the device refuses START, SET_SPEED and RUN_TEST (`OTA_IN_PROGRESS`; STOP always works) and holds the outputs off. A new image refuses motion until its self-test confirms it (`OTA_PENDING_VERIFY`). The OTA code never writes a motor output.
 
-The page shows the stages from the device's own reports: preparing, Wi-Fi, downloading (bytes actually written), verifying, installing, rebooting, reconnecting, self-tests, confirming. When the USB link drops for the restart, the page shows **WAITING FOR DEVICE RECONNECTION**, not a failure.
+The page shows the stages from the device's own reports (Verifying, Transferring with the bytes the board actually wrote, Installing, Restarting, Validating). When the link drops for the restart the job waits for the board to reconnect; it is not a failure and not yet a success.
 
 ## 11. Rollback
 
@@ -128,13 +144,14 @@ The new image boots `PENDING_VERIFY`; `verifyRollbackLater()` stops the Arduino 
 - the outputs read as off;
 - no latched trip;
 - the task watchdog is registered;
-- the E-stop input has been read;
 - the INA219 and a DS18B20 answered;
 - the device id and authentication key are provisioned;
 - OTA is still configured;
 - the backend re-established the authenticated session within 120 s.
 
 A failure reports `ROLLBACK <reason>`, then `esp_ota_mark_app_invalid_rollback_and_reboot()`. A crash or reset before confirmation also returns to the previous image (bootloader). The previous image then reports `ota_info.last = ROLLED_BACK`, and the page shows **Update rolled back**. Only a device `CONFIRMED` report for the target version is shown as **Update successful**, and only once the deployment has reached its restart (`READY` or later). A boot report seen earlier, whether a stale frame or a board already running that version, is ignored.
+
+**Restore (History tab).** `POST /firmware/restore` asks the bootloader to select the other slot (`ota_rollback`) only when the backend can prove that slot holds that release; otherwise it reinstalls the stored, re-verified image (a normal install with downgrade allowed). The page says which of the two it will do before it starts.
 
 **Protocol.** `ota` and `ota_info` frames carry `seq` and `ts` like every other device frame, and they count in the device's one gapless sequence. The bridge drops duplicates before the Firmware Manager sees them and counts gaps as usual. They are a type of their own, so they can never be read as a command `ack`. Progress frames must also name the active release.
 
@@ -177,10 +194,14 @@ Nothing in this repository runs these steps, and none of them has been carried o
 | 11 | Interrupted download test | During `DOWNLOADING`, switch off the access point (or the server). Separately, cut board power during the download | `FAILED` with a reason, partition write aborted, N running. After the power cut, N boots and nothing is pending |
 | 12 | Failed first-boot self-test and rollback | Deploy N+2 with one self-test input missing (for example the DS18B20 unplugged) | `ROLLBACK <reason>`, a restart, N+1 running again with `ota_info.last = ROLLED_BACK`; the page shows **Update rolled back** |
 
-After every step: the outputs read as off, the motor power stage is still disconnected, and nothing in Device & Safety (commissioning, limits, enable state) changed. Stop the session at the first unexpected result.
+After every step: the outputs read as off, the motor power stage is still disconnected, and nothing in the Hardware Manager (operating configuration, limits) changed. Stop the session at the first unexpected result.
 
 ## 15. Known limitations
 
+- Software-verified only (fake board, fake `esptool`, fake PlatformIO, real child processes for timeout and cancel, real PlatformIO builds): no image built or installed by the Firmware Manager V2 has run on a board. The USB flash path, the post-flash reconnect (a native-USB board may re-enumerate on another port), slot restore and the signing key with a passphrase are NOT VERIFIED on hardware.
+- A board that fails to boot after a failed USB write cannot be recovered by this page (no authenticated device); use the initial USB installation (section 4).
+- The base URL a board downloads from is set in its NVS (by the Hardware Manager's network switch); the Firmware Manager validates only the backend's configured `TORQVA_OTA_PUBLIC_BASE_URL`, so after a switch to a network where the backend has another address that setting must match.
+- Docker isolation of Experiment builds is NOT VERIFIED with a real Docker engine.
 - No board validation yet. The platform layer has only been compiled; mbedTLS signature checks, TLS and rollback have not run on hardware.
 - `MOTOR_POWER_CONNECTED` assumes the INA219 measures the motor supply bus (as the firmware's supply interlock already does). A bench where it does not needs that assumption checked.
 - The self-test needs the INA219 and a temperature sensor, so a bench without them rolls every update back by design.

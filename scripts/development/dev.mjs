@@ -1,9 +1,15 @@
 // `npm run dev`: starts the TORQVA backend and the Vite dev server together.
 // `npm run dev:sim` (this script with --sim): the software-only path. The backend never scans for, opens or unlocks a USB device, so nothing in this
 // session can reach physical hardware; use it for development and automated checks.
-// The local token below is a development-only constant: it is hashed into TORQVA_TOKENS for this one local backend process and handed to the dev
-// server so the app signs in automatically. It is not used by production builds (the frontend ignores it unless import.meta.env.DEV) and the
-// backend's authorization is unchanged. Use `npm run dev:ui` to run only the frontend against your own backend.
+// Access model of this launcher:
+//  * Both servers listen on 127.0.0.1 by default, in every mode. The ESP32 never talks to them directly: it reaches the backend through the authenticated TLS
+//    gateway (scripts/development/ota_https_gateway.py, --lan), which forwards only the device routes to the loopback backend.
+//  * On loopback the app signs in automatically with a development token (TORQVA_DEV_TOKEN, or the well-known constant below when it is not set). The backend only
+//    accepts that well-known constant when this launcher says so (TORQVA_ALLOW_PUBLIC_DEV_TOKEN), and the frontend ignores the token unless import.meta.env.DEV.
+//  * To reach the app or API from another machine set TORQVA_BACKEND_BIND / TORQVA_FRONTEND_BIND to an address AND set TORQVA_DEV_TOKEN to a token of your own
+//    (python -m torqva.access.auth prints a new one). The launcher refuses the well-known constant on a non-loopback bind, and it never hands a token to a
+//    non-loopback frontend (the page would carry it to every client): the operator signs in with the token instead. Rotate by choosing a new token and restarting.
+// Use `npm run dev:ui` to run only the frontend against your own backend.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -16,7 +22,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoDir = path.resolve(here, '..', '..');
 const backendDir = path.join(repoDir, 'backend');
 const frontendDir = path.join(repoDir, 'frontend');
-const TOKEN = process.env.TORQVA_DEV_TOKEN || 'torqva-local-dev-token';
+const PUBLIC_DEV_TOKEN = 'torqva-local-dev-token';          // published in this repository: valid only when nothing but this machine can reach the servers
+const isLoopback = (h) => h === '127.0.0.1' || h === 'localhost' || h === '::1';
+const backendBind = process.env.TORQVA_BACKEND_BIND || '127.0.0.1';
+const frontendBind = process.env.TORQVA_FRONTEND_BIND || '127.0.0.1';
+const reachableFromNetwork = !isLoopback(backendBind) || !isLoopback(frontendBind);
+const TOKEN = process.env.TORQVA_DEV_TOKEN || (reachableFromNetwork ? '' : PUBLIC_DEV_TOKEN);
+if (!TOKEN || (reachableFromNetwork && TOKEN === PUBLIC_DEV_TOKEN)) {
+  console.error(`TORQVA: the servers would listen on ${backendBind} (API) and ${frontendBind} (app), which other machines can reach, so they need a token of your own. ` +
+    'Set TORQVA_DEV_TOKEN to a secret value (python -m torqva.access.auth prints one) or leave both binds on 127.0.0.1.');
+  process.exit(2);
+}
+const usingPublicToken = TOKEN === PUBLIC_DEV_TOKEN;
 const tokens = JSON.stringify([{ sha256: createHash('sha256').update(TOKEN).digest('hex'), user: 'local-dev', role: 'admin' }]);
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 const simOnly = process.argv.includes('--sim');
@@ -83,24 +100,32 @@ if (simOnly) {
     }
   }
   const lanOrigin = `http://${lanHost}:5173`;
-  const cors = process.env.TORQVA_CORS_ORIGINS || `http://localhost:5173,http://127.0.0.1:5173,${lanOrigin}`;
+  const cors = process.env.TORQVA_CORS_ORIGINS || (isLoopback(frontendBind) ? 'http://localhost:5173,http://127.0.0.1:5173' : `http://localhost:5173,http://127.0.0.1:5173,${lanOrigin}`);
   backendEnv = {
     ...process.env,
     TORQVA_TOKENS: tokens,
     TORQVA_DEVICE_LINK: '1',
     TORQVA_AUTOCONNECT: process.env.TORQVA_AUTOCONNECT || '0',
     TORQVA_CORS_ORIGINS: cors,
-    TORQVA_FRONTEND_PUBLIC_URL: lanOrigin,
+    TORQVA_FRONTEND_PUBLIC_URL: isLoopback(frontendBind) ? 'http://localhost:5173/' : lanOrigin,
     TORQVA_OTA_PUBLIC_BASE_URL: process.env.TORQVA_OTA_PUBLIC_BASE_URL || `https://${lanHost}:8443`,
     TORQVA_OTA_PUBLIC_KEY: releasePub,
   };
   console.log(`TORQVA LAN: app ${lanOrigin}, API http://${lanHost}:8000, authenticated ESP32 gateway https://${lanHost}:8443`);
-  run(python, [path.join(repoDir, 'scripts', 'development', 'ota_https_gateway.py'), 'serve', '--ip', lanHost, '--port', '8443', '--cert', cert, '--key', key, '--backend', 'http://127.0.0.1:8000'], { cwd: repoDir, env: process.env }, 'gateway');
+  run(python, [path.join(repoDir, 'scripts', 'development', 'ota_https_gateway.py'), 'serve', '--ip', lanHost, '--port', '8443', '--cert', cert, '--key', key, '--backend', 'http://127.0.0.1:8000', '--follow-cert'], { cwd: repoDir, env: process.env }, 'gateway');
 } else {
   // Physical mode accepts the authenticated device Wi-Fi link as well as USB recovery.
   backendEnv = { ...process.env, TORQVA_TOKENS: tokens, TORQVA_DEVICE_LINK: '1' };
   console.log('TORQVA: starting backend on http://127.0.0.1:8000 and the app on http://localhost:5173 (connects to a TORQVA board if exactly one is plugged in)');
 }
 const viteBin = path.join(frontendDir, 'node_modules', 'vite', 'bin', 'vite.js');
-run(python, ['-m', 'uvicorn', 'main:app', '--host', process.env.TORQVA_BACKEND_BIND || '0.0.0.0', '--port', '8000', '--reload'], { cwd: backendDir, env: backendEnv }, 'backend');
-run(process.execPath, [viteBin, '--host', process.env.TORQVA_FRONTEND_BIND || '0.0.0.0'], { cwd: frontendDir, env: { ...process.env, VITE_TORQVA_DEV_TOKEN: TOKEN } }, 'frontend');
+if (reachableFromNetwork) {
+  console.warn(`TORQVA: listening on ${backendBind} (API :8000) and ${frontendBind} (app :5173): other machines can reach them. Sign in with your TORQVA_DEV_TOKEN; it is not handed to the page.`);
+}
+backendEnv = { ...backendEnv, ...(usingPublicToken ? { TORQVA_ALLOW_PUBLIC_DEV_TOKEN: '1' } : {}) };
+run(python, ['-m', 'uvicorn', 'main:app', '--host', backendBind, '--port', '8000', '--reload'], { cwd: backendDir, env: backendEnv }, 'backend');
+// The page receives the development token only when the dev server itself is loopback-only.
+const frontendEnv = { ...process.env };
+delete frontendEnv.VITE_TORQVA_DEV_TOKEN;
+if (isLoopback(frontendBind)) frontendEnv.VITE_TORQVA_DEV_TOKEN = TOKEN;
+run(process.execPath, [viteBin, '--host', frontendBind], { cwd: frontendDir, env: frontendEnv }, 'frontend');

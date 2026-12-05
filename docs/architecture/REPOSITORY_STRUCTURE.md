@@ -6,7 +6,10 @@ TORQVA/
     src/app/                    App shell, navigation and global styles
     src/access/                 Sign-in and token handling
     src/control/                Direct Manual Control dashboard
-    src/device/                 Device connection and firmware UI
+    src/hardware/               Hardware Manager: Connections, Hardware, Configuration, Diagnostics
+      pin3d/                    3D Digital Twin of the pin mapping (lazy chunk): scene.js model and bench layout, parts.js models, engine.js renderer, Pin3D.jsx workspace (Overview / Inspect / Full wiring)
+    src/firmware/               Firmware Manager: Update Firmware, Code Editor (Monaco), History
+    src/device/                 Wi-Fi provisioning and the device-side wireless workspace
     src/telemetry/              Live stream, sensor readings and ACK presentation
     src/safety/                 Limits, warnings and alarms
     src/pages/                  Physical, simulation and workflow views
@@ -15,13 +18,14 @@ TORQVA/
   backend/                      FastAPI service
     torqva/api/                 HTTP and WebSocket routes
     torqva/control/             Direct command lifecycle and parameter checks
-    torqva/device/              Bridge, wire protocol, USB, Wi-Fi and firmware tools
+    torqva/device/              Bridge, wire protocol, USB, Wi-Fi; the hardware registry, watch, calibration, configuration, diagnostics and saved networks (see HARDWARE_MANAGER.md)
+    torqva/device/firmware/     Firmware Manager: releases and OTA state machine, source workspace (studio), builder, signing, flash service, jobs, history
     torqva/telemetry/           Device state, history, fan-out and recording
     torqva/safety/              Readiness reporting and operating configuration
     torqva/access/              Tokens, roles and device keys
     torqva/models/, shared/     Common models and persistence
-    torqva/legacy/              Proposal/workflow and older transport contracts
-    torqva/analysis/             Diagnostics and recommendation engines
+    torqva/incident_pipeline/   Simulation incident loop (gate, Safety Supervisor, dispatcher)
+    torqva/analysis/             Diagnostics and recommendation engines, and the Diagnostic Workflow (workflow.py)
     torqva/research/, simulation/ Evaluation studies and simulator
     data/, tests/               Runtime state and pytest suites
   firmware/                     PlatformIO project
@@ -29,10 +33,12 @@ TORQVA/
     lib/torqva_core/            Shared control, protocol, safety and driver logic
     test/, tools/               Native suites and firmware-in-the-loop CLI
   config/                       Seed data and configuration ownership
-  scripts/                      Provisioning, builds, development and test tools
-  docker/                       Container toolchain for firmware compilation
+  scripts/                      Provisioning, builds, development and test tools; check_repo_integrity.py and its allowlist
+  .github/workflows/            CI: repository integrity, frontend tests and build, firmware host tests
+  docker/                       Container toolchain for isolated Experiment firmware builds (the rig's firmware builds on the host with PlatformIO)
   tests/                        System and hardware acceptance runbooks
   docs/                         Architecture, hardware, testing, reports and history
+  AGENTS.md, CLAUDE.md          Instructions for coding agents (hard rules, commands, code-graph rules)
 ```
 
 The firmware core remains a PlatformIO library shared by physical profiles, native tests and firmware-in-the-loop. Keeping the reusable firmware logic in that library gives each build the same control and safety implementation. The ESP32 board entry point controls peripheral initialization and actual pin I/O.

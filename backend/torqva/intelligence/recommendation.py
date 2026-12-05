@@ -18,12 +18,11 @@ import hashlib
 import json
 import math
 import os
-import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
@@ -86,6 +85,22 @@ EXECUTION_STATES = (
     "CANCELLED",
     "EXECUTION_UNCONFIRMED",
 )
+
+# The bridge's own command states (control/commands.py CmdState) mapped onto the intervention execution states. The record never claims more than the
+# bridge reports: a command the device acknowledged is ACKNOWLEDGED, not EXECUTED, and an outcome nobody confirmed stays unconfirmed.
+DEVICE_COMMAND_STATE = {
+    "REQUESTED": "PROPOSED",
+    "AUTHORIZED": "PROPOSED",
+    "SENT": "COMMAND_SENT",
+    "ACKNOWLEDGED": "ACKNOWLEDGED",
+    "EXECUTED": "EXECUTED",
+    "REJECTED": "FAILED",
+    "FAILED": "FAILED",
+    "TIMED_OUT": "EXECUTION_UNCONFIRMED",
+    "UNKNOWN_OUTCOME": "EXECUTION_UNCONFIRMED",
+}
+DEVICE_COMMAND_PROVENANCE = "DEVICE_COMMAND"
+DEVICE_COMMAND_ACTIONS = ("SET_SPEED", "STOP", "START", "SET_PWM")
 
 UNCERTAINTY_CALIBRATED = {"SIMULATION_SPLIT_CONFORMAL", "EMPIRICAL_RESIDUAL_BAND"}
 CALIBRATION_WEAK_STATUSES = {"CALIBRATION_PENDING", "UNVALIDATED_EXTRAPOLATION", "UNAVAILABLE"}
@@ -479,6 +494,38 @@ class RecommendationEngine:
             return list(b.command_list() or [])[-10:]
         except Exception:  # noqa: BLE001
             return []
+
+    def _device_command(self, command_id: Any) -> Optional[Dict[str, Any]]:
+        """The bridge's own record of a command, read-only. None when the id is unknown or the bridge is not available."""
+        b = getattr(getattr(self.diag, "service", None), "bridge", None)
+        if b is None or not hasattr(b, "command_list"):
+            return None
+        try:
+            return next((dict(c) for c in (b.command_list() or []) if str(c.get("id")) == str(command_id)), None)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _sync_device_commands(self, st: "_ModeStore", mode: str) -> bool:
+        """Bring the stored execution state of device-command interventions up to the bridge's current record (an acknowledgement or a timeout arrives after
+        the record was written). Returns True when anything changed. Only ever copies what the bridge reports; never promotes a state."""
+        if mode != "PHYSICAL":
+            return False
+        changed = False
+        for iv in st.interventions:
+            cid = iv.get("command_id")
+            if cid is None or iv.get("execution_provenance") != DEVICE_COMMAND_PROVENANCE:
+                continue
+            c = self._device_command(cid)
+            if c is None:
+                continue
+            new = DEVICE_COMMAND_STATE.get(str(c.get("state")), "EXECUTION_UNCONFIRMED")
+            if iv.get("execution_state") != new:
+                iv["execution_state"] = new
+                iv["command_state"] = str(c.get("state"))
+                if isinstance(iv.get("handover_contract"), dict):
+                    iv["handover_contract"]["execution_state"] = new
+                changed = True
+        return changed
 
     def _comparable_historical(self, st: _ModeStore, mode: str, incident_ids: List[str], categories: List[str]) -> Dict[str, Any]:
         """Distinguish verified successful, verified failed, partial, unverified, and synthetic historical cases."""
@@ -1727,14 +1774,18 @@ class RecommendationEngine:
                 st.cache_key = None
             st.last_session_id = sess_now
 
-            cache_key = (mode, online, stamp, sess_now, incident_id, len(st.interventions), len(st.decisions), st.selected_id)
+            if self._sync_device_commands(st, mode):
+                st.cache_key = None
+            # The open incidents are part of the cache key: the registry opens a new incident lazily, and a state computed before it opened (on a run that is
+            # paused, so the telemetry stamp does not move) would otherwise keep every option attached to the previous run's incident.
+            open_incs = self.diag.registry.list(mode, open_only=True) if hasattr(self.diag, "registry") else []
+            if incident_id:
+                open_incs = [i for i in open_incs if i["id"] == incident_id] or open_incs
+            cache_key = (mode, online, stamp, sess_now, incident_id, len(st.interventions), len(st.decisions), st.selected_id, tuple(i["id"] for i in open_incs[:3]))
             if not force and st.cache_key == cache_key and st.cache_value is not None:
                 return clone(st.cache_value)
 
             # Throttle passive background ticks unless forced or offline transition / zero recs yet
-            open_incs = self.diag.registry.list(mode, open_only=True) if hasattr(self.diag, "registry") else []
-            if incident_id:
-                open_incs = [i for i in open_incs if i["id"] == incident_id] or open_incs
             sim_wb = self._sim_workbench_context() if mode == "SIMULATION" else {"active": False}
             calib = self._calibration_assessment(mode, pred)
             calib_readiness = self._calibration_readiness(mode, calib)
@@ -2195,6 +2246,7 @@ class RecommendationEngine:
         execution_state: Optional[str] = None,
         execution_provenance: Optional[str] = None,
         idempotency_key: Optional[str] = None,
+        command_id: Any = None,
     ) -> Dict[str, Any]:
         """Record an actual or planned operator intervention and build ``page6-intervention-contract-v1``.
 
@@ -2236,15 +2288,29 @@ class RecommendationEngine:
                 except Exception as e:
                     raise RecommendationError(404, "BAD_INCIDENT", f"Incident {resolved_inc_id} invalid for {mode}: {e}")
 
+            # A device command is linked by id and its state is read from the bridge's own record, never taken from the caller. This is the "device
+            # transport confirmation" that the guard below asks for; an unknown id, another mode, or a non-motion command is refused.
+            cmd_rec = None
+            if command_id is not None:
+                if mode != "PHYSICAL":
+                    raise RecommendationError(400, "COMMAND_MODE_MISMATCH", "A device command can be linked to a Physical-mode record only; a simulation action is recorded by the simulation pipeline.")
+                cmd_rec = self._device_command(command_id)
+                if cmd_rec is None:
+                    raise RecommendationError(404, "BAD_COMMAND", f"No device command {command_id} is known to the device bridge")
+                if str(cmd_rec.get("action")) not in DEVICE_COMMAND_ACTIONS:
+                    raise RecommendationError(400, "BAD_COMMAND_ACTION", f"Command {command_id} ({cmd_rec.get('action')}) is not a motion command")
+
             # Integrity on execution states: operator forms NEVER fabricate COMMAND_SENT / EXECUTED
-            if execution_state and execution_state in EXECUTION_STATES:
+            if cmd_rec is not None:
+                exec_st = DEVICE_COMMAND_STATE.get(str(cmd_rec.get("state")), "EXECUTION_UNCONFIRMED")
+            elif execution_state and execution_state in EXECUTION_STATES:
                 if mode == "PHYSICAL" and execution_state in ("COMMAND_SENT", "ACKNOWLEDGED", "EXECUTED"):
                     raise RecommendationError(403, "PHYSICAL_EXECUTION_FORBIDDEN", "Physical intervention records cannot claim device command execution without device transport confirmation.")
                 exec_st = execution_state
             else:
                 exec_st = "PLANNED" if planned_only else "OPERATOR_REPORTED"
 
-            prov = execution_provenance or ("OPERATOR_REPORTED" if exec_st == "OPERATOR_REPORTED" else ("SIMULATED_EXECUTION" if mode == "SIMULATION" and exec_st in ("COMMAND_SENT", "ACKNOWLEDGED", "EXECUTED") else "PLANNED"))
+            prov = DEVICE_COMMAND_PROVENANCE if cmd_rec is not None else execution_provenance or ("OPERATOR_REPORTED" if exec_st == "OPERATOR_REPORTED" else ("SIMULATED_EXECUTION" if mode == "SIMULATION" and exec_st in ("COMMAND_SENT", "ACKNOWLEDGED", "EXECUTED") else "PLANNED"))
 
             act_ts = float(actual_intervention_at) if (not planned_only and _fin(actual_intervention_at)) else (None if planned_only else now)
             pre_win = self._pre_intervention_window(mode, act_ts or now, meas)
@@ -2299,6 +2365,7 @@ class RecommendationEngine:
                 "whatif_refs": [rec["whatif_ref"]["scenario_id"]] if (rec and isinstance(rec.get("whatif_ref"), dict) and rec["whatif_ref"].get("scenario_id")) else [],
                 "execution_provenance": prov,
                 "execution_state": exec_st,
+                "command_id": cmd_rec.get("id") if cmd_rec else None,
                 "operating_conditions": op_conditions,
                 "suggested_recovery_criteria": list(rec.get("verification_criteria") or []) if rec else [
                     "Compare sustained valid telemetry after intervention against pre-intervention window and active reference."
@@ -2330,6 +2397,10 @@ class RecommendationEngine:
                 "operator_observations": (observations or "").strip()[:1000],
                 "execution_state": exec_st,
                 "execution_provenance": prov,
+                "command_id": cmd_rec.get("id") if cmd_rec else None,
+                "command_action": cmd_rec.get("action") if cmd_rec else None,
+                "command_params": dict(cmd_rec.get("params") or {}) if cmd_rec else None,
+                "command_state": str(cmd_rec.get("state")) if cmd_rec else None,
                 "expected_recovery_criteria": handover["suggested_recovery_criteria"],
                 "verification_status": handover["verification_status"],
                 "referenced_recovery_verdict": None,

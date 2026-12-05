@@ -19,6 +19,8 @@ import { SCALES } from '../../shared/viz/scale.js';
 import {
   AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar, TermHelp, WorkspaceSection, useAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
+import { Assessment, EngineeringSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
+import { ActionWorkspace } from './ActionWorkspace.jsx';
 
 const MIN_GAP_MS = 2500;
 
@@ -498,7 +500,7 @@ export function ActionRecommendationsPage({
       {!embedded && (
         <PageHead
           title="Action Recommendations"
-          sub="Corrective decision options, safety eligibility, and maintenance tracking"
+          sub="Choose, apply and record the corrective action."
           right={(
             <div className="tq-rc4-head-actions">
               <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
@@ -530,7 +532,7 @@ export function ActionRecommendationsPage({
         />
       )}
 
-      <div className="tq-rc4" data-testid="recommendations-page">
+      <div className="tq-rc4 dv2" data-testid="recommendations-page">
         {stale && (
           <AlertPanel tone="warn" icon={WifiOff} title="Stale polling view">
             Live backend updates were delayed; recommendation state reflects the latest available snapshot.
@@ -538,90 +540,42 @@ export function ActionRecommendationsPage({
         )}
         <ErrorBox error={err} />
 
-        {/* Immediate Conclusion Summary */}
-        <ConclusionBanner
-          tone={conclTone}
-          headline={recs[0]?.title || state?.overall?.label || 'Evaluating corrective options'}
-          what={(
-            <span data-testid="rc4-sit-what">
-              {state?.situation?.what || (state ? 'Evaluating corrective options' : 'Evaluating shared measurements, anomaly detection, and failure prediction evidence…')}
+        <Assessment tone={conclTone === 'crit' || conclTone === 'warn' || conclTone === 'ok' ? conclTone : 'neutral'} state={state?.overall?.state} testid="rc4-conclusion"
+          title={recs[0]?.title || state?.overall?.label || 'Evaluating corrective options'}>
+          <span data-testid="rc4-sit-what" hidden={(state?.situation?.what || '') === (recs[0]?.title || state?.overall?.label || '')}>
+            {state?.situation?.what || (state ? 'Evaluating corrective options' : 'Evaluating shared measurements, anomaly detection, and failure prediction evidence…')}
+          </span>{!/[.!?…]$/.test(String(state?.situation?.what || '')) && state?.situation?.what && (state?.situation?.what || '') !== (recs[0]?.title || state?.overall?.label || '') ? '.' : ''}
+          {(selectedRec?.ranking_rationale || state?.situation?.why) ? `${(state?.situation?.what || '') === (recs[0]?.title || state?.overall?.label || '') ? '' : ' '}${selectedRec?.ranking_rationale || state?.situation?.why}` : ''}
+          {' '}<span data-testid="rc4-calib-note">{calib.summary_note || state?.situation?.uncertain || 'Advisory only: nothing is sent to the motor until you press the apply button.'}</span>
+          {calibReady && (
+            <span data-testid="rc4-calib-readiness" style={{ display: 'block', marginTop: 4 }}>
+              {calibReady.ready
+                ? `Calibrated on ${calibReady.qualified_outcomes} VERIFIED_PHYSICAL outcome(s).`
+                : `Future calibration readiness: ${calibReady.qualified_outcomes ?? 0}/${calibReady.required_outcomes ?? 10} confirmed outcomes (${calibReady.verified_physical_sessions ?? 0} VERIFIED_PHYSICAL session(s)); expected benefits stay hypothetical & uncalibrated until recovery outcomes are verified.`}
             </span>
           )}
-          why={selectedRec?.ranking_rationale || state?.situation?.why}
-          reliability={(
-            <span data-testid="rc4-calib-note">
-              {calib.summary_note || state?.situation?.uncertain || 'Passive advisory only — manual controls remain independent.'}
-              {calibReady && (
-                <span data-testid="rc4-calib-readiness" style={{ display: 'block', marginTop: 2 }}>
-                  {calibReady.ready
-                    ? `Calibrated on ${calibReady.qualified_outcomes} VERIFIED_PHYSICAL outcome(s).`
-                    : `Future calibration readiness: ${calibReady.qualified_outcomes ?? 0}/${calibReady.required_outcomes ?? 10} confirmed outcomes (${calibReady.verified_physical_sessions ?? 0} VERIFIED_PHYSICAL session(s)); expected benefits stay hypothetical & uncalibrated until recovery outcomes are verified.`}
-                </span>
-              )}
-            </span>
-          )}
-          next={state?.situation?.next || (selectedRec ? `Review #${selectedRec.rank} (${selectedRec.title}) below and record an operator decision.` : 'Click Refresh recommendations to evaluate options.')}
-          actionLabel={go ? 'Open Recovery Verification' : undefined}
-          onAction={go ? () => go('recovery') : undefined}
-          testId="rc4-conclusion"
-          extra={(
-            <>
-              {state?.active_incident_id && <Pill tone="warn">Incident {state.active_incident_id}</Pill>}
-              {state && <Pill tone={state.online ? 'ok' : 'off'}>{state.online ? 'Live telemetry' : 'Offline'}</Pill>}
-              {state?.sensor_quality?.completeness_pct != null && (
-                <Pill tone={state.sensor_quality.completeness_pct >= 99 ? 'ok' : 'warn'}>
-                  Completeness {numFmt(state.sensor_quality.completeness_pct, 0)}%
-                </Pill>
-              )}
-            </>
-          )}
-        />
+        </Assessment>
 
-        {/* Section C: Overview KPIs */}
-        <StatGrid label="Action recommendations overview" testid="rc4-overview-grid">
-          <StatTile
-            icon={ListChecks}
-            tone={STATE_TONE[state?.overall?.state] || 'info'}
-            label="Supported options"
-            value={ds.available_options ?? 0}
-            sub={state?.overall?.label || 'Evaluating evidence'}
-            testid="rc4-tile-options"
-          />
-          <StatTile
-            icon={Compass}
-            tone={state?.active_incident_id ? 'warn' : 'ok'}
-            label="Top priority option"
-            value={ds.highest_priority_category ? (CAT_LABELS[ds.highest_priority_category] || title(ds.highest_priority_category)) : '—'}
-            sub={ds.highest_priority_title || 'No corrective action needed'}
-            testid="rc4-tile-priority"
-          />
-          <StatTile
-            icon={ShieldAlert}
-            tone={calib.calibration_insufficient ? 'warn' : 'info'}
-            label="Forecast calibration"
-            value={calib.calibration_insufficient ? 'Insufficient' : title(calib.level)}
-            sub={calib.observed_thermal_coverage != null ? `Thermal coverage ${(calib.observed_thermal_coverage * 100).toFixed(1)}% · ${calib.verified_forecast_count || 0} verified` : (calib.uncertainty_type ? title(calib.uncertainty_type).toLowerCase() : 'Evaluating residuals')}
-            testid="rc4-tile-calib"
-          />
-          <StatTile
-            icon={Wrench}
-            tone={ds.pending_verification_count > 0 ? 'info' : ds.latest_intervention ? 'ok' : 'off'}
-            label="Intervention status"
-            value={ds.latest_intervention ? title(ds.latest_intervention.execution_state) : 'None recorded'}
-            sub={ds.pending_verification_count > 0 ? `${ds.pending_verification_count} awaiting Recovery Verification` : 'Record inspection or adjustment below'}
-            testid="rc4-tile-intervention"
-          />
-        </StatGrid>
+        <MeasureGrid cols={4} label="Action recommendations overview">
+          <Measure testid="rc4-tile-options" label="Supported options" value={String(ds.available_options ?? 0)} note={state?.overall?.label || 'Evaluating evidence'} />
+          <Measure testid="rc4-tile-priority" label="Top priority option" value={ds.highest_priority_category ? (CAT_LABELS[ds.highest_priority_category] || title(ds.highest_priority_category)) : '—'}
+            tone={state?.active_incident_id ? 'warn' : undefined} note={ds.highest_priority_title || 'No corrective action needed'} />
+          <Measure testid="rc4-tile-calib" label="Forecast calibration" value={calib.calibration_insufficient ? 'Insufficient' : title(calib.level)} tone={calib.calibration_insufficient ? 'warn' : undefined}
+            note={calib.observed_thermal_coverage != null ? `Thermal coverage ${(calib.observed_thermal_coverage * 100).toFixed(1)}% · ${calib.verified_forecast_count || 0} verified` : 'No verified forecasts yet'} />
+          <Measure testid="rc4-tile-intervention" label="Intervention status" value={ds.latest_intervention ? title(ds.latest_intervention.execution_state) : 'None recorded'}
+            note={ds.pending_verification_count > 0 ? `${ds.pending_verification_count} awaiting Recovery Verification` : 'Record an inspection or adjustment below'} />
+        </MeasureGrid>
 
-        {/* Compact Safety / Actuation Boundary Note */}
         <AlertPanel
           tone={calib.calibration_insufficient ? 'warn' : 'info'}
           icon={ShieldCheck}
-          title={physical ? 'Passive Physical Advisory · Manual Controls Remain Independent' : 'Simulation Decision Workspace · Never Commands Physical Hardware'}
+          title={physical ? 'Direct operator control · nothing is sent unless you press the apply or STOP button' : 'Simulation Decision Workspace · Never Commands Physical Hardware'}
           testid="rc4-boundary-note"
         >
           <span>
-            Selecting, accepting, comparing scenarios, or recording maintenance here <strong>never sends commands to the physical motor</strong>.
+            {physical
+              ? <>Selecting, accepting, comparing scenarios or recording an action <strong>never sends a command</strong>. The apply button sends one authenticated command through the same path as Live Monitor, and the backend and the firmware still check it. Nothing is sent automatically and nothing is resent.</>
+              : <>Selecting, accepting, comparing scenarios, or recording maintenance here <strong>never sends commands to the physical motor</strong>.</>}
             {calib.reasons?.[0] ? ` ${calib.reasons[0]}` : ''}
           </span>
         </AlertPanel>
@@ -804,6 +758,13 @@ export function ActionRecommendationsPage({
         </div>
         </WorkspaceSection>
 
+        <ActionWorkspace
+          mode={mode} stream={stream} rec={selectedRec} canControl={ctl} ctx={ctx} setCtx={setCtx} incidentId={state?.active_incident_id || ctx?.incidentId || null}
+          go={go} onRecorded={load}
+          onOpenSimGate={simActionSlot ? () => { setTab('sim'); document.getElementById('rc4-engineering')?.scrollIntoView?.({ block: 'start' }); } : undefined}
+        />
+
+        <EngineeringSection testid="rc4-engineering" sub="The full ranking, the evidence behind each option, the intervention log, decision receipts and history.">
         <Tabs label="Action Recommendations views" idBase="tq-rc4" value={tab} onChange={setTab} tabs={tabsList} />
 
         {tab === 'actions' && (
@@ -1229,17 +1190,7 @@ export function ActionRecommendationsPage({
           </div>
         )}
 
-        <RelatedPagesBar
-          mode={mode}
-          currentRoute="interventions"
-          go={go}
-          maxLinks={2}
-          summary="Compare forecast uncertainty or verify recovery after acting."
-          links={[
-            { route: 'predictions', label: 'Failure Prediction' },
-            { route: 'recovery', label: 'Recovery Verification', primary: true },
-          ]}
-        />
+        </EngineeringSection>
       </div>
     </>
   );

@@ -23,6 +23,7 @@ import {
   getAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { SimDiagnosticsPage } from '../simulation/diagnose.jsx';
+import { Assessment, EngineeringSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 
 const bannerTone = (t) => (t === 'ok' || t === 'warn' || t === 'crit' || t === 'info' ? t : t === 'wait' ? 'info' : 'neutral');
 
@@ -108,7 +109,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
   const [state, setState] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
-  const [mainTab, setMainTab] = useState('live');
+  const [mainTab, setMainTab] = useState('contributors');
   const [chartTab, setChartTab] = useState('score');
   const [signalPick, setSignalPick] = useState('current');
   const [selId, setSelId] = useState(null);
@@ -124,7 +125,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   useEffect(() => {
-    if (physical && mainTab === 'sim') setMainTab('live');
+    if (physical && mainTab === 'sim') setMainTab('contributors');
   }, [physical, mainTab]);
 
   const load = useCallback(async () => {
@@ -345,6 +346,14 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
         ? () => go('learning')
         : undefined;
 
+  // Predict impact: the selected anomaly travels with the user as identifiers (incident, signature, affected signals); Failure Prediction re-reads the records.
+  const goPredict = go ? () => {
+    const a = selectedAnomaly;
+    const sigs = a ? (Array.isArray(a.signals) ? a.signals.map((x) => x?.key || x).filter(Boolean) : (a.signal ? [a.signal] : [])) : [];
+    setCtx({ incidentId: a?.incident_id || ctx?.incidentId || null, anomalySignature: a?.signature || a?.id || null, affectedSignals: sigs, focusLabel: a?.title || null, sourcePage: 'diagnostics' });
+    go('predictions');
+  } : undefined;
+
   const scoreGuideReading = mv.available && mv.score != null
     ? `Current score ${numFmt(mv.score, 2)} vs threshold ${numFmt(mv.threshold, 2)} (${numFmt(mv.ratio, 2)}×).`
     : (online ? 'Unreferenced — tracking peak per-signal |z| against 3.5σ rule.' : 'Telemetry offline.');
@@ -427,7 +436,6 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
   );
 
   const mainTabs = [
-    { key: 'live', label: 'Live Anomaly View', icon: TrendingUp, count: anomalies.length || undefined },
     { key: 'contributors', label: 'Contributors & Regime', icon: Layers },
     { key: 'details', label: 'Signal & Model Details', icon: Sliders },
     ...(!physical && simContent ? [{ key: 'sim', label: 'Simulation Faults', icon: Microscope }] : []),
@@ -437,7 +445,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
     <>
       <PageHead
         title="Anomaly Detection"
-        sub="Hybrid rule, statistical, multisensor and gradual deviation monitoring."
+        sub="See what changed and why it matters."
         right={(
           <div className="tq-an2-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
@@ -453,42 +461,12 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
         )}
       />
 
-      <div className="tq-an2 tq-dg" data-testid="anomaly-page" data-mode={mode}>
-        <ConclusionBanner
-          tone={bannerTone(overall.tone)}
-          headline={overall.label}
-          what={<span data-testid="an2-what">{summary.what}</span>}
-          why={<span data-testid="an2-why">{summary.why}</span>}
-          reliability={`${physical ? 'Physical hardware telemetry (HW only, never simulated)' : 'Simulation telemetry (simulated signals only, not hardware evidence)'} · ${totalChannels ? `${sq.available.length} of ${totalChannels} sensor(s) measured` : (online ? 'Live telemetry active' : 'Telemetry offline')} · Reference: ${REF_LABEL[ref.state] || title(ref.state)}`}
-          next={summary.next}
-          actionLabel={conclActionLabel}
-          onAction={handleConclAction}
-          extra={(
-            <span className="tq-row">
-              <TermHelp term="multivariate_score" label="Score" />
-              <TermHelp term="operating_regime" label="Regime" />
-            </span>
-          )}
-          testId="an2-conclusion"
-        />
-
-        {mode === 'PHYSICAL' && <AcousticLevelsNote mode={mode} context="anomaly" />}
-        <div className="tq-an2-edge-bar" data-testid="an2-edge-summary">
-          <EdgeEvidence mode={mode} variant="chip" framing="anomaly" />
-          <a
-            className="tq-btn tq-btn-sm"
-            href="#/edgeai"
-            data-testid="an2-edgeai-link"
-            onClick={(e) => {
-              if (go) {
-                e.preventDefault();
-                go('edgeai');
-              }
-            }}
-          >
-            Edge Neural AI <ArrowRight size={12} aria-hidden="true" />
-          </a>
-        </div>
+      <div className="tq-an2 tq-dg dv2" data-testid="anomaly-page" data-mode={mode}>
+        <Assessment tone={STATE_TONE[overall.state] || (overall.tone === 'off' ? 'off' : overall.tone) || 'neutral'} state={overall.state} testid="an2-conclusion" title={overall.label}
+          actions={goPredict && anomalies.length > 0 ? <button type="button" className="tq-btn tq-primary" onClick={goPredict} data-testid="an2-predict">Predict impact <ArrowRight size={15} aria-hidden="true" /></button>
+            : conclActionLabel ? <button type="button" className="tq-btn tq-primary" onClick={handleConclAction}>{conclActionLabel} <ArrowRight size={15} aria-hidden="true" /></button> : null}>
+          <span data-testid="an2-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="an2-why">{summary.why}</span>
+        </Assessment>
 
         {physical && !online && (
           <AlertPanel
@@ -506,64 +484,22 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
         {err && !state && <ErrorBox title="Anomaly Detection backend read error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying last received sample; live detection results may be delayed.</AlertPanel>}
 
-        {/* Single Key Metrics Strip */}
-        <section className="tq-dg-strip" aria-label="Anomaly detection summary" data-testid="an2-strip">
-          <div className={`tq-dg-tile tone-${STATE_TONE[overall.state] || 'info'}`} data-testid="an2-tile-state">
-            <span className="tq-dg-tile-k">Detection status</span>
-            <strong className="tq-dg-tile-v">{overall.label}</strong>
-            <span className="tq-dg-tile-s">
-              {state?.operating_context?.label || (online ? 'Monitoring active' : 'Telemetry offline')}
-              {state?.operating_context?.operating_zone === 'EXTENDED'
-                ? ' · 2400–3000 rpm extended (0–3000 rpm envelope)'
-                : (['low_speed', 'mid_speed', 'high_speed'].includes(state?.operating_context?.regime_key) ? ' · 0–2400 rpm regular (0–3000 rpm envelope)' : '')}
-              {state?.operating_context?.in_startup_grace ? ' · startup grace active' : ''}
-            </span>
-          </div>
+        <MeasureGrid cols={4} label="Anomaly detection summary">
+          <Measure testid="an2-tile-state" label="Detection status" value={overall.label} tone={overall.tone === 'warn' || overall.tone === 'crit' ? overall.tone : undefined}
+            note={`${state?.operating_context?.label || (online ? 'Monitoring active' : 'Telemetry offline')}${state?.operating_context?.operating_zone === 'EXTENDED'
+              ? ' · 2400–3000 rpm extended (0–3000 rpm envelope)'
+              : (['low_speed', 'mid_speed', 'high_speed'].includes(state?.operating_context?.regime_key) ? ' · 0–2400 rpm regular (0–3000 rpm envelope)' : '')}${state?.operating_context?.in_startup_grace ? ' · startup grace active' : ''}`} />
+          <Measure testid="an2-tile-score" label="Several readings together" tone={mv.available && mv.anomalous ? 'warn' : undefined}
+            value={mv.available && mv.score != null ? `${numFmt(mv.score, 2)} / ${numFmt(mv.threshold, 2)} d²` : 'Unavailable'}
+            note={mv.available && mv.ratio != null ? `${numFmt(mv.ratio, 2)}× threshold · multivariate Mahalanobis distance (not a probability)` : (online && ref.state !== 'ACTIVE' ? 'Awaiting a validated healthy reference' : (mv.reason || 'Requires live comparable reference'))} />
+          <Measure testid="an2-tile-count" label="Active anomalies" value={String(anomalies.length)} tone={anomalies.some((a) => a.severity === 'crit') ? 'crit' : anomalies.length ? 'warn' : undefined}
+            note={anomalies.length ? `${anomalies.filter((a) => a.lifecycle === 'persistent' || a.lifecycle === 'escalating').length} persistent · ${recurrence.recurring_count} recurring signature(s)` : 'No rule, statistical, or drift alerts active'} />
+          <Measure testid="an2-tile-ref" label="Healthy reference" value={REF_LABEL[ref.state] || title(ref.state)} tone={ref.state === 'ACTIVE' ? 'ok' : ref.state === 'UNFAMILIAR_OPERATING_CONDITION' ? 'warn' : undefined}
+            note={online ? `${sq.available.length} of ${totalChannels} sensors measured${ref.active_version ? (String(ref.active_version).startsWith('sim') ? ' · simulated baseline' : ' · validated hardware baseline') : ''}${state?.calibration_readiness ? ` · calibration ${typeof state.calibration_readiness === 'string' ? title(state.calibration_readiness) : title(state.calibration_readiness.state || state.calibration_readiness.label || 'ready')}` : ''}` : 'Offline · read-only history available'} />
+        </MeasureGrid>
 
-          <div className={`tq-dg-tile tone-${!mv.available ? 'off' : mv.anomalous ? 'warn' : 'ok'}`} data-testid="an2-tile-score">
-            <span className="tq-dg-tile-k">Multivariate score</span>
-            <strong className="tq-dg-tile-v tq-num">
-              {mv.available && mv.score != null ? `${numFmt(mv.score, 2)} / ${numFmt(mv.threshold, 2)} d²` : 'Unavailable'}
-            </strong>
-            <span className="tq-dg-tile-s">
-              {mv.available && mv.ratio != null
-                ? `${numFmt(mv.ratio, 2)}× threshold · Mahalanobis distance (not probability)`
-                : (online && ref.state !== 'ACTIVE' ? 'Awaiting validated healthy reference' : (mv.reason || 'Requires live comparable reference'))}
-            </span>
-          </div>
-
-          <div className={`tq-dg-tile tone-${anomalies.some((a) => a.severity === 'crit') ? 'crit' : anomalies.length ? 'warn' : 'ok'}`} data-testid="an2-tile-count">
-            <span className="tq-dg-tile-k">Active anomalies</span>
-            <strong className="tq-dg-tile-v tq-num">{anomalies.length}</strong>
-            <span className="tq-dg-tile-s">
-              {anomalies.length
-                ? `${anomalies.filter((a) => a.lifecycle === 'persistent' || a.lifecycle === 'escalating').length} persistent · ${recurrence.recurring_count} recurring signature(s)`
-                : 'No rule, statistical, or drift alerts active'}
-            </span>
-          </div>
-
-          <div className={`tq-dg-tile tone-${ref.state === 'ACTIVE' ? 'ok' : ref.state === 'UNFAMILIAR_OPERATING_CONDITION' ? 'warn' : 'wait'}`} data-testid="an2-tile-ref">
-            <span className="tq-dg-tile-k">Healthy reference</span>
-            <strong className="tq-dg-tile-v">{REF_LABEL[ref.state] || title(ref.state)}</strong>
-            <span className="tq-dg-tile-s">
-              {online
-                ? `${sq.available.length} of ${totalChannels} sensors measured${ref.active_version ? (String(ref.active_version).startsWith('sim') ? ' · simulated baseline' : ' · validated hardware baseline') : ''}${state?.calibration_readiness ? ` · calibration ${typeof state.calibration_readiness === 'string' ? title(state.calibration_readiness) : title(state.calibration_readiness.state || state.calibration_readiness.label || 'ready')}` : ''}`
-                : 'Offline · read-only history available'}
-            </span>
-          </div>
-        </section>
-
-        {/* Consolidated Workspace Tabs */}
-        <Tabs
-          label="Anomaly Detection workspace views"
-          idBase="an2-tab"
-          value={mainTab}
-          onChange={setMainTab}
-          tabs={mainTabs}
-        />
-
-        {mainTab === 'live' && (
-          <TabPanel tab="live" idBase="an2-tab">
+        <div data-testid="an2-live" className="dv2-col">
+          <>
             <div className="tq-an2">
               <Card
                 title="Multivariate anomaly timeline"
@@ -728,8 +664,19 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                 )}
               </Card>
             </div>
-          </TabPanel>
-        )}
+          </>
+        </div>
+
+        <EngineeringSection chip={`${corr.window_samples || 0} aligned samples · ${recurrence.tracked_signatures} tracked signature(s)`}
+          sub="Contributors, the sensor deviation heatmap, correlation, EWMA / CUSUM and baseline internals, history and detector details.">
+        <Tabs
+          label="Anomaly Detection evidence views"
+          idBase="an2-tab"
+          value={mainTab}
+          onChange={setMainTab}
+          tabs={mainTabs}
+        />
+
 
         {mainTab === 'contributors' && (
           <TabPanel tab="contributors" idBase="an2-tab">
@@ -779,7 +726,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
 
                 <Card
                   title="Signal deviation contributions"
-                  sub="Click any channel to ask Copilot; ranked by % Σz² (and % zᵀPz when calibrated)"
+                  sub="Click any channel to ask Copilot; ranked by its share of the summed squared deviations Σz² (and of zᵀPz when calibrated)"
                   icon={Layers}
                   right={<ProvBadge kind={physical ? 'DERIVED' : 'SIMULATED'} />}
                 >
@@ -997,16 +944,25 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
           )}
         </AdvancedDisclosure>
 
-        <RelatedPagesBar
-          mode={mode}
-          currentRoute="diagnostics"
-          go={go}
-          maxLinks={2}
-          links={[
-            { route: 'workflow', label: 'Diagnostic Workflow', primary: true },
-            { route: 'predictions', label: 'Failure Prediction' },
-          ]}
-        />
+        {mode === 'PHYSICAL' && <AcousticLevelsNote mode={mode} context="anomaly" />}
+        <div className="tq-an2-edge-bar" data-testid="an2-edge-summary">
+          <EdgeEvidence mode={mode} variant="chip" framing="anomaly" />
+          <a
+            className="tq-btn tq-btn-sm"
+            href="#/edgeai"
+            data-testid="an2-edgeai-link"
+            onClick={(e) => {
+              if (go) {
+                e.preventDefault();
+                go('edgeai');
+              }
+            }}
+          >
+            Edge Neural AI <ArrowRight size={12} aria-hidden="true" />
+          </a>
+        </div>
+
+        </EngineeringSection>
       </div>
     </>
   );

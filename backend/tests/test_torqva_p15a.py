@@ -5,9 +5,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from torqva.legacy.dispatch import CommandDispatcher
+from torqva.incident_pipeline.dispatch import CommandDispatcher
 from torqva.models.schemas import ActionType, CommandStatus, Connection, DecisionVerdict, DeviceSafetyState, Mode, ProposalSource, ProposedAction, Role
-from torqva.legacy.supervisor import SafetySupervisor, SupervisorContext, SupervisorLimits
+from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorContext, SupervisorLimits
 
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = (ROOT / "firmware" / "src" / "main.cpp").read_text()
@@ -15,7 +15,7 @@ MAIN = (ROOT / "firmware" / "src" / "main.cpp").read_text()
 
 def approved():
     sup = SafetySupervisor(SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0))
-    ctx = SupervisorContext(mode=Mode.SIMULATION, hardware_control_enabled=True, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
+    ctx = SupervisorContext(mode=Mode.SIMULATION, connection=Connection.CONNECTED, device_state=DeviceSafetyState.OK, telemetry_age_s=0.0,
                             sensors_valid=True, motor_running=True, current_setpoint_rpm=1800.0)
     d = sup.check(ProposedAction(action=ActionType.SET_SPEED, source=ProposalSource.HUMAN, role=Role.OPERATOR, params={"rpm": 1500.0}, human_approved=True), ctx)
     assert d.verdict == DecisionVerdict.ALLOW
@@ -69,26 +69,26 @@ def test_simulation_dispatch_needs_no_device_identity():
 
 
 # ------------------------------------------------------------------------------------------------ simulation never becomes physical control
-def test_no_backend_code_path_constructs_the_hardware_mode():
-    for f in (ROOT / "backend" / "torqva").rglob("*.py"):
-        text = f.read_text()
-        if f.name in ("schemas.py",) or "test" in f.name:
-            continue
-        if f.name == "serial_bridge.py":                                  # Direct control is enabled; simulation mode stays separated.
-            t = f.read_text()
-            assert "Mode.HARDWARE" not in t
-            fn = t[t.index("def _hardware_control_enabled"):t.index("def _hardware_control_enabled") + 200]
-            assert "return True" in fn
-            continue
-        assert "Mode.HARDWARE" not in text.replace("ctx.mode == Mode.HARDWARE", "").replace("mode == Mode.HARDWARE", ""), f.name
+def test_the_simulation_pipeline_has_no_hardware_mode():
+    # The supervisor's hardware mode (control gate, validated-test list, always-human approval) was unreachable from every backend path and was removed:
+    # physical commands go through control/manual.py and the firmware, never through the supervisor.
+    assert [m.value for m in Mode] == ["SIMULATION"]
+    assert "HARDWARE" not in (ROOT / "backend" / "torqva" / "incident_pipeline" / "supervisor.py").read_text()
     assert "Mode.SIMULATION" in (ROOT / "backend" / "torqva" / "service.py").read_text()
 
 
 def test_firmware_never_establishes_a_secure_session_because_no_secured_transport_is_implemented():
     code = chr(10).join(l.split("//")[0] for l in MAIN.splitlines())    # ignore comments
     assert "set_secure_session" not in code
-    assert "cfg.relaxed_interlocks = " in MAIN
+    # The build's security policy lives in ONE function (device.h apply_build_policy) that main.cpp and the native tests both call; main.cpp no longer assigns the fields
+    policy = (ROOT / "firmware" / "lib" / "torqva_core" / "shared" / "device.h").read_text()
+    assert "apply_build_policy(cfg, TORQVA_OTA_LED_BENCH);" in MAIN
+    assert "c.relaxed_interlocks = !led_bench;" in policy and "c.direct_mode = !led_bench;" in policy and "c.transport_secured = true;" in policy
+    assert "cfg.relaxed_interlocks" not in MAIN and "cfg.direct_mode" not in MAIN
 
 
 def test_reset_reason_latches_a_fault_for_watchdog_brownout_and_panic_only():
-    assert "cfg.direct_mode = !TORQVA_OTA_LED_BENCH;" in MAIN
+    # Direct operator mode for every motor build and not for the LED bench build: the assignment moved from main.cpp into device.h apply_build_policy (the OTA authentication
+    # fix), which main.cpp calls with the LED-bench flag. The behaviour pinned is the same; only where it is written changed.
+    policy = (ROOT / "firmware" / "lib" / "torqva_core" / "shared" / "device.h").read_text()
+    assert "c.direct_mode = !led_bench;" in policy and "apply_build_policy(cfg, TORQVA_OTA_LED_BENCH);" in MAIN

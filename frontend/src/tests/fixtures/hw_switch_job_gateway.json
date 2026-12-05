@@ -1,0 +1,64 @@
+{
+ "id": "f53e85621684",
+ "kind": "network_switch",
+ "device_id": "RIG-1",
+ "port": "",
+ "ssid": "NewNet",
+ "base_url": "",
+ "requested_by": "ops",
+ "state": "FAILED",
+ "progress": 100,
+ "detail": "The HTTPS gateway is not serving 10.20.30.42 yet (nothing answered on 10.20.30.42). Restart the gateway (npm run dev:lan: the launcher starts it with --follow-cert, which serves every address its certificate names) and try again. The board has not been touched.",
+ "logs": [
+  "08:56:55 LAPTOP_PREPARING: preparing this computer's Wi-Fi (Wi-Fi 3) for 'NewNet'",
+  "08:56:55 LAPTOP_PROBING: this computer joins 'NewNet' for a moment to prove the password and learn its address there; the board stays on 'HomeNet'",
+  "08:56:55 LAPTOP_RESTORING: The HTTPS gateway is not serving 10.20.30.42 yet (nothing answered on 10.20.30.42). Restart the gateway (npm run dev:lan: the launcher starts it with --follow-cert, which serves every address its certificate names) and try again. The board has not been touched. Returning this computer to 'HomeNet'",
+  "08:56:55 FAILED [GATEWAY_NOT_FOLLOWING]: The HTTPS gateway is not serving 10.20.30.42 yet (nothing answered on 10.20.30.42). Restart the gateway (npm run dev:lan: the launcher starts it with --follow-cert, which serves every address its certificate names) and try again. The board has not been touched."
+ ],
+ "created_at": 1000.0,
+ "updated_at": 1020.0,
+ "identity": "reused",
+ "chip": null,
+ "wireless": false,
+ "checks": {},
+ "recovery": [
+  "The board is unchanged and still on its network. Fix the reported problem and try again."
+ ],
+ "staged": true,
+ "stage_note": "",
+ "previous_ssid": "HomeNet",
+ "write_state": "none",
+ "unknown_device_state": false,
+ "wait_until": null,
+ "trial_s": 120,
+ "laptop": {
+  "ok": true,
+  "mode": "follow",
+  "reason": "This computer follows the board with its Wi-Fi adapter 'Wi-Fi 3': it joins 'NewNet', and returns to 'HomeNet' if the change fails.",
+  "adapter": "Wi-Fi 3",
+  "previous_ssid": "HomeNet",
+  "previous_address": "192.168.1.50",
+  "target_address": "10.20.30.42",
+  "notes": [],
+  "steps": [
+   {
+    "name": "prepare",
+    "state": "done",
+    "detail": "Windows profile for 'NewNet' added for this user"
+   },
+   {
+    "name": "probe",
+    "state": "running",
+    "detail": "joined 'NewNet'; this computer's address there is 10.20.30.42"
+   },
+   {
+    "name": "restore",
+    "state": "done",
+    "detail": "back on 'HomeNet'"
+   }
+  ],
+  "away_from_previous": false
+ },
+ "error_code": "GATEWAY_NOT_FOLLOWING",
+ "stalled": false
+}

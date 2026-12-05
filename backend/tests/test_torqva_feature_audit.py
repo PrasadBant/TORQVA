@@ -15,9 +15,11 @@ from starlette.websockets import WebSocketDisconnect
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from torqva.api.recording_routes import create_recording_router
 from torqva.api.routes import create_router, install_error_handlers
 from torqva.access.auth import TokenAuth
 from torqva.service import SimulationService
+from torqva.telemetry.recording import recorder
 
 P = "/api/torqva"
 H = lambda t: {"Authorization": f"Bearer {t}"}
@@ -26,7 +28,7 @@ ENTRIES = [{"sha256": hashlib.sha256(t.encode()).hexdigest(), "user": u, "role":
 
 # The intended minimum role of every HTTP route (README / backend/README.md). A new route must be added here deliberately.
 ROLE = {
-    ("GET", "/me"): "viewer", ("GET", "/evaluation/latest"): "viewer", ("GET", "/evaluation/c2c4"): "viewer", ("GET", "/devices"): "viewer",
+    ("GET", "/me"): "viewer", ("GET", "/evaluation/latest"): "viewer", ("GET", "/evaluation/c2c4"): "viewer",
     ("GET", "/status"): "viewer", ("GET", "/telemetry"): "viewer", ("GET", "/incidents"): "viewer", ("GET", "/decisions"): "viewer",
     ("GET", "/predictions"): "viewer", ("GET", "/commands"): "viewer", ("GET", "/prediction-checks"): "viewer", ("GET", "/outcomes"): "viewer",
     ("GET", "/cases"): "viewer", ("GET", "/log"): "viewer",
@@ -38,7 +40,7 @@ ROLE = {
     ("GET", "/workflow/runs/{wid}"): "viewer", ("POST", "/workflow/runs/{wid}/authorize"): "operator", ("POST", "/workflow/runs/{wid}/cancel"): "operator",
     ("GET", "/simulation/workbench/trace"): "viewer", ("GET", "/simulation/workbench/receipts"): "viewer", ("GET", "/simulation/workbench/receipts/{rid}"): "viewer",
     ("POST", "/simulation/start"): "operator", ("POST", "/simulation/step"): "operator", ("POST", "/approvals/approve"): "operator",
-    ("POST", "/approvals/reject"): "operator", ("POST", "/commands/stop"): "viewer", ("POST", "/commands/reset-estop"): "operator",
+    ("POST", "/approvals/reject"): "operator", ("POST", "/commands/stop"): "viewer",
     ("GET", "/lab/regimes"): "viewer", ("GET", "/lab/checklist"): "viewer", ("GET", "/lab/sessions"): "viewer", ("GET", "/lab/sessions/{sid}"): "viewer",
     ("POST", "/lab/sessions"): "operator", ("POST", "/lab/sessions/{sid}/checklist"): "operator", ("POST", "/lab/sessions/{sid}/run"): "operator",
     ("POST", "/lab/sessions/{sid}/reveal"): "operator", ("POST", "/lab/sessions/{sid}/reproduce"): "operator", ("GET", "/lab/experiments"): "viewer",
@@ -56,17 +58,14 @@ ROLE = {
     ("GET", "/device/discover"): "viewer", ("POST", "/device/connect-ip"): "admin",
     ("GET", "/device/wifi"): "viewer", ("POST", "/device/wifi"): "admin", ("POST", "/device/restart"): "admin",
     ("GET", "/device/logs"): "viewer", ("GET", "/device/logs/download"): "viewer",
-    ("GET", "/firmware/status"): "viewer", ("GET", "/firmware/releases"): "viewer", ("GET", "/firmware/releases/{rid}"): "viewer",
-    ("PATCH", "/firmware/releases/{rid}"): "admin", ("GET", "/firmware/last-known-good"): "viewer", ("POST", "/firmware/last-known-good/restore"): "admin",
-    ("POST", "/firmware/releases"): "admin", ("POST", "/firmware/deployments"): "admin", ("GET", "/firmware/deployments"): "viewer",
-    ("GET", "/firmware/deployments/{dep_id}"): "viewer",
-    ("GET", "/firmware/docker"): "viewer", ("GET", "/firmware/workspace/templates"): "viewer", ("GET", "/firmware/workspace/files"): "viewer",
-    ("POST", "/firmware/compile/editor"): "admin", ("POST", "/firmware/compile/upload"): "admin",
-    ("GET", "/firmware/compile"): "viewer", ("GET", "/firmware/compile/{job_id}"): "viewer",
-    ("POST", "/firmware/compile/{job_id}/cancel"): "admin",
-    ("POST", "/firmware/rollback"): "admin",
+    ("GET", "/firmware/status"): "viewer", ("GET", "/firmware/releases"): "viewer", ("GET", "/firmware/releases/{rid}"): "viewer", ("POST", "/firmware/releases"): "admin",
+    ("GET", "/firmware/deployments"): "viewer", ("GET", "/firmware/deployments/{dep_id}"): "viewer", ("GET", "/firmware/history"): "viewer",
+    ("GET", "/firmware/studio/{project}/tree"): "viewer", ("GET", "/firmware/studio/{project}/file"): "viewer", ("PUT", "/firmware/studio/{project}/files"): "admin",
+    ("POST", "/firmware/studio/{project}/reset"): "admin", ("PUT", "/firmware/studio/{project}/config"): "admin", ("GET", "/firmware/studio/{project}/revisions"): "viewer",
+    ("POST", "/firmware/builds"): "admin", ("POST", "/firmware/build-flash"): "admin", ("POST", "/firmware/flash"): "admin", ("POST", "/firmware/restore"): "admin",
+    ("GET", "/firmware/jobs"): "viewer", ("GET", "/firmware/jobs/{job_id}"): "viewer", ("GET", "/firmware/jobs/{job_id}/log"): "viewer",
+    ("POST", "/firmware/jobs/{job_id}/cancel"): "admin", ("GET", "/firmware/experiment/artifacts/{sha}"): "admin",
     ("GET", "/firmware/assistant/status"): "viewer", ("POST", "/firmware/assistant/analyze"): "admin",
-    ("GET", "/firmware/usb/status"): "viewer", ("POST", "/firmware/usb/jobs"): "admin", ("GET", "/firmware/usb/jobs/{job_id}"): "viewer",
     ("GET", "/provisioning/status"): "viewer", ("POST", "/provisioning/jobs"): "admin", ("GET", "/provisioning/jobs/{job_id}"): "viewer",
     ("GET", "/provisioning/history"): "viewer", ("POST", "/provisioning/scan"): "admin", ("POST", "/provisioning/network-switch"): "admin",
     ("POST", "/provisioning/recovery/clear"): "admin", ("POST", "/provisioning/gateway-cert"): "admin",
@@ -82,7 +81,10 @@ ROLE = {
     ("GET", "/recording/summary"): "viewer", ("GET", "/recording/sessions"): "viewer", ("GET", "/recording/sessions/{sid}"): "viewer",
     ("GET", "/recording/sessions/{sid}/summary"): "viewer", ("GET", "/recording/sessions/{sid}/export"): "viewer",
     ("GET", "/recording/sessions/{sid}/report"): "viewer", ("GET", "/recording/sessions/{sid}/rows"): "viewer",
-    ("GET", "/device/diagnostics"): "viewer", ("POST", "/device/test/run"): "operator",
+    ("GET", "/recording/templates"): "viewer", ("GET", "/recording/workspace"): "viewer", ("GET", "/recording/sessions/{sid}/quality"): "viewer",
+    ("POST", "/recording/sessions/{sid}/annotate"): "operator", ("POST", "/recording/sessions/{sid}/recover"): "operator",
+    ("POST", "/recording/compare"): "viewer", ("POST", "/recording/import"): "operator",
+    ("GET", "/device/diagnostics"): "viewer",
     ("GET", "/evaluation/physical"): "viewer", ("POST", "/history/reset"): "operator",
     ("GET", "/recovery/physical"): "viewer", ("POST", "/recovery/verify-physical"): "operator",
     ("GET", "/attestation/physical/candidates"): "viewer", ("GET", "/attestation/physical/candidates/{cid}"): "viewer",
@@ -116,6 +118,17 @@ ROLE = {
     ("POST", "/continuous/rollback"): "operator", ("POST", "/continuous/knowledge"): "operator", ("POST", "/continuous/knowledge/{kid}/revoke"): "operator",
     ("GET", "/evaluation/state"): "viewer", ("POST", "/evaluation/runs"): "operator", ("GET", "/evaluation/runs/{rid}"): "viewer",
     ("POST", "/evaluation/runs/{rid}/cancel"): "operator", ("GET", "/evaluation/runs/{rid}/report"): "viewer",
+    # Hardware Manager (roles are what hardware_routes.py declares; docs/architecture/HARDWARE_MANAGER.md)
+    ("GET", "/hardware/descriptor"): "viewer", ("GET", "/hardware/states"): "viewer", ("GET", "/hardware/pins"): "viewer", ("GET", "/hardware/pins/export"): "viewer", ("GET", "/hardware/events"): "viewer",
+    ("POST", "/hardware/verification"): "admin", ("DELETE", "/hardware/verification/{component}"): "admin",
+    ("GET", "/hardware/calibration"): "viewer", ("POST", "/hardware/calibration/{channel}/capture"): "operator", ("POST", "/hardware/calibration/{channel}/preview"): "operator",
+    ("POST", "/hardware/calibration/{channel}/save"): "admin", ("POST", "/hardware/calibration/{channel}/restore"): "admin",
+    ("GET", "/hardware/motor"): "viewer", ("GET", "/hardware/peripherals"): "viewer", ("GET", "/hardware/backup"): "admin", ("POST", "/hardware/restore"): "admin",
+    ("GET", "/hardware/comms"): "viewer", ("POST", "/hardware/check"): "viewer", ("GET", "/hardware/logs"): "viewer", ("GET", "/hardware/logs/export"): "viewer",
+    ("GET", "/hardware/recovery"): "viewer", ("POST", "/hardware/recovery"): "admin",
+    ("GET", "/device/ports/identified"): "admin", ("POST", "/device/wifi-link/hold"): "admin", ("POST", "/device/wifi-link/release"): "admin",
+    ("GET", "/device/networks"): "admin", ("GET", "/device/networks/laptop"): "admin", ("POST", "/device/networks"): "admin",
+    ("DELETE", "/device/networks/{net_id}"): "admin", ("POST", "/device/networks/{net_id}/connect"): "admin",
 }
 # Device-facing OTA downloads: the ESP32 cannot hold a bearer token, so these take a single-use deployment token in the
 # query string instead and refuse anything else with 403. They are listed here deliberately, never in ROLE.
@@ -126,7 +139,9 @@ LIMITS = {"max_current_a": 2.5, "min_voltage_v": 18.0, "max_voltage_v": 24.0, "m
 
 def make(service):
     app = FastAPI()
-    app.include_router(create_router(service, TokenAuth(ENTRIES)))
+    auth = TokenAuth(ENTRIES)
+    app.include_router(create_recording_router(service, recorder, auth))                        # the same routers, in the same order, as main.py mounts
+    app.include_router(create_router(service, auth))
     install_error_handlers(app)                                                                 # as main.py does
     return app, TestClient(app)
 

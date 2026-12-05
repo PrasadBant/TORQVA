@@ -148,6 +148,31 @@ describe('Page 5 — DiagnosticInvestigationPage UI & interactions', () => {
     expect(screen.queryByRole('tab', { name: /Experiments/i })).toBeNull();
   });
 
+  it('shows the five status words, a status key and a matrix colour key, and explains a cell in plain language', async () => {
+    vi.spyOn(api, 'invState').mockResolvedValue(MOCK_PHYS_STATE);
+    render(<DiagnosticInvestigationPage mode="PHYSICAL" stream={{ snap: { handshake: true, origin: 'physical_device', telemetry_fresh: true } }} role="operator" />);
+    const row = await screen.findByTestId('inv5-hyp-mechanical_resistance_demand');
+    // the backend status is shown as a word, never as the raw enum
+    expect(row).toHaveTextContent('Supported');
+    expect(row.textContent).not.toMatch(/SUSPECTED|STRONGLY_SUPPORTED|INSUFFICIENT_EVIDENCE/);
+    // nothing is called confirmed without a documented confirmation
+    expect(screen.getByTestId('investigation-page').querySelector('[data-testid="inv5-hypothesis-list"]').textContent).not.toMatch(/Confirmed/);
+    // status key: five meanings
+    const key = screen.getByTestId('inv5-status-key');
+    for (const w of ['Suspected', 'Supported', 'Confirmed', 'Contradicted', 'Insufficient evidence']) expect(key).toHaveTextContent(w);
+    expect(key).toHaveTextContent(/never set automatically/i);
+    // matrix key with the matrix's own colours
+    const legend = screen.getByTestId('inv5-matrix-legend');
+    expect(legend.querySelectorAll('li')).toHaveLength(4);
+    expect(legend).toHaveTextContent(/missing or unavailable/i);
+    // cell readout
+    const cell = screen.getByTestId('inv5-evidence-matrix').querySelector('[role="gridcell"]');
+    fireEvent.click(cell);
+    const detail = await screen.findByTestId('inv5-matrix-cell-detail');
+    expect(detail.textContent).not.toMatch(/\b(SUPPORTS|CONTEXT_DEPENDENT|NEUTRAL|MISSING)\b/);
+    expect(detail.textContent.length).toBeGreaterThan(40);
+  });
+
   it('supports Simulation Mode experiments via isolated /investigation/experiments endpoint', async () => {
     const simState = { ...MOCK_PHYS_STATE, mode: 'SIMULATION', bayesian_inference: { available: true, probability_calibrated: true, scope: 'SIMULATION_SYNTHETIC_ONLY', top: 'overload', label: 'confident', note: 'Simulation Bayes' } };
     vi.spyOn(api, 'invState').mockResolvedValue(simState);

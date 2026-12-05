@@ -1,4 +1,4 @@
-// Rendered review of Firmware Manager -> Device Management -> Configure Wi-Fi in real Chrome: six resolutions x light/dark x four states, plus one pass against the live backend.
+// Rendered review of Hardware Manager -> Connections -> Configure Wi-Fi in real Chrome: six resolutions x light/dark x four states, plus one pass against the live backend.
 // Checks: no page-level horizontal overflow, nothing of the card sticks out of it, text contrast >= 4.5:1, no console errors, and (interaction) keyboard operation, the password
 // toggle, and that the password reaches only the POST body (never the DOM, storage, URLs or console).
 // Run:  npm run dev:sim   (in another terminal; software-only: it never opens a serial port)   then   node e2e/wifi-provisioning-review.mjs
@@ -68,10 +68,9 @@ async function mock(page, sc, record) {
   });
 }
 
-async function openCard(page, hash = '#/firmware') {
+async function openCard(page, hash = '#/device/connections') {
   await page.goto(`${URL}${hash}`);
-  await page.getByRole('tab', { name: 'Overview', exact: true }).waitFor({ timeout: 30000 });
-  await page.getByRole('tab', { name: /^Device Management/ }).click();
+  await page.getByRole('tab', { name: 'Connections', exact: true }).waitFor({ timeout: 30000 });
   const card = page.getByTestId('wifi-provisioning');
   await card.waitFor({ timeout: 20000 });
   await page.waitForTimeout(500);
@@ -204,7 +203,7 @@ for (const theme of THEMES) {
   const text = await card.innerText();
   const lay = await page.evaluate(inPage.layout); const con = await page.evaluate(inPage.contrast);
   const errors = consoleLog.filter((l) => !/favicon|WebSocket|ws:\/\/|Failed to load resource.*(ws|device)/i.test(l));
-  const fail = !/Configure Wi-Fi/.test(text) || !/provisioning history/i.test(text) || lay.pageOverflow > 1 || lay.sticking.length > 0 || con.bad.length > 0 || errors.length > 0;
+  const fail = !/Wireless connection/.test(text) || !/provisioning history/i.test(text) || lay.pageOverflow > 1 || lay.sticking.length > 0 || con.bad.length > 0 || errors.length > 0;
   note({ kind: 'live', theme, ...lay, contrastMin: con.min, contrastBad: con.bad, console: errors, headline: text.split('\n').slice(0, 14).join(' | '), fail });
   await card.screenshot({ path: path.join(out, `live-${theme}-1440x900.png`) });
   await page.close();

@@ -42,7 +42,7 @@ HISTORICAL pin table (an older revision of the retired sketch's wiring). It can 
 | | `VIN-` | — | `Motor (+)` | — | Downstream connection to motor positive terminal |
 | **DS18B20** (Temperature)| `VCC` / Red | — | `3.3V` | `GND` | 3.3V sensor supply |
 | | `GND` / Black | — | — | `GND` | Common ground bus |
-| | `DATA` / Yellow | `GPIO 4` | — | — | **Requires 4.7kΩ pull-up resistor** between `DATA` and `3.3V` |
+| | `DATA` / Yellow | `GPIO 6` | — | — | **Requires 4.7kΩ pull-up resistor** between `DATA` and `3.3V`. Corrected 5 Dec 2026 from `TEMP_DATA` in `pinmap.h`; this table said `GPIO 4`, which the firmware uses for `OLED_SDA` |
 | **A3144** (Hall RPM) | `VCC` / Pin 1 | — | `3.3V` | `GND` | 3.3V sensor supply |
 | | `GND` / Pin 2 | — | — | `GND` | Common ground bus |
 | | `OUT` / Pin 3 | `GPIO 5` | — | — | Open-drain output with ESP32 `INPUT_PULLUP` enabled |

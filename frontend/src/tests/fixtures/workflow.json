@@ -616,7 +616,7 @@
     "available": true,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     },
     "ends_with_motor_stopped": false,
     "runs_on": "a copy of the live simulated motor (the live run is not perturbed)"
@@ -692,7 +692,7 @@
     "available": true,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     },
     "ends_with_motor_stopped": false,
     "runs_on": "a copy of the live simulated motor (the live run is not perturbed)"
@@ -766,7 +766,7 @@
     "available": true,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     },
     "ends_with_motor_stopped": true,
     "runs_on": "a copy of the live simulated motor (the live run is not perturbed)"
@@ -853,7 +853,7 @@
     "available": true,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     },
     "ends_with_motor_stopped": false,
     "runs_on": "a copy of the live simulated motor (the live run is not perturbed)"
@@ -922,7 +922,7 @@
     "available": true,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     },
     "ends_with_motor_stopped": false,
     "runs_on": "a copy of the live simulated motor (the live run is not perturbed)"
@@ -6760,17 +6760,7 @@
     ],
     "prerequisites": [
      {
-      "check": "no TORQVA device handshake: the physical device is disconnected",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device)",
+      "check": "the physical device is disconnected: there is no TORQVA device handshake",
       "ok": false,
       "detail": ""
      }
@@ -6778,7 +6768,7 @@
     "available": false,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     }
    },
    {
@@ -6798,17 +6788,7 @@
     ],
     "prerequisites": [
      {
-      "check": "no TORQVA device handshake: the physical device is disconnected",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device)",
+      "check": "the physical device is disconnected: there is no TORQVA device handshake",
       "ok": false,
       "detail": ""
      }
@@ -6816,7 +6796,7 @@
     "available": false,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     }
    },
    {
@@ -6834,17 +6814,7 @@
     ],
     "prerequisites": [
      {
-      "check": "no TORQVA device handshake: the physical device is disconnected",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device)",
+      "check": "the physical device is disconnected: there is no TORQVA device handshake",
       "ok": false,
       "detail": ""
      }
@@ -6852,7 +6822,7 @@
     "available": false,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     }
    },
    {
@@ -6878,17 +6848,7 @@
     ],
     "prerequisites": [
      {
-      "check": "no TORQVA device handshake: the physical device is disconnected",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device)",
+      "check": "the physical device is disconnected: there is no TORQVA device handshake",
       "ok": false,
       "detail": ""
      }
@@ -6896,7 +6856,7 @@
     "available": false,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     }
    },
    {
@@ -6920,17 +6880,7 @@
     ],
     "prerequisites": [
      {
-      "check": "no TORQVA device handshake: the physical device is disconnected",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor",
-      "ok": false,
-      "detail": ""
-     },
-     {
-      "check": "C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device)",
+      "check": "the physical device is disconnected: there is no TORQVA device handshake",
       "ok": false,
       "detail": ""
      }
@@ -6938,7 +6888,7 @@
     "available": false,
     "availability": {
      "SIMULATION": "available (runs on a copy of the live simulated motor)",
-     "PHYSICAL": "not available: the supported firmware accepts only STOP, START, SET_SPEED and C1 cannot consume its telemetry"
+     "PHYSICAL": "unavailable: no physical device is connected (nothing is sent until one is)"
     }
    }
   ],
@@ -6948,7 +6898,7 @@
   ]
  },
  "physical": {
-  "id": "WF-0003",
+  "id": "WF-0001",
   "mode": "PHYSICAL",
   "provenance": "MEASURED",
   "session": null,
@@ -6959,37 +6909,37 @@
    "investigates": "imbalance vs looseness vs a faulty vibration channel",
    "budget": null
   },
-  "execution_policy": "require_confirmation",
+  "execution_policy": "auto_when_permitted",
   "idempotency_key": null,
   "requested_by": "olga",
   "role": "operator",
-  "created_unix": 1792305267.503,
+  "created_unix": 1796320368.498,
   "status": "BLOCKED",
   "stages": [
    {
     "stage": "VALIDATING",
     "status": "blocked",
-    "started_unix": 1792305267.503,
+    "started_unix": 1796320368.498,
     "started_sim_t": null,
-    "ended_unix": 1792305267.503,
+    "ended_unix": 1796320368.498,
     "ended_sim_t": null,
-    "summary": "no TORQVA device handshake: the physical device is disconnected; the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor; C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device); physical motion: DEVICE NOT CONNECTED; physical motion: SECURE DEVICE TRANSPORT NOT CONFIGURED; physical motion: APPROVED LIMITS NOT YET CONFIRMED BY THE DEVICE (sent over the authenticated session once it exists); physical motion: PHYSICAL CONTROL DISABLED"
+    "summary": "the physical device is disconnected: there is no TORQVA device handshake"
    }
   ],
   "events": [
    {
-    "unix": 1792305267.503,
+    "unix": 1796320368.498,
     "sim_t": null,
     "from": "READY",
     "to": "VALIDATING",
-    "summary": "checking the physical device, its firmware capabilities and C1 input coverage"
+    "summary": "checking the physical device link and the known speed setpoint"
    },
    {
-    "unix": 1792305267.503,
+    "unix": 1796320368.498,
     "sim_t": null,
     "from": "VALIDATING",
     "to": "BLOCKED",
-    "summary": "no TORQVA device handshake: the physical device is disconnected; the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor; C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device); physical motion: DEVICE NOT CONNECTED; physical motion: SECURE DEVICE TRANSPORT NOT CONFIGURED; physical motion: APPROVED LIMITS NOT YET CONFIRMED BY THE DEVICE (sent over the authenticated session once it exists); physical motion: PHYSICAL CONTROL DISABLED"
+    "summary": "the physical device is disconnected: there is no TORQVA device handshake"
    }
   ],
   "context": {
@@ -7002,17 +6952,231 @@
    }
   },
   "blockers": [
-   "no TORQVA device handshake: the physical device is disconnected",
-   "the supported firmware accepts only STOP, START, SET_SPEED: it has no diagnostic-test command, so no test pattern can run on the physical motor",
-   "C1 analysis is not available: no device handshake (DEVICE DISCONNECTED or not a TORQVA device)",
-   "physical motion: DEVICE NOT CONNECTED",
-   "physical motion: SECURE DEVICE TRANSPORT NOT CONFIGURED",
-   "physical motion: APPROVED LIMITS NOT YET CONFIRMED BY THE DEVICE (sent over the authenticated session once it exists)",
-   "physical motion: PHYSICAL CONTROL DISABLED"
+   "the physical device is disconnected: there is no TORQVA device handshake"
   ],
-  "next_step": "Nothing was sent to the motor. Running this workflow on hardware needs a firmware diagnostic-test command and a vibration measurement C1 can consume; until then use Simulation mode to exercise the workflow.",
+  "next_step": "Connect the physical device in Hardware Manager. Nothing was sent.",
   "outcome": "BLOCKED_PHYSICAL_PREREQUISITES",
-  "headline": "Physical workflow blocked: the device cannot run diagnostic tests and C1 cannot analyse its telemetry",
-  "finished_unix": 1792305267.503
+  "headline": "Device disconnected: connect a device before running a physical workflow",
+  "finished_unix": 1796320368.498
+ },
+ "physical_failed": {
+  "id": "WF-0001",
+  "mode": "PHYSICAL",
+  "provenance": "MEASURED",
+  "session": null,
+  "pattern": {
+   "id": "T1",
+   "name": "Speed-step response (T1)",
+   "purpose": "Hold the setpoint for 20 s, step down to 70 % for 40 s and measure how the vibration orders and the current scale with speed.",
+   "investigates": "imbalance vs looseness vs a faulty vibration channel",
+   "budget": null
+  },
+  "execution_policy": "auto_when_permitted",
+  "idempotency_key": null,
+  "requested_by": "olga",
+  "role": "operator",
+  "created_unix": 1796320418.436,
+  "status": "FAILED",
+  "stages": [
+   {
+    "stage": "VALIDATING",
+    "status": "completed",
+    "started_unix": 1796320418.436,
+    "started_sim_t": null,
+    "ended_unix": 1796320418.437,
+    "ended_sim_t": null,
+    "summary": "checking the physical device link and the known speed setpoint"
+   },
+   {
+    "stage": "RUNNING_DIAGNOSTIC_TEST",
+    "status": "failed",
+    "started_unix": 1796320418.437,
+    "started_sim_t": null,
+    "ended_unix": 1796320418.437,
+    "ended_sim_t": null,
+    "summary": "step 2 (SET_SPEED 700 rpm): REJECTED, command state REJECTED (NO_SECURE_SESSION)"
+   }
+  ],
+  "events": [
+   {
+    "unix": 1796320418.436,
+    "sim_t": null,
+    "from": "READY",
+    "to": "VALIDATING",
+    "summary": "checking the physical device link and the known speed setpoint"
+   },
+   {
+    "unix": 1796320418.437,
+    "sim_t": null,
+    "from": "VALIDATING",
+    "to": "RUNNING_DIAGNOSTIC_TEST",
+    "summary": "running Speed-step response (T1) on connected hardware"
+   },
+   {
+    "unix": 1796320418.437,
+    "sim_t": null,
+    "from": "RUNNING_DIAGNOSTIC_TEST",
+    "to": "FAILED",
+    "summary": "step 2 (SET_SPEED 700 rpm): REJECTED, command state REJECTED (NO_SECURE_SESSION)"
+   }
+  ],
+  "context": {
+   "initial_telemetry": {
+    "provenance": "MEASURED",
+    "fresh": true,
+    "received_unix": 1003.0,
+    "values": {
+     "setpoint": 1000.0,
+     "rpm": 0.0
+    },
+    "note": "only valid, fresh physical measurements are recorded; a missing value is null, never zero"
+   },
+   "commands": [
+    {
+     "command_id": 1,
+     "action": "SET_SPEED",
+     "params": {
+      "rpm": 1000.0
+     },
+     "state": "ACKNOWLEDGED",
+     "reasons": [],
+     "ack_reason": "ACCEPTED",
+     "accepted": true,
+     "completed": false,
+     "applied": true,
+     "problem": null,
+     "index": 0
+    },
+    {
+     "command_id": 2,
+     "action": "SET_SPEED",
+     "params": {
+      "rpm": 700
+     },
+     "state": "REJECTED",
+     "reasons": [
+      "NO_SECURE_SESSION"
+     ],
+     "ack_reason": "",
+     "accepted": false,
+     "completed": false,
+     "applied": null,
+     "problem": "REJECTED",
+     "index": 1
+    }
+   ],
+   "test": {
+    "run_id": "phys-WF-0001",
+    "pattern": "T1",
+    "executed_on": "connected TORQVA physical motor",
+    "provenance": "MEASURED",
+    "status": "ABORTED",
+    "evidence_validity": "INVALID",
+    "aborted_because": "step 2 (SET_SPEED 700 rpm): REJECTED, command state REJECTED (NO_SECURE_SESSION)",
+    "stages": [],
+    "series": [
+     {
+      "t": 0.0,
+      "rpm": 0.0,
+      "setpoint": 1000.0,
+      "current": null,
+      "voltage": 0.3,
+      "housing": 24.5,
+      "duty": 40.0
+     },
+     {
+      "t": 0.1,
+      "rpm": 0.0,
+      "setpoint": 1000.0,
+      "current": null,
+      "voltage": 0.3,
+      "housing": 24.5,
+      "duty": 40.0
+     },
+     {
+      "t": 0.2,
+      "rpm": 0.0,
+      "setpoint": 1000.0,
+      "current": null,
+      "voltage": 0.3,
+      "housing": 24.5,
+      "duty": 40.0
+     },
+     {
+      "t": 0.3,
+      "rpm": 0.0,
+      "setpoint": 1000.0,
+      "current": null,
+      "voltage": 0.3,
+      "housing": 24.5,
+      "duty": 40.0
+     },
+     {
+      "t": 0.4,
+      "rpm": 0.0,
+      "setpoint": 1000.0,
+      "current": null,
+      "voltage": 0.3,
+      "housing": 24.5,
+      "duty": 40.0
+     },
+     {
+      "t": 0.5,
+      "rpm": 0.0,
+      "setpoint": 1000.0,
+      "current": null,
+      "voltage": 0.3,
+      "housing": 24.5,
+      "duty": 40.0
+     }
+    ],
+    "series_step": 1,
+    "series_note": "the telemetry recorded around the aborted test, for inspection only: it is not evidence of the requested test condition"
+   },
+   "evidence": {
+    "windows": 30,
+    "valid_fraction": 0.0,
+    "samples": 30,
+    "scored_windows": 0,
+    "c1_flagged_fraction": null,
+    "signals_present": [
+     "rpm",
+     "voltage",
+     "housing"
+    ],
+    "signals_missing": [
+     "current",
+     "vib_rms (not measured by this firmware)"
+    ],
+    "unscored_statuses": [
+     "COMMAND_NOT_APPLIED"
+    ],
+    "tested_setpoints_rpm": [],
+    "validity": "INVALID",
+    "kinds": {
+     "measured": "recorded as measured, but not attributable to the requested test condition",
+     "derived": "none"
+    }
+   },
+   "diagnosis": {
+    "condition": "EVIDENCE_INVALID",
+    "headline": "Test not completed: the measurements are not diagnostic evidence",
+    "detail": "step 2 (SET_SPEED 700 rpm): REJECTED, command state REJECTED (NO_SECURE_SESSION). The workflow did not stop or restore the motor; the last command the device accepted was SET_SPEED 1000 rpm. Use STOP or Motor Control to change it.",
+    "hypotheses": [],
+    "ranked": [],
+    "missing": [
+     "step 2 (SET_SPEED 700 rpm): REJECTED, command state REJECTED (NO_SECURE_SESSION)"
+    ]
+   },
+   "predictions": {
+    "available": false,
+    "reason": "the test did not complete"
+   }
+  },
+  "blockers": [],
+  "next_step": "The workflow did not stop or restore the motor; the last command the device accepted was SET_SPEED 1000 rpm. Use STOP or Motor Control to change it. Nothing was retried. Check the device and run the test again if you want to.",
+  "outcome": "COMMAND_NOT_EXECUTED",
+  "headline": "Test not executed as requested (rejected); evidence invalid",
+  "finished_unix": 1796320418.437
  }
 }

@@ -95,5 +95,5 @@ def test_platformio_environments_match_the_bringup_procedure():
 @pytest.mark.skipif(not (FW / ".pio" / "build" / "esp32s3_uart" / "firmware.elf").exists(), reason="esp32s3_uart not built")
 def test_built_artifact_is_torqva_firmware_not_the_legacy_sketch():
     b = (FW / ".pio" / "build" / "esp32s3_uart" / "firmware.elf").read_bytes()
-    assert b.count(b'"proto":%u') >= 1 and b"NO_SECURE_SESSION" in b and b"LIMITS_NOT_APPROVED" in b and (b"UNPROVISIONED" in b or b"RIG-1" in b)
+    assert b.count(b'"proto":%u') >= 1 and b"NO_SECURE_SESSION" in b and (b"UNPROVISIONED" in b or b"RIG-1" in b)
     assert b"MOTOR_ON" not in b and b"smart_motor" not in b and b"BTS7960" not in b

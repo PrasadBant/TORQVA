@@ -729,4 +729,80 @@ def test_fifo_vibration_acoustic_context_and_calibration_readiness(tmp_path):
     assert svc.bridge.writes == 0
 
 
+def _cmd(cid, action, state, **params):
+    return {"id": cid, "action": action, "params": params, "requested_by": "olga", "state": state, "reasons": [], "created_unix": 1_800_000_000.0, "ack_reason": "", "notes": []}
 
+
+def test_device_command_receipt_state_comes_from_the_bridge_not_the_caller():
+    """A corrective action that was sent as a device command is linked by id. The record takes its execution state and provenance from the bridge's
+    own record: a forged id is refused, a simulation record cannot link a device command, and an acknowledgement is never promoted to EXECUTED."""
+    clock, svc, diag = _make_diag()
+    svc.bridge.fill(20, rpm=1480.0, duty=55.0, volt=24.0, cur=2.0, housing=40.0, hz=2)
+    clock.t += 2.0
+    diag.observe("PHYSICAL")
+    commands = [_cmd(7, "SET_SPEED", "ACKNOWLEDGED", rpm=1000), _cmd(8, "SET_OPMODE", "EXECUTED", mode="EXTENDED")]
+    svc.bridge.command_list = lambda: list(commands)
+    rec = diag.recommendation
+
+    # a command id the bridge never issued
+    with pytest.raises(RecommendationError) as e:
+        rec.record_intervention("PHYSICAL", "olga", category="manual_operating_adjustment", action_description="Reduce speed to 1000 rpm", command_id=999)
+    assert e.value.code == "BAD_COMMAND"
+    # a command that is not a motion command
+    with pytest.raises(RecommendationError) as e:
+        rec.record_intervention("PHYSICAL", "olga", category="manual_operating_adjustment", action_description="Reduce speed to 1000 rpm", command_id=8)
+    assert e.value.code == "BAD_COMMAND_ACTION"
+    # a simulation record never links a device command
+    with pytest.raises(RecommendationError) as e:
+        rec.record_intervention("SIMULATION", "olga", category="simulation_corrective_action", action_description="Reduce speed to 1000 rpm", command_id=7)
+    assert e.value.code == "COMMAND_MODE_MISMATCH"
+
+    # a valid id: the caller's own claim of EXECUTED is ignored, the bridge says ACKNOWLEDGED
+    out = rec.record_intervention("PHYSICAL", "olga", category="manual_operating_adjustment", action_description="Reduce speed to 1000 rpm",
+                                  execution_state="EXECUTED", command_id=7)
+    iv = out["intervention"]
+    assert iv["execution_state"] == "ACKNOWLEDGED"
+    assert iv["execution_provenance"] == "DEVICE_COMMAND"
+    assert iv["command_id"] == 7 and iv["command_action"] == "SET_SPEED" and iv["command_params"] == {"rpm": 1000}
+    assert out["handover_contract"]["command_id"] == 7
+    assert out["handover_contract"]["learning_eligible"] is False
+
+    # the bridge later reports the outcome: the stored record follows it, in both directions, and a timeout is never shown as executed
+    commands[0] = _cmd(7, "SET_SPEED", "EXECUTED", rpm=1000)
+    st = rec.refresh("PHYSICAL")
+    assert next(x for x in st["interventions"] if x["intervention_id"] == iv["intervention_id"])["execution_state"] == "EXECUTED"
+    commands[0] = _cmd(7, "SET_SPEED", "TIMED_OUT", rpm=1000)
+    st = rec.refresh("PHYSICAL")
+    assert next(x for x in st["interventions"] if x["intervention_id"] == iv["intervention_id"])["execution_state"] == "EXECUTION_UNCONFIRMED"
+    assert svc.bridge.writes == 0
+
+
+def test_an_operator_report_still_cannot_claim_device_execution():
+    clock, svc, diag = _make_diag()
+    svc.bridge.fill(10, rpm=1200.0, duty=40.0, hz=2)
+    clock.t += 2.0
+    diag.observe("PHYSICAL")
+    with pytest.raises(RecommendationError) as e:
+        diag.recommendation.record_intervention("PHYSICAL", "olga", category="manual_operating_adjustment", action_description="I reduced the speed", execution_state="ACKNOWLEDGED")
+    assert e.value.code == "PHYSICAL_EXECUTION_FORBIDDEN"
+
+
+
+def test_a_new_incident_reattaches_the_options_even_when_the_telemetry_stamp_has_not_moved(tmp_path):
+    """The registry opens an incident lazily. A recommendation state read before the new incident opened must not keep every option attached to the
+    previous incident once it does, on a paused run where the telemetry stamp does not change (found in the browser scenarios, 5 Dec)."""
+    clock, svc, diag = _make_diag(tmp_path)
+    _push_step(clock, svc, diag, rpm=1800.0, cur=1.0, volt=24.0, housing=32.0, steps=8)
+    diag.registry.signal("PHYSICAL", "sig:first_case", title="First anomaly", summary="fixture", severity="WARN", evidence={"rule": "cur", "signal": "current", "key": "first"})
+    first = diag.recommendation.state("PHYSICAL")
+    first_inc = first["active_incident_id"]
+    assert first_inc
+    # read again with nothing moved: cached, same incident
+    assert diag.recommendation.state("PHYSICAL")["active_incident_id"] == first_inc
+    # a different incident opens; no telemetry arrives, so the stamp is unchanged
+    diag.registry.signal("PHYSICAL", "sig:second_case", title="Second anomaly", summary="fixture", severity="CRIT", evidence={"rule": "thm", "signal": "housing", "key": "second"})
+    open_ids = [i["id"] for i in diag.registry.list("PHYSICAL", open_only=True)]
+    assert len(open_ids) >= 2
+    second = diag.recommendation.state("PHYSICAL")
+    assert second["active_incident_id"] == open_ids[0]
+    assert second["active_incident_id"] in open_ids

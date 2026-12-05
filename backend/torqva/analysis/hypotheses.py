@@ -98,9 +98,6 @@ class HypothesisModel:
         self.version += 1
         return self.version
 
-    def _loglik(self, h: Hypothesis, z: np.ndarray) -> float:
-        return float(self._logliks(h, np.asarray(z)[None, :])[0])
-
     def _logliks(self, h: Hypothesis, Z: np.ndarray) -> np.ndarray:
         """Per-window log-likelihood of each row of Z under h (one numpy pass instead of one call per window)."""
         Z = np.clip(Z, -30, 30)

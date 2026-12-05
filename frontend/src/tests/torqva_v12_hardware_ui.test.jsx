@@ -1,7 +1,6 @@
 import React from 'react';
 import { render, screen, cleanup } from '@testing-library/react';
 import { vi, describe, it, expect, afterEach } from 'vitest';
-import { DevicePage } from '../device/device.jsx';
 import { DeviceLive } from '../telemetry/DeviceLive.jsx';
 import { AlarmProvider } from '../safety/alarmContext.jsx';
 
@@ -11,13 +10,8 @@ vi.mock('../shared/lazyCharts.jsx', () => ({
 
 vi.mock('../shared/api.js', () => ({
   api: {
-    devicePorts: async () => ({ ports: [] }),
     deviceHistory: async () => ({ points: [] }),
   },
-}));
-
-vi.mock('../device/wirelessWorkspace.jsx', () => ({
-  WirelessControlCard: () => <div data-testid="mock-wireless-card" />,
 }));
 
 afterEach(() => {
@@ -63,20 +57,6 @@ const SNAP_V12 = {
 };
 
 describe('TORQVA v12 Hardware Manager & Live Monitor UI', () => {
-  it('renders Hardware Inventory, 0-3000 RPM range, 5 LEDs, RFID, and GPIO pin map on DevicePage', () => {
-    const stream = { snap: SNAP_V12, events: [], ws: 'open', refresh: vi.fn() };
-    render(<DevicePage stream={stream} role="admin" go={vi.fn()} />);
-
-    const card = screen.getByTestId('dev-hw-inventory');
-    expect(card).toHaveTextContent('ESP32-S3 N16R8');
-    expect(card).toHaveTextContent('0–3000 RPM nominal');
-    expect(card).toHaveTextContent('INMP441 I2S Mic');
-    expect(card).toHaveTextContent('HALL:OK');
-    expect(card).toHaveTextContent('MIC:OK');
-    expect(card).toHaveTextContent('esp32s3_uart_wireless');
-    expect(screen.getByTestId('dev-pinmap')).toHaveTextContent('DIN(SD) GPIO 46');
-  });
-
   it('renders INMP441 uncalibrated dBFS acoustic channels, band energy, MIC pill, and RFID card on DeviceLive', () => {
     const stream = { snap: SNAP_V12, frameRate: 10, droppedCount: 0, commands: [] };
     render(

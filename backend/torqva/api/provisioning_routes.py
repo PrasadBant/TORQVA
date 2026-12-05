@@ -32,6 +32,7 @@ class NetworkSwitchIn(BaseModel):
     password: str = Field(default="", max_length=256)
     base_url: str = Field(default="", max_length=256)
     trial_s: int = Field(default=0, ge=0, le=600)
+    adapter: str = Field(default="", max_length=64)           # only needed when more than one Wi-Fi adapter of this computer is on the board's network
 
 
 class RecoveryClearIn(BaseModel):
@@ -79,7 +80,7 @@ def add_provisioning_routes(r, service, need: Callable, audit: Callable) -> None
     def provisioning_switch(body: NetworkSwitchIn, p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
         try:
             job = service.network_switcher.start(device_id=body.device_id.strip(), ssid=body.ssid, password=body.password, base_url=body.base_url,
-                                                 user=p.user, trial_s=body.trial_s)
+                                                 user=p.user, trial_s=body.trial_s, adapter=body.adapter.strip())
         except ProvisioningError as exc:
             raise _http(exc)
         audit(p, "device_wifi_network_switch_started", job=job["id"], device=job["device_id"], ssid=job["ssid"], base_url=job["base_url"])

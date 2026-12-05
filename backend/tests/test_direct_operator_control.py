@@ -20,7 +20,7 @@ def test_direct_mode_enabled_with_zero_blockers(tmp_path, monkeypatch):
     bridge.direct_mode = True
     bridge.universal_mode = True
     cfg = OperatingConfigManager(str(tmp_path / "device_config.json"), auto_init=True)
-    bridge.commissioning = cfg
+    bridge.operating_config = cfg
     assert cfg.physical_control_enabled() is True
     assert bridge.policy.max_duty_pct == 70.0
     assert bridge.policy.max_rpm == 3000.0

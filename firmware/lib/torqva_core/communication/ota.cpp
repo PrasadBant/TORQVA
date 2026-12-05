@@ -278,9 +278,18 @@ size_t encode_ota_info(char* buf, size_t n, const OtaInfo& i, uint32_t seq, uint
                            (unsigned long)seq, (unsigned long)ts_ms, i.capable ? 1u : 0u, i.why ? i.why : "", i.running ? i.running : "?", (unsigned long)i.inactive_size, i.pending_verify ? 1u : 0u,
                            i.last_result ? i.last_result : "", i.last_ver ? i.last_ver : "", i.block ? i.block : "", i.busy ? 1u : 0u);
     if (w <= 0 || (size_t)w >= n) return 0;
-    if (!i.profile || !i.profile[0]) return (size_t)w;                    // production: the frame is exactly as before
-    const int x = snprintf(buf + w - 1, n - (size_t)w + 1, ",\"prof\":\"%s\"}", i.profile);   // additive field, replaces the closing brace
-    return (x > 0 && (size_t)(w - 1 + x) < n) ? (size_t)(w - 1 + x) : 0;
+    size_t len = (size_t)w;
+    if (i.profile && i.profile[0]) {                                      // additive field, replaces the closing brace
+        const int x = snprintf(buf + len - 1, n - len + 1, ",\"prof\":\"%s\"}", i.profile);
+        if (x <= 0 || (len - 1 + (size_t)x) >= n) return 0;
+        len = len - 1 + (size_t)x;
+    }
+    if (i.wifi_mac) {                                                     // additive: the Wi-Fi configuration MAC version (2 = the passphrase is authenticated)
+        const int y = snprintf(buf + len - 1, n - len + 1, ",\"wm\":%u}", (unsigned)i.wifi_mac);
+        if (y <= 0 || (len - 1 + (size_t)y) >= n) return 0;
+        len = len - 1 + (size_t)y;
+    }
+    return len;                                                           // a build without Wi-Fi configuration frames and without a profile: exactly as before
 }
 
 }  // namespace torqva

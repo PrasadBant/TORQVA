@@ -66,7 +66,7 @@ class H(BaseHTTPRequestHandler):
             for i in range(30):
                 if S["delay"]:
                     time.sleep(S["delay"])
-                self.wfile.write((json.dumps({"message": {"content": f"word{i} "}}) + "\n").encode())
+                self.wfile.write((json.dumps({"message": {"content": ("vibration elevated " if i % 2 == 0 else "score high ")}}) + "\n").encode())
                 self.wfile.flush()
                 if mode == "drop" and i == 2:
                     return                                                                       # connection closes without the final message: a crash mid-answer
@@ -114,7 +114,7 @@ def test_baseline_streaming_answer_through_the_real_client(rig):
     cp, _, _ = rig
     ev = chat(cp)
     f = final(ev)
-    assert [e["type"] for e in ev][0] == "meta" and sum(1 for e in ev if e["type"] == "token") == 30 and f["fallback"] is False and f["text"].startswith("word0")
+    assert [e["type"] for e in ev][0] == "meta" and sum(1 for e in ev if e["type"] == "token") == 30 and f["fallback"] is False and f["text"].startswith("vibration elevated")
     assert f["timing_ms"]["first_token"] is not None and f["route"]["route"] in ("DIAG", "RAG")
 
 
@@ -135,7 +135,7 @@ def test_a_connection_that_drops_mid_answer_is_a_failure_not_a_short_answer(rig)
     ev = chat(cp)
     f = final(ev)
     assert any(e["type"] == "token" for e in ev)                                               # some words were streamed before the crash
-    assert f["fallback"] is True and "ended before the answer was complete" in f["reason"] and not f["text"].startswith("word0")
+    assert f["fallback"] is True and "ended before the answer was complete" in f["reason"] and not f["text"].startswith("vibration elevated")
 
 
 def test_malformed_model_output_is_survived(rig):

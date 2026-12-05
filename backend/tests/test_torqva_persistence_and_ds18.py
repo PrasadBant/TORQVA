@@ -16,30 +16,29 @@ class DummyCommissioning:
         return True
     def status_of(self, item_id):
         return {"status": "VERIFIED", "by": "admin", "evidence": "test"}
-    def set_ds18b20_mapping(self, housing_rom, ambient_rom, user="admin"):
-        self.ds18b20_mapping = {"housing": housing_rom, "ambient": ambient_rom}
+    def set_ds18b20_mapping(self, housing_rom, user="admin"):
+        self.ds18b20_mapping = {"housing": housing_rom}
 
 def test_ds18b20_mapping_and_warnings():
     with tempfile.TemporaryDirectory() as td:
         comm = DummyCommissioning()
-        comm.set_ds18b20_mapping(housing_rom="28FF641E80140224", ambient_rom="28FF421A90150371", user="admin")
+        comm.set_ds18b20_mapping(housing_rom="28FF641E80140224", user="admin")
         assert comm.ds18b20_mapping["housing"] == "28FF641E80140224"
-        assert comm.ds18b20_mapping["ambient"] == "28FF421A90150371"
 
         bridge = DeviceBridge()
-        bridge.commissioning = comm
+        bridge.operating_config = comm
         mock_rig = MemoryTransport()
         bridge.connect(mock_rig)
 
         # 1. Normal matching ROM IDs
-        slow_normal = {"t": "slow", "seq": 10, "ts": 1000, "housing": 45.0, "ambient": 25.0, "q": 63,
-                       "rom0": "28FF641E80140224", "rom1": "28FF421A90150371"}
+        slow_normal = {"t": "slow", "seq": 10, "ts": 1000, "housing": 45.0, "q": 63,
+                       "rom0": "28FF641E80140224"}
         bridge.check_ds18b20(slow_normal)
         assert bridge.ds18b20_warning is None
 
         # 3. Unknown ROM ID
-        slow_unknown = {"t": "slow", "seq": 12, "ts": 1002, "housing": 30.0, "ambient": 25.0, "q": 63,
-                        "rom0": "2800000000000099", "rom1": "28FF421A90150371"}
+        slow_unknown = {"t": "slow", "seq": 12, "ts": 1002, "housing": 30.0, "q": 63,
+                        "rom0": "2800000000000099"}
         bridge.check_ds18b20(slow_unknown)
         assert bridge.ds18b20_warning is not None
         assert "Unknown DS18B20 ROM ID" in bridge.ds18b20_warning

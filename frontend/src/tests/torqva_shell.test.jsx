@@ -92,13 +92,13 @@ describe('shell routes', () => {
     expect(screen.getByTestId('top-device')).not.toHaveTextContent(/ready/i);
   });
 
-  it('the settings button opens the inventory, session and audit section of Device & Safety', async () => {
+  it('the settings button opens the inventory section of the Hardware Manager', async () => {
     window.localStorage.setItem('torqva.mode', 'SIMULATION');
     server(); setToken('t'); render(<TorqvaApp pollMs={100000} />);
     await screen.findByText(/tester · /);
-    fireEvent.click(screen.getByRole('button', { name: 'Inventory, session and audit log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hardware inventory' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /^Hardware Manager$/ })).toHaveAttribute('aria-current', 'page'));
-    expect(screen.getByRole('tab', { name: /^Device$/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: /^Hardware$/ })).toHaveAttribute('aria-selected', 'true');     // the Hardware Manager is fetched when first opened
   });
 });
 

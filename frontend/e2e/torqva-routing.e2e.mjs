@@ -28,9 +28,11 @@ check('Back again returns to the first page', /Failure Prediction/.test(await ac
 await page.goForward(); await page.waitForTimeout(400);
 check('Forward works', /Live Monitor/.test(await active()));
 await page.goto(URL + '#/device/connection'); await ready(); await page.waitForTimeout(300);
-check('a Device & Safety tab opens from the URL', (await page.getAttribute('[role=tab]:has-text("Connection & Readiness")', 'aria-selected')) === 'true');
-await page.click('[role=tab]:has-text("Device")>> nth=0'); await page.waitForTimeout(300);
-check('a tab change replaces the URL (no extra Back step)', page.url().endsWith('#/device/system'));
+check('the old tab name opens Connections and the URL is corrected', (await page.getAttribute('[role=tab]:has-text("Connections")', 'aria-selected')) === 'true' && page.url().endsWith('#/device/connections'));
+await page.click('[role=tab]:has-text("Hardware")>> nth=0'); await page.waitForTimeout(300);
+check('a Hardware Manager tab is part of the URL', page.url().endsWith('#/device/hardware'));
+await page.goto(URL + '#/device/configuration/calibration'); await ready(); await page.waitForTimeout(300);
+check('a Configuration section opens from the URL', (await page.getAttribute('[role=tab]:has-text("Sensor Calibration")', 'aria-selected')) === 'true');
 await page.goto(URL + '#/device/safety'); await ready(); await page.waitForTimeout(400);
 check('removed safety route is corrected', (await page.locator('[role=tab]:has-text("Safety & Commissioning")').count()) === 0 && page.url().endsWith('#/overview'));
 check('the URL never changes the mode', (await page.evaluate(() => localStorage.getItem('torqva.mode'))) === 'SIMULATION' && (await page.locator('[data-testid="sim-banner"]').count()) === 1);
@@ -39,7 +41,7 @@ check('an unknown route opens Overview and corrects the URL', /Overview/.test(aw
 // Physical mode: the same route shows the physical page; START stays locked after a refresh
 await page.evaluate(() => localStorage.setItem('torqva.mode', 'PHYSICAL'));
 await page.goto(URL + '#/device/connection'); await page.reload(); await ready(); await page.waitForTimeout(600);   // the mode is read at load, never from the URL
-check('physical mode opens the connection tab from its URL', (await page.getAttribute('[role=tab]:has-text("Connection & Readiness")', 'aria-selected')) === 'true');
+check('physical mode opens the Connections tab from its URL', (await page.getAttribute('[role=tab]:has-text("Connections")', 'aria-selected')) === 'true');
 await page.goto(URL + '#/overview'); await ready(); await page.reload(); await ready(); await page.waitForTimeout(800);
 check('after a refresh the physical dashboard renders controls', (await page.locator('[data-testid="btn-start"]').count()) === 1);
 await page.evaluate(() => localStorage.setItem('torqva.mode', 'SIMULATION'));

@@ -1,0 +1,300 @@
+{
+ "at": "2026-12-05T05:52:23.103Z",
+ "build": "Vite DEVELOPMENT build of React (absolute render times are inflated versus production)",
+ "baseline": "none: no reliable earlier measurement exists, so no before/after and no percentages",
+ "idleWindowMs": 10000,
+ "routes": [
+  {
+   "route": "workflow",
+   "clickToHeadingMs": 63,
+   "clickToPopulatedContentMs": 65,
+   "navWindowMs": 3000,
+   "navCommits": 5,
+   "navRenderMs": 15,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 22,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 14,
+   "idleRenderMsPer10s": 51,
+   "idleRequestsPer10s": 77,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 7,
+    "GET /telemetry": 7,
+    "GET /incidents": 7,
+    "GET /decisions": 7,
+    "GET /predictions": 7,
+    "GET /commands": 7
+   },
+   "wsEventsDuringPage": 0
+  },
+  {
+   "route": "diagnostics",
+   "clickToHeadingMs": 40,
+   "clickToPopulatedContentMs": 97,
+   "navWindowMs": 3000,
+   "navCommits": 8,
+   "navRenderMs": 68,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 25,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 14,
+   "idleRenderMsPer10s": 67,
+   "idleRequestsPer10s": 68,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 6,
+    "GET /telemetry": 6,
+    "GET /incidents": 6,
+    "GET /decisions": 6,
+    "GET /predictions": 6,
+    "GET /commands": 6
+   },
+   "wsEventsDuringPage": 0
+  },
+  {
+   "route": "predictions",
+   "clickToHeadingMs": 42,
+   "clickToPopulatedContentMs": 91,
+   "navWindowMs": 3000,
+   "navCommits": 16,
+   "navRenderMs": 102,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 32,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 21,
+   "idleRenderMsPer10s": 121,
+   "idleRequestsPer10s": 90,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 7,
+    "GET /telemetry": 7,
+    "GET /incidents": 7,
+    "GET /decisions": 7,
+    "GET /predictions": 7,
+    "GET /commands": 7
+   },
+   "wsEventsDuringPage": 0
+  },
+  {
+   "route": "tests",
+   "clickToHeadingMs": 46,
+   "clickToPopulatedContentMs": 79,
+   "navWindowMs": 3000,
+   "navCommits": 10,
+   "navRenderMs": 70,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 27,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 16,
+   "idleRenderMsPer10s": 77,
+   "idleRequestsPer10s": 82,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 7,
+    "GET /telemetry": 7,
+    "GET /incidents": 7,
+    "GET /decisions": 7,
+    "GET /predictions": 7,
+    "GET /commands": 7
+   },
+   "wsEventsDuringPage": 0
+  },
+  {
+   "route": "interventions",
+   "clickToHeadingMs": 40,
+   "clickToPopulatedContentMs": 100,
+   "navWindowMs": 3000,
+   "navCommits": 8,
+   "navRenderMs": 43,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 24,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 14,
+   "idleRenderMsPer10s": 74,
+   "idleRequestsPer10s": 72,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 6,
+    "GET /telemetry": 6,
+    "GET /incidents": 6,
+    "GET /decisions": 6,
+    "GET /predictions": 6,
+    "GET /commands": 6
+   },
+   "wsEventsDuringPage": 0
+  },
+  {
+   "route": "recovery",
+   "clickToHeadingMs": 54,
+   "clickToPopulatedContentMs": 113,
+   "navWindowMs": 3000,
+   "navCommits": 10,
+   "navRenderMs": 42,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 25,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 17,
+   "idleRenderMsPer10s": 96,
+   "idleRequestsPer10s": 84,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 7,
+    "GET /telemetry": 7,
+    "GET /incidents": 7,
+    "GET /decisions": 7,
+    "GET /predictions": 7,
+    "GET /commands": 7
+   },
+   "wsEventsDuringPage": 0
+  },
+  {
+   "route": "learning",
+   "clickToHeadingMs": 42,
+   "clickToPopulatedContentMs": 66,
+   "navWindowMs": 3000,
+   "navCommits": 8,
+   "navRenderMs": 36,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 25,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 15,
+   "idleRenderMsPer10s": 64,
+   "idleRequestsPer10s": 81,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 7,
+    "GET /telemetry": 7,
+    "GET /incidents": 7,
+    "GET /decisions": 7,
+    "GET /predictions": 7,
+    "GET /commands": 7
+   },
+   "wsEventsDuringPage": 0
+  },
+  {
+   "route": "evaluation",
+   "clickToHeadingMs": 38,
+   "clickToPopulatedContentMs": 64,
+   "navWindowMs": 3000,
+   "navCommits": 9,
+   "navRenderMs": 31,
+   "navLongTasks": 0,
+   "navLongTaskMs": 0,
+   "navRequests": 26,
+   "navDuplicateGets": 0,
+   "topRequests": {
+    "GET /status": 2,
+    "GET /telemetry": 2,
+    "GET /incidents": 2,
+    "GET /decisions": 2,
+    "GET /predictions": 2,
+    "GET /commands": 2
+   },
+   "idleCommitsPer10s": 16,
+   "idleRenderMsPer10s": 41,
+   "idleRequestsPer10s": 83,
+   "idleLongTasks": 0,
+   "idleTopRequests": {
+    "GET /status": 7,
+    "GET /telemetry": 7,
+    "GET /incidents": 7,
+    "GET /decisions": 7,
+    "GET /predictions": 7,
+    "GET /commands": 7
+   },
+   "wsEventsDuringPage": 0
+  }
+ ],
+ "heapAfterForcedGc": [
+  {
+   "cycle": 1,
+   "heapMB": 26.1
+  },
+  {
+   "cycle": 2,
+   "heapMB": 26.1
+  },
+  {
+   "cycle": 3,
+   "heapMB": 28.3
+  },
+  {
+   "cycle": 4,
+   "heapMB": 26.5
+  }
+ ],
+ "webSocket": {
+  "opened": 2,
+  "closed": 0,
+  "openAtEnd": 2,
+  "sockets": [
+   "/",
+   "/api/torqva/ws"
+  ]
+ },
+ "pageErrors": []
+}

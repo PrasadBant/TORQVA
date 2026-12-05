@@ -2,7 +2,7 @@
 
 `firmware/` (PlatformIO, Arduino-ESP32) is the **sole supported firmware**. The earlier `smart_motor_monitor` Arduino sketch was **retired from the current tree**: it accepted an unauthenticated TCP `MOTOR_ON` and had no interlocks or watchdog. It remains in Git history only. Do not recover it, build it or upload it.
 
-> **The hardware is not ready for physical motor operation.** Physical START and speed commands are refused by the firmware interlocks and by the backend. Remaining requirements are listed in `docs/hardware/TORQVA_HARDWARE_READINESS.md` (independent hardware E-stop, default-off driver circuitry across reset, approved limits, approved watchdog timeout with an on-target test, secured device transport, board confirmation).
+> **The hardware is not ready for physical motor operation.** The limits of the image on a board have not been read back; what the source defines is in `docs/architecture/OPERATING_LIMITS.md`. In software, manual START, STOP, SET_SPEED, SET_PWM and SET_RAMP are accepted from an authenticated session and validated by the firmware before any drive output (see `docs/architecture/CONTROL_ARCHITECTURE.md`). Only what a report records as measured on the rig counts as hardware-verified; the phase history is in `docs/hardware/TORQVA_HARDWARE_READINESS.md`.
 
 ## What the firmware speaks
 

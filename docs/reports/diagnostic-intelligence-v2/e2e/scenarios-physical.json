@@ -1,0 +1,232 @@
+{
+ "name": "scenarios-physical",
+ "at": "2026-12-05T09:50:02.480Z",
+ "ui": "http://127.0.0.1:5181",
+ "api": "http://127.0.0.1:8012/api/torqva",
+ "passed": 44,
+ "failed": 0,
+ "results": [
+  {
+   "id": "C: the preview shows the exact command before anything is sent",
+   "ok": true,
+   "evidence": "Current speed\n1,480 rpm\nSetpoint\n1,480 rpm\nTarget\n1,000 rpm\nCommand\nSET_SPEED\nControl mode\nCLOSED_LOOP\nHow it runs\nCan be sent now"
+  },
+  {
+   "id": "C: the button is enabled only because the motor is running and fresh",
+   "ok": true,
+   "evidence": "null"
+  },
+  {
+   "id": "C: nothing was sent just by opening the page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "C: a double click sends exactly one SET_SPEED 1000 command",
+   "ok": true,
+   "evidence": "[{\"action\":\"SET_SPEED\",\"rpm\":1000}]"
+  },
+  {
+   "id": "C: the action record is linked to that command by id, and the page claims no execution state of its own",
+   "ok": true,
+   "evidence": "{\"category\":\"manual_operating_adjustment\",\"action_description\":\"Reduced the speed target to 1000 rpm from 1480 rpm (device command #41): Reduce speed to 1,000 rpm\",\"intended_result\":\"Reduce the load on the motor to relieve the observed condition\",\"recommendation_id\":\"REC-PHY-0001\",\"incident_id\":\"INC-PHY-0003\",\"observations\":\"\",\"planned_only\":false,\"command_id\":41,\"idempotency_key\":\"cmd-41\"}"
+  },
+  {
+   "id": "C: after sending, the apply button stays disabled (no second send)",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "C: one or two readings inside the band are not yet \"target reached\"",
+   "ok": true,
+   "evidence": "adjusting"
+  },
+  {
+   "id": "C: executed is reported from the command log, and target-reached only once the measured speed has stayed inside the band",
+   "ok": true,
+   "evidence": "target_reached | Target reached\n\nThe measured speed has stayed within the band around the target for the last few seconds. This does not mean the problem is fixed.\n\nRequested 1000 rpm, measured 1012 r"
+  },
+  {
+   "id": "C: requested speed, measured speed and the deviation are shown",
+   "ok": true,
+   "evidence": "Requested 1000 rpm, measured 1012 rpm, deviation +12 rpm (+1.2 %); reached means within ±20 rpm and staying there."
+  },
+  {
+   "id": "C: 1,036 rpm against a 1,000 rpm request is not \"target reached\", however long it stays there",
+   "ok": true,
+   "evidence": "adjusting | Requested 1000 rpm, measured 1036 rpm, deviation +36 rpm (+3.6 %); reached means within ±20 rpm and staying there."
+  },
+  {
+   "id": "C: and the page shows the real deviation (+36 rpm, +3.6 %)",
+   "ok": true,
+   "evidence": "Requested 1000 rpm, measured 1036 rpm, deviation +36 rpm (+3.6 %); reached means within ±20 rpm and staying there."
+  },
+  {
+   "id": "C: a reload does not replay the command",
+   "ok": true,
+   "evidence": "1 -> 1"
+  },
+  {
+   "id": "C: the reload keeps the apply button closed for a command already executed",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "C: no write reached the real backend (only the mocked command and record paths were used)",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "C: no simulator endpoint was requested from the physical page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "F: with the motor stopped the apply button is disabled",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "F: the page says why (it would start the motor)",
+   "ok": true,
+   "evidence": "The motor is stopped. Sending a speed target to a stopped drive would START it, so this is not offered. Start it deliberately from Live Monitor."
+  },
+  {
+   "id": "F: no command was sent, so the motor was not started",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "F: no write reached the real backend (only the mocked command and record paths were used)",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "F: no simulator endpoint was requested from the physical page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "G: a replaced recommendation cannot be sent",
+   "ok": true,
+   "evidence": "This recommendation has been replaced. Refresh the recommendations."
+  },
+  {
+   "id": "G: the page says it was replaced and asks for a refresh",
+   "ok": true,
+   "evidence": "This recommendation has been replaced. Refresh the recommendations."
+  },
+  {
+   "id": "G: nothing was sent for a stale recommendation",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "G: no write reached the real backend (only the mocked command and record paths were used)",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "G: no simulator endpoint was requested from the physical page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "G2: a live recommendation is enabled first",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "G2: the motor stopped after the page was drawn; the button closes and nothing can be sent (click-time revalidation itself is proven by the jsdom test)",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "G2: no write reached the real backend (only the mocked command and record paths were used)",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "G2: no simulator endpoint was requested from the physical page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "H: a request that left without an answer is \"execution uncertain\", not success or failure",
+   "ok": true,
+   "evidence": "uncertain | Execution uncertain\n\nIt is not known whether the command reached the motor. Check the measured speed and the command log. It is not resent.\n\nA command being acknowledged is not the motor r"
+  },
+  {
+   "id": "H: no second send is offered, because the first may have reached the motor",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "H: exactly one request was made",
+   "ok": true,
+   "evidence": "[{\"action\":\"SET_SPEED\",\"rpm\":1000}]"
+  },
+  {
+   "id": "H: no action record claims execution",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "H: a reload does not resend the unresolved command",
+   "ok": true,
+   "evidence": "1 -> 1"
+  },
+  {
+   "id": "H: no write reached the real backend (only the mocked command and record paths were used)",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "H: no simulator endpoint was requested from the physical page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "I: while the reduction is in flight the apply button is closed",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "I: STOP is still available while the reduction is in flight",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "I: STOP was sent while the reduction was still pending, without waiting for it",
+   "ok": true,
+   "evidence": "[{\"action\":\"SET_SPEED\",\"rpm\":1000},{\"action\":\"STOP\"}]"
+  },
+  {
+   "id": "I: the page reports STOP, in the browser-and-mock path only (software round trip, not a physical stop time)",
+   "ok": true,
+   "evidence": "STOP sent. (842 ms including a fixed 800 ms wait; NOT a STOP latency)"
+  },
+  {
+   "id": "I: no motion command followed the STOP",
+   "ok": true,
+   "evidence": "[\"SET_SPEED\",\"STOP\"]"
+  },
+  {
+   "id": "I: no write reached the real backend (only the mocked command and record paths were used)",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "I: no simulator endpoint was requested from the physical page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "no page error or console error in the run",
+   "ok": true,
+   "evidence": "[]"
+  }
+ ],
+ "consoleErrors": [],
+ "nonGetRequests": []
+}

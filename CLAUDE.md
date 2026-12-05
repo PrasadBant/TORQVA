@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # graphify
 
 A code knowledge graph of this repo lives in `graphify-out/` (`GRAPH_REPORT.md` and `graph.json`). It covers **code files only** (AST extraction, no LLM). Docs and images are not in it.
@@ -8,9 +10,9 @@ A code knowledge graph of this repo lives in `graphify-out/` (`GRAPH_REPORT.md` 
    - `graphify explain "Name"` for one node and its neighbours
    - `graphify path "A" "B"` for a chain between two concepts
    - `graphify query "question" --budget 1500` for broad context
-2. **Never load `graphify-out/graph.json` whole.** It is about 11.6 MB. Query it through the CLI.
+2. **Never load `graphify-out/graph.json` whole.** It is about 14 MB. Query it through the CLI.
 3. **Verify before relying on it.** Name matching is fuzzy and name-based `calls` edges are INFERRED. Known problems:
-   - `get()` is three unrelated functions (`backend/torqva/legacy/workflow.py`, `frontend/src/pages/simulation/evaluation.jsx`, `scripts/development/copilot_model_bench.py`). Its edge count is not a real hub.
+   - `get()` is three unrelated functions (`backend/torqva/analysis/workflow.py`, `frontend/src/pages/simulation/evaluation.jsx`, `scripts/development/copilot_model_bench.py`). Its edge count is not a real hub.
    - `explain "DeviceBridge"` first matched a docstring rationale node in a test file. The class is `backend/torqva/device/serial_bridge.py:95`.
    - A path through `._reconnect()` resolved to `provisioning.py`, not the bridge.
    Open the source file at the cited location before making a claim or an edit.

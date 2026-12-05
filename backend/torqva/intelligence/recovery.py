@@ -20,7 +20,6 @@ import io
 import json
 import math
 import os
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -893,6 +892,12 @@ class RecoveryVerificationEngine:
                         "actual_intervention_sim_t": iv.get("actual_intervention_sim_t") or ho.get("actual_intervention_sim_t"),
                         "execution_state": iv.get("execution_state"),
                         "execution_provenance": iv.get("execution_provenance"),
+                        # What the drive was asked to do, read from the bridge's own command record when the action was a device command.
+                        # Recovery Verification shows it beside the measured speed; it never decides the verdict.
+                        "command_id": iv.get("command_id"),
+                        "command_action": iv.get("command_action"),
+                        "command_params": iv.get("command_params"),
+                        "command_state": iv.get("command_state"),
                         "handover_contract": ho,
                     })
             except Exception:  # noqa: BLE001
@@ -946,8 +951,8 @@ class RecoveryVerificationEngine:
                         if cid in seen_ids:
                             continue
                         seen_ids.add(cid)
-                        acked_t = cmd.get("acked_at") or cmd.get("issued_at")
-                        inc_id = cmd.get("incident")
+                        acked_t = cmd.get("acked_at") or cmd.get("sent_at") or cmd.get("issued_at")
+                        inc_id = self._registry_incident_id(o, cmd.get("incident"))
                         c5_out = next((ot for ot in reversed(o.records("outcome")) if ot.get("command") == cmd.get("id")), None)
                         st_str = str(cmd.get("status") or "")
                         exec_ok = st_str in ("ACCEPTED", "COMPLETED")
@@ -963,10 +968,12 @@ class RecoveryVerificationEngine:
                             "action_description": f"Simulator {cmd.get('action')} (status: {st_str})",
                             "intended_result": "Resolve active simulated condition safely",
                             "operator": "simulator_supervisor",
-                            "planned_at": cmd.get("issued_at"),
+                            "planned_at": cmd.get("sent_at") or cmd.get("issued_at"),
                             "actual_intervention_at": acked_t if exec_ok else None,
+                            "actual_intervention_sim_t": acked_t if exec_ok else None,         # the simulation clock: the readings that follow are found by it
                             "execution_state": "EXECUTED" if exec_ok else ("FAILED" if st_str in ("FAILED", "REJECTED", "ABORTED", "EXPIRED") else "COMMAND_SENT"),
                             "execution_provenance": "SIMULATED_EXECUTION",
+                            "command_action": cmd.get("action"), "command_params": dict(cmd.get("params") or {}), "command_state": st_str,       # what the simulator was told, so Page 6 can compare it with the measured speed
                             "handover_contract": {"c5_outcome": c5_out} if c5_out else {},
                         })
                 except Exception:  # noqa: BLE001
@@ -974,6 +981,20 @@ class RecoveryVerificationEngine:
 
         out.sort(key=lambda x: float(x.get("actual_intervention_at") or x.get("planned_at") or 0.0), reverse=True)
         return out
+
+    def _registry_incident_id(self, orch: Any, pipeline_incident: Optional[str]) -> Optional[str]:
+        """The simulator numbers its incidents INC-001 in every run, so that id is ambiguous. The diagnostic pages share the incident registry's unique id
+        (SIM-INC-nnnn), whose signature is "<session>:<pipeline id>". Return that id when it exists; otherwise the pipeline id, unchanged."""
+        if not pipeline_incident:
+            return pipeline_incident
+        session = getattr(orch, "session", None)
+        try:
+            for i in self.diag.registry.list("SIMULATION", limit=500):
+                if i.get("signature") == f"{session}:{pipeline_incident}":
+                    return i["id"]
+        except Exception:  # noqa: BLE001 - the mapping is a convenience; the pipeline id still identifies the record
+            pass
+        return pipeline_incident
 
     def _resolve_investigation_snapshot(self, mode: str, iv: Dict[str, Any], st: _ModeRecStore) -> Tuple[Optional[Dict[str, Any]], List[str]]:
         """Fetch immutable Page 5 `page6-investigation-outcome-v1` snapshot and check cross-contract consistency."""
@@ -998,7 +1019,7 @@ class RecoveryVerificationEngine:
         if iv.get("device_id") and snap.get("device_id") and iv["device_id"] != snap["device_id"]:
             mismatches.append(f"Device identity mismatch ({iv['device_id']} vs {snap['device_id']}).")
         if iv.get("incident_id") and snap.get("incident_id") and iv["incident_id"] != snap["incident_id"]:
-            mismatches.append(f"Incident mismatch between Page 4 ({iv['incident_id']}) and Page 5 ({snap['incident_id']}).")
+            mismatches.append(f"Incident mismatch between the action record ({iv['incident_id']}) and the investigation ({snap['incident_id']}).")
         if iv.get("session_id") and snap.get("session_id") and iv["session_id"] != snap["session_id"]:
             mismatches.append(f"Session context differs ({iv['session_id']} vs {snap['session_id']}).")
         return snap, mismatches
@@ -1091,7 +1112,6 @@ class RecoveryVerificationEngine:
         if inv_mismatches:
             notes.extend(inv_mismatches)
 
-        pre_rpm = (pre_stats.get("rpm") or {}).get("mean")
         post_rpm = (post_stats.get("rpm") or {}).get("mean")
         post_rpm_slope = (post_stats.get("rpm") or {}).get("slope_per_min")
         pre_duty = (pre_stats.get("duty") or {}).get("mean")
@@ -1941,6 +1961,12 @@ class RecoveryVerificationEngine:
             elif iv.get("execution_provenance") == "OPERATOR_REPORTED":
                 attr = "observed_symptom_improvement_operator_reported"
                 verdict_txt = f"Sustained symptom improvement across {post_duration_s:.0f}s following operator-reported intervention; independent fault repair remains unconfirmed without physical confirmation."
+            elif iv.get("execution_provenance") == "DEVICE_COMMAND":
+                # The action was a command to the drive (a speed change or a stop). A different operating point can ease vibration, current or heat by
+                # itself, so criteria passing afterwards show the symptom eased, not that a fault was repaired. Never reported as RECOVERED.
+                attr = "observed_symptom_improvement_after_commanded_change"
+                verdict_txt = (f"Symptom improvement across {post_duration_s:.0f}s after a commanded change to the drive. The new operating point can ease symptoms "
+                               "by itself, so repair of the underlying fault is not established.")
             else:
                 attr = "verified_symptom_improvement"
                 verdict_txt = f"All {len(passed_m)} mandatory criteria satisfied across {post_duration_s:.0f}s ({comp['classification'].lower()})."
@@ -1964,6 +1990,15 @@ class RecoveryVerificationEngine:
                     f"Symptom improvement observed ({post_duration_s:.0f}s), while unresolved cause/secondary warning remains ({failed_all[0]['rationale'] if failed_all else 'hypothesis unresolved'}).",
                     {"state": "PASSED", "detail": f"{len(passed_m)} mandatory criteria passed initially"},
                     {"state": "IMPROVED", "detail": f"Sustained symptom relief ({post_duration_s:.0f}s), underlying cause/warning open"},
+                    {"state": lt_state, "detail": lt_detail},
+                    attr,
+                )
+            if attr == "observed_symptom_improvement_after_commanded_change":
+                return (
+                    "IMPROVED",
+                    verdict_txt,
+                    {"state": "PASSED", "detail": f"{len(passed_m)} mandatory criteria passed initially"},
+                    {"state": "IMPROVED", "detail": f"Sustained symptom relief ({post_duration_s:.0f}s) at the commanded operating point; fault repair unconfirmed"},
                     {"state": lt_state, "detail": lt_detail},
                     attr,
                 )
@@ -2465,6 +2500,8 @@ class RecoveryVerificationEngine:
                 limitations.append("Simulated intervention telemetry; never counts as physical motor repair proof.")
             elif iv.get("execution_provenance") == "OPERATOR_REPORTED":
                 limitations.append("Operator-reported physical intervention; device execution is not independently telemetered.")
+            elif iv.get("execution_provenance") == "DEVICE_COMMAND":
+                limitations.append("The action was a command to the drive. Relief at a changed operating point is not proof that the underlying fault was repaired.")
 
             # Persist versioned record cleanly without overwriting historical records when status transitions
             existing = next((rec for rec in reversed(st.records) if rec.get("intervention_id") == iid and not rec.get("is_custom_exploratory")), None)
@@ -2608,9 +2645,10 @@ class RecoveryVerificationEngine:
                     "why": verdict_reason,
                     "changed": "; ".join(f"{r['label']}: {r['abs_delta_median']:+.3g} {r['unit']}" for r in ba_rows[:4] if r.get("abs_delta_median") is not None) or "Insufficient comparable before/after delta yet",
                     "next": (
-                        "Review alternative options on Page 4 or investigate root cause on Page 5." if verdict in ("NOT_RECOVERED", "DETERIORATED", "RECURRING", "PARTIAL_RECOVERY")
+                        "Review alternative options in Action Recommendations or investigate the cause in Root Cause Analysis." if verdict in ("NOT_RECOVERED", "DETERIORATED", "RECURRING", "PARTIAL_RECOVERY")
                         else ("Continue passive monitoring for sustained persistence." if verdict in ("MONITORING", "EARLY_IMPROVEMENT", "WAITING_FOR_POST_EVIDENCE")
-                              else "Candidate evidence recorded for Continuous Intelligence review (Page 7).")
+                              else ("Keep monitoring. Compare again when a validated healthy reference exists for the new operating condition; recovery is not confirmed and this is not recorded as learning evidence." if verdict in ("NOT_COMPARABLE", "INCONCLUSIVE", "MONITORING_INTERRUPTED")
+                                    else "Candidate evidence recorded for Continuous Intelligence review."))
                     ),
                     "comparability": comp["classification"],
                 },

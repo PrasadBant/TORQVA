@@ -31,6 +31,7 @@ BACKEND = REPO / "backend"
 sys.path.insert(0, str(BACKEND))
 
 from torqva.access.device_keys import KeyStore  # noqa: E402
+from torqva.access.file_acl import write_private  # noqa: E402
 from torqva.device import pki  # noqa: E402
 from torqva.device.nvs import encode_partition, parse_partition  # noqa: E402
 from torqva.device.provisioning import (  # noqa: E402
@@ -82,7 +83,7 @@ def build_nvs_image(
     existing = parse_partition(existing_nvs) if existing_nvs else {}
     key, identity = resolve_identity(existing, KeyStore(str(keys_file)), device_id, rotate_device_key)
     plan = plan_network_config(existing, device_key=key, identity=identity, ssid=ssid, password=password, base_url=base_url, ca_pem=ca_text, stage_capable=False)
-    out_bin.write_bytes(encode_partition(plan.entries))
+    write_private(out_bin, encode_partition(plan.entries))                  # holds the Wi-Fi passphrase and the device key: owner-only
     return out_bin
 
 

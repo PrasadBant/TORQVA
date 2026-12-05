@@ -122,5 +122,23 @@ describe('diagnostic workflow (physical)', () => {
     const stages = within(screen.getByTestId('wf-stages')).getAllByRole('listitem');
     expect(stages[0]).toHaveAttribute('data-state', 'blocked');
     expect(stages.slice(1).every((li) => li.dataset.state === 'skipped')).toBe(true);
+    expect(screen.getByText(/Nothing was sent/)).toBeInTheDocument();
+    expect(screen.getByTestId('wf-record').textContent).not.toMatch(/no test pattern can run|cannot run diagnostic tests|physical motion:/i);   // the contradictory claims the old record carried
+  });
+
+  it('shows a rejected motor command as a failed run with invalid evidence, the device answer per step, and no completed test', async () => {
+    setToken('t');                                                         // FX.physical_failed: a real workflow.py record, synthetic fake bridge, step 2 REJECTED
+    server({ 'GET /workflow/patterns': () => FX.patterns_phys, 'GET /workflow/runs': () => [{ id: FX.physical_failed.id }], 'GET /workflow/runs/:id': () => FX.physical_failed });
+    render(<WorkflowPage mode="PHYSICAL" role="operator" stale={false} go={() => {}} />);
+    expect(await screen.findByTestId('wf-record')).toHaveAttribute('data-status', 'FAILED');
+    expect(screen.getByTestId('wf-test-aborted')).toHaveTextContent(/not diagnostic evidence \(invalid\)/);
+    expect(screen.getByTestId('wf-test-aborted')).toHaveTextContent('Nothing was retried');
+    const rows = within(screen.getByTestId('wf-commands')).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('carried out');
+    expect(rows[1]).toHaveTextContent('REJECTED');
+    expect(rows[1]).toHaveTextContent('NO_SECURE_SESSION');
+    expect(screen.getAllByText(/Test not executed: a command was not carried out/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Test execution.*completed/i)).toBeNull();
   });
 });

@@ -6,7 +6,7 @@ exists. It owns no specialist engine:
 * measurements      shared normaliser (``intelligence/measurements.py``)
 * incidents         shared registry (``intelligence/incidents.py``)
 * simulation        the existing orchestrator's incident, decision, prediction, command and outcome records (read only)
-* workflow runs     the existing diagnostic test workflow (``legacy/workflow.py``), listed, never started from here
+* workflow runs     the existing diagnostic test workflow (``analysis/workflow.py``), listed, never started from here
 * references        the physical attestation registry (read only)
 * recordings        the session recorder's files on disk (historical diagnosis)
 
@@ -185,29 +185,28 @@ class DiagnosticsService:
         return self._measure_other(mode)
 
     def _measure_physical(self, snap: Dict[str, Any], key: Any, mode: str) -> Dict[str, Any]:
-        if True:
-            hist, acc = self._history()
-            fresh = bool(snap.get("telemetry_fresh"))
-            data = {"mode": "PHYSICAL", "connection": snap.get("connection"), "device_status": snap.get("device_status"), "state_label": snap.get("state_label"), "device_id": snap.get("device_id"),
-                    "origin": snap.get("origin"), "handshake": bool(snap.get("handshake")), "telemetry_fresh": fresh, "telemetry_age_s": snap.get("telemetry_age_s"),
-                    "last_rx_unix": snap.get("last_rx_unix"), "analysis_stamp": self._analysis_stamp(snap.get("last_rx_unix")), "transport": (snap.get("transport") or {}).get("kind"),
-                    "counters": {k: (snap.get("counters") or {}).get(k) for k in ("frames", "duplicates", "gaps", "missing", "malformed", "restarts")},
-                    "values": M.normalize_physical(snap, hist, acc, self.wall()) if snap.get("handshake") else {},
-                    "command_status": snap.get("command_status"),
-                    "device_build": snap.get("device_build"),
-                    "config": snap.get("config"),
-                    "sensor_health": snap.get("sensor_health"),
-                    "audio": snap.get("audio"),
-                    "vib": snap.get("vib"),
-                    "stop_reason": snap.get("stop_reason"), "firmware": self.firmware_status(), "history_rows": len(hist)}
-            if not snap.get("handshake"):
-                data["reason"] = "no physical device has completed the TORQVA handshake"
-            elif snap.get("origin") != "physical_device":
-                data["reason"] = "the device reports firmware simulation mode; its values are not physical measurements"
-                data["values"] = {}
-            data["availability"] = M.availability(data["values"]) if data["values"] else {}
-            self._meas_cache[mode] = (key, data)
-            return data
+        hist, acc = self._history()
+        fresh = bool(snap.get("telemetry_fresh"))
+        data = {"mode": "PHYSICAL", "connection": snap.get("connection"), "device_status": snap.get("device_status"), "state_label": snap.get("state_label"), "device_id": snap.get("device_id"),
+                "origin": snap.get("origin"), "handshake": bool(snap.get("handshake")), "telemetry_fresh": fresh, "telemetry_age_s": snap.get("telemetry_age_s"),
+                "last_rx_unix": snap.get("last_rx_unix"), "analysis_stamp": self._analysis_stamp(snap.get("last_rx_unix")), "transport": (snap.get("transport") or {}).get("kind"),
+                "counters": {k: (snap.get("counters") or {}).get(k) for k in ("frames", "duplicates", "gaps", "missing", "malformed", "restarts")},
+                "values": M.normalize_physical(snap, hist, acc, self.wall()) if snap.get("handshake") else {},
+                "command_status": snap.get("command_status"),
+                "device_build": snap.get("device_build"),
+                "config": snap.get("config"),
+                "sensor_health": snap.get("sensor_health"),
+                "audio": snap.get("audio"),
+                "vib": snap.get("vib"),
+                "stop_reason": snap.get("stop_reason"), "firmware": self.firmware_status(), "history_rows": len(hist)}
+        if not snap.get("handshake"):
+            data["reason"] = "no physical device has completed the TORQVA handshake"
+        elif snap.get("origin") != "physical_device":
+            data["reason"] = "the device reports firmware simulation mode; its values are not physical measurements"
+            data["values"] = {}
+        data["availability"] = M.availability(data["values"]) if data["values"] else {}
+        self._meas_cache[mode] = (key, data)
+        return data
 
     def _measure_other(self, mode: str) -> Dict[str, Any]:
         svc = self.service
@@ -549,7 +548,7 @@ class DiagnosticsService:
     # ------------------------------------------------------------------ overview (the page)
     def _workflow_runs(self, mode: str) -> List[Dict[str, Any]]:
         try:
-            from torqva.legacy.workflow import _RUNS
+            from torqva.analysis.workflow import _RUNS
         except Exception:                                                # noqa: BLE001
             return []
         runs = [w for w in list(_RUNS.values()) if w.get("mode") == mode]
@@ -1049,7 +1048,8 @@ class DiagnosticsService:
 
     def analyze_session(self, mode: str, sid: str, user: str, include_excluded: bool = False) -> Dict[str, Any]:
         mode = mode.upper()
-        if not sid or "/" in sid or "\\" in sid or ".." in sid:
+        from torqva.telemetry.recording_workspace import validate_session_id      # also rejects drive-relative ids such as "D:x", which replace the base directory on Windows
+        if not validate_session_id(sid):
             raise IncidentError(400, "BAD_SESSION", "invalid session id")
         d = self._sessions_dir() / sid
         meta_p, rd = d / "session.json", d / "readings.csv"

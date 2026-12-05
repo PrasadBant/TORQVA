@@ -131,13 +131,6 @@ class Store:
         return [json.loads(b) for (b,) in rows]
 
     # ---------- persisted telemetry, incidents, and commands across restarts (namespaced) ----------
-    def persist_telemetry(self, namespace: str, session_id: str, series_data: Dict[str, Any], provenance: str) -> None:
-        """Persist a telemetry snapshot or history buffer under namespace ('PHYSICAL' or 'SIM')."""
-        doc_id = f"{namespace}/{session_id}"
-        self.put("telemetry_history", doc_id, series_data, provenance)
-
-    def get_telemetry(self, namespace: str, session_id: str) -> Optional[Dict[str, Any]]:
-        return self.get("telemetry_history", f"{namespace}/{session_id}")
 
     def persist_incident(self, namespace: str, incident_id: str, details: Dict[str, Any], provenance: str) -> None:
         """Persist safety/anomaly incident under namespace ('PHYSICAL' or 'SIM')."""

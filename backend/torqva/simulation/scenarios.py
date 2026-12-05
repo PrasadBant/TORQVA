@@ -9,13 +9,7 @@ from torqva.analysis.hypotheses import HypothesisModel, Posterior
 from torqva.analysis.prediction import StateSummary
 from torqva.models.schemas import Hypothesis
 from torqva.simulation.sim import REGIMES, MotorSim, SimParams, Window, rollout
-from torqva.telemetry.device_state import (
-    NOMINAL_RPM_MAX,
-    OVERSPEED_PROTECT_RPM,
-    OVERSPEED_WARN_RPM,
-    REGULAR_RPM_MAX,
-    operating_envelope_dict,
-)
+from torqva.telemetry.device_state import operating_envelope_dict
 
 ACTIONS = (("CONTINUE_MONITORING", 0.0), ("REDUCE_SPEED", 0.7), ("STOP", 0.0))
 

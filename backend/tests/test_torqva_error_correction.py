@@ -85,6 +85,10 @@ def test_direct_telemetry_answers_come_from_measurements_and_never_invent():
     assert "microphone is reporting" in direct_telemetry_answer(d, "PHYSICAL", "is the microphone connected?")
     assert "Not reporting (1)" in direct_telemetry_answer(d, "PHYSICAL", "which sensors are available?")
     assert direct_telemetry_answer(d, "PHYSICAL", "why is the current high?") is None            # interpretation goes through the evidence + model path
+    for q in ("which sensors are connected?", "list the sensors", "what sensors are working", "Which sensors are available right now?"):
+        assert "Reporting now" in direct_telemetry_answer(d, "PHYSICAL", q), q
+    for q in ("Which GPIO is the Hall sensor on?", "What pins does the INA219 sensor use?", "Which sensor contributes most to the anomaly?", "what wire does the Hall sensor use"):
+        assert direct_telemetry_answer(d, "PHYSICAL", q) is None, q        # a question ABOUT a sensor is not a request for the list of reporting sensors
     assert "No reading" in direct_telemetry_answer(_Diag({}, "no live telemetry"), "PHYSICAL", "what is the rpm")
 
 

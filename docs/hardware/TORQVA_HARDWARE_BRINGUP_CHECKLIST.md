@@ -1,6 +1,6 @@
 # TORQVA hardware bring-up checklist (operator)
 
-Status: **nothing below has been verified.** Software checks (pin-map tests, protocol tests, target builds) are not evidence of wiring or electrical behaviour. Do not upload until every box in sections 1-5 is ticked and you have given a separate, explicit upload authorisation. The motor stays disabled throughout: physical START and speed are blocked by firmware interlocks and by the backend.
+Status: **nothing below has been verified.** Software checks (pin-map tests, protocol tests, target builds) are not evidence of wiring or electrical behaviour. Do not upload until every box in sections 1-5 is ticked and you have given a separate, explicit upload authorisation. Keep the motor supply disconnected throughout this checklist; powered tests follow `tests/hardware/README.md`.
 
 ## Status summary (evidence-based; updated by the latest run)
 
@@ -13,13 +13,12 @@ Status: **nothing below has been verified.** Software checks (pin-map tests, pro
 | UART (CH343) vs native USB routing | NOT VERIFIED | depends on the connector in use |
 | GPIO 38 vs on-board RGB LED | NOT VERIFIED | board revision unknown |
 | Physical wiring of all sensors, OLED, LEDs, buzzer, driver | NOT VERIFIED | nobody has checked the wires |
-| Approved voltage/current/temperature/overspeed limits | BLOCKED | none approved |
-| Independent hardware E-stop | BLOCKED | none exists; input unconfigured |
+| Voltage/current/temperature/overspeed limits for the rig | NOT VERIFIED | defaults are in `config/defaults/device_config.json`; confirm them for the rig |
 | Reset-safe default-off driver/relay circuitry | NOT VERIFIED | not measured; no relay documented |
 | Watchdog on target | NOT VERIFIED | 2 s is an assumption; no on-target test |
-| Secure physical command transport / commissioning | BLOCKED | USB serial is unauthenticated; commissioning disabled |
+| Authenticated command transport | VERIFIED (software) | authenticated USB and Wi-Fi sessions; see `CONTROL_ARCHITECTURE.md` |
 | Handshake and telemetry from an actual device | NOT VERIFIED | the board has not run the supported firmware |
-| Physical motor control | BLOCKED | all of the above |
+| Physical motor control | NOT VERIFIED | supervised bench measurement is required (see `tests/hardware/README.md`) |
 
 ## 1. Board identity
 - [ ] Photo of the module shield (for example `ESP32-S3-WROOM-1-N16R8`) and of the board silkscreen/revision.
@@ -43,7 +42,7 @@ Status: **nothing below has been verified.** Software checks (pin-map tests, pro
 
 ## 4. Motor safety (blockers to physical operation)
 - [ ] Motor-driver power (BTS7960 and motor supply) physically isolated for all bring-up; ideally the driver unplugged from GPIO 18/21/38/39.
-- [ ] Independent hardware emergency stop that cuts motor power without software; wiring contract written down. (None exists; the E-stop input is unconfigured.)
+- [ ] If the rig uses an external power cut-off, its wiring is written down. (TORQVA software has no E-stop input; GPIO 15 is unused.)
 - [ ] Driver-enable and PWM lines pulled to the OFF state in hardware across reset and brown-out (default-off circuit); verified by measurement.
 - [ ] Approved current, voltage, temperature and overspeed limits entered by a responsible person.
 - [ ] Watchdog timeout approved (2 s is an assumption) and tested on the target.
@@ -56,4 +55,4 @@ Status: **nothing below has been verified.** Software checks (pin-map tests, pro
 ## 6. After an authorised upload (still no motor commands)
 - [ ] Device page: `PHYSICAL DEVICE CONNECTED` only after a valid handshake; firmware 3.0.1-dev, protocol 1.
 - [ ] Sensor table shows real readings; unplug a sensor and see it become invalid/unavailable, never zero.
-- [ ] Motor Control page: interlocks still show BLOCKED / NOT VERIFIED; START and speed stay disabled.
+- [ ] Motor Control page: with the motor supply disconnected, record how the device answers START and STOP (accepted or rejected, and the reported reason). No rotation is expected.

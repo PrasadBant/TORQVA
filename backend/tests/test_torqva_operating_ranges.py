@@ -100,3 +100,15 @@ def test_serial_bridge_snapshot_exposes_two_tier_control_limits():
     assert cl["extended_pwm_candidate_pct"] == [80.0, 100.0]
     assert cl["extended_pwm_qualified"] is False
     b.disconnect()
+
+
+def test_a_reset_to_defaults_records_the_limits_it_replaced():
+    mgr = LimitsManager()
+    mgr.update_limit("duty", value=55.0, user="tester")
+    mgr.update_limit("rpm", enabled=False, user="tester")
+    mgr.reset_defaults(user="tester")
+    entry = mgr.get_limits()["change_log"][-1]
+    assert entry["param"] == "ALL" and entry["user"] == "tester"
+    assert entry["previous_limits"]["duty"] == {"value": 55.0, "enabled": True}
+    assert entry["previous_limits"]["rpm"]["enabled"] is False
+    assert mgr.get_limits()["limits"]["duty"]["value"] == 70.0            # the reset itself is unchanged: the defaults are back

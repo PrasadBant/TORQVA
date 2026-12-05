@@ -10,21 +10,18 @@ import {
   Loader2, Microscope, PlayCircle, RefreshCw, Search, ShieldCheck, Stethoscope, TestTube2, Workflow, Wrench, XCircle,
 } from 'lucide-react';
 import { api, ApiError } from '../../shared/api.js';
-import { Card, Empty, ErrorBox, PageHead, Pill, TabPanel, Tabs, canControl, fmt, title } from '../../components/components.jsx';
+import { Card, Empty, ErrorBox, PageHead, Pill, canControl, fmt, title } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { DiagnosticTimeline } from '../../shared/viz/charts.jsx';
 import {
-  AdvancedDisclosure,
-  ConclusionBanner,
   TermHelp,
   ChartGuide,
-  RelatedPagesBar,
   useAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { WorkflowPage } from './workflow.jsx';
+import { EngineeringSection, Expand, Panel } from '../../shared/v2/blocks.jsx';
+import { SummaryUpper, FindingsMatrix } from './summary.jsx';
 
-const LIFE_ICON = { collect: Activity, detect: Microscope, predict: LineChart, investigate: TestTube2, recommend: ListChecks, intervene: Wrench, verify: ShieldCheck, learn: Brain };
-const LIFE_TEXT = { active: 'active', available: 'available', limited: 'limited', waiting: 'waiting', not_started: 'not started', complete: 'complete' };
 const READY_TONE = {
   ANALYSIS_AVAILABLE: 'ok', REFERENCE_VALIDATED: 'ok', COLLECTING_DATA: 'info', LEARNING_CANDIDATE: 'info', LIMITED: 'warn', INSUFFICIENT_EVIDENCE: 'wait',
   REFERENCE_UNAVAILABLE: 'wait', MODEL_VALIDATION_REQUIRED: 'warn', WAITING_FOR_TELEMETRY: 'off',
@@ -42,10 +39,7 @@ const EVENT_GROUP = {
   reopened: 'lifecycle', closed: 'lifecycle', operator_observation: 'operator', operator_decision: 'operator', operator_intervention: 'operator', telemetry_lost: 'telemetry',
 };
 const GROUPS = [['all', 'All'], ['detection', 'Detection'], ['evidence', 'Evidence'], ['lifecycle', 'Lifecycle'], ['operator', 'Operator'], ['telemetry', 'Telemetry']];
-const PAGE_NAME = { live: 'Live Monitor', diagnostics: 'Anomaly Detection', predictions: 'Failure Prediction', interventions: 'Action Recommendations', tests: 'Diagnostic Investigation',
-  recovery: 'Recovery Verification', learning: 'Continuous Intelligence', evaluation: 'Performance Evaluation', device: 'Hardware Manager', scenario: 'Scenario Studio' };
 const MIN_GAP_MS = 2000;
-const bannerTone = (t) => (t === 'ok' || t === 'warn' || t === 'crit' || t === 'info' ? t : t === 'wait' ? 'info' : 'neutral');
 
 const errText = (e) => (e instanceof ApiError ? e.message : String(e?.message || e));
 const clock = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
@@ -80,7 +74,6 @@ export function DiagnosticWorkflowPage({ mode = 'SIMULATION', d, role, stale, go
   const physical = mode === 'PHYSICAL';
   const cp = useCopilot();
   const [ctx, setCtx] = useAnalysisContext(mode);
-  const [viewTab, setViewTab] = useState('overview');
   const [ov, setOv] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -89,6 +82,7 @@ export function DiagnosticWorkflowPage({ mode = 'SIMULATION', d, role, stale, go
   const [incident, setIncident] = useState(null);
   const [timeline, setTimeline] = useState([]);
   const [focusEv, setFocusEv] = useState(null);
+  const [histOpen, setHistOpen] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -142,174 +136,80 @@ export function DiagnosticWorkflowPage({ mode = 'SIMULATION', d, role, stale, go
     if (!a) return;
     if (a.type === 'navigate') go?.(a.page);
     else if (a.type === 'analyze') analyze();
-    else if (a.type === 'history') { setViewTab('overview'); setTimeout(() => reveal('dg-history'), 30); }
-    else if (a.type === 'incident') { setViewTab('overview'); selectIncident(a.id); setTimeout(() => reveal('dg-incident'), 30); }
+    else if (a.type === 'history') { setHistOpen(true); setTimeout(() => reveal('dg-history-disclosure'), 30); }
+    else if (a.type === 'incident') { selectIncident(a.id); setTimeout(() => reveal('dg-incident'), 30); }
   };
-  const openEvidence = (iid, eid) => { setViewTab('overview'); selectIncident(iid); setFocusEv(eid); setTimeout(() => reveal('dg-incident'), 30); };
+  const openEvidence = (iid, eid) => { selectIncident(iid); setFocusEv(eid); setTimeout(() => reveal('dg-incident'), 30); };
 
   const readyList = ov?.readiness || [];
   const availStages = readyList.filter((r) => ['ANALYSIS_AVAILABLE', 'REFERENCE_VALIDATED'].includes(r.state)).length;
   const measVals = Object.values(ov?.measurements?.values || {});
   const measuredCount = measVals.filter((m) => m && m.value != null && m.source !== 'UNAVAILABLE').length;
   const measRows = measVals.filter((m) => m && m.key);
-  const primaryStep = ov?.next_steps?.[0] || null;
-  const sit = ov?.situation || {};
-  const conclActionLabel = primaryStep?.action?.type === 'navigate'
-    ? `Open ${PAGE_NAME[primaryStep.action.page] || primaryStep.action.page}`
-    : selected
-      ? `Inspect ${selected}`
-      : (primaryStep ? primaryStep.label : undefined);
-  const handleConclAction = primaryStep?.action?.type === 'navigate'
-    ? () => act(primaryStep.action)
-    : selected
-      ? () => reveal('dg-incident')
-      : (primaryStep ? () => act(primaryStep.action) : undefined);
 
   return (
     <>
-      <PageHead title="Diagnostic Workflow" sub="Overall motor condition, top findings, readiness, and recommended next actions."
+      <PageHead title="Diagnostic Summary" sub="Understand the motor condition at a glance."
         right={<span className="tq-dg-head-actions">
-          <button type="button" className="tq-btn" onClick={() => {
-            setViewTab('overview');
-            setTimeout(() => {
-              const el = document.querySelector('[data-testid="dg-history-disclosure"]');
-              if (el) el.open = true;
-              reveal('dg-history');
-            }, 30);
-          }} data-testid="dg-history-btn"><History size={14} aria-hidden="true" />History</button>
+          {selected && <span className="dv2-chip" data-testid="dv2-incident-chip">{physical ? 'Physical' : 'Simulation'} · incident {selected}</span>}
           <button type="button" className="tq-btn tq-primary" onClick={analyze} disabled={!!busy} data-testid="dg-analyze" aria-describedby="dg-analyze-note">
             {busy === 'analyze' ? <Loader2 size={14} className="tq-spin" aria-hidden="true" /> : <Stethoscope size={14} aria-hidden="true" />}{busy === 'analyze' ? 'Analyzing…' : 'Analyze now'}</button>
           <span id="dg-analyze-note" className="tq-sr">Analyze now is passive: it reads the current evidence and never operates the motor.</span></span>} />
-      <div className="tq-dg" data-testid="dg-page" data-mode={mode}>
-        <Tabs
-          label="Diagnostic Workflow workspace views"
-          idBase="dg-view"
-          value={viewTab}
-          onChange={setViewTab}
-          tabs={[
-            { key: 'overview', label: 'Overview', icon: Stethoscope },
-            { key: 'run_test', label: 'Run active test', icon: FlaskConical },
-          ]}
-        />
-
-        {viewTab === 'overview' && (
-          <TabPanel tab="overview" idBase="dg-view">
-            <div className="tq-dg">
-              <ErrorBox error={err} />
-              {!ov && !err ? <Overview loading /> : ov && (<>
-                <ConclusionBanner
-                  tone={bannerTone(ov.condition?.tone)}
-                  headline={ov.condition?.label || 'Diagnostic overview'}
-                  what={<span data-testid="dg-what">{sit.what || ov.condition?.explanation || 'Monitoring active telemetry.'}</span>}
-                  why={sit.why || ov.condition?.explanation || 'Aggregating live telemetry, incidents, and specialist readiness.'}
-                  reliability={`${physical ? 'Physical device telemetry (HW only, never simulated)' : 'Simulation telemetry (simulated signals only, not hardware evidence)'} · ${availStages} of ${readyList.length} stages available · ${measuredCount} live channel(s) reporting`}
-                  next={sit.next || primaryStep?.label || 'Review important findings and recommended steps below.'}
-                  actionLabel={conclActionLabel}
-                  onAction={handleConclAction}
-                  extra={(
-                    <span className="tq-row">
-                      <TermHelp term="operating_regime" label="Regime" />
-                      <TermHelp term="reference_calibration" label="Reference" />
-                      <AskCopilot selection={{ kind: 'situation', label: 'Current situation', headline: sit.what, summary: sit.why }} question="Explain the current situation in plain language" testid="dg-ask-situation" />
-                    </span>
-                  )}
-                  testId="dg-conclusion"
-                />
-                {physical && <AcousticLevelsNote mode="PHYSICAL" context="workflow" />}
-                <EdgeEvidence mode={mode} variant="chip" framing="workflow" />
-                <Overview ov={ov} physical={physical} measuredCount={measuredCount} primaryStep={primaryStep} />
-                {assess && <AssessmentResult a={assess} onClose={() => setAssess(null)} />}
-                <div className="tq-dg-split">
-                  <Findings items={ov.findings} go={go} onIncident={(id) => act({ type: 'incident', id })} />
-                  <NextSteps steps={ov.next_steps} act={act} busy={busy} />
-                </div>
-                <IncidentWorkspace mode={mode} role={role} open={openInc} all={incidents} selected={selected} setSel={selectIncident} incident={incident} setIncident={setIncident}
-                  go={go} focusEv={focusEv} onChanged={load} />
-                <AdvancedDisclosure
-                  title="Historical sessions & incident archive"
-                  summary={`${incidents.length} incident(s) archived · historical session analysis`}
-                  testId="dg-history-disclosure"
-                >
-                  <HistorySection mode={mode} incidents={incidents} onSelect={(id) => { selectIncident(id); reveal('dg-incident'); }}
-                    ctxSessionId={ctx?.sessionId} onSessionChange={(nextSid) => { if (ctx?.sessionId !== (nextSid || null)) setCtx({ sessionId: nextSid || null, sourcePage: 'workflow' }); }} />
-                </AdvancedDisclosure>
-                <AdvancedDisclosure
-                  title="Technical workflow stages, live measurements & provenance"
-                  summary={`${measRows.length} signal(s) · ${(ov.lifecycle || []).length} workflow stages`}
-                  testId="dg-tech"
-                >
-                  <TechnicalProvenance ov={ov} physical={physical} />
-                  <Lifecycle steps={ov.lifecycle} go={go} />
-                  <IntelligenceSummary learning={ov.learning} evaluation={ov.evaluation} go={go} />
-                </AdvancedDisclosure>
-                <AdvancedDisclosure
-                  title="Diagnostic event timeline & audit log"
-                  summary={`${timeline.length} recorded event(s)`}
-                  testId="dg-timeline-disclosure"
-                >
-                  <Timeline events={timeline} onOpen={openEvidence} />
-                </AdvancedDisclosure>
-                <RelatedPagesBar
-                  mode={mode}
-                  currentRoute="workflow"
-                  go={go}
-                  maxLinks={2}
-                  links={[
-                    { route: 'diagnostics', label: 'Anomaly Detection', primary: true },
-                    { route: 'predictions', label: 'Failure Prediction' },
-                  ]}
-                />
-              </>)}
-            </div>
-          </TabPanel>
-        )}
-
-        {viewTab === 'run_test' && (
-          <TabPanel tab="run_test" idBase="dg-view">
-            <ActiveTests mode={mode} d={d} role={role} stale={stale} go={go} physical={physical} />
-          </TabPanel>
-        )}
+      <div className="tq-dg dv2" data-testid="dg-page" data-mode={mode}>
+        <ErrorBox error={err} />
+        {!ov && !err && <p className="dv2-empty" aria-busy="true" data-testid="dg-strip">Loading the diagnostic overview…</p>}
+        {ov && (<>
+          <SummaryUpper ov={ov} mode={mode} d={d} act={act} selectedIncident={selected} />
+          {assess && <AssessmentResult a={assess} onClose={() => setAssess(null)} />}
+          <EngineeringSection chip={`${availStages} of ${readyList.length} analyses available · ${measuredCount} measured value(s)`}
+            sub="Findings, incident records, data availability and the technical record behind the summary above.">
+            <FindingsMatrix ov={ov} />
+            <IncidentWorkspace mode={mode} role={role} open={openInc} all={incidents} selected={selected} setSel={selectIncident} incident={incident} setIncident={setIncident}
+              go={go} focusEv={focusEv} onChanged={load} />
+            <Availability ov={ov} />
+            {physical && <AcousticLevelsNote mode="PHYSICAL" context="workflow" />}
+            <EdgeEvidence mode={mode} variant="chip" framing="workflow" />
+            <IntelligenceSummary learning={ov.learning} evaluation={ov.evaluation} go={go} />
+            <Expand title="Incident history and recorded sessions" summary={`${incidents.length} incident(s) archived · historical session analysis`} testid="dg-history-disclosure" lazy open={histOpen} onOpenChange={setHistOpen}>
+              <HistorySection mode={mode} incidents={incidents} onSelect={(id) => { selectIncident(id); reveal('dg-incident'); }}
+                ctxSessionId={ctx?.sessionId} onSessionChange={(nextSid) => { if (ctx?.sessionId !== (nextSid || null)) setCtx({ sessionId: nextSid || null, sourcePage: 'workflow' }); }} />
+            </Expand>
+            <Expand title="Technical measurements and provenance" summary={`${measRows.length} signal(s)`} testid="dg-tech" lazy>
+              <TechnicalProvenance ov={ov} physical={physical} />
+            </Expand>
+            <Expand title="Diagnostic event timeline and audit log" summary={`${timeline.length} recorded event(s)`} testid="dg-timeline-disclosure" lazy>
+              <Timeline events={timeline} onOpen={openEvidence} />
+            </Expand>
+            <Expand title="Run an active diagnostic test" summary={physical ? 'Drives the motor · separate from passive analysis' : 'Runs on an isolated copy of the simulator'} testid="dg-active-expand" lazy>
+              <ActiveTests mode={mode} d={d} role={role} stale={stale} go={go} physical={physical} />
+            </Expand>
+          </EngineeringSection>
+        </>)}
       </div>
     </>
   );
 }
 
-/* ------------------------------------------------------------------ Section 2: overview indicators */
-function Overview({ ov, loading, physical, measuredCount = 0, primaryStep = null }) {
-  if (loading) return <div className="tq-dg-strip is-loading" aria-busy="true" data-testid="dg-strip">{[0, 1, 2, 3].map((i) => <div key={i} className="tq-dg-tile tq-skel" />)}</div>;
+/* ------------------------------------------------------------------ analysis availability (the backend's readiness list, one row per specialist) */
+function Availability({ ov }) {
   const ready = ov.readiness || [];
   const avail = ready.filter((r) => ['ANALYSIS_AVAILABLE', 'REFERENCE_VALIDATED'].includes(r.state)).length;
-  const la = ov.last_assessment;
-  const evCount = ov.situation?.evidence?.length || 0;
   return (
-    <section className="tq-dg-strip" aria-label="Diagnostic overview" data-testid="dg-strip">
-      <div className={`tq-dg-tile tone-${ov.condition.tone}`} data-testid="dg-condition" data-state={ov.condition.state}>
-        <span className="tq-dg-tile-k">Condition</span>
-        <strong className="tq-dg-tile-v">{ov.condition.label}</strong>
-        <span className="tq-dg-tile-s">{physical ? 'Physical device telemetry' : 'Simulated telemetry'}</span>
-      </div>
-      <div className={`tq-dg-tile tone-${ov.active_incidents ? 'warn' : 'ok'}`} data-testid="dg-active">
-        <span className="tq-dg-tile-k">Confidence &amp; active incidents</span>
-        <strong className="tq-dg-tile-v tq-num">{ov.active_incidents}</strong>
-        <span className="tq-dg-tile-s">
-          {(ov.incidents || []).length} recorded · {evCount ? `${evCount} supporting check(s)` : `${measuredCount} live channel(s)`}
-        </span>
-      </div>
-      <div className="tq-dg-tile" data-testid="dg-readiness">
-        <span className="tq-dg-tile-k">Readiness / Active checks</span>
-        <strong className="tq-dg-tile-v"><span className="tq-num">{avail}</span><span className="tq-dg-of"> of {ready.length} available</span></strong>
-        <span className="tq-dg-ready-bar" role="img" aria-label={ready.map((r) => `${r.label}: ${READY_TEXT[r.state] || lower(r.state)}`).join('; ')}>
-          {ready.map((r) => <span key={r.key} className={`tone-${READY_TONE[r.state] || 'info'}`} title={`${r.label}: ${READY_TEXT[r.state] || lower(r.state)}`} />)}</span>
-      </div>
-      <div className="tq-dg-tile" data-testid="dg-last">
-        <span className="tq-dg-tile-k">Recommended next action</span>
-        <strong className={`tq-dg-tile-v ${primaryStep ? 'is-action' : ''}`}>{primaryStep ? primaryStep.label : (la ? ago(la.at) : 'Monitor telemetry')}</strong>
-        <span className="tq-dg-tile-s">{la ? `Last assessment ${ago(la.at)} (${la.kind === 'historical' ? `session ${la.session}` : 'manual'})` : 'Passive monitoring active · Analyze now records a snapshot'}</span>
-      </div>
-    </section>
+    <Panel title="Analysis availability and data quality" sub="Which analyses can run on the evidence that exists now." testid="dg-readiness">
+      <p className="dv2-sub" style={{ marginTop: 0 }}><strong className="tq-num">{avail} of {ready.length} available</strong></p>
+      <ul className="dv2-findings">
+        {ready.map((r) => (
+          <li key={r.key} className={READY_TONE[r.state] === 'warn' ? 'tone-warn' : undefined}>
+            <h4>{r.label}</h4>
+            <p>{READY_TEXT[r.state] || lower(r.state)}{r.detail ? ` · ${r.detail}` : ''}</p>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
 
+/* ------------------------------------------------------------------ the result of Analyze now (its real stages and timings) */
 function AssessmentResult({ a, onClose }) {
   return (
     <section className="tq-dg-assess" data-testid="dg-assessment" aria-label="Assessment result">
@@ -395,30 +295,6 @@ function TechnicalProvenance({ ov, physical }) {
   );
 }
 
-/* ------------------------------------------------------------------ Section 4: interactive lifecycle */
-function Lifecycle({ steps = [], go }) {
-  return (
-    <section className="tq-card tq-dg-life" aria-labelledby="dg-life-h" data-testid="dg-lifecycle">
-      <header className="tq-dg-life-head"><h3 id="dg-life-h">Diagnostic lifecycle</h3>
-        <span className="tq-muted tq-small">Each stage shows its real state. Stages are independent: open any of them directly.</span></header>
-      <ol className="tq-dg-life-row">
-        {steps.map((s, i) => {
-          const I = LIFE_ICON[s.key] || Workflow;
-          return (
-            <li key={s.key} className={`tq-dg-node is-${s.state}`} style={{ '--i': i }} data-stage={s.key} data-state={s.state}>
-              <button type="button" onClick={() => go?.(s.page)} aria-label={`${s.label}: ${LIFE_TEXT[s.state] || s.state}. Open ${PAGE_NAME[s.page] || s.page}`} title={s.detail || ''}>
-                <span className="tq-dg-node-ic" aria-hidden="true"><I size={16} /></span>
-                <span className="tq-dg-node-l">{s.label}</span>
-                <span className="tq-dg-node-s">{LIFE_TEXT[s.state] || s.state}</span>
-              </button>
-              <p className="tq-dg-node-d">{s.detail}</p>
-            </li>);
-        })}
-      </ol>
-    </section>
-  );
-}
-
 /* ------------------------------------------------------------------ Page 7 and Page 8 summaries (owned and calculated there; shown here, never recalculated) */
 function IntelligenceSummary({ learning: L, evaluation: E, go }) {
   if (!L && !E) return null;
@@ -456,57 +332,6 @@ function IntelligenceSummary({ learning: L, evaluation: E, go }) {
             </div>
           </article>)}
       </div>
-    </Card>
-  );
-}
-
-/* ------------------------------------------------------------------ Sections 5 and 6: findings and next steps */
-const FIND_ICON = { detection: Microscope, prediction: LineChart, investigation: TestTube2, recommendation: ListChecks, recovery: ShieldCheck };
-function Findings({ items = [], go, onIncident }) {
-  return (
-    <Card title="Important findings" icon={Microscope} testid="dg-findings" sub="Concise summaries; each opens its authoritative page."
-      right={<TermHelp term="root_cause" label="Root-cause ranking" />}>
-      <div className="tq-dg-finds">
-        {items.map((f) => {
-          const I = FIND_ICON[f.key] || Microscope;
-          return (
-            <article key={f.key} className={`tq-dg-find tone-${f.tone}`} data-testid={`dg-find-${f.key}`}>
-              <span className="tq-dg-find-ic" aria-hidden="true"><I size={15} /></span>
-              <div className="tq-dg-find-body">
-                <span className="tq-dg-label">{f.label} <Src kind={f.source} />{f.status && <span className="tq-dg-find-st">{String(f.status).toLowerCase()}</span>}</span>
-                <strong>{f.headline}</strong>
-                {f.detail && <p>{f.detail}</p>}
-                <span className="tq-dg-find-act">
-                  <button type="button" className="tq-linkbtn" onClick={() => go?.(f.page)}>{PAGE_NAME[f.page] || f.page}<ChevronRight size={13} aria-hidden="true" /></button>
-                  {f.incident && <button type="button" className="tq-linkbtn" onClick={() => onIncident(f.incident)}>{f.incident}</button>}
-                  <AskCopilot className="tq-linkbtn tq-cp-ask" label="Ask" incident={f.incident} selection={{ kind: 'finding', label: f.label, headline: f.headline, detail: f.detail, source: f.source, page: f.page }} />
-                </span>
-              </div>
-            </article>);
-        })}
-      </div>
-    </Card>
-  );
-}
-
-const STEP_ICON = { navigate: ArrowRight, analyze: Stethoscope, history: History, incident: AlertTriangle };
-function NextSteps({ steps = [], act, busy }) {
-  return (
-    <Card title="Recommended next steps" icon={ArrowRight} testid="dg-next" sub="Generated from the current evidence. None of them operates the motor.">
-      {!steps.length ? <Empty>No step is suggested by the current evidence.</Empty> : (
-        <ul className="tq-dg-steps">
-          {steps.map((s) => {
-            const I = STEP_ICON[s.action?.type] || ArrowRight;
-            return (
-              <li key={s.id}>
-                <button type="button" className="tq-dg-step" onClick={() => act(s.action)} disabled={s.action?.type === 'analyze' && !!busy} data-testid={`dg-step-${s.id}`}>
-                  <span className="tq-dg-step-ic" aria-hidden="true"><I size={15} /></span>
-                  <span className="tq-dg-step-t"><strong>{s.label}</strong><span>{s.why}</span></span>
-                  <span className="tq-dg-step-go">{s.action?.type === 'navigate' ? PAGE_NAME[s.action.page] || s.action.page : s.action?.type === 'analyze' ? 'Run' : 'Open'}<ChevronRight size={13} aria-hidden="true" /></span>
-                </button>
-              </li>);
-          })}
-        </ul>)}
     </Card>
   );
 }
@@ -752,7 +577,8 @@ function ActiveTests({ mode, d, role, stale, go, physical }) {
       </div>
       {physical && (
         <p className="tq-callout warn tq-small" role="note" data-testid="dg-safety-note"><AlertTriangle size={14} aria-hidden="true" /> Active tests command the physical motor under
-          direct-mode operator control (no software interlock blockers; link loss does not automatically stop the drive — see docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md).
+          direct operator control, exactly like Motor Control: the test sends SET_SPEED and STOP, checks each against the device&apos;s answer, ends if you take over, and never retries.
+          Per the firmware source, a host-commanded drive stops and latches HEARTBEAT_LOST after 2 s without a heartbeat (not verified on the deployed board).
           Passive overview analysis never needs this runner.</p>)}
       <WorkflowPage mode={mode} d={d} role={role} stale={stale} go={go} embedded />
     </section>

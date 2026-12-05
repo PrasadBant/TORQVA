@@ -42,7 +42,7 @@ BODY = {"purpose": "fault_run", "regime": "baseline", "seed": 5, "fault": "imbal
 
 def make_ready(c, body=None, who="o"):
     s = c.post("/api/torqva/lab/sessions", json=body or BODY, headers=H(who)).json()
-    items = {k: True for k in ("guard", "masses", "estop", "clear", "limits")}
+    items = {k: True for k in ("guard", "masses", "clear", "limits")}
     c.post(f"/api/torqva/lab/sessions/{s['id']}/checklist", json={"items": items}, headers=H(who))
     return s["id"]
 
@@ -92,8 +92,20 @@ def test_session_requires_complete_checklist_before_running(c):
     s = c.post("/api/torqva/lab/sessions", json=BODY, headers=H("o")).json()
     r = c.post(f"/api/torqva/lab/sessions/{s['id']}/run", headers=H("o"))
     assert r.status_code == 422 and "checklist" in r.json()["detail"]
-    c.post(f"/api/torqva/lab/sessions/{s['id']}/checklist", json={"items": {"guard": True, "estop": True}}, headers=H("o"))
+    c.post(f"/api/torqva/lab/sessions/{s['id']}/checklist", json={"items": {"guard": True, "masses": True}}, headers=H("o"))
     assert c.post(f"/api/torqva/lab/sessions/{s['id']}/run", headers=H("o")).status_code == 422     # still incomplete
+
+
+def test_a_session_saved_with_the_retired_estop_item_still_completes_and_keeps_its_history(c, service):
+    s = c.post("/api/torqva/lab/sessions", json=BODY, headers=H("o")).json()
+    old = service.lab_get(s["id"])
+    old["checklist"]["items"]["estop"] = False                                             # as saved before the item was removed: an unticked E-stop line
+    service.lab_save(old)
+    r = c.post(f"/api/torqva/lab/sessions/{s['id']}/checklist", json={"items": {"guard": True, "masses": True, "clear": True, "limits": True}}, headers=H("o"))
+    assert r.status_code == 200 and r.json()["checklist"]["complete"] is True and r.json()["status"] == "ready"
+    assert r.json()["checklist"]["items"]["estop"] is False                                # history is kept as saved, and it never blocked the session
+    assert c.post(f"/api/torqva/lab/sessions/{s['id']}/run", headers=H("o")).status_code == 200
+    assert c.post(f"/api/torqva/lab/sessions/{s['id']}/checklist", json={"items": {"estop": True}}, headers=H("o")).status_code == 422    # it is no longer an item to tick
 
 
 def test_unknown_checklist_item_and_bad_inputs_are_422(c):
@@ -164,7 +176,8 @@ def test_viewer_cannot_create_or_run_and_everything_is_audited(c, service):
 
 def test_checklist_and_regimes_endpoints(c):
     cl = c.get("/api/torqva/lab/checklist", headers=H("v")).json()
-    assert {i["key"] for i in cl["items"]} == {"guard", "masses", "estop", "clear", "limits"} and "not a safety mechanism" in cl["note"]
+    assert {i["key"] for i in cl["items"]} == {"guard", "masses", "clear", "limits"} and "not a safety mechanism" in cl["note"]
+    assert "E-stop" not in str(cl)                                                         # this rig has no E-stop input: nothing asks whether it was tested
     assert any(x["name"] == "hard" for x in c.get("/api/torqva/lab/regimes", headers=H("v")).json())
 
 

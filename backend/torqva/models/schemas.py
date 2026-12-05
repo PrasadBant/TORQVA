@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
 from pydantic import BaseModel, Field
 
@@ -17,7 +17,6 @@ class Provenance(str, Enum):
 
 class Mode(str, Enum):
     SIMULATION = "SIMULATION"
-    HARDWARE = "HARDWARE"
 
 
 class Role(str, Enum):
@@ -48,7 +47,6 @@ class ActionType(str, Enum):
     SET_SPEED = "SET_SPEED"
     ABORT_TEST = "ABORT_TEST"
     HEARTBEAT = "HEARTBEAT"
-    RESET_ESTOP = "RESET_ESTOP"
 
 
 class ProposalSource(str, Enum):
@@ -111,9 +109,3 @@ class Hypothesis(str, Enum):
     SUPPLY_VOLTAGE = "supply_voltage"
     SENSOR_FAULT = "sensor_fault"
 
-
-class AuditEvent(BaseModel):
-    ts: float
-    kind: str
-    actor: str
-    detail: Dict[str, Any] = Field(default_factory=dict)

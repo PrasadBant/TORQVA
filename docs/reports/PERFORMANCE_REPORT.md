@@ -5,7 +5,7 @@
 | ESP32-S3 wireless image flash use (`esp32s3_wireless`) | `1,021,221 / 3,342,336` bytes (`30.6%`) | PlatformIO ELF/BIN size check (`firmware.bin`: `1,021,584 B`) |
 | ESP32-S3 wireless static RAM use | `57,048 / 327,680` bytes (`17.4%`) | PlatformIO size check |
 | ESP32-S3 UART clean build (`esp32s3_uart`) | `65.52 s` | `pio run -e esp32s3_uart` elapsed time on host |
-| Isolated Docker `--network none` `.ino` build (`torqva-pio:latest`) | `79.0 s` (`pio run`: `77.34 s`) | `FirmwareCompiler` end-to-end compile inside 2 vCPU / 2 GiB RAM container |
+| Isolated Docker `--network none` `.ino` build (`torqva-pio:latest`) | `79.0 s` (`pio run`: `77.34 s`) | `FirmwareCompiler` end-to-end compile inside 2 vCPU / 2 GiB RAM container *(Superseded by Firmware Manager V2: the rig's firmware is now built on the host with PlatformIO; only Experiment projects use the container.)* |
 | Frontend production bundle (`vite build`) | `11.10 s` | Vite build output (`firmware-D2wO51ce.js`: `21.33 kB` / `7.51 kB` gzip) |
 | Frontend Vitest suite | `49.84 s` | `285` tests in `29` files (`npx vitest run`) |
 | Firmware native test suite | `13.134 s` | `166` cases across `4` native suites (`pio test -e native`) |

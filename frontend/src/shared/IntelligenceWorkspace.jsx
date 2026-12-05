@@ -393,6 +393,9 @@ export function DepthHint({ level = 'operator' }) {
  * Per-mode Shared Analysis Context (PHYSICAL and SIMULATION strictly isolated)
  * -------------------------------------------------------------------------- */
 
+// The context carries identifiers only. Records are always re-read from the backend by id, so a stale copy can never disagree with the
+// authoritative one. Each mode has its own entry, kept in sessionStorage so a refresh keeps the selection; a Simulation id is never
+// readable from Physical mode because the two are stored and read under different keys.
 const initialModeContext = () => ({
   incidentId: null,
   sessionId: null,
@@ -400,12 +403,37 @@ const initialModeContext = () => ({
   wbSelection: null,
   focusLabel: null,
   sourcePage: null,
+  anomalySignature: null,     // the anomaly selected on Anomaly Detection
+  affectedSignals: [],        // its measurements (signal keys)
+  hypothesisId: null,         // the cause selected on Root Cause Analysis
+  actionId: null,             // the corrective-action record (intervention id) created on Action Recommendations
+  commandId: null,            // the device command receipt id that action produced
+  commandRecommendationId: null, // the recommendation that command was sent for; written with commandId and never by selection
   updatedAt: null,
 });
+const CTX_KEYS = Object.keys(initialModeContext()).filter((k) => k !== 'updatedAt');
+const ctxStorageKey = (mode) => `torqva.ctx.${mode}`;
+function loadModeContext(mode) {
+  const base = initialModeContext();
+  try {
+    const raw = typeof window !== 'undefined' ? window.sessionStorage.getItem(ctxStorageKey(mode)) : null;
+    if (!raw) return base;
+    const o = JSON.parse(raw);
+    CTX_KEYS.forEach((k) => { if (o && k in o) base[k] = o[k]; });
+    if (!Array.isArray(base.affectedSignals)) base.affectedSignals = [];
+  } catch { /* unreadable stored context: start empty */ }
+  return base;
+}
+function saveModeContext(mode, ctx) {
+  try {
+    const o = {}; CTX_KEYS.forEach((k) => { o[k] = ctx[k]; });
+    window.sessionStorage.setItem(ctxStorageKey(mode), JSON.stringify(o));
+  } catch { /* storage unavailable: the context lives in memory only */ }
+}
 
 const contextStore = {
-  PHYSICAL: initialModeContext(),
-  SIMULATION: initialModeContext(),
+  PHYSICAL: loadModeContext('PHYSICAL'),
+  SIMULATION: loadModeContext('SIMULATION'),
 };
 
 const listeners = new Set();
@@ -426,24 +454,23 @@ export function setAnalysisContext(mode, patch) {
     ...patch,
     updatedAt: Date.now(),
   };
-  const changed =
-    prev.incidentId !== next.incidentId ||
-    prev.sessionId !== next.sessionId ||
-    prev.recommendationId !== next.recommendationId ||
-    prev.wbSelection !== next.wbSelection ||
-    prev.focusLabel !== next.focusLabel ||
-    prev.sourcePage !== next.sourcePage;
+  const same = (k) => (Array.isArray(prev[k]) || Array.isArray(next[k]) ? JSON.stringify(prev[k] || []) === JSON.stringify(next[k] || []) : prev[k] === next[k]);
+  const changed = CTX_KEYS.some((k) => !same(k));
   if (!changed) return;
   contextStore[key] = next;
+  saveModeContext(key, next);
   listeners.forEach((fn) => fn());
 }
 
 export function resetAnalysisContext(mode) {
   if (mode) {
     contextStore[modeKey(mode)] = initialModeContext();
+    saveModeContext(modeKey(mode), contextStore[modeKey(mode)]);
   } else {
     contextStore.PHYSICAL = initialModeContext();
     contextStore.SIMULATION = initialModeContext();
+    saveModeContext('PHYSICAL', contextStore.PHYSICAL);
+    saveModeContext('SIMULATION', contextStore.SIMULATION);
   }
   listeners.forEach((fn) => fn());
 }

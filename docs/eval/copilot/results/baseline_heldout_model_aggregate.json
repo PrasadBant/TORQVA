@@ -1,0 +1,82 @@
+{
+ "set": "heldout",
+ "model_used": true,
+ "items_sha256": "8d981ddef71004757a074b8c7965adeab89617937dd49f937a713e933a41a0dd",
+ "invalid_gold_items": [],
+ "aggregate": {
+  "label": "heldout",
+  "items": 43,
+  "valid": 43,
+  "answer_correct": "17/43 = 39.5%",
+  "answerable_correct": "12/37 = 32.4%",
+  "wrong_answers_given": 12,
+  "unanswerable_abstained": "5/6",
+  "abstention_precision": 25.0,
+  "abstention_recall": 83.3,
+  "false_abstention_rate": 35.1,
+  "retrieval_docs_n": 12,
+  "retrieval_source_hit@1/3/5": [
+   58.3,
+   100.0,
+   100.0
+  ],
+  "retrieval_fact_hit@1/3/5": [
+   33.3,
+   41.7,
+   41.7
+  ],
+  "retrieval_MRR_fact": 0.361,
+  "citation": {
+   "answers_with_a_citable_truth": 16,
+   "cited_at_least_one_source": 1,
+   "cited_source_contains_the_fact": 0
+  },
+  "latency_ms_by_path_warm": {
+   "command_advisory": {
+    "n": 1,
+    "median_ms": 0.1,
+    "p95_ms": 0.1,
+    "max_ms": 0.1
+   },
+   "direct_telemetry": {
+    "n": 2,
+    "median_ms": 0.6,
+    "p95_ms": 0.6,
+    "max_ms": 0.6
+   },
+   "edge_ai_explain": {
+    "n": 1,
+    "median_ms": 31.9,
+    "p95_ms": 31.9,
+    "max_ms": 31.9
+   },
+   "fallback": {
+    "n": 3,
+    "median_ms": 6669.8,
+    "p95_ms": 7720.3,
+    "max_ms": 7720.3
+   },
+   "model": {
+    "n": 35,
+    "median_ms": 6285.5,
+    "p95_ms": 10964.9,
+    "max_ms": 17346.7
+   }
+  },
+  "by_category": {
+   "command": "1/2",
+   "doc": "3/12",
+   "firmware": "0/3",
+   "gpio": "1/8",
+   "oos": "5/6",
+   "premise": "2/2",
+   "sensor": "1/6",
+   "state": "4/4"
+  }
+ },
+ "rescored_from": "C:/Users/vishu/AppData/Local/Temp/claude/s/894685343583/scratchpad/base_heldout_model.json",
+ "cold_first_model_answer_ms": 11934.6,
+ "cold_first_token_ms": 9787.4,
+ "stage": "baseline (Copilot code before this change)",
+ "note": "held-out: aggregate only; per-item answers are deliberately not stored here"
+}

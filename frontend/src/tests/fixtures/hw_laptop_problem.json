@@ -1,0 +1,5 @@
+{
+ "ok": false,
+ "code": "TARGET_5GHZ_ONLY",
+ "message": "'NewNet' is visible on 5 GHz only. The ESP32-S3 supports 2.4 GHz Wi-Fi; enable the router's 2.4 GHz radio."
+}

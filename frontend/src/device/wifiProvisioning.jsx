@@ -1,10 +1,10 @@
-// Configure Wi-Fi (Firmware Manager -> Device Management). Plug the ESP32-S3 in over USB, pick or type your network, click Configure & Connect.
+// Configure Wi-Fi (Hardware Manager -> Connections). Plug the ESP32-S3 in over USB, pick or type your network, click Configure & Connect.
 // Every state, percentage and check shown here is what the backend job reports (GET /provisioning/jobs/{id}, polled); the page advances nothing itself.
 // The Wi-Fi password lives only in this component's state until submit, is cleared on submit and is never logged, stored in the browser or put in a URL.
 import React, { useCallback, useEffect, useState } from 'react';
 import { Wifi, Eye, EyeOff, RefreshCw, Usb, ShieldAlert } from 'lucide-react';
 import { api } from '../shared/api.js';
-import { Card, Empty, ErrorBox, Pill, StepTracker, CheckList, DataTable } from '../components/components.jsx';
+import { Card, Empty, ErrorBox, Pill, StepTracker, CheckList } from '../components/components.jsx';
 import '../app/styles/wifi.css';
 
 const USB_STEPS = [
@@ -17,19 +17,27 @@ const SWITCH_STEPS = [
   ['STAGING', 'Asking the board to try the network'], ['SWITCHING', 'Joining the new network'],
   ['VERIFYING_PAIRING', 'Verifying identity and telemetry'], ['COMMITTING', 'Making the new network permanent'],
 ];
+// A switch in which this computer follows the board (job.laptop.mode === 'follow') starts with the computer's own steps; they run while the board is untouched.
+const LAPTOP_STEPS = [
+  ['LAPTOP_PREPARING', "Preparing this computer's Wi-Fi"], ['LAPTOP_PROBING', 'Checking the new network from this computer'], ['LAPTOP_RETURNING', 'Returning to the current network'],
+];
 const ROLLBACK_STEP = ['ROLLBACK', 'Restoring the previous network'];
+const ROLLBACK_STATES = ['LAPTOP_RESTORING', 'WAITING_ROLLBACK'];
 const DONE = new Set(['PAIRED_WIRELESS', 'WIRELESS_PENDING', 'COMMITTED', 'ROLLED_BACK', 'FAILED', 'INTERRUPTED']);
 const LIKELY_ESP32 = /CH34|CH910|CP210|USB JTAG|Espressif|FTDI|USB Serial/i;
 // Which step a failure belongs to (the backend reports the failure code, not the step).
 const FAIL_AT = { WRONG_CHIP: 'READING_NVS', NVS_UNREADABLE: 'READING_NVS', PARTITION_LAYOUT_MISMATCH: 'READING_NVS', PARTITION_TABLE_INVALID: 'READING_NVS', KEY_MISMATCH: 'READING_NVS',
   IDENTITY_UNKNOWN: 'READING_NVS', NVS_FULL: 'READING_NVS', NVS_VERIFY_FAILED: 'VERIFYING_NVS', RESTART_FAILED: 'RECONNECTING', AUTH_FAILED: 'VERIFYING_DEVICE', IDENTITY_MISMATCH: 'VERIFYING_DEVICE',
-  TELEMETRY_STALE: 'VERIFYING_DEVICE', STAGE_NOT_SENT: 'STAGING', STAGE_REJECTED: 'STAGING', PAIRING_TIMEOUT: 'SWITCHING', COMMIT_NOT_SENT: 'COMMITTING', COMMIT_REJECTED: 'COMMITTING', COMMIT_UNCONFIRMED: 'COMMITTING' };
+  TELEMETRY_STALE: 'VERIFYING_DEVICE', PROFILE_DENIED: 'LAPTOP_PREPARING', PROFILE_FAILED: 'LAPTOP_PREPARING', UNSUPPORTED_SECURITY: 'LAPTOP_PREPARING',
+  LAPTOP_JOIN_FAILED: 'LAPTOP_PROBING', FIREWALL_BLOCKS_GATEWAY: 'LAPTOP_PROBING', GATEWAY_NOT_FOLLOWING: 'LAPTOP_PROBING', GATEWAY_CERT_FAILED: 'LAPTOP_PROBING',
+  LAPTOP_RETURN_FAILED: 'LAPTOP_RETURNING', BOARD_NOT_BACK: 'LAPTOP_RETURNING', LAPTOP_ADDRESS_CHANGED: 'SWITCHING', STAGE_NOT_SENT: 'STAGING', STAGE_REJECTED: 'STAGING', PAIRING_TIMEOUT: 'SWITCHING', COMMIT_NOT_SENT: 'COMMITTING', COMMIT_REJECTED: 'COMMITTING', COMMIT_UNCONFIRMED: 'COMMITTING' };
 
 /** Steps of a job (USB provisioning or a staged network change) with their state, derived only from what the job reports. */
 export function jobSteps(job) {
   const isSwitch = job?.kind === 'network_switch';
-  let steps = isSwitch ? [...SWITCH_STEPS] : (job?.staged ? [...USB_STEPS, COMMIT_STEP] : [...USB_STEPS]);
-  const rollbackShown = isSwitch && job && (['WAITING_ROLLBACK', 'ROLLED_BACK'].includes(job.state) || job.error_code === 'DEVICE_LOST');
+  const follows = isSwitch && job?.laptop?.mode === 'follow';
+  let steps = isSwitch ? [...(follows ? LAPTOP_STEPS : []), ...SWITCH_STEPS] : (job?.staged ? [...USB_STEPS, COMMIT_STEP] : [...USB_STEPS]);
+  const rollbackShown = isSwitch && job && ([...ROLLBACK_STATES, 'ROLLED_BACK'].includes(job.state) || job.error_code === 'DEVICE_LOST');
   if (rollbackShown) steps = [...steps, ROLLBACK_STEP];
   const keys = steps.map(([k]) => k);
   if (!job) return steps.map(([key, label]) => ({ key, label, state: 'pending' }));
@@ -41,7 +49,7 @@ export function jobSteps(job) {
     if (job.state === 'PAIRED_WIRELESS' || job.state === 'COMMITTED') state = 'done';
     else if (job.state === 'WIRELESS_PENDING') state = i < idx('WIRELESS_WAIT') ? 'done' : (key === 'WIRELESS_WAIT' ? 'failed' : 'pending');
     else if (job.state === 'ROLLED_BACK') state = key === 'ROLLBACK' ? 'done' : (key === (failKey || 'SWITCHING') ? 'failed' : (i < idx(failKey || 'SWITCHING') ? 'done' : 'pending'));
-    else if (job.state === 'WAITING_ROLLBACK') state = key === 'ROLLBACK' ? 'active' : (key === (failKey || 'SWITCHING') ? 'failed' : (i < idx(failKey || 'SWITCHING') ? 'done' : 'pending'));
+    else if (ROLLBACK_STATES.includes(job.state)) state = key === 'ROLLBACK' ? 'active' : (key === (failKey || 'SWITCHING') ? 'failed' : (i < idx(failKey || 'SWITCHING') ? 'done' : 'pending'));
     else if (job.state === 'FAILED' || job.state === 'INTERRUPTED') {
       const at = job.error_code === 'DEVICE_LOST' ? 'ROLLBACK' : failKey;
       const fi = at ? idx(at) : 0;
@@ -72,25 +80,95 @@ function NowCard({ cur, trialLeft }) {
   const on = cur?.connected;
   const item = (name, value, extra) => (
     <div><dt>{name}</dt><dd>{value ? <>{value}{extra}</> : <span className="is-missing">UNAVAILABLE</span>}</dd></div>);
+  // The first row is what a person needs to change a hotspot; addresses, band and authentication detail wait behind one disclosure.
   return (
-    <dl className="wifi-now" aria-label="Current network" data-testid="wifi-now">
-      {item('Device', on ? `${cur.device_id || 'unknown'} · ${cur.transport === 'wifi' ? 'Wi-Fi' : cur.transport === 'usb' ? 'USB' : '—'}` : null)}
-      {item('Network', cur?.ssid || null)}
-      {item('Signal', cur?.ssid && cur.rssi != null ? `${cur.rssi} dBm` : null, <SignalBars bars={cur?.bars || 0} rssi={cur?.rssi} />)}
-      {item('Band', cur?.band || null)}
-      {item('Board address', cur?.ip || null)}
-      {item('Saved network', cur?.configured_ssid || null)}
-      {item('Authenticated', on ? (cur.session_active ? 'yes' : 'no') : null)}
-      {item('Staged changes', on ? (cur.staging_supported ? 'supported' : 'not supported by this firmware') : null)}
-      {cur?.trial && <div><dt>Network on trial</dt><dd><Pill tone="warn">{trialLeft} s left</Pill></dd></div>}
-    </dl>
+    <div className="wifi-nowwrap" data-testid="wifi-now">
+      <dl className="wifi-now" aria-label="Current network">
+        {item('Device', on ? `${cur.device_id || 'unknown'} · ${cur.transport === 'wifi' ? 'Wi-Fi' : cur.transport === 'usb' ? 'USB' : '—'}` : null)}
+        {item('Network', cur?.ssid || null)}
+        {item('Signal', cur?.ssid && cur.rssi != null ? `${cur.rssi} dBm` : null, <SignalBars bars={cur?.bars || 0} rssi={cur?.rssi} />)}
+        {cur?.trial && <div><dt>Network on trial</dt><dd><Pill tone="warn">{trialLeft} s left</Pill></dd></div>}
+      </dl>
+      <details className="wifi-more" data-testid="wifi-now-more">
+        <summary className="tq-small">Network details</summary>
+        <dl className="wifi-now wifi-now-adv" aria-label="Network details">
+          {item('Band', cur?.band || null)}
+          {item('Board address', cur?.ip || null)}
+          {item('Saved network', cur?.configured_ssid || null)}
+          {item('Authenticated', on ? (cur.session_active ? 'yes' : 'no') : null)}
+          {item('Staged changes', on ? (cur.staging_supported ? 'supported' : 'not supported by this firmware') : null)}
+        </dl>
+      </details>
+    </div>
   );
+}
+
+const OPERATION = { network_switch: 'Network change', usb_provisioning: 'USB setup' };
+const stamp = (s) => (s ? new Date(s * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+/** The first sentence of a message, cut at a word, so a row stays one line. The full text is always one click away. */
+export const brief = (text, max = 96) => {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!t) return 'No message recorded.';
+  const first = t.split(/(?<=[.!?])\s/)[0];
+  if (first.length <= max) return first;
+  const cut = first.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 20))}…`;
+};
+
+/** Provisioning history: the five newest events as compact one-line rows; a row opens to the complete record; View all shows every event. Nothing is dropped. */
+export function ProvisioningHistory({ rows = [] }) {
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState(null);
+  const sorted = [...rows].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+  const shown = all ? sorted : sorted.slice(0, 5);
+  return (
+    <div className="wifi-history" data-testid="wifi-history">
+      <div className="wifi-history-head">
+        <h4 className="tq-mon-subhead">Provisioning history</h4>
+        {sorted.length > 5 && <button type="button" className="tq-btn tq-small" onClick={() => setAll((v) => !v)} aria-expanded={all} data-testid="wifi-history-all">{all ? 'Show recent only' : `View all ${sorted.length} events`}</button>}
+      </div>
+      {!sorted.length ? <Empty>No Wi-Fi changes yet.</Empty> : (
+        <div className={`wifi-hist-scroll${all ? ' is-all' : ''}`}>
+          <table className="wifi-hist" aria-label="Wi-Fi provisioning history">
+            <colgroup><col className="c-when" /><col className="c-op" /><col className="c-net" /><col className="c-res" /><col className="c-act" /></colgroup>
+            <thead><tr><th scope="col">When</th><th scope="col">Operation</th><th scope="col">Network</th><th scope="col">Result</th><th scope="col"><span className="tq-sr">Details</span></th></tr></thead>
+            <tbody>
+              {shown.map((r) => {
+                const isOpen = open === r.id;
+                return (
+                  <React.Fragment key={r.id}>
+                    <tr className={isOpen ? 'is-open' : undefined} data-testid="wifi-history-row">
+                      <td className="tq-num">{stamp(r.created_at)}</td>
+                      <td>{OPERATION[r.kind] || label(r.kind)}</td>
+                      <td className="wifi-hist-net"><strong>{r.ssid || '—'}</strong><span className="wifi-hist-sum" title={r.detail || undefined}>{brief(r.detail)}</span></td>
+                      <td><Pill tone={TONE[r.state] || 'off'}>{label(r.state)}</Pill></td>
+                      <td className="wifi-hist-act"><button type="button" className="tq-btn tq-small" aria-expanded={isOpen} aria-controls={`wifi-hd-${r.id}`} onClick={() => setOpen(isOpen ? null : r.id)} data-testid="wifi-history-details">{isOpen ? 'Hide' : 'Details'}</button></td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="wifi-hist-detail" id={`wifi-hd-${r.id}`}>
+                        <td colSpan={5}>
+                          <dl className="tq-kv tq-small">
+                            <dt>Message</dt><dd className="wifi-hist-full" data-testid="wifi-history-full">{r.detail || 'No message recorded.'}</dd>
+                            <dt>Started</dt><dd>{when(r.created_at)}</dd>
+                            {r.error_code && <><dt>Result code</dt><dd><code>{r.error_code}</code></dd></>}
+                            {r.previous_ssid && <><dt>Previous network</dt><dd>{r.previous_ssid}</dd></>}
+                            {r.device_id && <><dt>Device</dt><dd>{r.device_id}</dd></>}
+                            <dt>Job</dt><dd><code>{r.id}</code></dd>
+                          </dl>
+                        </td>
+                      </tr>)}
+                  </React.Fragment>);
+              })}
+            </tbody>
+          </table>
+        </div>)}
+    </div>);
 }
 
 export function WifiProvisioningCard({ admin, snap, onDone }) {
   const [status, setStatus] = useState(null);
   const [ports, setPorts] = useState([]);
-  const [form, setForm] = useState({ device_id: '', port: '', ssid: '', password: '', base_url: '', erase_damaged_nvs: false });
+  const [form, setForm] = useState({ device_id: '', port: '', ssid: '', password: '', base_url: '', adapter: '', erase_damaged_nvs: false });
   const [showPw, setShowPw] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [job, setJob] = useState(null);
@@ -177,7 +255,7 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
   // Board already on Wi-Fi: a STAGED change. The working network is kept until the new one is verified; the board restores it by itself if the new one fails.
   const changeNetwork = async () => {
     setErr(null); setMsg(null); setBusy(true);
-    const body = { device_id: form.device_id || cur?.device_id || '', ssid, password: form.password, base_url: form.base_url };
+    const body = { device_id: form.device_id || cur?.device_id || '', ssid, password: form.password, base_url: form.base_url, adapter: form.adapter.trim() };
     setForm((f) => ({ ...f, password: '' }));
     setShowPw(false);
     try { setJob(await api.provSwitch(body)); } catch (e2) { setErr(e2); } finally { setBusy(false); }
@@ -203,7 +281,7 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
   const tone = job?.state === 'FAILED' ? 'crit' : (job?.state === 'PAIRED_WIRELESS' || job?.state === 'COMMITTED') ? 'ok' : (['WIRELESS_PENDING', 'ROLLED_BACK', 'INTERRUPTED'].includes(job?.state)) ? 'warn' : 'info';
 
   return (
-    <Card title="Configure Wi-Fi" icon={Wifi} sub="Choose your network, enter the password and click Connect" testid="wifi-provisioning"
+    <Card title="Wireless connection" icon={Wifi} sub="Choose a network, enter the password, then Connect & Switch" testid="wifi-provisioning"
       right={<Pill tone={usbReady ? 'ok' : 'off'}>{usbReady ? 'Ready' : status ? 'Not ready' : 'Checking…'}</Pill>}>
       {!admin ? <Empty>Admin authorization is required to configure Wi-Fi.</Empty> : <div className="wifi-prov">
         <NowCard cur={cur} trialLeft={cur?.trial_left_s ?? 0} />
@@ -277,16 +355,20 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
               </span>
             </label>
             </div>
-            <label>Backend HTTPS address (leave empty to detect automatically)
+            <label>Backend HTTPS address (leave empty: this computer follows the board and learns its own address on the new network)
               <input type="text" value={form.base_url} onChange={set('base_url')} maxLength={128} placeholder={status?.default_backend_url || 'https://192.168.1.10:8443'} data-testid="wifi-prov-base" />
             </label>
             <p className="tq-small tq-muted">Detected: {status?.default_backend_url || 'unavailable'}</p>
+            <p className="tq-small tq-muted">Entering an address makes a network change manual: this computer's Wi-Fi is then left alone and you move it yourself.</p>
+            <label>Wi-Fi adapter of this computer (only if more than one is on the board's network)
+              <input type="text" value={form.adapter} onChange={set('adapter')} maxLength={64} placeholder="for example Wi-Fi 3" data-testid="wifi-prov-adapter" />
+            </label>
             <label className="tq-check"><input type="checkbox" checked={form.erase_damaged_nvs} onChange={set('erase_damaged_nvs')} data-testid="wifi-prov-rebuild" /> If the board's saved settings are unreadable, rebuild them (unreadable saved settings are lost)</label>
           </details>
           {!onWifi && <label className="tq-check"><input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} data-testid="wifi-prov-confirm" /> Motor power is disconnected; I authorize TORQVA to restart this board (USB setup)</label>}
           <div className="wifi-actions">
             <button type="submit" className="tq-btn tq-primary" disabled={!canGo} data-testid="wifi-prov-connect">
-              <Wifi size={14} aria-hidden="true" /> {busy ? 'Connecting…' : 'Connect'}
+              <Wifi size={14} aria-hidden="true" /> {busy ? 'Switching…' : 'Connect & Switch'}
             </button>
           </div>
           {lookalike && <p className="tq-callout warn tq-small" role="alert" data-testid="wifi-prov-lookalike">Network names must match exactly (including capitals). Did you mean <button type="button" className="tq-linkbtn" onClick={() => { setForm((f) => ({ ...f, ssid: lookalike })); setChoice('@manual'); }}>{lookalike}</button>?</p>}
@@ -304,7 +386,7 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
               <button type="button" className="tq-btn" disabled={busy || running || !form.port} onClick={reconnect} data-testid="wifi-prov-reconnect">Reconnect USB</button>
             </div>
           </details>
-          {onWifi && cur?.staging_supported && <p className="tq-small tq-muted" role="note">Change Network keeps your working network until the new one is verified, and the board restores it by itself if the new one fails.</p>}
+          {onWifi && cur?.staging_supported && <p className="tq-small tq-muted" role="note" data-testid="wifi-prov-follow-note">This computer's Wi-Fi follows the board: it checks the new network first, joins it when the board does, and returns to the current one if anything fails (your internet on this computer moves with it). Change Network keeps your working network until the new one is verified, and the board restores it by itself if the new one fails.</p>}
           {onWifi && cur && !cur.staging_supported && <p className="tq-callout warn tq-small" role="note">This firmware cannot stage a network change. Connect the board by USB and use Configure &amp; Connect.</p>}
         </form>
         {msg && <p className="tq-callout ok tq-small" role="status">{msg}</p>}
@@ -317,6 +399,14 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
             {waitLeft != null && <> <span className="wifi-countdown">· {waitLeft} s left</span></>}
             {job.stalled && <> · <strong>no progress for a while</strong></>}
           </p>
+          {job.laptop && job.kind === 'network_switch' && (
+            <div className="tq-small" data-testid="wifi-prov-laptop">
+              <strong>This computer</strong>: {job.laptop.mode === 'follow'
+                ? `follows the board with ${job.laptop.adapter}${job.laptop.target_address ? ` (its address on the new network: ${job.laptop.target_address})` : ''}${job.laptop.away_from_previous ? ' — currently away from ' + (job.laptop.previous_ssid || 'the previous network') : ''}`
+                : (job.laptop.reason || 'left alone')}
+              {(job.laptop.steps || []).length > 0 && <ul className="tq-list">{job.laptop.steps.map((st) => <li key={st.name}>{st.state === 'done' ? '✓' : st.state === 'failed' ? '✗' : '…'} {st.detail}</li>)}</ul>}
+              {(job.laptop.notes || []).length > 0 && <ul className="tq-list tq-muted">{job.laptop.notes.map((t) => <li key={t}>{t}</li>)}</ul>}
+            </div>)}
           {job.state === 'ROLLED_BACK' && <p className="tq-callout ok tq-small" data-testid="wifi-prov-restored">Your previous network {job.previous_ssid ? `“${job.previous_ssid}” ` : ''}is working again. Nothing was changed.</p>}
           {job.staged && job.state === 'WIRELESS_PENDING' && job.previous_ssid && <p className="tq-callout info tq-small">The board will return to “{job.previous_ssid}” by itself when its trial ends; you do not need to do anything for the old network.</p>}
           {job.error_code === 'NVS_UNREADABLE' && <p className="tq-callout warn tq-small">The board's saved settings could not be read. Tick “rebuild” under Advanced to replace them, then try again.</p>}
@@ -325,17 +415,7 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
           <details><summary className="tq-small">Job log</summary><pre className="wifi-log" data-testid="wifi-prov-log">{(job.logs || []).join('\n')}</pre></details>
         </div>}
 
-        <div className="wifi-history" data-testid="wifi-history">
-          <h4 className="tq-mon-subhead">Provisioning history</h4>
-          <DataTable caption="Wi-Fi provisioning history" empty="No Wi-Fi changes yet." rows={history} rowKey={(r) => r.id} stack
-            columns={[
-              { key: 'at', label: 'When', render: (r) => when(r.created_at), sort: (r) => r.created_at },
-              { key: 'kind', label: 'Type', render: (r) => (r.kind === 'network_switch' ? 'Network change' : 'USB setup') },
-              { key: 'ssid', label: 'Network', render: (r) => r.ssid || '—' },
-              { key: 'state', label: 'Result', render: (r) => <Pill tone={TONE[r.state] || 'off'}>{label(r.state)}</Pill> },
-              { key: 'detail', label: 'Detail', render: (r) => (r.detail || '').slice(0, 140) },
-            ]} />
-        </div>
+        <ProvisioningHistory rows={history} />
       </div>}
     </Card>
   );

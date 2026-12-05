@@ -1,0 +1,20 @@
+{
+ "ok": true,
+ "mode": "follow",
+ "reason": "This computer follows the board with its Wi-Fi adapter 'Wi-Fi 3': it joins 'NewNet', and returns to 'HomeNet' if the change fails.",
+ "adapter": "Wi-Fi 3",
+ "previous_ssid": "HomeNet",
+ "previous_address": "192.168.1.50",
+ "target_address": "",
+ "notes": [],
+ "steps": [],
+ "away_from_previous": false,
+ "adapters": [
+  {
+   "name": "Wi-Fi 3",
+   "ssid": "HomeNet",
+   "address": "192.168.1.50",
+   "category": "Private"
+  }
+ ]
+}

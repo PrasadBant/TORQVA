@@ -11,7 +11,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 from torqva.analysis.detection import BaselineDetector, ThermalTracker
-from torqva.legacy.dispatch import CommandRecord
+from torqva.incident_pipeline.dispatch import CommandRecord
 from torqva.models.schemas import ActionType, CommandStatus, RecoveryOutcome
 from torqva.simulation.sim import Window
 

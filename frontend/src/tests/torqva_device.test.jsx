@@ -45,6 +45,8 @@ function server({ snap = DISCONNECTED, role = 'operator', commandResponse, comma
     if (path === '/device/commands') { onCommand && onCommand(JSON.parse(o.body)); return ok(commandResponse || { id: 11, action: 'STOP', state: 'SENT', reasons: [], requested_by: 'tester' }); }
     if (path === '/device/commissioning') return ok(COMM);
     if (path === '/device/ports') return ok({ ports: [{ device: 'COM7', description: 'USB Serial' }] });
+    if (path === '/device/ports/identified') return ok({ ports: [{ device: 'COM7', description: 'USB Serial', likely_esp32: false, in_use: false }] });
+    if (path === '/device/networks') return ok({ networks: [], active_ssid: null, previous_working: null });
     if (path === '/device/history') return ok({ points: [[Date.now() / 1000 - 2, 1100], [Date.now() / 1000 - 1, null], [Date.now() / 1000, 1200]], origin: 'physical_device' });
     if (path === '/attestation/references') return ok({ versions: [], active_version: null });
     if (path === '/attestation/warmup') return ok({ active: false });
@@ -63,7 +65,7 @@ async function open(page, opts = {}) {
   const merged = page === 'Device' || page === 'Safety & Commissioning';
   fireEvent.click(screen.getByRole('button', { name: merged ? /^Hardware Manager$/ : new RegExp(`^${page}`) }));
   if (page === 'Safety & Commissioning') fireEvent.click(screen.getByRole('tab', { name: /Safety & Commissioning/ }));
-  if (page === 'Device') fireEvent.click(screen.getByRole('tab', { name: /Connection & Readiness/ }));
+  // 'Device' is the Hardware Manager's default tab, Connections: nothing more to click.
   return calls;
 }
 
@@ -138,10 +140,10 @@ describe('device pages', () => {
 
   it('only admins see the connection form and it posts the chosen port', async () => {
     const calls = await open('Device', { role: 'admin' });
-    const sel = await screen.findByLabelText(/^Port/);
+    const sel = await screen.findByTestId('hw-port');
     await waitFor(() => expect(within(sel).getByText(/COM7/)).toBeInTheDocument());
     fireEvent.change(sel, { target: { value: 'COM7' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    fireEvent.click(screen.getByTestId('hw-usb-connect'));
     await waitFor(() => expect(calls.some((c) => c.path === '/device/connect' && c.method === 'POST')).toBe(true));
     expect(JSON.parse(calls.find((c) => c.path === '/device/connect').body)).toMatchObject({ port: 'COM7', baud: 115200 });
   });
@@ -176,7 +178,7 @@ describe('device pages', () => {
     expect(screen.queryByText('PHYSICAL DEVICE')).toBeNull();
   });
 
-  it('shows the explicit state label, the selected port, per-sensor availability and total acceleration that is not called vibration', async () => {
+  it('shows the explicit state label, the selected port and total acceleration that is not called vibration', async () => {
     const snap = {
       ...SNAP, state_label: 'PHYSICAL DEVICE CONNECTED', port: 'COM7',
       sensor_status: { rpm: 'valid', current: 'valid', voltage: 'invalid', power: 'invalid', housing: 'valid', acceleration: 'valid', vibration_rms: 'unavailable' },
@@ -184,10 +186,7 @@ describe('device pages', () => {
     };
     await open('Device', { snap });
     expect(await screen.findByTestId('state-label')).toHaveTextContent('PHYSICAL DEVICE CONNECTED');
-    expect(screen.getByText('COM7')).toBeInTheDocument();
-    const table = screen.getByRole('list', { name: 'Sensor availability' });
-    expect(within(table).getAllByText('unavailable').length).toBe(1);                    // vibration RMS
-    expect(within(table).getAllByText('invalid').length).toBe(2);                         // voltage and power
+    expect(within(screen.getByTestId('hw-usb')).getByText(/Active · COM7/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Live Monitor/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Physical device' }));
     expect((await screen.findAllByText('0.990')).length).toBeGreaterThan(0);
@@ -196,6 +195,7 @@ describe('device pages', () => {
 
   it('merges repeated identical device events into one row with a count', async () => {
     await open('Device', { snap: DISCONNECTED });
+    fireEvent.click(await screen.findByRole('tab', { name: /^Diagnostics$/ }));          // the session's live events are on the Diagnostics tab
     await waitFor(() => expect(FakeSocket.last).not.toBeNull());
     act(() => { for (let i = 0; i < 30; i++) FakeSocket.last.emit({ type: 'event', name: 'protocol_error', ts: i, data: { code: 'MALFORMED', count: 1 } }); });
     expect(await screen.findByText(/Protocol error ×30/i)).toBeInTheDocument();

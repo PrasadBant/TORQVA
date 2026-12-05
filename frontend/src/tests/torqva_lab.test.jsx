@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import TorqvaApp from '../app/TorqvaApp.jsx';
 import { setToken } from '../access/token.js';
 
-const CHECK = { items: [{ key: 'guard', text: 'Guard fitted' }, { key: 'estop', text: 'E-stop tested' }], note: 'x' };
+const CHECK = { items: [{ key: 'guard', text: 'Guard fitted' }, { key: 'clear', text: 'Area is clear' }], note: 'x' };
 const REGIMES = [
   { name: 'baseline', description: 'Original simulator.' },
   { name: 'confusable_sensor', description: 'Sensor fault mimics looseness at one speed.' },
@@ -13,7 +13,7 @@ const session = (over = {}) => ({
   id: 'L-0001', purpose: 'fault_run', operator: 'tester', blind: true, revealed: false, status: 'planned',
   config: { regime: 'baseline', seed: 1, fault: 'HIDDEN (blind session)', profile: [{ rpm: 1500, hold_s: 90 }] },
   config_hash: 'HIDDEN (blind session)', fault_settings: 'HIDDEN (blind session)',
-  checklist: { items: { guard: false, estop: false }, complete: false }, result: null, ...over,
+  checklist: { items: { guard: false, clear: false }, complete: false }, result: null, ...over,
 });
 
 function server(role, sessions) {
@@ -64,7 +64,7 @@ describe('TORQVA Lab', () => {
   });
 
   it('enables Run only when the checklist is complete, and says the checklist is not a safety mechanism', async () => {
-    await openLab('operator', () => [session({ blind: false, revealed: true, checklist: { items: { guard: true, estop: true }, complete: true } })]);
+    await openLab('operator', () => [session({ blind: false, revealed: true, checklist: { items: { guard: true, clear: true }, complete: true } })]);
     fireEvent.click(await screen.findByRole('button', { name: 'Open session L-0001' }));
     expect(await screen.findByText(/not a safety mechanism/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run session' })).toBeEnabled();

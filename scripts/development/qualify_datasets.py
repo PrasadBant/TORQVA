@@ -10,7 +10,7 @@ Part 3  look for operator-reported numbers (voltage/current) in the other record
 Honesty rules: nothing is inferred silently. Voltage from the ctl 'vc' field is DERIVED (vnom / vc) and labelled as such.
 The ctl frames carry no setpoint rpm, voltage or current, so no setpoint error is computed.
 """
-import argparse, csv, glob, json, math, os, sqlite3, statistics as st, sys, collections
+import argparse, csv, glob, json, math, os, sqlite3, statistics as st, collections
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CHANNELS = ["rpm[rpm]", "current[A]", "voltage[V]", "power[W]", "housing_temp[C]", "ambient_temp[C]", "duty[%]", "vib_rms[g]", "score"]

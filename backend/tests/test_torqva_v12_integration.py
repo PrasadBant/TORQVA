@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from torqva.device.firmware.compiler import VALID_PROFILES  # noqa: E402
+from torqva.device.firmware.builder import ENVIRONMENTS as VALID_PROFILES  # noqa: E402     (the build environments the Firmware Manager offers; the Docker sketch compiler's table was removed)
 from torqva.device.wire_protocol import FrameError, parse_frame  # noqa: E402
 from torqva.intelligence import measurements as M  # noqa: E402
 from torqva.intelligence.anomaly import _classify_regime  # noqa: E402

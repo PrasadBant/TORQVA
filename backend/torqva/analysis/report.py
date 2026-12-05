@@ -45,8 +45,8 @@ def generate_html_report(session_id: str, base_dir: Optional[Path | str] = None)
             pass
 
     mode = meta.get("mode", "UNKNOWN")
-    started_at = meta.get("started_at_iso", "—")
-    stopped_at = meta.get("stopped_at_iso", "—")
+    started_at = meta.get("started_at_iso") or "—"
+    stopped_at = meta.get("stopped_at_iso") or "—"
     checksums = meta.get("checksums", {})
     config_snap = meta.get("config_snapshot", {})
 
@@ -116,7 +116,7 @@ def generate_html_report(session_id: str, base_dir: Optional[Path | str] = None)
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div>
           <h1 class="title">TORQVA Telemetry Session Report</h1>
-          <div class="subtitle">Session ID: <span class="mono">{html.escape(session_id)}</span> · Mode: <strong>{html.escape(mode)}</strong></div>
+          <div class="subtitle">Session ID: <span class="mono">{html.escape(session_id)}</span> · Mode: <strong>{html.escape(mode)}</strong> · Started: <span class="mono">{html.escape(str(started_at))}</span> · Stopped: <span class="mono">{html.escape(str(stopped_at))}</span></div>
         </div>
         <span class="badge badge-ok" style="font-size:0.9rem; padding:0.4rem 0.8rem;">PROVENANCE: {html.escape(mode)}</span>
       </div>

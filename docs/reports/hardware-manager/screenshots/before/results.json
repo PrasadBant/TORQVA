@@ -1,0 +1,281 @@
+{
+  "phase": "before",
+  "base": "http://127.0.0.1:5181",
+  "results": [
+    {
+      "view": "device-tab",
+      "mode": "PHYSICAL",
+      "theme": "light",
+      "width": 1366,
+      "height": 1873,
+      "file": "device-tab_physical_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "PHYSICAL",
+      "theme": "light",
+      "width": 1440,
+      "height": 1829,
+      "file": "device-tab_physical_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "PHYSICAL",
+      "theme": "light",
+      "width": 1920,
+      "height": 1753,
+      "file": "device-tab_physical_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "PHYSICAL",
+      "theme": "light",
+      "width": 1366,
+      "height": 3173,
+      "file": "connection-tab_physical_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "PHYSICAL",
+      "theme": "light",
+      "width": 1440,
+      "height": 3173,
+      "file": "connection-tab_physical_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "PHYSICAL",
+      "theme": "light",
+      "width": 1920,
+      "height": 2897,
+      "file": "connection-tab_physical_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "PHYSICAL",
+      "theme": "dark",
+      "width": 1366,
+      "height": 1873,
+      "file": "device-tab_physical_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "PHYSICAL",
+      "theme": "dark",
+      "width": 1440,
+      "height": 1829,
+      "file": "device-tab_physical_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "PHYSICAL",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1753,
+      "file": "device-tab_physical_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "PHYSICAL",
+      "theme": "dark",
+      "width": 1366,
+      "height": 3173,
+      "file": "connection-tab_physical_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "PHYSICAL",
+      "theme": "dark",
+      "width": 1440,
+      "height": 3173,
+      "file": "connection-tab_physical_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "PHYSICAL",
+      "theme": "dark",
+      "width": 1920,
+      "height": 2897,
+      "file": "connection-tab_physical_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "SIMULATION",
+      "theme": "light",
+      "width": 1366,
+      "height": 1873,
+      "file": "device-tab_simulation_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "SIMULATION",
+      "theme": "light",
+      "width": 1440,
+      "height": 1829,
+      "file": "device-tab_simulation_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "SIMULATION",
+      "theme": "light",
+      "width": 1920,
+      "height": 1753,
+      "file": "device-tab_simulation_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "SIMULATION",
+      "theme": "light",
+      "width": 1366,
+      "height": 3173,
+      "file": "connection-tab_simulation_light_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "SIMULATION",
+      "theme": "light",
+      "width": 1440,
+      "height": 3173,
+      "file": "connection-tab_simulation_light_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "SIMULATION",
+      "theme": "light",
+      "width": 1920,
+      "height": 2897,
+      "file": "connection-tab_simulation_light_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "SIMULATION",
+      "theme": "dark",
+      "width": 1366,
+      "height": 1873,
+      "file": "device-tab_simulation_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "SIMULATION",
+      "theme": "dark",
+      "width": 1440,
+      "height": 1829,
+      "file": "device-tab_simulation_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "device-tab",
+      "mode": "SIMULATION",
+      "theme": "dark",
+      "width": 1920,
+      "height": 1753,
+      "file": "device-tab_simulation_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "SIMULATION",
+      "theme": "dark",
+      "width": 1366,
+      "height": 3173,
+      "file": "connection-tab_simulation_dark_1366x768.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "SIMULATION",
+      "theme": "dark",
+      "width": 1440,
+      "height": 3173,
+      "file": "connection-tab_simulation_dark_1440x900.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    },
+    {
+      "view": "connection-tab",
+      "mode": "SIMULATION",
+      "theme": "dark",
+      "width": 1920,
+      "height": 2897,
+      "file": "connection-tab_simulation_dark_1920x1080.png",
+      "overflowX": 0,
+      "clipped": [],
+      "outside": []
+    }
+  ],
+  "errors": [],
+  "writes": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:5181/api/torqva/simulation/start"
+    },
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:5181/api/torqva/simulation/start"
+    }
+  ]
+}

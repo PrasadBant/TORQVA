@@ -22,7 +22,6 @@ export function Logo({ size = 30 }) {
 // The five motor-condition words used everywhere, each with one tone. A condition is only ever derived from records the app has;
 // anything it cannot judge is Unavailable.
 export const CONDITION_TONE = { Normal: 'ok', 'Investigation Required': 'warn', 'Action Verification': 'wait', Critical: 'stop', Unavailable: 'off' };
-export const SEVERITY_TIER_TONE = { NORMAL: 'ok', WARNING: 'warn', CRITICAL: 'crit', UNAVAILABLE: 'off', IDLE: 'info' };
 
 /** Compact motor-condition badge for page heads (the shell supplies the condition; the Overview shows the full banner instead). */
 export function ConditionBadge({ c }) {
@@ -59,7 +58,6 @@ export function PageHead({ title: t, sub, right, eyebrow }) {
       </div>
       <div className="tq-row"><ConditionBadge c={nav?.condition} />{right}</div>
     </div>
-    {nav?.progress}
     </>
   );
 }
@@ -103,9 +101,9 @@ export function ProvBadge({ kind = 'SIMULATED' }) {
 
 const TONE_ICON = { ok: CheckCircle2, warn: AlertTriangle, crit: ShieldAlert, info: Info, stop: XOctagon, wait: Clock, off: XCircle };
 /** Status = colour + icon + text, never colour alone. */
-export function Pill({ tone = 'info', children }) {
+export function Pill({ tone = 'info', children, title }) {
   const I = TONE_ICON[tone] || Info;
-  return <span className={`tq-pill tq-${tone}`}><I size={14} aria-hidden="true" />{children}</span>;
+  return <span className={`tq-pill tq-${tone}`} title={title}><I size={14} aria-hidden="true" />{children}</span>;
 }
 
 export function stateTone(state) {
@@ -115,18 +113,6 @@ export function stateTone(state) {
   if (['HUMAN_INSPECTION_REQUIRED', 'UNRESOLVED', 'COMMAND_FAILED', 'SENSOR_UNRELIABLE'].includes(state)) return 'crit';
   if (['AWAITING_APPROVAL', 'AWAITING_ACK', 'AWAITING_MORE_DATA', 'DIAGNOSTIC_PROPOSED', 'VERIFYING_RECOVERY'].includes(state)) return 'wait';
   return 'info';
-}
-
-/** One cell of a status strip (the physical dashboard's `.tq-summary` layout): icon, uppercase label, pills and an optional meta line. */
-export function SummaryCell({ icon: I, tone = 'info', label, meta, children, testid }) {
-  return (
-    <div className="tq-summary-cell" data-testid={testid}>
-      <span className={`tq-kpi-icon tq-${tone}`} aria-hidden="true">{I && <I size={15} />}</span>
-      <span className="tq-summary-label">{label}</span>
-      <div className="tq-row tq-wrap-pills">{children}</div>
-      {meta ? <span className="tq-summary-meta tq-num">{meta}</span> : null}
-    </div>
-  );
 }
 
 /** Section card. `icon` sits before the title, `sub` is a one-line description under it, `foot` is a footer row (usually a LinkButton). */
@@ -381,11 +367,6 @@ export function DataTable({ columns = [], rows = [], rowKey, caption, empty = 'N
       </table>
     </div>
   );
-}
-
-/** Placeholder bars while data loads (keeps the layout stable). Hidden from assistive technology: pair it with a text loading state. */
-export function Skeleton({ lines = 3, height = 12 }) {
-  return <div className="tq-skeleton" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <span key={i} style={{ height, width: `${100 - (i % 3) * 18}%` }} />)}</div>;
 }
 
 /** Two-step confirmation for a consequential action: the first press arms it, the second performs it, Cancel disarms.

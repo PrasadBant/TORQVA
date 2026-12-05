@@ -181,10 +181,13 @@ public:
         ESP.restart();
     }
 private:
+    // g_base is an Arduino String that ota_update_wifi_config / the staged-network calls reassign under CfgLock from another task; copying it unlocked could read a buffer
+    // that is being freed. The copy is taken under the same lock (the CA string only changes at boot, and setCACert keeps a pointer to it, so it stays a global).
+    static String base_copy() { CfgLock lock; return g_base; }
     bool get(const OtaRequest& r, const char* what) {
         cli_.setCACert(g_ca.c_str());                                 // TLS verified against the provisioned CA; hostname checked by mbedTLS
         cli_.setTimeout(kReadTimeoutMs / 1000);
-        String url = g_base;
+        String url = base_copy();
         if (url.endsWith("/")) url.remove(url.length() - 1);
         url += "/api/torqva/firmware/ota/"; url += r.rel; url += "/"; url += what; url += "?t="; url += r.tok;
         if (!http_.begin(cli_, url)) return false;
@@ -196,7 +199,7 @@ private:
     bool get_range(const OtaRequest& r, const char* what, uint32_t offset) {
         cli_.setCACert(g_ca.c_str());
         cli_.setTimeout(kReadTimeoutMs / 1000);
-        String url = g_base;
+        String url = base_copy();
         if (url.endsWith("/")) url.remove(url.length() - 1);
         url += "/api/torqva/firmware/ota/"; url += r.rel; url += "/"; url += what; url += "?t="; url += r.tok;
         if (!http_.begin(cli_, url)) return false;

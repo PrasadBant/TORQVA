@@ -15,7 +15,7 @@ from . import schema as S
 from .features import extract
 from .model import model_inputs
 from .registry import Artifact, load
-from .scoring import EdgeScorer, severity_of
+from .scoring import EdgeScorer
 
 
 class HostEdgeEngine:
