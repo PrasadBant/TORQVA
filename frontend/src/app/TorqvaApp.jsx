@@ -6,7 +6,6 @@ import { setToken, getToken } from '../access/token.js';
 import { SimulationBanner, Pill, Logo, NavContext, PageHead, Empty, AlertPanel, Tabs, TabPanel } from '../components/components.jsx';
 import { SimOverview, simHealth } from '../pages/simulation/overview.jsx';
 import { isPhysOf } from '../pages/simulation/simdata.js';
-import { JourneyBar } from '../pages/simulation/journey.jsx';
 import { useDeviceStream } from '../telemetry/useDeviceStream.js';
 import { DeviceCard } from '../device/device.jsx';
 import { HW_TABS, CONFIG_SECTIONS } from '../hardware/hwTabs.js';
@@ -34,6 +33,7 @@ import './styles/learning.css';
 import './styles/evaluation.css';
 import './styles/intelligence-ux.css';
 import '../shared/viz/viz.css';
+import '../shared/v2/v2.css';
 
 // The analyst's path through the product, top to bottom: watch the motor, diagnose and decide, verify and learn, then the engineering tools.
 // Labels are the product names only; internal layer identifiers never appear in the interface.
@@ -46,17 +46,19 @@ const NAV_GROUPS = [
     ]
   },
   {
-    heading: 'Diagnose & Recover', items: [
-      ['workflow', 'Diagnostic Workflow', Workflow],
+    // Root Cause Analysis sits above Action Recommendations: the cause is understood before a solution is chosen. Route keys are unchanged
+    // (workflow, diagnostics, predictions, tests, interventions, recovery, learning, evaluation), so every deep link keeps working.
+    heading: 'Diagnose', items: [
+      ['workflow', 'Diagnostic Summary', Workflow],
       ['diagnostics', 'Anomaly Detection', Microscope],
-      ['tests', 'Diagnostic Investigation', TestTube2],
       ['predictions', 'Failure Prediction', LineChart],
+      ['tests', 'Root Cause Analysis', TestTube2],
       ['interventions', 'Action Recommendations', ListChecks],
-      ['recovery', 'Recovery Verification', ShieldCheck],
     ]
   },
   {
-    heading: 'Models & Benchmarks', items: [
+    heading: 'Intelligence', items: [
+      ['recovery', 'Recovery Verification', ShieldCheck],
       ['learning', 'Continuous Intelligence', Brain],
       ['evaluation', 'Performance Evaluation', FlaskConical],
       ['edgeai', 'Edge Neural AI', AudioWaveform],
@@ -156,8 +158,6 @@ export function parseRoute(hash) {
 }
 export const routeHash = (view, tab, sub) => (view === 'device' ? `#/device/${tab || 'connections'}${tab === 'configuration' && sub ? `/${sub}` : ''}` : `#/${view}`);
 const readRoute = () => { try { return parseRoute(window.location.hash); } catch { return null; } };
-// Simulation pages that show the investigation progress bar (Monitor → Investigate → Understand → Act → Verify).
-const JOURNEY_VIEWS = new Set(['live', 'diagnostics', 'tests', 'predictions', 'interventions', 'recovery']);
 
 // True while the viewport uses the off-canvas navigation drawer (matches the CSS breakpoint).
 function useCompact(query = '(max-width: 860px)') {
@@ -382,12 +382,12 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
 
   useEffect(() => {
     if (physicalMode) return;
-    const latest = (d.log || []).slice().reverse().find((r) => r && r.incident);
+    // Only the workbench selection is shared from here. The incident id is not: the simulation pipeline numbers its incidents INC-001 in every run, so it is
+    // ambiguous, and the diagnostic pages share the incident registry's unique id (SIM-INC-nnnn) instead.
     const patch = {};
-    if (latest?.incident) patch.incidentId = latest.incident;
     if (wb.selection?.action || wb.selection?.id) patch.wbSelection = wb.selection.action || wb.selection.id;
     if (Object.keys(patch).length) setAnalysisContext('SIMULATION', { ...patch, sourcePage: view });
-  }, [physicalMode, d.log, wb.selection, view]);
+  }, [physicalMode, wb.selection, view]);
 
   const actions = useMemo(() => {
     // Resolves true only when the backend accepted the request (so a caller can confirm a NEW run started), false when it refused.
@@ -411,13 +411,9 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
     () => (view === 'overview' ? null : physicalMode ? physHealth(device.snap) : simHealth(d, running, stale)),
     [view, physicalMode, device.snap, d, running, stale],
   );
-  const navProgress = useMemo(
-    () => (!physicalMode && JOURNEY_VIEWS.has(view) ? <JourneyBar d={d} view={view} go={go} /> : null),
-    [physicalMode, view, d, go],
-  );
   const navContextValue = useMemo(
-    () => ({ icon: currentIcon, condition: navCondition, progress: navProgress }),
-    [currentIcon, navCondition, navProgress],
+    () => ({ icon: currentIcon, condition: navCondition }),
+    [currentIcon, navCondition],
   );
   const deviceCard = useMemo(() => <DeviceCard stream={device} go={go} />, [device, go]);
   const deviceLive = useMemo(() => <DeviceLive stream={device} />, [device]);

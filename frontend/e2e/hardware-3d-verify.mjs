@@ -5,9 +5,10 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { evidenceFile } from './evidence.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:5181';
-const outFile = path.resolve(process.argv[2] || path.join(process.env.TEMP || '.', 'pin3d_verify.json'));
+const outFile = evidenceFile(path.resolve(process.argv[2] || path.join(process.env.TEMP || '.', 'pin3d_verify.json')));
 const width = Number(process.argv[3] || 1440), height = Number(process.argv[4] || 900);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: [...(process.env.IGPU ? [] : ['--force_high_performance_gpu']), '--ignore-gpu-blocklist', '--enable-precise-memory-info'] });
 const dpr = Number(process.env.DPR || 1);

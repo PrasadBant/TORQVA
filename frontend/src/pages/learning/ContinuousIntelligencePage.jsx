@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
 import {
-  AlertPanel, Card, DataTable, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, StatGrid, StatTile, TabPanel, Tabs, canControl, fmt, title,
+  AlertPanel, Card, DataTable, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, TabPanel, Tabs, canControl, fmt, title,
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { BenchmarkChart } from '../../shared/viz/charts.jsx';
@@ -15,12 +15,11 @@ import {
   AdvancedDisclosure,
   AnalysisStatePanel,
   ChartGuide,
-  ConclusionBanner,
-  RelatedPagesBar,
   TermHelp,
   WorkspaceSection,
   useAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
+import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import '../../app/styles/learning.css';
 
 const READY_TONE = { ACTIVE_MODEL: 'ok', READY_TO_TRAIN: 'info', CANDIDATES_ONLY: 'warn', INSUFFICIENT_EVIDENCE: 'off' };
@@ -331,6 +330,42 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
     ? (active ? 'Monitor drift and compare any new challenger before manual activation.' : (eligible >= need ? 'Open Learning & Calibration to build a session-split dataset and train a candidate.' : `Capture at least ${need} verified, steady, driven physical recordings before building a dataset.`))
     : (active ? 'Inspect drift and holdout checks, or compare a new candidate.' : 'Build a session-split dataset or review candidate validation and attestation in Models & Validation.');
 
+  // What the recordings are, by the classes the backend assigns. Counts are the backend's; the rules are the recording policy (intelligence/recordings.py).
+  const classCounts = q?.class_counts || {};
+  const handovers = q?.handovers || [];
+  const CLASS_ROWS = [
+    ['VERIFIED_PHYSICAL', 'Verified physical', 'Yes', 'ok', 'Device identity, checksums and calibration context are recorded. This is the only class that can train physical models.'],
+    ['PHYSICAL_UNVERIFIED', 'Physical, not verified', 'No', 'warn', 'Labelled physical, but nothing records which device produced it. It is never treated as verified physical data.'],
+    ['TEST_GENERATED_PHYSICAL', 'Test-generated', 'No', 'warn', 'Written by a test run, not by the motor.'],
+    ['SIMULATION', 'Simulation', 'Simulation research only', 'accent', 'Simulated data. It never counts as evidence about the physical motor.'],
+    ['DEVELOPMENT_RUN', 'Development run', 'No', 'warn', 'Created while the system was being built or reviewed.'],
+    ['UNKNOWN', 'Unknown', 'No', 'warn', 'Missing, unreadable or unrecognised.'],
+  ];
+  const evidenceRows = [
+    ...CLASS_ROWS.map(([k, label, may, tone, why]) => ({
+      key: k, label,
+      cells: [
+        { text: String(classCounts[k] ?? 0), tone: (classCounts[k] ?? 0) > 0 && k === 'VERIFIED_PHYSICAL' ? 'ok' : 'none', detail: `${classCounts[k] ?? 0} recording(s) are classed ${label.toLowerCase()}. ${why}` },
+        { text: may, tone, detail: why },
+      ],
+    })),
+    {
+      key: 'RECOVERY_HANDOVERS', label: 'Recovery handovers',
+      cells: [
+        { text: String(handovers.length), tone: 'none', detail: `${handovers.length} outcome(s) were handed over by Recovery Verification.` },
+        { text: 'Reviewed one by one', tone: 'accent', detail: 'A recovery outcome becomes learning evidence only if Recovery Verification marks it eligible. An unverified or operator-reported outcome is never promoted automatically.' },
+      ],
+    },
+  ];
+  const taskRows = Object.values(state?.task_readiness || {}).map((t) => ({
+    key: t.task, label: t.title || title(t.task),
+    cells: [
+      { text: t.ready ? 'Ready' : title(String(t.status || 'unavailable').toLowerCase()), tone: t.ready ? 'ok' : 'warn', detail: t.note || '' },
+      { text: `${t.eligible_count ?? 0} / ${t.required_count ?? '?'}`, tone: 'none', detail: `${t.eligible_count ?? 0} qualifying session(s) of ${t.required_count ?? 'an unknown number'} needed.` },
+      { text: (t.blocking_prerequisites || [])[0] || 'Nothing blocks it', tone: (t.blocking_prerequisites || []).length ? 'warn' : 'ok', detail: (t.blocking_prerequisites || []).join('. ') || 'All prerequisites are met.' },
+    ],
+  }));
+
   const flow = useMemo(() => buildLearningFlow({
     state,
     physical,
@@ -351,7 +386,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
     <>
       <PageHead
         title="Continuous Intelligence"
-        sub="What the system has learned from qualified evidence, and whether a new model genuinely improves on the current one."
+        sub="See what the system learned from verified evidence."
         right={(
           <div className="tq-p7-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
@@ -360,29 +395,32 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
           </div>
         )}
       />
-      <div className="tq-p7" data-testid="learning-page" data-mode={mode}>
+      <div className="tq-p7 dv2" data-testid="learning-page" data-mode={mode}>
         {banner}
         {err && !state && <ErrorBox title="Continuous Intelligence backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Showing the last captured learning state.</AlertPanel>}
-        <ConclusionBanner
-          tone={conclusionTone}
-          headline={conclusionHeadline}
-          what={summary}
-          why={conclusionWhy}
-          reliability={conclusionReliability}
-          next={conclusionNext}
-          testId="p7-conclusion"
-        />
+        <Assessment tone={conclusionTone} state={readiness.state} testid="p7-conclusion" title={conclusionHeadline}
+          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={() => go('evaluation')} data-testid="p7-next">Review performance results <ArrowRight size={15} aria-hidden="true" /></button> : null}>
+          {summary} {conclusionReliability} {conclusionNext} <span className="dv2-note">A new model is never activated automatically: comparing a candidate and activating it are separate manual steps.</span>
+        </Assessment>
         {physical && <AcousticLevelsNote mode={mode} context="learning" coverage={state?.calibration_plan?.channel_coverage} />}
         {notice && <AlertPanel tone={notice.tone} title={notice.tone === 'ok' ? 'Done' : 'Notice'} testid="p7-notice">{notice.text}</AlertPanel>}
 
-        <StatGrid label="Continuous intelligence summary">
-          <StatTile icon={Brain} tone={READY_TONE[readiness.state] || 'info'} label="Learning readiness" value={title(readiness.state)} sub={readiness.detail} testid="p7-tile-ready" />
-          <StatTile icon={ListChecks} tone={eligible >= need ? 'ok' : 'off'} label="Qualifying recordings" value={`${eligible} / ${need}`} sub={physical ? 'verified physical, measured, steady, unique' : 'clean simulation, measured, steady, unique'} testid="p7-tile-eligible" />
-          <StatTile icon={Boxes} tone={active ? 'ok' : 'off'} label="Active reference model" value={active ? active.id : 'None'} sub={active ? `validation false-alarm ${pct1(active.validation?.false_alarm?.rate)}` : `${models.length} candidate${models.length === 1 ? '' : 's'} in registry`} testid="p7-tile-active" />
-          <StatTile icon={Activity} tone={DRIFT_TONE[drift.status] || 'off'} label="Drift" value={title(drift.status || 'UNAVAILABLE')} sub={drift.psi != null ? `PSI ${drift.psi}` : (drift.reason || '—')} testid="p7-tile-drift" />
-        </StatGrid>
+        <MeasureGrid cols={4} label="Continuous intelligence summary">
+          <Measure testid="p7-tile-ready" label="Learning readiness" value={title(readiness.state)} tone={READY_TONE[readiness.state] === 'ok' ? 'ok' : undefined} note={readiness.detail} />
+          <Measure testid="p7-tile-eligible" label="Qualifying recordings" value={`${eligible} / ${need}`} tone={eligible >= need ? 'ok' : undefined} note={physical ? 'verified physical, measured, steady, unique' : 'clean simulation runs'} />
+          <Measure testid="p7-tile-active" label="Active reference model" value={active ? active.id : 'None'} tone={active ? 'ok' : undefined} note={active ? `validation false-alarm ${pct1(active.validation?.false_alarm?.rate)}` : 'No model has been activated'} />
+          <Measure testid="p7-tile-drift" label="Drift" value={title(drift.status || 'UNAVAILABLE')} tone={DRIFT_TONE[drift.status] === 'warn' || DRIFT_TONE[drift.status] === 'crit' ? DRIFT_TONE[drift.status] : undefined} note={drift.psi != null ? `PSI ${drift.psi}` : (drift.reason || 'Not available')} />
+        </MeasureGrid>
 
+        <Matrix testid="p7-evidence-matrix" title="What the recordings are" sub="Each recording has exactly one class. Only verified physical recordings can train physical models. Select a cell to read why."
+          corner="Class" columns={['Recordings', 'May train physical models']} rows={evidenceRows}
+          legend={[['ok', 'Verified'], ['warn', 'Excluded'], ['accent', 'Research or case by case']]} />
+        <Matrix testid="p7-task-matrix" title="What the system may learn next" sub="Each learning task, how much qualifying evidence it has, and what blocks it."
+          corner="Learning task" columns={['Status', 'Qualifying / needed', 'What blocks it']} rows={taskRows}
+          legend={[['ok', 'Ready or met'], ['warn', 'Blocked']]} emptyText="The backend has not reported any learning tasks yet." />
+
+        <EngineeringSection sub="The learning workflow, qualification and datasets, models and validation, drift, calibration and the full history.">
         <section className="tq-p7-flow" aria-label="Learning flow and readiness" data-testid="p7-flow-strip">
           <div className="tq-p7-flow-head">
             <span className="tq-p7-flow-eyebrow">Learning workflow</span>
@@ -828,17 +866,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
           )}
         </TabPanel>
 
-        <RelatedPagesBar
-          mode={mode}
-          currentRoute="learning"
-          go={go}
-          summary="Continue from learning readiness into benchmark verification, live neural scoring, or recovery validation."
-          links={[
-            { route: 'evaluation', label: 'Performance Evaluation', primary: true },
-            { route: 'edgeai', label: 'Edge Neural AI' },
-            { route: 'recovery', label: 'Recovery Verification' },
-          ]}
-        />
+        </EngineeringSection>
 
         {state && <p className="tq-muted tq-p7-foot">Policy {state.policy?.version} · engine {state.engine} · generated {when(state.generated_at)} · <button type="button" className="tq-linkbtn" onClick={() => dl(`torqva-p7-${mode.toLowerCase()}.json`, JSON.stringify(state, null, 2), 'application/json')} data-testid="p7-export">export state JSON</button> · <button type="button" className="tq-linkbtn" onClick={async () => { try { dlPdf(await api.continuousReport(mode, 'pdf')); } catch (e) { setErr(e); } }} data-testid="p7-export-pdf">report PDF</button></p>}
       </div>

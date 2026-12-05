@@ -58,7 +58,6 @@ export function PageHead({ title: t, sub, right, eyebrow }) {
       </div>
       <div className="tq-row"><ConditionBadge c={nav?.condition} />{right}</div>
     </div>
-    {nav?.progress}
     </>
   );
 }
@@ -102,9 +101,9 @@ export function ProvBadge({ kind = 'SIMULATED' }) {
 
 const TONE_ICON = { ok: CheckCircle2, warn: AlertTriangle, crit: ShieldAlert, info: Info, stop: XOctagon, wait: Clock, off: XCircle };
 /** Status = colour + icon + text, never colour alone. */
-export function Pill({ tone = 'info', children }) {
+export function Pill({ tone = 'info', children, title }) {
   const I = TONE_ICON[tone] || Info;
-  return <span className={`tq-pill tq-${tone}`}><I size={14} aria-hidden="true" />{children}</span>;
+  return <span className={`tq-pill tq-${tone}`} title={title}><I size={14} aria-hidden="true" />{children}</span>;
 }
 
 export function stateTone(state) {

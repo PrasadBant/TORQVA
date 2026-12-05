@@ -93,14 +93,24 @@ describe('Diagnostic Workflow coordinator', () => {
     expect(screen.queryByTestId('dg-intel')).toBeNull();
   });
 
-  it('lifecycle stages are buttons that open their specialist page, with their real state', async () => {
+  // Diagnostic Intelligence V2 removed the eight-stage lifecycle stepper (Collect > Detect > ... > Learn): it was a diagnostic progress tracker.
+  // Each specialist page and its backend state is now one row of the findings matrix, and the next step comes from the conclusion.
+  it('has no lifecycle or progress tracker; the findings matrix lists each specialist page and opens its real state', async () => {
     server(); const go = vi.fn(); renderPage({ go });
-    const life = await screen.findByTestId('dg-lifecycle');
-    const nodes = life.querySelectorAll('[data-stage]');
-    expect([...nodes].map((n) => n.dataset.stage)).toEqual(LIFE);
-    expect(life.querySelector('[data-stage="detect"]').dataset.state).toBe('active');
-    fireEvent.click(within(life).getByRole('button', { name: /Stage predict: limited\. Open Failure Prediction/ }));
-    expect(go).toHaveBeenCalledWith('predictions');
+    const mx = await screen.findByTestId('dg-matrix');
+    expect(screen.queryByTestId('dg-lifecycle')).toBeNull();
+    expect(document.querySelector('[data-stage]')).toBeNull();
+    expect(document.querySelector('.tq-steps')).toBeNull();
+    fireEvent.click(within(mx).getByTestId('dg-matrix-detection-0'));
+    expect(mx).toHaveTextContent('Drive commanded but the shaft is not turning');
+    fireEvent.click(within(mx).getByTestId('dg-matrix-prediction-0'));
+    expect(mx).toHaveTextContent('no model validated');
+  });
+
+  it('the conclusion offers one primary next action chosen from the backend state, and an abnormal motor leads to the anomaly page', async () => {
+    server(); const go = vi.fn(); renderPage({ go });
+    fireEvent.click(await screen.findByTestId('dv2-next-go'));
+    expect(go).toHaveBeenCalledWith('diagnostics');
   });
 
   it('Analyze now is passive: it posts only to the analyze route and shows timestamped stages', async () => {
@@ -130,7 +140,7 @@ describe('Diagnostic Workflow coordinator', () => {
 
   it('timeline filters by event group and expands an event', async () => {
     server(); renderPage();
-    fireEvent.click(await screen.findByText(/Diagnostic event timeline & audit log/i));
+    fireEvent.click(await screen.findByText(/Diagnostic event timeline and audit log/i));
     const tl = await screen.findByTestId('dg-timeline');
     const list = within(tl).getByTestId('dg-tl');
     await waitFor(() => expect(within(list).getAllByRole('listitem').length).toBe(2));
@@ -142,7 +152,7 @@ describe('Diagnostic Workflow coordinator', () => {
 
   it('historical diagnosis analyses a recorded session and labels it historical', async () => {
     server(); renderPage();
-    fireEvent.click(await screen.findByTestId('dg-history-btn'));
+    fireEvent.click(await screen.findByText(/Incident history and recorded sessions/i));
     const sel = await screen.findByTestId('dg-session-select');
     await waitFor(() => expect(sel.querySelectorAll('option').length).toBe(2));
     fireEvent.change(sel, { target: { value: '20261123_170324_physical' } });
@@ -164,7 +174,7 @@ describe('Diagnostic Workflow coordinator', () => {
 
   it('shows unavailable measurements with their reason instead of a number', async () => {
     server(); renderPage();
-    fireEvent.click(await screen.findByText(/Technical workflow stages, live measurements & provenance/i));
+    fireEvent.click(await screen.findByText(/Technical measurements and provenance/i));
     const tech = await screen.findByTestId('dg-tech');
     const row = within(tech).getByText('Speed estimate').closest('tr');
     expect(row.dataset.source).toBe('UNAVAILABLE');
@@ -174,7 +184,7 @@ describe('Diagnostic Workflow coordinator', () => {
 
   it('keeps the active diagnostic tests separate, with the motor-safety note in physical mode', async () => {
     server(); renderPage();
-    fireEvent.click(await screen.findByRole('tab', { name: /Run active test/i }));
+    fireEvent.click(await screen.findByText(/Run an active diagnostic test/i));
     const sec = await screen.findByTestId('dg-active-tests');
     const note = within(sec).getByTestId('dg-safety-note');
     expect(note).toHaveTextContent('direct operator control');

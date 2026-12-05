@@ -101,6 +101,14 @@ function useAlarm(zone) {
 
     return clear;
   }, [zone]);
+
+  // The audio context is created on the first alarm and lives for the life of the hook; browsers allow only a few at a time, so it is closed when the page unmounts
+  // (the effect above also cleans up on every zone change, which must not close it).
+  useEffect(() => () => {
+    const ctx = ctxRef.current;
+    ctxRef.current = null;
+    if (ctx && typeof ctx.close === 'function' && ctx.state !== 'closed') ctx.close().catch(() => { });
+  }, []);
 }
 
 // ── Speed Status banner ───────────────────────────────────────────────────────

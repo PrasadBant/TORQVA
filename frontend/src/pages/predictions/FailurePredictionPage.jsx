@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
 import EdgeEvidence from '../../shared/EdgeEvidence.jsx';
 import {
-  Activity, AlertTriangle, CheckCircle2, Clock, Compass, Download, FileSearch, GitCompare, History, Info,
+  Activity, AlertTriangle, ArrowRight, CheckCircle2, Clock, Compass, Download, FileSearch, GitCompare, History, Info,
   LineChart, Loader2, RefreshCw, ShieldAlert, Sliders, TrendingUp, WifiOff,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
@@ -15,6 +15,8 @@ import { SCALES } from '../../shared/viz/scale.js';
 import {
   AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar, TermHelp, WorkspaceSection, useAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
+import { Assessment, EngineeringSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
+import ScenarioExplorer from './ScenarioExplorer.jsx';
 
 const MIN_GAP_MS = 2500;
 const HORIZONS = [[10, '10 s'], [30, '30 s'], [60, '60 s'], [300, '5 min'], [900, '15 min']];
@@ -341,7 +343,9 @@ export function FailurePredictionPage({
   // Sync active warning incident and selected backtest session into per-mode shared analysis context (zero loops)
   useEffect(() => {
     const nextIncident = selectedWarning?.incident_id || null;
-    const nextSession = btSid || null;
+    // The shared session is the incident's own. A recording chosen for a backtest is shared only when the person picks it (see the selector), never
+    // because it happens to be the first in the list.
+    const nextSession = null;
     const nextFocus = selectedWarning?.label || activeFc?.label || null;
     if (!nextIncident && !nextSession) return;
     if (
@@ -419,7 +423,7 @@ export function FailurePredictionPage({
             }, 'Compare these hypothetical what-if operating scenarios and explain their limitations.')}
             filename={`torqva-whatif-${wfSig}-${mode.toLowerCase()}`}
           />
-          <div className="tq-table-wrap" style={{ marginTop: 12 }}>
+          <div className="tq-table-wrap" style={{ marginTop: 12 }} tabIndex={0} role="region" aria-label="What-if scenarios table (scrollable)">
             <table className="tq-table tq-small" data-testid="pr3-wf-table">
               <thead><tr><th scope="col">Scenario</th><th scope="col">Provenance</th><th scope="col" className="tq-th-num">Target RPM</th><th scope="col" className="tq-th-num">End temp</th><th scope="col" className="tq-th-num">ΔTemp vs base</th><th scope="col" className="tq-th-num">End current</th><th scope="col" className="tq-th-num">Energy (J)</th><th scope="col">Warnings</th></tr></thead>
               <tbody>
@@ -485,7 +489,7 @@ export function FailurePredictionPage({
                       : 'Verification pending: target horizon timestamps have not elapsed yet.'}
                   </p>
                 ) : (
-                  <div className="tq-table-wrap">
+                  <div className="tq-table-wrap" tabIndex={0} role="region" aria-label="Verified forecast rows (scrollable)">
                     <table className="tq-table tq-small">
                       <thead><tr><th scope="col">Horizon</th><th scope="col" className="tq-th-num">Predicted</th><th scope="col" className="tq-th-num">Observed</th><th scope="col" className="tq-th-num">Interval</th><th scope="col" className="tq-th-num">Abs error</th><th scope="col">Inside band</th></tr></thead>
                       <tbody>
@@ -518,7 +522,7 @@ export function FailurePredictionPage({
         {!relBySig.length ? (
           <Empty>Evaluating forecast accuracy as target horizons elapse against live telemetry.</Empty>
         ) : (
-          <div className="tq-table-wrap">
+          <div className="tq-table-wrap" tabIndex={0} role="region" aria-label="Forecast reliability table (scrollable)">
             <table className="tq-table tq-small" data-testid="pr3-reliability">
               <thead><tr><th scope="col">Target</th><th scope="col" className="tq-th-num">Pts</th><th scope="col" className="tq-th-num">MAE</th><th scope="col" className="tq-th-num">RMSE</th><th scope="col" className="tq-th-num">Bias</th><th scope="col" className="tq-th-num">Skill vs Pers.</th><th scope="col" className="tq-th-num">Coverage</th></tr></thead>
               <tbody>
@@ -801,7 +805,7 @@ export function FailurePredictionPage({
           icon={History}
         >
           <div className="tq-pr3-hist-bar">
-            <select className="tq-input" aria-label="Choose recorded session for backtest" value={btSid} onChange={(e) => setBtSid(e.target.value)} data-testid="pr3-bt-select">
+            <select className="tq-input" aria-label="Choose recorded session for backtest" value={btSid} onChange={(e) => { setBtSid(e.target.value); if (e.target.value) setCtx({ sessionId: e.target.value, sourcePage: 'predictions' }); }} data-testid="pr3-bt-select">
               {!sessions.length && <option value="">No {mode.toLowerCase()} recordings found</option>}
               {sessions.map((s) => <option key={s.id} value={s.id}>{s.id} · {s.class?.toLowerCase().replaceAll('_', ' ')}</option>)}
             </select>
@@ -820,7 +824,7 @@ export function FailurePredictionPage({
               </div>
               <p className="tq-small" style={{ margin: '0 0 10px' }}>{btRes.summary?.what}</p>
               {btRes.by_signal?.length > 0 && (
-                <div className="tq-table-wrap">
+                <div className="tq-table-wrap" tabIndex={0} role="region" aria-label="Backtest results table (scrollable)">
                   <table className="tq-table tq-small">
                     <thead><tr><th scope="col">Target</th><th scope="col" className="tq-th-num">Origins</th><th scope="col" className="tq-th-num">MAE</th><th scope="col" className="tq-th-num">Pers. MAE</th><th scope="col" className="tq-th-num">Skill</th><th scope="col" className="tq-th-num">Obs. Coverage</th></tr></thead>
                     <tbody>
@@ -838,12 +842,18 @@ export function FailurePredictionPage({
     </AdvancedDisclosure>
   );
 
+  // Investigate cause: carry the incident and the forecast's identity; Root Cause Analysis re-reads its own records.
+  const goInvestigate = go ? () => {
+    setCtx({ incidentId: ctx?.incidentId || null, focusLabel: activeWarns[0]?.label || ctx?.focusLabel || null, sourcePage: 'predictions' });
+    go('tests');
+  } : undefined;
+
   return (
     <>
       {!embedded && (
         <PageHead
           title="Failure Prediction"
-          sub="Adaptive multi-horizon motor forecasting, uncertainty bands, predictive warnings and hypothetical what-if studio."
+          sub="Understand what may happen if the issue continues."
           right={(
             <div className="tq-pr3-head-actions">
               <ProvBadge kind="PREDICTED" />
@@ -860,7 +870,7 @@ export function FailurePredictionPage({
         />
       )}
 
-      <div className="tq-pr3 tq-dg" data-testid="prediction-page" data-mode={mode}>
+      <div className="tq-pr3 tq-dg dv2" data-testid="prediction-page" data-mode={mode}>
         {/* Offline / Error / Stale alerts */}
         {physical && !online && (
           <AlertPanel
@@ -878,29 +888,14 @@ export function FailurePredictionPage({
         {err && !state && <ErrorBox title="Failure Prediction read error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying cached forecast state; future observations cannot be verified until link recovers.</AlertPanel>}
 
-        {/* Section B: Compact ConclusionBanner + Calibration/Model Limitation Warning directly underneath */}
-        <ConclusionBanner
-          tone={conclTone}
-          headline={overall.label}
-          what={<span data-testid="pr3-what">{summary.what}</span>}
-          why={<span data-testid="pr3-why">{summary.why}</span>}
-          reliability={(
-            <span data-testid="pr3-rul-guard">
-              <strong>Remaining useful life &amp; failure date: Unsupported.</strong>{' '}
-              {state?.rul_support?.reason || 'Requires validated degradation/survival evidence.'}
-              {activeFc?.uncertainty_note ? ` ${activeFc.uncertainty_note}` : ''}
-            </span>
-          )}
-          next={summary.next}
-          actionLabel={go ? 'Open Action Recommendations' : undefined}
-          onAction={go ? () => go('interventions') : undefined}
-          testId="pr3-conclusion"
-          extra={<Pill tone={STATE_TONE[overall.state] || 'info'}>{overall.label}</Pill>}
-        />
+        <Assessment tone={conclTone === 'crit' ? 'crit' : conclTone === 'warn' ? 'warn' : conclTone === 'ok' ? 'ok' : (overall.tone === 'off' ? 'off' : 'info')} state={overall.state} testid="pr3-conclusion" title={overall.label}
+          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={goInvestigate} data-testid="pr3-investigate">Investigate cause <ArrowRight size={15} aria-hidden="true" /></button> : null}>
+          <span data-testid="pr3-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="pr3-why">{summary.why}</span>
+          {' '}<span data-testid="pr3-rul-guard"><strong>Remaining useful life and failure date: unsupported.</strong>{' '}
+            {state?.rul_support?.reason || 'Requires validated degradation or survival evidence.'}{activeFc?.uncertainty_note ? ` ${activeFc.uncertainty_note}` : ''}</span>
+        </Assessment>
 
         {banner}
-        {physical && <AcousticLevelsNote mode={mode} context="prediction" />}
-        <EdgeEvidence mode={mode} variant="trend" />
 
         {physical && online && state?.calibration_readiness && !state.calibration_readiness.physical_calibrated && (
           <AlertPanel tone="warn" icon={AlertTriangle} title="Physical interval calibration pending" testid="pr3-calib-banner">
@@ -939,41 +934,19 @@ export function FailurePredictionPage({
           )}
         </div>
 
-        <section className="tq-dg-strip" aria-label="Predictive condition summary" data-testid="pr3-strip">
-          <div className={`tq-dg-tile tone-${STATE_TONE[overall.state] || 'info'}`} data-testid="pr3-tile-state">
-            <span className="tq-dg-tile-k">Predictive condition</span>
-            <strong className="tq-dg-tile-v">{overall.label}</strong>
-            <span className="tq-dg-tile-s">
-              {online ? `${state?.history_samples ?? 0} samples · ${state?.history_span_s ?? 0} s span` : 'Telemetry offline'}
-            </span>
-          </div>
+        <MeasureGrid cols={4} label="Predictive condition summary">
+          <Measure testid="pr3-tile-state" label="Prediction status" value={overall.label} tone={STATE_TONE[overall.state] === 'warn' || STATE_TONE[overall.state] === 'crit' ? STATE_TONE[overall.state] : undefined}
+            note={online ? `${state?.history_samples ?? 0} samples · ${state?.history_span_s ?? 0} s span` : 'Telemetry offline'} />
+          <Measure testid="pr3-tile-warns" label="Forecast warnings" value={`${activeWarns.length} active`} tone={activeWarns.some((w) => w.severity === 'warn') ? 'warn' : undefined}
+            note={activeWarns.length ? activeWarns[0].label : 'No threshold crossing within the horizon'} />
+          <Measure testid="pr3-tile-cross" label="Earliest estimated crossing"
+            value={state?.earliest_crossing_h_s != null ? `+${state.earliest_crossing_h_s} s` : (online && state?.max_supported_horizon_s > 0 ? 'None in horizon' : 'Unavailable')}
+            note={activeWarns[0]?.crossing_type === 'UNCERTAINTY_BAND_CROSSING' ? 'Upper or lower uncertainty band' : 'Threshold crossing estimate, not a failure date'} />
+          <Measure testid="pr3-tile-ready" label="Forecast reliability" value={activeFc ? title(activeFc.readiness) : (online ? 'Collecting data' : 'Unavailable')}
+            note={online ? `${state?.reliability?.verified_count || 0} verified forecasts · remaining useful life unsupported` : 'Read-only historical backtest active'} />
+        </MeasureGrid>
 
-          <div className={`tq-dg-tile tone-${activeWarns.some((w) => w.severity === 'warn') ? 'warn' : activeWarns.length ? 'info' : 'ok'}`} data-testid="pr3-tile-warns">
-            <span className="tq-dg-tile-k">Predictive warnings</span>
-            <strong className="tq-dg-tile-v tq-num">{activeWarns.length} active</strong>
-            <span className="tq-dg-tile-s">
-              {activeWarns.length ? activeWarns[0].label : 'No threshold crossing within horizon'}
-            </span>
-          </div>
-
-          <div className={`tq-dg-tile tone-${state?.earliest_crossing_h_s != null ? 'warn' : 'ok'}`} data-testid="pr3-tile-cross">
-            <span className="tq-dg-tile-k">Earliest estimated crossing</span>
-            <strong className="tq-dg-tile-v tq-num">
-              {state?.earliest_crossing_h_s != null ? `+${state.earliest_crossing_h_s} s` : (online && state?.max_supported_horizon_s > 0 ? 'None in horizon' : 'Unavailable')}
-            </strong>
-            <span className="tq-dg-tile-s">
-              {activeWarns[0]?.crossing_type === 'UNCERTAINTY_BAND_CROSSING' ? 'Upper/lower uncertainty band' : 'Threshold crossing estimate, not RUL'}
-            </span>
-          </div>
-
-          <div className={`tq-dg-tile tone-${state?.reliability?.verified_count ? 'ok' : 'wait'}`} data-testid="pr3-tile-ready">
-            <span className="tq-dg-tile-k">Verification & readiness</span>
-            <strong className="tq-dg-tile-v">{activeFc ? title(activeFc.readiness) : (online ? 'Collecting data' : 'Unavailable')}</strong>
-            <span className="tq-dg-tile-s">
-              {online ? `${state?.reliability?.verified_count || 0} verified forecasts · RUL unsupported` : 'Read-only historical backtest active'}
-            </span>
-          </div>
-        </section>
+        <ScenarioExplorer mode={mode} online={online} horizon={horizon} />
 
         {simTabSection ? (
           <>
@@ -984,48 +957,30 @@ export function FailurePredictionPage({
               onChange={setSimTab}
               tabs={[
                 { key: 'forecast', label: 'Forecast & Uncertainty', icon: LineChart },
-                { key: 'whatif', label: 'What-If Scenarios & History', icon: Sliders },
+                { key: 'whatif', label: 'Speed-reduction candidates (A / B / C)', icon: Sliders },
               ]}
             />
-            <div
-              role="tabpanel"
-              id="tq-pr3-forecast-panel"
-              aria-labelledby="tq-pr3-forecast"
-              className={`tq-pr3-tabpanel ${simTab !== 'forecast' ? 'is-tab-hidden' : ''}`.trim()}
-            >
+            <div role="tabpanel" id="tq-pr3-forecast-panel" aria-labelledby="tq-pr3-forecast" className={`tq-pr3-tabpanel ${simTab !== 'forecast' ? 'is-tab-hidden' : ''}`.trim()}>
               {primaryForecastSection}
-              {advancedCalibrationAndBacktests}
             </div>
-            <div
-              role="tabpanel"
-              id="tq-pr3-whatif-panel"
-              aria-labelledby="tq-pr3-whatif"
-              className={`tq-pr3-tabpanel ${simTab !== 'whatif' ? 'is-tab-hidden' : ''}`.trim()}
-            >
+            <div role="tabpanel" id="tq-pr3-whatif-panel" aria-labelledby="tq-pr3-whatif" className={`tq-pr3-tabpanel ${simTab !== 'whatif' ? 'is-tab-hidden' : ''}`.trim()}>
               {simTabSection}
-              {passiveWhatIfSection}
             </div>
           </>
         ) : (
           <>
             {primaryForecastSection}
-            {passiveWhatIfSection}
-            {advancedCalibrationAndBacktests}
-            {extraSection}
           </>
         )}
 
-        <RelatedPagesBar
-          mode={mode}
-          currentRoute="predictions"
-          go={go}
-          summary="Proceed from forecast threshold warnings to diagnostic checks or ranked corrective options."
-          links={[
-            { route: 'diagnostics', label: 'Anomaly Detection' },
-            { route: 'tests', label: 'Diagnostic Investigation' },
-            { route: 'interventions', label: 'Action Recommendations', primary: true },
-          ]}
-        />
+        <EngineeringSection sub="Forecast comparison, prediction intervals and calibration, backtesting, predicted versus actual results and model readiness.">
+          {passiveWhatIfSection}
+          {advancedCalibrationAndBacktests}
+        {physical && <AcousticLevelsNote mode={mode} context="prediction" />}
+        <EdgeEvidence mode={mode} variant="trend" />
+
+          {!simTabSection && extraSection}
+        </EngineeringSection>
       </div>
     </>
   );

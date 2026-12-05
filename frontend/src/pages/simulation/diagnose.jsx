@@ -1,13 +1,12 @@
 // AI Diagnostics (C1), simulation mode: the analyst's investigation workspace. Overview (current status, evidence summary,
 // recommended next step) → Hypotheses → Evidence → Details. Everything shown comes from the simulator's records or the workbench plan;
 // a hypothesis is a ranking (an AI interpretation), never a confirmed fault, and the scenario's injected fault is shown apart as ground truth.
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { FlaskConical, ArrowRight, Microscope, Compass, Workflow } from 'lucide-react';
 import {
   Card, Empty, Pill, ProvBadge, fmt, stateTone, Tabs, TabPanel,
 } from '../../components/components.jsx';
 import { TEST_SPECS, FEATURE_LABEL, SCORE_STATUS } from '../../shared/diagnostics.js';
-import { useAnalysisContext } from '../../shared/IntelligenceWorkspace.jsx';
 import { C1ScoreCard, C1TimelineCard } from './analysis.jsx';
 import { usePlan, title, pct } from './workbench.js';
 import { TraceLink } from './trace.jsx';
@@ -74,7 +73,6 @@ const postTone = (post) => (post?.label === 'confident' ? 'ok' : post?.label ===
 
 export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer', embedded = false }) {
   const { plan, error } = usePlan(d);
-  const [ctx, setCtx] = useAnalysisContext('SIMULATION');
   const [tab, setTab] = useState('hypotheses');
   const s = d?.status || {}; const sc = s.scenario || {};
   const hasSim = s.t !== undefined && s.t !== null;
@@ -88,12 +86,7 @@ export function SimDiagnosticsPage({ d, go, stale, setWb, role = 'viewer', embed
   const ranked = post && plan?.hypotheses?.length ? plan.hypotheses : [];
   const configure = () => { setWb?.((x) => ({ ...x, prefill: rec?.worth_running ? rec.test : 'profile' })); go('tests'); };
 
-  useEffect(() => {
-    const incId = s.incident?.id;
-    if (incId && !ctx?.incidentId) {
-      setCtx({ incidentId: incId, sourcePage: 'diagnostics' });
-    }
-  }, [s.incident?.id, ctx?.incidentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The shared incident id is the incident registry's (unique across simulation runs). The pipeline's own id (INC-001 in every run) is never written here.
 
   const recommendation = (
     <Card title="Diagnostic test suggestion (simulated)" id="c-next-test" icon={Compass} sub="The most informative next active test in simulation" right={<ProvBadge kind="DERIVED" />}>

@@ -15,15 +15,17 @@
   --tq-text-2: #243042;
   --tq-muted: #475467;
 
-  --tq-ok: #08875D;
-  --tq-warn: #B45309;
-  --tq-crit: #D92D20;
+  /* Light-theme status tones, darkened one step so the pill and cell text reaches 4.5:1 on its own 6-12 % tint (measured: #08875D 3.9, #B45309 4.3, #D92D20 4.0-4.4 on the tint).
+     Same hue and saturation; --tq-stop stays #D92D20 (a solid fill with white text, 4.8:1). The dark theme was already above 4.5:1 and is unchanged. */
+  --tq-ok: #077A54;
+  --tq-warn: #AC4F09;
+  --tq-crit: #C7291D;
   --tq-stop: #D92D20;
 
   --tq-nav-bg: #0B1630;
   --tq-nav-border: #16233F;
   --tq-nav-text: #AEB9CC;
-  --tq-nav-heading: #6F7F99;
+  --tq-nav-heading: #73829C;                      /* sidebar group labels, brand sub-line and collapse button: 4.61:1 on --tq-nav-bg (was 4.41:1) */
   --tq-nav-hover: rgba(255, 255, 255, .06);
   --tq-nav-active: #2563EB;
   --tq-nav-active-shadow: 0 1px 2px rgba(0, 0, 0, .25), 0 6px 14px -6px rgba(37, 99, 235, .7);

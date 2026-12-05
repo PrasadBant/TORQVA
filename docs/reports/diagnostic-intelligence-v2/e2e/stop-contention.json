@@ -1,0 +1,26 @@
+{
+ "what": "software-level wait of a STOP inside DeviceBridge.request_command (in-process, MemoryTransport, no hardware)",
+ "not_measured": "physical STOP latency (transport, firmware loop, driver stage, mechanical stop): NOT VERIFIED",
+ "repeats": 7,
+ "stop_alone": {
+  "n": 7,
+  "median_ms": 0.033,
+  "max_ms": 0.656,
+  "min_ms": 0.029
+ },
+ "stop_behind_command_waiting_for_session_renewal": {
+  "n": 7,
+  "median_ms": 1363.873,
+  "max_ms": 1381.306,
+  "min_ms": 1360.999,
+  "renewal_wait_bound_s": 1.5,
+  "note": "STOP is not sent until the in-flight command leaves the manual lock"
+ },
+ "stop_behind_slow_transport_write": {
+  "n": 7,
+  "median_ms": 603.94,
+  "max_ms": 604.751,
+  "min_ms": 603.135,
+  "injected_write_delay_s": 0.3
+ }
+}

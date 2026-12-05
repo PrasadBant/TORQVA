@@ -1,0 +1,84 @@
+{
+ "what": "software-level wait of a STOP inside DeviceBridge.request_command (in-process, MemoryTransport, no hardware)",
+ "label": "after",
+ "not_measured": "physical STOP latency (transport, firmware loop, driver stage, mechanical stop): NOT VERIFIED",
+ "repeats": 7,
+ "stop_alone": {
+  "n": 7,
+  "median_ms": 0.033,
+  "max_ms": 0.129,
+  "min_ms": 0.029
+ },
+ "stop_behind_command_waiting_for_session_renewal": {
+  "n": 7,
+  "median_ms": 0.11,
+  "max_ms": 0.146,
+  "min_ms": 0.107,
+  "queued_motion_commands": 1,
+  "renewal_wait_bound_s": 1.5,
+  "motion_lines_on_the_wire_after_the_STOP": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "lines_on_the_wire_first_repeat": [
+   "STOP"
+  ],
+  "queued_command_end_states_first_repeat": [
+   "REJECTED"
+  ]
+ },
+ "stop_behind_three_queued_motion_commands_waiting_for_session_renewal": {
+  "n": 7,
+  "median_ms": 0.104,
+  "max_ms": 0.11,
+  "min_ms": 0.098,
+  "queued_motion_commands": 3,
+  "renewal_wait_bound_s": 1.5,
+  "motion_lines_on_the_wire_after_the_STOP": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "lines_on_the_wire_first_repeat": [
+   "STOP"
+  ],
+  "queued_command_end_states_first_repeat": [
+   "REJECTED",
+   "REJECTED",
+   "REJECTED"
+  ]
+ },
+ "stop_behind_slow_transport_write": {
+  "n": 7,
+  "median_ms": 603.994,
+  "max_ms": 611.026,
+  "min_ms": 603.297,
+  "injected_write_delay_s": 0.3,
+  "note": "the writer is single by design (no concurrent transport writes): the STOP waits for the write in progress and then performs its own, so the injected delay counts twice"
+ },
+ "stop_when_the_link_fails": {
+  "transport_refuses_the_write": {
+   "n": 7,
+   "median_ms": 2.109,
+   "max_ms": 2.314,
+   "min_ms": 1.988,
+   "end_state": "FAILED (reported to the caller, not hidden)"
+  },
+  "device_not_connected": {
+   "n": 7,
+   "median_ms": 0.014,
+   "max_ms": 0.034,
+   "min_ms": 0.013,
+   "end_state": "REJECTED: DEVICE NOT CONNECTED"
+  }
+ }
+}

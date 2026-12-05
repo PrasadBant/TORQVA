@@ -5,10 +5,10 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { evidenceDir, evidenceFile } from './evidence.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:5181';
-const out = path.resolve('..', 'docs', 'reports', 'hardware-manager-v3', 'screenshots', 'after', 'interactions');
-fs.mkdirSync(out, { recursive: true });
+const out = evidenceDir(path.resolve('..', 'docs', 'reports', 'hardware-manager-v3', 'screenshots', 'after', 'interactions'));
 const browser = await chromium.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 const log = [];
 const errors = [];
@@ -22,7 +22,7 @@ try {
       if (r.method() !== 'GET' && !/\/hardware\/check$/.test(r.url())) { writes.push({ method: r.method(), url: r.url() }); await route.abort(); } else await route.continue();
     });
     await page.addInitScript(([t]) => { localStorage.setItem('torqva.mode', 'PHYSICAL'); localStorage.setItem('torqva.theme', t); localStorage.setItem('torqva.navgroups', '[]'); }, [theme]);
-    const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: path.join(out, `${name}_${theme}_${w}x${h}.png`) }); log.push(`${name} ${theme} ${w}x${h}`); };
+    const shot = async (name) => { await page.waitForTimeout(400); await page.screenshot({ path: evidenceFile(path.join(out, `${name}_${theme}_${w}x${h}.png`)) }); log.push(`${name} ${theme} ${w}x${h}`); };
     const overflow = async (name) => { const o = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); if (o > 1) log.push(`OVERFLOW ${name} ${theme} ${w}: ${o}px`); };
 
     await page.goto(`${base}/#/device/configuration/pins`);

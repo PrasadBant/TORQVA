@@ -1,4 +1,4 @@
-/* Diagnostic Workflow, C1 diagnostics, C2 predictions, C4 tests and the investigation journey styles.
+/* Diagnostic Workflow, C1 diagnostics, C2 predictions, C4 tests styles.
    Owner: AI Diagnostics & Tests (Agent 3). Loaded after torqva.css and styles/system.css, so rules here refine the shared base. Use the design tokens (var(--tq-*)) only. */
 
 /* ---------------------------------------------------------------- shared within this area */
@@ -129,26 +129,6 @@
 .tq-cat-card .tq-checks { margin: 0 0 8px; }
 .tq-an-page .tq-cands { min-width: 0; }
 
-/* ---------------------------------------------------------------- Investigation progress bar (JourneyBar), drawn like the StepTracker */
-.tq-an-journey { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: center; margin: 0 0 20px; padding: 12px 16px;
-  background: var(--tq-s1); border: 1px solid var(--tq-border); border-radius: var(--tq-r); box-shadow: var(--tq-shadow-1); }
-.tq-an-journey-label { font-size: 13px; font-weight: 600; letter-spacing: .01em; text-transform: none; color: var(--tq-text-2); white-space: nowrap; }
-.tq-an-journey .tq-steps { min-width: 0; }
-.tq-an-journey .tq-step + .tq-step::before { top: 20px; }
-.tq-an-journey .tq-step-mark { width: 28px; height: 28px; }
-.tq-an-journey .tq-step-btn { padding: 6px; gap: 4px; }
-.tq-an-journey .tq-step-label { font-size: 13.5px; line-height: 1.4; }
-.tq-an-journey .tq-step-sub { font-size: 12.5px; }
-.tq-an-journey .tq-step-label small { font: 600 11px/1.1 var(--tq-mono); color: var(--tq-muted); }
-.tq-an-journey .is-here .tq-step-btn { background: var(--tq-accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tq-accent) 45%, transparent); }
-.tq-an-journey .tq-step-btn:focus-visible { outline: none; box-shadow: var(--tq-ring); }
-.tq-an-journey-note { grid-column: 1 / -1; margin: 0; padding-top: 8px; border-top: 1px solid var(--tq-border-soft); font-size: 13px; line-height: 1.5; color: var(--tq-text-2); }
-@media (max-width: 1100px) { .tq-an-journey { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) {
-  .tq-an-journey .tq-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: 2px 8px; }
-  .tq-an-journey .tq-step + .tq-step::before { display: none; }
-  .tq-an-journey .tq-step-mark { width: 24px; height: 24px; }
-}
 @media (max-width: 640px) {
   .tq-an-ranklist li { grid-template-columns: 22px minmax(0, 1fr) auto; }
   .tq-an-ranklist li .tq-pill { grid-column: 2 / -1; justify-self: start; }

@@ -11,11 +11,11 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { evidenceDir, evidenceFile } from './evidence.mjs';
 
 const phase = process.argv[2] || 'after';
 const base = process.env.BASE_URL || 'http://127.0.0.1:5181';
-const out = path.resolve('..', 'docs', 'reports', 'firmware-manager-v2', 'screenshots', phase);
-fs.mkdirSync(out, { recursive: true });
+const out = evidenceDir(path.resolve('..', 'docs', 'reports', 'firmware-manager-v2', 'screenshots', phase));
 
 const TABS = (process.env.TABS || (phase === 'before'
   ? 'Overview,Development & Build,Deployment,Firmware Library,Console & Diagnostics,Security & Audit'
@@ -58,14 +58,14 @@ try {
         });
         const slug = tab.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
         const file = `${slug}_${theme}_${width}x${height}.png`;
-        await page.screenshot({ path: path.join(out, file) });
+        await page.screenshot({ path: evidenceFile(path.join(out, file)) });
         results.push({ view: tab, theme, width, height, file, ...layout });
       }
     }
     await page.close();
   }
 } finally { await browser.close(); }
-fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ phase, base, results, errors, writes }, null, 2));
+fs.writeFileSync(evidenceFile(path.join(out, 'results.json')), JSON.stringify({ phase, base, results, errors, writes }, null, 2));
 const bad = results.filter((r) => r.overflowX > 1 || r.clipped.length || r.outside.length);
 console.log(`${results.length} captures, ${bad.length} with layout problems, ${errors.length} page errors, ${writes.length} blocked writes`);
 for (const r of bad) console.log(' !', r.view, r.theme, `${r.width}x${r.height}`, JSON.stringify({ overflowX: r.overflowX, clipped: r.clipped, outside: r.outside }));

@@ -23,6 +23,9 @@ beforeEach(() => { window.history.replaceState(null, '', '#/overview'); window.l
 // Identical in-flight GETs are shared (shared/api.js); a read left pending by one test would otherwise be reused by the next and stall its polling.afterEach(async () => { await waitFor(() => expect(inflightReads()).toBe(0), { timeout: 3000 }).catch(() => {}); });
 
 
+// The four tests that click through every page do 1-2 s of work on their own (measured alone); the default 5 s is not enough when the whole suite runs in parallel.
+// The limit is raised for these tests only, with the reason, instead of for the whole suite.
+const PAGE_SWEEP_MS = 15000;
 describe('redesigned application shell', () => {
   it('overview shows simulated telemetry with SIM provenance and the software-simulator environment', async () => {
     server(); setToken('t'); render(<TorqvaApp pollMs={100000} />);
@@ -56,23 +59,23 @@ describe('redesigned application shell', () => {
   it('every page is reachable from the navigation and the physical device is shown as not connected', async () => {
     server(); setToken('t'); render(<TorqvaApp pollMs={100000} />);
     await screen.findByText(/tester · /);
-    for (const n of ['Live Monitor', 'Anomaly Detection', 'Failure Prediction', 'Diagnostic Investigation', 'Action Recommendations', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Hardware Manager']) {
+    for (const n of ['Live Monitor', 'Anomaly Detection', 'Failure Prediction', 'Root Cause Analysis', 'Action Recommendations', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Hardware Manager']) {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${n}`) }));
       await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(`^${n}`) })).toHaveAttribute('aria-current', 'page'));
     }
     expect(await screen.findByTestId('hw-availability')).toHaveTextContent(/not connected/i);       // Connections is the default tab and says so
-  });
+  }, PAGE_SWEEP_MS);
 
   it('no page ever labels simulator data as physical-device data (no HW badge while the backend says SIMULATED)', async () => {
     server(); setToken('t'); render(<TorqvaApp pollMs={100000} />);
     await screen.findByText(/tester · /);
-    for (const n of ['Overview', 'Live Monitor', 'Anomaly Detection', 'Failure Prediction', 'Diagnostic Investigation', 'Action Recommendations', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Hardware Manager']) {
+    for (const n of ['Overview', 'Live Monitor', 'Anomaly Detection', 'Failure Prediction', 'Root Cause Analysis', 'Action Recommendations', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Hardware Manager']) {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${n}`) }));
       await waitFor(() => expect(screen.getByRole('button', { name: new RegExp(`^${n}`) })).toHaveAttribute('aria-current', 'page'));
       expect(screen.queryAllByText('HW'), n).toHaveLength(0);
       expect(screen.getByTestId('sim-banner')).toHaveTextContent(/No physical motor is connected or controlled/);
     }
-  });
+  }, PAGE_SWEEP_MS);
 
   it('evaluation page tolerates an older run without regime sections and lists the available runs', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url) => {
@@ -121,7 +124,7 @@ describe('redesigned application shell', () => {
 
 describe('application shell behaviour (audit)', () => {
   // The full sidebar, in order: one entry per page in both modes (Device & Safety holds the device, safety and audit sections).
-  const NAV_SIM = ['Overview', 'Live Monitor', 'Digital Twin', 'Diagnostic Workflow', 'Anomaly Detection', 'Failure Prediction', 'Action Recommendations', 'Diagnostic Investigation', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Scenario Studio', 'Lab', 'Hardware Manager', 'Firmware Manager'];
+  const NAV_SIM = ['Overview', 'Live Monitor', 'Digital Twin', 'Diagnostic Summary', 'Anomaly Detection', 'Failure Prediction', 'Root Cause Analysis', 'Action Recommendations', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Scenario Studio', 'Lab', 'Hardware Manager', 'Firmware Manager'];
   const navButton = (n) => {
     const nav = screen.getByRole('navigation', { name: /TORQVA sections/i });
     return within(nav).getByRole('button', { name: new RegExp(`^${n}$`) });
@@ -149,7 +152,7 @@ describe('application shell behaviour (audit)', () => {
       expect(seen.size, mode).toBeGreaterThanOrEqual(list.length - 1);                       // distinct pages, not one fallback screen
       unmount(); vi.unstubAllGlobals(); setToken('');
     }
-  });
+  }, PAGE_SWEEP_MS);
 
   it('no page shows an internal layer identifier (C1–C6) in text, labels or tooltips', async () => {
     const ID = /\b[Cc][1-6]\b/;   // either case: evaluation files key detectors as c1
@@ -172,7 +175,7 @@ describe('application shell behaviour (audit)', () => {
       }
       unmount(); vi.unstubAllGlobals(); setToken('');
     }
-  });
+  }, PAGE_SWEEP_MS);
 
   it('sign-out ends the session: the token is cleared and polling stops', async () => {
     server(); setToken('t');

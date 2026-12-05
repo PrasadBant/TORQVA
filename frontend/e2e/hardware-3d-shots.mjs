@@ -4,12 +4,13 @@
 import { chromium } from 'playwright-core';
 import path from 'node:path';
 import fs from 'node:fs';
+import { evidenceDir, evidenceFile } from './evidence.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:5181';
 const outDir = path.resolve(process.argv[2] || path.join(process.env.TEMP || '.', 'pin3d_shots'));
 const theme = process.argv[3] || 'light';
 const width = Number(process.argv[4] || 1440), height = Number(process.argv[5] || 900);
-fs.mkdirSync(outDir, { recursive: true });
+evidenceDir(outDir);
 const browser = await chromium.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--force_high_performance_gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width, height } });
 const logs = [];
@@ -20,7 +21,7 @@ await page.goto(`${base}/#/device/configuration/pins`);
 await page.waitForSelector('[data-testid="pin3d"][data-status="ready"]', { timeout: 40000 });
 await page.waitForTimeout(1500);
 const eng = (fn) => page.evaluate(fn);
-const shot = async (name, el = '[data-testid="pin3d"]') => { await page.waitForTimeout(1100); await page.locator(el).screenshot({ path: path.join(outDir, `${name}_${theme}_${width}x${height}.png`) }); };
+const shot = async (name, el = '[data-testid="pin3d"]') => { await page.waitForTimeout(1100); await page.locator(el).screenshot({ path: evidenceFile(path.join(outDir, `${name}_${theme}_${width}x${height}.png`)) }); };
 
 const E = (code) => page.evaluate(`(() => { const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; ${code} })()`);
 const mode = (m) => page.locator(`[data-testid="pin3d-mode-${m}"]`).click();
@@ -35,9 +36,9 @@ await mode('overview'); await E("e.view('top');"); await shot('06-top-overview')
 await E("e.view('iso');"); await shot('07-isometric');
 await page.locator('[data-testid="pin3d-full"]').click(); await page.waitForTimeout(1500);
 const isFull = await page.evaluate(() => !!document.fullscreenElement);
-await page.screenshot({ path: path.join(outDir, `08-fullscreen_${theme}_${width}x${height}.png`) });
+await page.screenshot({ path: evidenceFile(path.join(outDir, `08-fullscreen_${theme}_${width}x${height}.png`)) });
 console.log('document.fullscreenElement set in this headless Chrome:', isFull);
 await page.locator('[data-testid="pin3d-full"]').click(); await page.waitForTimeout(500);
-fs.writeFileSync(path.join(outDir, `console_${theme}_${width}x${height}.log`), logs.join('\n'));
+fs.writeFileSync(evidenceFile(path.join(outDir, `console_${theme}_${width}x${height}.log`)), logs.join('\n'));
 console.log(logs.length ? `console issues: ${logs.length}\n${logs.slice(0, 6).join('\n')}` : 'console clean', outDir);
 await browser.close();

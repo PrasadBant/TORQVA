@@ -3,10 +3,12 @@
 //   TORQVA_URL=http://127.0.0.1:5181/ WINDOW_S=60 OUT=traffic.json node e2e/hardware-traffic.mjs
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
+import path from 'node:path';
+import { evidenceFile } from './evidence.mjs';
 
 const URL = process.env.TORQVA_URL || 'http://127.0.0.1:5181/';
 const WINDOW = Number(process.env.WINDOW_S || 60) * 1000;
-const OUT = process.env.OUT || '';
+const OUT = process.env.OUT ? evidenceFile(path.resolve(process.env.OUT)) : '';
 const TABS = (process.env.TABS || 'connections,hardware,configuration/pins,diagnostics').split(',');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 const result = {};

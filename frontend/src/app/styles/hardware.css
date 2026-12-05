@@ -193,6 +193,7 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 .pin3d-seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--tq-border); border-radius: 9px; background: var(--tq-s2); }
 .pin3d-seg button { border: 0; background: transparent; color: var(--tq-text-2); font: inherit; font-size: 12.5px; padding: 4px 11px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
 .pin3d-seg button.is-on { background: var(--tq-accent); color: #fff; font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 22%); }
+.tq-theme-dark .pin3d-seg button.is-on { background: var(--tq-accent-solid); }   /* dark --tq-accent is a light blue: white text on it was 2.3:1 */
 .pin3d-search { position: relative; display: flex; align-items: center; gap: 6px; flex: 1 1 200px; min-width: 150px; max-width: 320px; padding: 0 10px; border: 1px solid var(--tq-border-strong); border-radius: 9px; background: var(--tq-s1); }
 .pin3d-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 5px 0; font: inherit; font-size: 13px; color: var(--tq-text); outline: none; }
 .pin3d-search:focus-within { outline: 2px solid var(--tq-accent); outline-offset: 1px; }

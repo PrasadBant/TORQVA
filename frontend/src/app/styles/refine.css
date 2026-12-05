@@ -79,7 +79,7 @@
   --tq-faint: #8E9CB0;
   --tq-grid: #293242;
   --tq-accent: #82A8FF;
-  --tq-accent-solid: #3B6EF5;
+  --tq-accent-solid: #3A6BF0;
   --tq-accent-hover: #5280F8;
   --tq-accent-soft: #1B2844;
   --tq-nav-bg: #13161C; --tq-nav-border: #20252D;
@@ -165,6 +165,10 @@
   min-height: var(--tq-ctrl-h); padding: 8px 12px; font-size: 14.5px; border-radius: 9px; border-color: var(--tq-border-strong); box-shadow: none;
   transition: border-color var(--tq-t) var(--tq-ease), box-shadow var(--tq-t) var(--tq-ease), background-color var(--tq-t) var(--tq-ease);
 }
+/* Keyboard focus ring for those same inputs. The block above resets box-shadow with the same specificity as the shell's input:focus-visible rule and comes later, which
+   removed the ring from every text, number and password input (found in the 5 Dec accessibility audit). Declared after it so the ring shows. */
+.tq-shell select:focus-visible, .tq-shell input[type=password]:focus-visible, .tq-shell input[type=number]:focus-visible, .tq-shell input[type=text]:focus-visible,
+.tq-shell input:not([type]):focus-visible, .tq-shell textarea:focus-visible { outline: none; border-color: var(--tq-accent); box-shadow: var(--tq-ring); }
 .tq-shell.tq-theme-dark select, .tq-shell.tq-theme-dark input[type=number], .tq-shell.tq-theme-dark input[type=text], .tq-shell.tq-theme-dark input:not([type]),
 .tq-shell.tq-theme-dark input[type=password], .tq-shell.tq-theme-dark textarea { background-color: var(--tq-bg); }
 

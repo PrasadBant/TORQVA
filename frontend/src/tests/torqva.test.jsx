@@ -84,7 +84,7 @@ describe('TORQVA workspace', () => {
 
   it('keeps the non-dismissable simulation banner on every view', async () => {
     await signedIn();
-    for (const name of ['Overview', 'Live Monitor', 'Anomaly Detection', 'Failure Prediction', 'Diagnostic Investigation', 'Action Recommendations', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Hardware Manager']) {
+    for (const name of ['Overview', 'Live Monitor', 'Anomaly Detection', 'Failure Prediction', 'Root Cause Analysis', 'Action Recommendations', 'Recovery Verification', 'Continuous Intelligence', 'Performance Evaluation', 'Hardware Manager']) {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
       expect(screen.getByTestId('sim-banner')).toHaveTextContent(/simulated/i);
     }

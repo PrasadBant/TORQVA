@@ -3,11 +3,12 @@
 import { chromium } from 'playwright-core';
 import path from 'node:path';
 import fs from 'node:fs';
+import { evidenceFile } from './evidence.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:5181';
 const theme = process.argv[2] || 'light';
 const width = Number(process.argv[3] || 1440), height = Number(process.argv[4] || 900);
-const out = process.argv[5] || path.resolve(process.env.TEMP || '.', `pin3d_${theme}_${width}x${height}.png`);
+const out = evidenceFile(process.argv[5] || path.resolve(process.env.TEMP || '.', `pin3d_${theme}_${width}x${height}.png`));
 const browser = await chromium.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--force_high_performance_gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width, height } });
 const logs = [];

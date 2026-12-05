@@ -5,10 +5,11 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { evidenceDir, evidenceFile } from './evidence.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:5181';
 const out = path.resolve(process.argv[2] || path.join(process.env.TEMP || '.', 'history_rows'));
-fs.mkdirSync(out, { recursive: true });
+evidenceDir(out);
 const now = Math.floor(Date.now() / 1000);
 const LONG = 'The ESP32-S3 joined the new network but the host computer could not reach it at 192.168.43.57 within 20 seconds; the connection was rolled back to the previous working network and the saved credentials were left unchanged. Check that the laptop and the board are on the same 2.4 GHz network, that client isolation is off on the access point, and that no VPN is capturing the local subnet, then try again.';
 const jobs = [
@@ -36,11 +37,11 @@ for (const [w, h] of [[1366, 768], [1440, 900], [1920, 1080]]) {
     const box = document.querySelector('[data-testid="wifi-history"]');
     return { rows, tableOverflowX: box.scrollWidth - box.clientWidth, pageOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth, viewAll: !!document.querySelector('[data-testid="wifi-history-all"]') };
   });
-  await page.locator('[data-testid="wifi-history"]').screenshot({ path: path.join(out, `history_collapsed_${w}x${h}.png`) });
+  await page.locator('[data-testid="wifi-history"]').screenshot({ path: evidenceFile(path.join(out, `history_collapsed_${w}x${h}.png`)) });
   await page.locator('[data-testid="wifi-history-details"]').nth(1).click();
   await page.waitForTimeout(300);
   const full = await page.evaluate(() => { const f = document.querySelector('[data-testid="wifi-history-full"]'); const b = document.querySelector('[data-testid="wifi-history"]'); return { fullTextShown: f ? f.textContent.length : 0, overflowX: b.scrollWidth - b.clientWidth }; });
-  await page.locator('[data-testid="wifi-history"]').screenshot({ path: path.join(out, `history_expanded_${w}x${h}.png`) });
+  await page.locator('[data-testid="wifi-history"]').screenshot({ path: evidenceFile(path.join(out, `history_expanded_${w}x${h}.png`)) });
   await page.locator('[data-testid="wifi-history-all"]').click(); await page.waitForTimeout(300);
   const allRows = await page.locator('[data-testid="wifi-history-row"]').count();
   res.push({ viewport: `${w}x${h}`, ...m, shown: m.rows.length, minRowPx: Math.min(...m.rows), maxRowPx: Math.max(...m.rows), expanded: full, rowsAfterViewAll: allRows, nonGetRequests: writes });
@@ -48,7 +49,7 @@ for (const [w, h] of [[1366, 768], [1440, 900], [1920, 1080]]) {
   await page.close();
 }
 const ok = res.every((r) => r.shown === 5 && r.minRowPx >= 44 && r.maxRowPx <= 64 && r.pageOverflowX <= 0 && r.expanded.fullTextShown > 300 && r.rowsAfterViewAll === jobs.length && r.nonGetRequests.length === 0);
-fs.writeFileSync(path.join(out, 'history-rows.json'), JSON.stringify({ note: 'synthetic rows, layout measurement only', results: res }, null, 2));
+fs.writeFileSync(evidenceFile(path.join(out, 'history-rows.json')), JSON.stringify({ note: 'synthetic rows, layout measurement only', results: res }, null, 2));
 console.log(ok ? 'PASS: 5 rows by default, every row 44-64 px, no overflow, full text on expand, all rows after View history, no writes' : 'FAIL (see rows above)');
 await browser.close();
 process.exit(ok ? 0 : 1);

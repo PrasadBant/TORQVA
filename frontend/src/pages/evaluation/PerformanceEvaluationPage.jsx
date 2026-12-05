@@ -3,11 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
 import {
-  Activity, AlertTriangle, BarChart3, Cpu, Download, FileText, FlaskConical, GitCompare, History, ListChecks, Loader2, MessageSquare, Play, RefreshCw, ShieldCheck, Square,
+  Activity, AlertTriangle, ArrowRight, BarChart3, Cpu, Download, FileText, FlaskConical, GitCompare, History, ListChecks, Loader2, MessageSquare, Play, RefreshCw, ShieldCheck, Square,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
 import {
-  AlertPanel, Card, DataTable, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, StatGrid, StatTile, TabPanel, Tabs, canControl, fmt, title,
+  AlertPanel, Card, DataTable, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, TabPanel, Tabs, canControl, fmt, title,
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { BenchmarkChart, ConfusionMatrix } from '../../shared/viz/charts.jsx';
@@ -15,12 +15,11 @@ import {
   AdvancedDisclosure,
   AnalysisStatePanel,
   ChartGuide,
-  ConclusionBanner,
-  RelatedPagesBar,
   TermHelp,
   WorkspaceSection,
   useAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
+import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import '../../app/styles/evaluation.css';
 
 const RUN_TONE = { COMPLETED: 'ok', RUNNING: 'info', QUEUED: 'info', FAILED: 'crit', CANCELLED: 'off' };
@@ -247,7 +246,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
     <>
       <PageHead
         title="Performance Evaluation"
-        sub="How accurately and reliably TORQVA performs compared with conventional monitoring — measured, reproducible and honest about what is not yet measured."
+        sub="See what has been measured, what is test data and what is unverified."
         right={(
           <div className="tq-p8-head-actions">
             {physical && isSyntheticRun && <Pill tone="warn">SYNTHETIC</Pill>}
@@ -257,28 +256,41 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
           </div>
         )}
       />
-      <div className="tq-p8" data-testid="evaluation-page" data-mode={mode}>
+      <div className="tq-p8 dv2" data-testid="evaluation-page" data-mode={mode}>
         {banner}
         {err && !state && <ErrorBox title="Performance Evaluation backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Showing the last captured evaluation state.</AlertPanel>}
-        <ConclusionBanner
-          tone={conclusionTone}
-          headline={conclusionHeadline}
-          what={conclusionWhat}
-          why={conclusionWhy}
-          reliability={conclusionReliability}
-          next={conclusionNext}
-          testId="p8-conclusion"
-        />
+        <Assessment tone={conclusionTone} testid="p8-conclusion" title={conclusionHeadline}
+          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={() => go('workflow')} data-testid="p8-return-summary">Return to summary <ArrowRight size={15} aria-hidden="true" /></button> : null}>
+          {conclusionWhat} {conclusionWhy} {conclusionReliability} {conclusionNext}
+        </Assessment>
         {physical && <AcousticLevelsNote mode={mode} context="evaluation" />}
         {notice && <AlertPanel tone={notice.tone} title="Done" testid="p8-notice">{notice.text}</AlertPanel>}
 
-        <StatGrid label="Performance evaluation summary">
-          <StatTile icon={History} tone={run ? 'ok' : 'off'} label={isViewingHistorical ? 'Selected historical run' : 'Latest completed run'} value={run ? run.id : (pickedLoading ? 'Loading…' : 'None yet')} sub={run ? `seed ${run.seed} · ${when(run.finished_at)}` : 'Start one in Benchmark History'} testid="p8-tile-run" />
-          <StatTile icon={BarChart3} tone={an ? 'info' : 'off'} label="Anomaly recall (Page 2 vs fixed)" value={an ? `${ratioTxt(an.torqva_page2.recall).split(' ')[0]} vs ${ratioTxt(an.fixed_threshold_baseline.recall).split(' ')[0]}` : '—'} sub={an ? `n = ${an.n_faulty} faulty, ${an.n_healthy} healthy · synthetic` : 'not run'} testid="p8-tile-recall" />
-          <StatTile icon={Activity} tone={fc ? 'info' : 'off'} label="Forecast vs persistence" value={fc?.by_signal?.housing ? `${v3(fc.by_signal.housing.skill_vs_persistence)} skill` : '—'} sub={fc ? 'housing temperature, +30 s, synthetic' : 'not run'} testid="p8-tile-skill" />
-          <StatTile icon={ShieldCheck} tone="off" label="Physical accuracy" value="Unavailable" sub={`${physSessions} verified physical recordings`} testid="p8-tile-phys" />
-        </StatGrid>
+        <MeasureGrid cols={4} label="Performance evaluation summary">
+          <Measure testid="p8-tile-run" label={isViewingHistorical ? 'Selected historical run' : 'Latest completed run'} value={run ? run.id : (pickedLoading ? 'Loading…' : 'None yet')}
+            note={run ? `seed ${run.seed} · ${when(run.finished_at)}` : 'Start one in Benchmark History'} />
+          <Measure testid="p8-tile-recall" label="Anomaly recall (current vs fixed threshold)" value={an ? `${ratioTxt(an.torqva_page2.recall).split(' ')[0]} vs ${ratioTxt(an.fixed_threshold_baseline.recall).split(' ')[0]}` : '—'}
+            note={an ? `n = ${an.n_faulty} faulty, ${an.n_healthy} healthy · synthetic` : 'not run'} />
+          <Measure testid="p8-tile-skill" label="Forecast vs persistence" value={fc?.by_signal?.housing ? `${v3(fc.by_signal.housing.skill_vs_persistence)} skill` : '—'}
+            note={fc ? 'housing temperature, +30 s, synthetic' : 'not run'} />
+          <Measure testid="p8-tile-phys" label="Physical accuracy" value="Unavailable" note={`${physSessions} verified physical recordings`} />
+        </MeasureGrid>
+
+        <Matrix testid="p8-basis-matrix" title="What each result is based on" sub="Test results score generated scenarios against the generator's own labels. Nothing here is a measurement on the physical motor. Select a cell to read why."
+          corner="Result" columns={['Basis', 'On the physical motor']}
+          rows={[
+            { key: 'anomaly', label: 'Anomaly detection', cells: [
+              { text: an ? 'Test result (synthetic)' : 'Not run', tone: an ? 'accent' : 'none', detail: an ? 'Scored on generated healthy and faulty scenarios against the generator\'s own labels.' : 'No benchmark run has produced this result yet.' },
+              { text: 'Unverified', tone: 'warn', detail: `${physSessions} verified physical recording(s). Detection accuracy on the real motor is not measured.` }] },
+            { key: 'forecast', label: 'Failure forecast', cells: [
+              { text: fc ? 'Test result (synthetic)' : 'Not run', tone: fc ? 'accent' : 'none', detail: fc ? 'Forecast skill against a persistence baseline on generated data.' : 'No benchmark run has produced this result yet.' },
+              { text: 'Unverified', tone: 'warn', detail: 'Forecast accuracy on the real motor is not measured.' }] },
+            { key: 'efficiency', label: 'Mechanical efficiency', cells: [
+              { text: 'Not measured', tone: 'none', detail: 'Mechanical efficiency needs a measured mechanical output (torque and speed at the shaft). None is measured, so no efficiency figure is claimed.' },
+              { text: 'Not measured', tone: 'none', detail: 'No mechanical output sensor is available.' }] },
+          ]}
+          legend={[['accent', 'Test result (synthetic)'], ['warn', 'Unverified on the motor'], ['none', 'Not measured or not run']]} />
 
         {!state && !err && (
           <AnalysisStatePanel
@@ -310,6 +322,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
           Every benchmark here uses generated scenarios scored against the generator&apos;s own labels. There are {physSessions} verified physical recordings, so detection, forecast and recovery accuracy on the real motor are <strong>unavailable</strong>, rather than reported as zero or as perfect.
         </AlertPanel>
 
+        <EngineeringSection sub="Every benchmark, method comparison, confusion matrix, run history, report and export.">
         <Tabs tabs={tabs} value={tab} onChange={setTab} label="Performance evaluation sections" idBase="p8" />
         <TabPanel tab={tab} idBase="p8">
           {tab === 'summary' && (
@@ -738,17 +751,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
           )}
         </TabPanel>
 
-        <RelatedPagesBar
-          mode={mode}
-          currentRoute="evaluation"
-          go={go}
-          summary="Inspect live edge inference, dataset qualification, or anomaly detection thresholds alongside these benchmarks."
-          links={[
-            { route: 'edgeai', label: 'Edge Neural AI', primary: true },
-            { route: 'learning', label: 'Continuous Intelligence' },
-            { route: 'diagnostics', label: 'Anomaly Detection' },
-          ]}
-        />
+        </EngineeringSection>
       </div>
     </>
   );

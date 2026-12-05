@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RecoveryVerificationPage } from '../pages/recovery/RecoveryVerificationPage.jsx';
 import { api } from '../shared/api.js';
+import { getAnalysisContext, resetAnalysisContext, setAnalysisContext } from '../shared/IntelligenceWorkspace.jsx';
 
 const MOCK_RECOVERED_STATE = {
   mode: 'PHYSICAL',
@@ -296,5 +297,23 @@ describe('Page 6 — RecoveryVerificationPage', () => {
     expect(naBox).toHaveTextContent(/Not assessable/i);
     expect(naBox).toHaveTextContent(/stopped motor or an unusable input/i);
     expect(container.querySelectorAll('.tq-pill-ok')).toHaveLength(0);
+  });
+
+  it('keeps the incident the person is working on, even when the action it opens on belongs to an earlier incident', async () => {
+    // The newest recorded action is opened by default and its record may belong to an earlier incident (found in the browser scenarios, 5 Dec).
+    resetAnalysisContext('PHYSICAL');
+    setAnalysisContext('PHYSICAL', { incidentId: 'PHY-INC-0009' });
+    vi.spyOn(api, 'recoveryState').mockResolvedValue(MOCK_RECOVERED_STATE);        // its record is for PHY-INC-0001
+    render(<RecoveryVerificationPage mode="PHYSICAL" stream={{ status: { connection: 'CONNECTED', handshake: true, device_id: 'RIG-1' } }} role="operator" />);
+    await waitFor(() => expect(screen.getByTestId('rec6-tile-verdict')).toBeInTheDocument());
+    await waitFor(() => expect(getAnalysisContext('PHYSICAL').sourcePage).toBe('recovery'));     // the page did write its own focus, so its effect ran
+    expect(getAnalysisContext('PHYSICAL').incidentId).toBe('PHY-INC-0009');
+  });
+
+  it('adopts the incident of the action shown only when none is selected', async () => {
+    resetAnalysisContext('PHYSICAL');
+    vi.spyOn(api, 'recoveryState').mockResolvedValue(MOCK_RECOVERED_STATE);
+    render(<RecoveryVerificationPage mode="PHYSICAL" stream={{ status: { connection: 'CONNECTED', handshake: true, device_id: 'RIG-1' } }} role="operator" />);
+    await waitFor(() => expect(getAnalysisContext('PHYSICAL').incidentId).toBe('PHY-INC-0001'));
   });
 });

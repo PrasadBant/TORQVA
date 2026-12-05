@@ -18,17 +18,19 @@ import {
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { DiagnosticTimeline, Heatmap } from '../../shared/viz/charts.jsx';
-import { SCALES } from '../../shared/viz/scale.js';
+import { SCALES, colorAt } from '../../shared/viz/scale.js';
+import { CAUSE_STATUS_KEY, MATRIX_LEGEND, causeStatus, cellState } from './causeStatus.js';
 import {
   AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar,
   TermHelp, WorkspaceSection, getAnalysisContext, useAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
+import { Assessment, EngineeringSection, Expand as ExpandSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 
 const MIN_GAP_MS = 2500;
 
 const STATUS_TONE = {
   CONFIRMED: 'ok',
-  STRONGLY_SUPPORTED: 'crit',
+  STRONGLY_SUPPORTED: 'warn',
   SUPPORTED: 'warn',
   SUSPECTED: 'info',
   CONTRADICTED: 'off',
@@ -682,11 +684,19 @@ export function DiagnosticInvestigationPage({
               `Explain diagnostic evidence cell "${cell.row} / ${cell.column}" (score ${cell.value ?? 'unavailable'}).`,
             )}
           />
+          <ul className="dv2-key" data-testid="inv5-matrix-legend" aria-label="Evidence matrix colour key">
+            {MATRIX_LEGEND.map((k) => (
+              <li key={k.label} title={k.meaning}>
+                <i className="dv2-key-swatch" style={k.u == null ? { background: 'transparent', border: '1px dashed var(--tq-muted)' } : { background: colorAt(SCALES.puor, k.u) }} aria-hidden="true" />
+                <strong>{k.label}</strong> <span className="tq-muted">{k.meaning}</span>
+              </li>
+            ))}
+          </ul>
           <ChartGuide
             title="How to read the evidence matrix"
             shows="Cross-tabulates each competing hypothesis (rows) against independent sensor and diagnostic evidence channels (columns)."
             howToRead="Positive scores (+1) support the cause, negative scores (−1) contradict it, 0 is neutral, and blank cells mark missing or unavailable measurements."
-            reading={matCell ? `Selected: ${matCell.row} · ${matCell.column} (${matCell.cell_state || 'CELL'})` : 'Click any cell to inspect its evidence note and focus the matching hypothesis'}
+            reading={matCell ? `Selected: ${matCell.row} · ${matCell.column} (${cellState(matCell.cell_state).label})` : 'Click any cell to inspect its evidence note and focus the matching hypothesis'}
             limitations="Missing cells never reduce confidence into a contradiction; derived channels share dependency weights."
             onExplain={cp ? () => cp.ask(
               { selection: { kind: 'evidence_matrix', page: 'tests', hypothesis_id: selectedHyp?.hypothesis_id }, incident: state?.incident_id || undefined },
@@ -696,9 +706,10 @@ export function DiagnosticInvestigationPage({
           {matCell && (
             <div className="tq-inv5-inspect" style={{ marginTop: 10 }} data-testid="inv5-matrix-cell-detail">
               <span>
-                <strong>{matCell.row}</strong> · {matCell.column} <Pill tone="info">{matCell.cell_state || 'CELL'}</Pill>:{' '}
+                <strong>{matCell.row}</strong> · {matCell.column} <Pill tone="info">{cellState(matCell.cell_state).label}</Pill>:{' '}
                 {matCell.value != null ? numFmt(matCell.value, 2) : 'Unavailable / Missing (never treated as contradiction)'}
                 {matCell.note ? ` — ${matCell.note}` : ''}
+                <span className="tq-muted"> {cellState(matCell.cell_state).meaning}</span>
               </span>
             </div>
           )}
@@ -707,11 +718,17 @@ export function DiagnosticInvestigationPage({
     </Card>
   );
 
+  // View solutions: carry the incident and the selected cause as identifiers; Action Recommendations re-reads its own records.
+  const goSolutions = go ? () => {
+    setAnalysisCtx({ incidentId: state?.incident_id || analysisCtx?.incidentId || null, hypothesisId: selectedHyp?.hypothesis_id || null, focusLabel: selectedHyp?.title || analysisCtx?.focusLabel || null, sourcePage: 'tests' });
+    go('interventions');
+  } : undefined;
+
   return (
     <>
       <PageHead
-        title="Diagnostic Investigation"
-        sub="Competing fault explanations, evidence channel matrix, operator observations & investigation history"
+        title="Root Cause Analysis"
+        sub="Explore possible causes and the evidence for and against each."
         right={(
           <div className="tq-inv5-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
@@ -724,7 +741,7 @@ export function DiagnosticInvestigationPage({
             </button>
             {cp && (
               <AskCopilot
-                selection={{ kind: 'page', page: 'tests', label: 'Diagnostic Investigation overview', summary: summary.what, detail: summary.leading }}
+                selection={{ kind: 'page', page: 'tests', label: 'Root Cause Analysis overview', summary: summary.what, detail: summary.leading }}
                 incident={state?.incident_id || undefined}
                 label="Ask Copilot"
                 testid="inv5-ask-page"
@@ -734,7 +751,7 @@ export function DiagnosticInvestigationPage({
         )}
       />
 
-      <div className="tq-inv5" data-testid="investigation-page" data-mode={mode}>
+      <div className="tq-inv5 dv2" data-testid="investigation-page" data-mode={mode}>
         {physical && !online && (
           <AlertPanel
             tone="off"
@@ -751,97 +768,36 @@ export function DiagnosticInvestigationPage({
         {err && !state && <ErrorBox title="Diagnostic Investigation backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying latest captured investigation state.</AlertPanel>}
 
-        <ConclusionBanner
-          tone={toConclusionTone(OVERALL_TONE[overall.state] || overall.tone)}
-          headline={overall.label || 'Diagnostic investigation summary'}
-          what={summary.what}
-          why={summary.leading
-            ? `Leading explanation: ${summary.leading}${summary.alternatives?.length ? ` · Alternatives: ${summary.alternatives.join(', ')}` : ''}${coexistingText}`
-            : 'Evaluating active sensor channels and competing explanations.'}
-          reliability={conclusionReliability}
-          next={summary.next}
-          actionLabel={go ? 'Open Recovery Verification' : undefined}
-          onAction={go ? () => go('recovery') : undefined}
-          testId="inv5-conclusion-banner"
-          extra={(
-            <div className="tq-inv5-meta-row">
-              {state?.incident_id && <Pill tone="warn">Incident {state.incident_id}</Pill>}
-              {p4?.selected_recommendation_id && <Pill tone="info">Action ref: {p4.selected_recommendation_id}</Pill>}
-            </div>
-          )}
-        />
+        <Assessment tone={toConclusionTone(OVERALL_TONE[overall.state] || overall.tone) === 'neutral' ? (overall.tone === 'off' ? 'off' : 'neutral') : toConclusionTone(OVERALL_TONE[overall.state] || overall.tone)}
+          state={overall.state} testid="inv5-conclusion-banner" title={overall.label || 'Root cause analysis summary'}
+          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={goSolutions} data-testid="inv5-solutions">View solutions <ArrowRight size={15} aria-hidden="true" /></button> : null}>
+          {summary.what}{' '}
+          {summary.leading
+            ? `Most likely: ${summary.leading}${summary.alternatives?.length ? `; also possible: ${summary.alternatives.join(', ')}` : ''}${coexistingText}. `
+            : 'The sensor channels and competing explanations are being evaluated. '}
+          {conclusionReliability}
+        </Assessment>
 
         {physical && <AcousticLevelsNote mode={mode} context="investigation" />}
-        <EdgeEvidence mode={mode} variant="chip" framing="investigation" />
         {physical && state?.sensor_quality?.audio_clipping && (
           <AlertPanel tone="warn" title="Acoustic channel clipping detected">
             INMP441 audio clipping detected — uncalibrated dBFS frames are treated as low-quality context only.
           </AlertPanel>
         )}
 
-        {/* Section C: Consolidated 3-Tile Summary */}
-        <WorkspaceSection
-          stepLabel="Section C · Key Metrics"
-          title="Investigation snapshot"
-          helpTerm="root_cause"
-          compact
-        >
-          <StatGrid label="Diagnostic investigation overview">
-            <StatTile
-              icon={Layers}
-              tone={selectedHyp ? (STATUS_TONE[selectedHyp.status] || 'info') : 'off'}
-              label="Leading Cause"
-              value={selectedHyp ? selectedHyp.title : (summary.leading || 'Evaluating')}
-              sub={`${hypotheses.length} competing cause(s)${state?.investigation_id ? ` · ${state.investigation_id}` : ''}`}
-              testid="inv5-tile-leading"
-            />
-            <StatTile
-              icon={ListChecks}
-              tone={selectedHyp?.independent_evidence_groups?.length >= 2 ? 'ok' : 'info'}
-              label="Confidence / Margin"
-              value={selectedHyp ? `${selectedHyp.qualitative_support || selectedHyp.status} (${numFmt(selectedHyp.support_score, 2)})` : 'Pending'}
-              sub={`${topMargin !== null ? `Margin ${numFmt(topMargin, 2)} over #2 · ` : ''}${selectedHyp?.independent_evidence_groups?.length || 0} indep. group(s)${!physical && bayes.available ? ` · Sim Bayes: ${bayes.label}` : ''}`}
-              testid="inv5-tile-confidence"
-            />
-            <StatTile
-              icon={AlertTriangle}
-              tone={(state?.sensor_quality?.missing_signals?.length || state?.sensor_quality?.stale_signals?.length || state?.sensor_quality?.degraded?.length) ? 'warn' : 'ok'}
-              label="Next Distinguishing Check"
-              value={primaryCheck?.action || summary.next || 'Continue monitoring'}
-              sub={`${
-                state?.sensor_quality?.missing_signals?.length
-                  ? `${state.sensor_quality.missing_signals.length} missing sensor(s)`
-                  : state?.sensor_quality?.stale_signals?.length
-                    ? `${state.sensor_quality.stale_signals.length} stale channel(s)`
-                    : state?.sensor_quality?.degraded?.length
-                      ? `${state.sensor_quality.degraded.length} degraded channel(s)`
-                      : 'Primary channels active'
-              }${primaryCheck?.separates?.length ? ` · Separates ${primaryCheck.separates.join(' vs ')}` : ''}`}
-              testid="inv5-tile-next"
-            />
-          </StatGrid>
-        </WorkspaceSection>
+        <MeasureGrid cols={4} label="Root cause analysis summary">
+          <Measure testid="inv5-tile-leading" label="Most likely cause" value={selectedHyp ? selectedHyp.title : (summary.leading || 'Evaluating')}
+            tone={selectedHyp && (STATUS_TONE[selectedHyp.status] === 'warn' || STATUS_TONE[selectedHyp.status] === 'crit') ? STATUS_TONE[selectedHyp.status] : undefined}
+            note={`${hypotheses.length} possible cause(s)${state?.investigation_id ? ` · ${state.investigation_id}` : ''}`} />
+          <Measure testid="inv5-tile-confidence" label="How well it is supported" value={selectedHyp ? String(selectedHyp.qualitative_support || causeStatus(selectedHyp.status).label) : 'Pending'}
+            note={`${selectedHyp ? `support score ${numFmt(selectedHyp.support_score, 2)} (not a probability) · ` : ''}${topMargin !== null ? `margin ${numFmt(topMargin, 2)} over #2 · ` : ''}${selectedHyp?.independent_evidence_groups?.length || 0} independent evidence group(s)${!physical && bayes.available ? ` · Sim Bayes: ${bayes.label}` : ''}`} />
+          <Measure testid="inv5-tile-next" label="Next distinguishing check" value={primaryCheck?.action || summary.next || 'Continue monitoring'}
+            tone={(state?.sensor_quality?.missing_signals?.length || state?.sensor_quality?.stale_signals?.length || state?.sensor_quality?.degraded?.length) ? 'warn' : undefined}
+            note={`${state?.sensor_quality?.missing_signals?.length ? `${state.sensor_quality.missing_signals.length} missing sensor(s)` : state?.sensor_quality?.stale_signals?.length ? `${state.sensor_quality.stale_signals.length} stale channel(s)` : state?.sensor_quality?.degraded?.length ? `${state.sensor_quality.degraded.length} degraded channel(s)` : 'Primary channels active'}${primaryCheck?.separates?.length ? ` · separates ${primaryCheck.separates.join(' vs ')}` : ''}`} />
+          <Measure testid="inv5-tile-incident" label="Problem under investigation" value={state?.incident_id || 'None open'} note={p4?.selected_recommendation_id ? `Action ref: ${p4.selected_recommendation_id}` : 'No corrective action linked yet'} />
+        </MeasureGrid>
 
-        {/* Flat Single-Level Views */}
-        <Tabs
-          label="Investigation views"
-          idBase="inv5-tabs"
-          value={tab}
-          onChange={setTab}
-          tabs={viewTabs}
-        />
-
-        {tab === 'evidence' && (
-          <TabPanel tab="evidence" idBase="inv5-tabs">
-            <div className="tq-inv5">
-              {/* Primary Workspace: Competing Hypotheses side-by-side with Evidence Matrix */}
-              <WorkspaceSection
-                stepLabel="Section D · Primary Investigation"
-                title="Competing hypotheses & evidence matrix"
-                helpTerm="operating_regime"
-                summary="Select a cause to inspect its channel support, contradictions, missing data, and next distinguishing check."
-              >
-                <div className="tq-inv5-main">
+        <div className="dv2-col" data-testid="inv5-upper">
                   <Card
                     title="Competing hypotheses"
                     icon={Microscope}
@@ -868,7 +824,7 @@ export function DiagnosticInvestigationPage({
                                     <span className="tq-inv5-badge">#{h.rank}</span>
                                     {h.title}
                                   </span>
-                                  <Pill tone={STATUS_TONE[h.status] || 'info'}>{h.status}</Pill>
+                                  <Pill tone={STATUS_TONE[h.status] || 'info'} title={causeStatus(h.status).meaning}>{causeStatus(h.status).label}</Pill>
                                 </div>
                                 <p className="tq-small tq-muted" style={{ margin: 0 }}>{h.explanation}</p>
                                 <div className="tq-inv5-scorebar" aria-hidden="true">
@@ -895,11 +851,15 @@ export function DiagnosticInvestigationPage({
                         })}
                       </ul>
                     )}
+                    <ExpandSection title="What the status words mean" summary="Suspected, supported, confirmed, contradicted, insufficient evidence" testid="inv5-status-key">
+                      <ul className="dv2-key is-stacked">
+                        {CAUSE_STATUS_KEY.map((k) => (
+                          <li key={k.label}><Pill tone={k.tone}>{k.label}</Pill> <span className="tq-muted">{k.meaning}</span></li>
+                        ))}
+                      </ul>
+                    </ExpandSection>
                   </Card>
 
-                  {matrixCard}
-                </div>
-              </WorkspaceSection>
 
               {/* Selected Hypothesis Evidence + Direct Operator Observations (Confirm, Exclude, Note) */}
               <div className="tq-inv5-grid2">
@@ -909,7 +869,7 @@ export function DiagnosticInvestigationPage({
                   sub={selectedHyp ? `${selectedHyp.hypothesis_id} · ${selectedHyp.category}` : 'Select a hypothesis above'}
                   right={selectedHyp && (
                     <div className="tq-inv5-meta-row">
-                      <Pill tone={STATUS_TONE[selectedHyp.status] || 'info'}>{selectedHyp.status}</Pill>
+                      <Pill tone={STATUS_TONE[selectedHyp.status] || 'info'} title={causeStatus(selectedHyp.status).meaning}>{causeStatus(selectedHyp.status).label}</Pill>
                       {cp && (
                         <AskCopilot
                           selection={{
@@ -1066,6 +1026,23 @@ export function DiagnosticInvestigationPage({
                 </Card>
               </div>
 
+        </div>
+
+        <EngineeringSection sub="The evidence matrix, fault knowledge graph, timeline, similar incidents, observations and the reasoning behind the ranking.">
+          {matrixCard}
+          <EdgeEvidence mode={mode} variant="chip" framing="investigation" />
+        {/* Flat Single-Level Views */}
+        <Tabs
+          label="Investigation views"
+          idBase="inv5-tabs"
+          value={tab}
+          onChange={setTab}
+          tabs={viewTabs}
+        />
+
+        {tab === 'evidence' && (
+          <TabPanel tab="evidence" idBase="inv5-tabs">
+            <div className="tq-inv5">
               {/* Demoted Advanced Disclosures */}
               <AdvancedDisclosure
                 title="Interactive fault knowledge graph"
@@ -1324,18 +1301,7 @@ export function DiagnosticInvestigationPage({
           </TabPanel>
         )}
 
-        <RelatedPagesBar
-          mode={mode}
-          currentRoute="tests"
-          go={go}
-          maxLinks={3}
-          summary="Carry active incident context across anomaly detection, edge advisory, recommendations, and recovery verification."
-          links={[
-            { route: 'diagnostics', label: 'Anomaly Detection' },
-            { route: 'edgeai', label: 'Edge Neural AI' },
-            { route: 'recovery', label: 'Recovery Verification', primary: true },
-          ]}
-        />
+        </EngineeringSection>
       </div>
     </>
   );

@@ -7,10 +7,10 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { evidenceDir, evidenceFile } from './evidence.mjs';
 
 const base = process.env.BASE_URL || 'http://127.0.0.1:5181';
-const out = path.resolve('..', 'docs', 'reports', 'firmware-manager-v2', 'screenshots', 'states');
-fs.mkdirSync(out, { recursive: true });
+const out = evidenceDir(path.resolve('..', 'docs', 'reports', 'firmware-manager-v2', 'screenshots', 'states'));
 const SIZES = [[1366, 768], [1440, 900], [1920, 1080]];
 const CHECKS = Object.fromEntries(['image', 'chip', 'partition', 'integrity', 'signature'].map((k) => [k, { status: 'VERIFIED', detail: 'FIXTURE' }]));
 const DEVICE = { connected: true, connection: 'CONNECTED', handshake: true, device_id: 'RIG-1', firmware: '3.0.1', chip: 'ESP32-S3', transport: { kind: 'wifi', remote: '192.168.1.50' }, session_active: true, drive: 'IDLE',
@@ -83,7 +83,7 @@ try {
           return { overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth, clipped };
         });
         const file = `${name}_${theme}_${w}x${h}.png`;
-        await page.screenshot({ path: path.join(out, file), fullPage: false });
+        await page.screenshot({ path: evidenceFile(path.join(out, file)), fullPage: false });
         results.push({ file, ...layout });
       }
       await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -91,7 +91,7 @@ try {
     }
   }
 } finally { await browser.close(); }
-fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ results, errors, writes }, null, 1));
+fs.writeFileSync(evidenceFile(path.join(out, 'results.json')), JSON.stringify({ results, errors, writes }, null, 1));
 const bad = results.filter((r) => r.overflowX > 0 || r.clipped.length);
 console.log(`${results.length} captures, ${bad.length} with layout problems, ${errors.length} page errors, ${writes.length} blocked writes`);
 bad.forEach((r) => console.log(' ', r.file, r.overflowX, r.clipped.join(',')));

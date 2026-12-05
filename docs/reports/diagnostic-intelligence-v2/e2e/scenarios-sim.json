@@ -1,0 +1,388 @@
+{
+ "name": "scenarios-sim",
+ "at": "2026-12-05T09:49:12.914Z",
+ "ui": "http://127.0.0.1:5181",
+ "api": "http://127.0.0.1:8012/api/torqva",
+ "passed": 71,
+ "failed": 0,
+ "results": [
+  {
+   "id": "A: Page 1 shows the backend condition, not an invented one",
+   "ok": true,
+   "evidence": "NORMAL_OBSERVED / Assessment Normal observed behaviour No incident is open and the available check"
+  },
+  {
+   "id": "A: normal operation raises no issue and no investigation call to action",
+   "ok": true,
+   "evidence": "Assessment Normal observed behaviour No incident is open and the available checks pass (simulated data). Ask Copilot"
+  },
+  {
+   "id": "A: Page 2 says no abnormality and offers no impact prediction",
+   "ok": true,
+   "evidence": "Assessment No abnormality observed Active startup / speed change telemetry passes Layer A engineerin"
+  },
+  {
+   "id": "A: Page 3 previews three futures and sends nothing to the motor",
+   "ok": true,
+   "evidence": "22.9 °C"
+  },
+  {
+   "id": "A: no progress tracker on any page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "A: no horizontal overflow",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "B: Page 1 reports abnormal behaviour with a measured source",
+   "ok": true,
+   "evidence": "ABNORMAL_BEHAVIOR_DETECTED | incident SIM-INC-0001"
+  },
+  {
+   "id": "B: the incident id on Page 1 is the backend incident",
+   "ok": true,
+   "evidence": "Simulation · incident SIM-INC-0001"
+  },
+  {
+   "id": "B: Page 1 action opens Anomaly Detection",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/diagnostics"
+  },
+  {
+   "id": "B: Page 2 shows an anomaly and the primary action \"Predict impact\"",
+   "ok": true,
+   "evidence": "Assessment Critical abnormality detected Multisensor deviation above speed-bin healthy threshold Multivariate distance reached 9989.9 vs threshold 21.9; top deviations: Vibration RMS (+95.7σ), v1x (+94.3σ), v2x (-1.8σ). Highest standardized contributor: Vibration RMS (+95.69σ). Predict impact"
+  },
+  {
+   "id": "B: Predict impact opens Failure Prediction",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/predictions"
+  },
+  {
+   "id": "B: the scenario panel shows continue, reduce and stop from one engine response",
+   "ok": true,
+   "evidence": "22.3 °C"
+  },
+  {
+   "id": "B: selecting a scenario changes the reading, and each shows assumptions and uncertainty",
+   "ok": true,
+   "evidence": "{\"continue_current\":\"22.5 °C\",\"reduce_demand\":\"22.3 °C\",\"stop_cool\":\"22.1 °C\"}"
+  },
+  {
+   "id": "B: Page 3 states no failure time without evidence",
+   "ok": true,
+   "evidence": "Remaining useful life and failure date: unsupported. No validated component degradation or survival model exists; bearing failure dates and remaining useful life are not estimated. Simulation split-conformal quantile interval calibrated on synthetic rollouts (not physical hardware proof)."
+  },
+  {
+   "id": "B: Investigate cause opens Root Cause Analysis",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/tests"
+  },
+  {
+   "id": "B: causes carry a status word, never a raw code and never \"Confirmed\" unprompted",
+   "ok": true,
+   "evidence": "#1 Rotor or attached mass imbalance Supported Excess oscillatory motion at running speed may indicate rotor/hub mass imb"
+  },
+  {
+   "id": "B: View solutions opens Action Recommendations",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/interventions"
+  },
+  {
+   "id": "B: the shared context holds IDs only",
+   "ok": true,
+   "evidence": "{\"incidentId\":\"SIM-INC-0001\",\"sessionId\":\"S2\",\"recommendationId\":\"REC-SIM-0007\",\"wbSelection\":null,\"focusLabel\":\"Open Diagnostic Investigation / collect targeted evidence window\",\"sourcePage\":\"interventions\",\"anomalySign"
+  },
+  {
+   "id": "B: the incident id survived four page changes, and is the registry id (unique across runs)",
+   "ok": true,
+   "evidence": "SIM-INC-0001 vs SIM-INC-0001"
+  },
+  {
+   "id": "B: nothing was sent to the device command path",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "D: the action is verified on Page 6 (approval 200)",
+   "ok": true,
+   "evidence": "Outcome Inconclusive: not comparable Scope: non comparable regime | {\"id\":\"INC-001\",\"state\":\"VERIFYING_RECOVERY\",\"data_requests\":0,\"tests_run\":0}"
+  },
+  {
+   "id": "D: Page 6 shows three separate assessments A, B and C",
+   "ok": true,
+   "evidence": "A · Corrective action Carried out in the simulation, target  || B · What the sensors show Vibration fell How did the readings change between before and af || C · Engineering recovery assessment Inconclusive: not comparable What does the recovery en"
+  },
+  {
+   "id": "D: the page classification equals the backend's, not a friendlier one",
+   "ok": true,
+   "evidence": "backend NOT_COMPARABLE | page Outcome Inconclusive: not comparable Scope: non comparable regime"
+  },
+  {
+   "id": "D: the slowdown was measured (speed fell, vibration fell)",
+   "ok": true,
+   "evidence": "rpm 1480.4629->1036.1158, vib 0.2716->0.1371 (-49.52%)"
+  },
+  {
+   "id": "D: B reports the observed vibration reduction with its percentage, as a description",
+   "ok": true,
+   "evidence": "B · What the sensors show Vibration fell How did the readings change between before and after? Vibration decreased from 0.27 to 0.14 g (−49.5%). Current did not change meaningfully from 1.17 to 0.93 A. Housing temperatur"
+  },
+  {
+   "id": "D: C keeps the engine classification and says the fault is not confirmed resolved",
+   "ok": true,
+   "evidence": "C · Engineering recovery assessment Inconclusive: not comparable What does the recovery engine conclude? different operating condition Vibration has decreased at the lower operating speed. The underlying fault has not been confirmed resolved. Recovery cannot y"
+  },
+  {
+   "id": "D: C names what would settle it and never offers to raise the speed",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "D: the headline block reports no false incident mismatch (the action and the investigation share one incident id)",
+   "ok": true,
+   "evidence": "Assessment Inconclusive: not comparable Commanded PWM shifted materially (33% → 23%, Δ=9.6 pp / 29% rel): lower current may reflect reduced demand rather than repair. Intervention SIMCMD-31: Simulator REDUCE_SPEED (status: ACCEPTED). Commanded PWM shifted mate"
+  },
+  {
+   "id": "D: the headline next step agrees with card C (keep monitoring, never \"candidate evidence for learning review\")",
+   "ok": true,
+   "evidence": "ng. Compare again when a validated healthy reference exists for the new operating condition; recovery is not confirmed and this is not recorded as learning evidence. Verify again Choose another action"
+  },
+  {
+   "id": "D: card A reports the requested speed was reached, labelled as simulated",
+   "ok": true,
+   "evidence": "A · Corrective action Carried out in the simulation, target reached Did the action run, and was the requested speed reached? Requested 1036 rpm in the simulation. Measured after the action (median of the observed window): 1036 rpm, before: 1480 rpm. Deviation "
+  },
+  {
+   "id": "D: this outcome is not offered as learning evidence",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "D: next step is consistent with the outcome (NOT_COMPARABLE)",
+   "ok": true,
+   "evidence": "Verify again"
+  },
+  {
+   "id": "D: no device command was sent",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "E: a manual action was recorded as done by the operator, not by the drive",
+   "ok": true,
+   "evidence": "Action record INT-SIM-0001 · operator reported"
+  },
+  {
+   "id": "E: the action is verified on Page 6 (manual record)",
+   "ok": true,
+   "evidence": "Outcome Deteriorated Scope: deterioration observed | {\"id\":\"INC-001\",\"state\":\"AWAITING_APPROVAL\",\"data_requests\":0,\"tests_run\":0}"
+  },
+  {
+   "id": "E: Page 6 shows three separate assessments A, B and C",
+   "ok": true,
+   "evidence": "A · Corrective action Done by hand, reported by the operator || B · What the sensors show Readings compared How did the readings change between before and || C · Engineering recovery assessment Deteriorated What does the recovery engine conclude? c"
+  },
+  {
+   "id": "E: the page classification equals the backend's, not a friendlier one",
+   "ok": true,
+   "evidence": "backend DETERIORATED | page Outcome Deteriorated Scope: deterioration observed"
+  },
+  {
+   "id": "E: an action that did not clear the fault is not called recovered",
+   "ok": true,
+   "evidence": "backend DETERIORATED"
+  },
+  {
+   "id": "E: a failed outcome goes back to investigating the cause, never to learning",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/tests"
+  },
+  {
+   "id": "E: no device command was sent",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "J: sensor dropout applied (200)",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "J: Page 2 does not report normal when sensors are missing",
+   "ok": true,
+   "evidence": "Assessment Abnormal behaviour detected Drive commanded but the shaft is not turning Duty >= 15% commanded for 24 s with 0 rpm measured (bus voltage 23.62 V). Hi"
+  },
+  {
+   "id": "J: Page 1 does not report normal when sensors are missing",
+   "ok": true,
+   "evidence": "Assessment Investigation ongoing Simulated incident S4/INC-001 Simulated incident INC-001 in session S4 is awaiting approval; latest decision DEFER. Ask Copilot"
+  },
+  {
+   "id": "K: selecting a past incident shows that incident, by id",
+   "ok": true,
+   "evidence": "SIM-INC-0001 vs SIM-INC-0001"
+  },
+  {
+   "id": "K: the selection is kept as an id in the shared context",
+   "ok": true,
+   "evidence": "SIM-INC-0001"
+  },
+  {
+   "id": "K: the selected historical incident survives a refresh",
+   "ok": true,
+   "evidence": "SIM-INC-0001"
+  },
+  {
+   "id": "K: Root Cause Analysis follows the same incident",
+   "ok": true,
+   "evidence": "Problem under investigation SIM-INC-0001 Action ref: REC-SIM-0088"
+  },
+  {
+   "id": "K: a closed or stale incident is not presented as live",
+   "ok": true,
+   "evidence": "see screenshot"
+  },
+  {
+   "id": "K: reviewing history sends nothing to the device",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "L: Physical pages made no request to any simulator endpoint (orchestrator reads, workbench, simulated evaluation)",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "L: Physical Page 5 shows no simulated incident or simulated apply button",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "L (control): the same pattern DOES match in Simulation mode, so the Physical result above is not vacuous",
+   "ok": true,
+   "evidence": "20 simulator requests in Simulation mode"
+  },
+  {
+   "id": "L: Simulation Page 5 has no motor apply or STOP button",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "L: no device command left either page",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "M: the evidence matrix separates verified physical from simulation and uncertain data",
+   "ok": true,
+   "evidence": "What the recordings are Each recording has exactly one class. Only verified physical recordings can train physical models. Select a cell to read why. Class Recordings May train physical models Verifie"
+  },
+  {
+   "id": "M: simulation recordings are counted as simulation research only",
+   "ok": true,
+   "evidence": "Qualifying recordings 6 / 4 clean simulation runs"
+  },
+  {
+   "id": "M: no model is activated automatically",
+   "ok": true,
+   "evidence": "Active reference model None No model has been activated"
+  },
+  {
+   "id": "M: the page says a new model is never activated automatically",
+   "ok": true,
+   "evidence": "Assessment Simulation research workspace (6/4 qualifying runs) Simulation research only: 6 clean simulation recordings qualify. Results here say nothing about t"
+  },
+  {
+   "id": "M: nothing here wrote a model or promoted evidence",
+   "ok": true,
+   "evidence": "[{\"method\":\"POST\",\"url\":\"/api/torqva/prediction/what-if?mode=SIMULATION\",\"body\":\"{\\\"scenario_type\\\":\\\"reduce_demand\\\",\\\"target_rpm\\\":null,\\\"load_delta_a\\\":0,\\\"horizon_s\\\":60}\"},{\"method\":\"POST\",\"url\":\"/api/torqva/investigation/hypotheses/HYP-SIM-0006/select?mode=SIMULATION\",\"body\":\"\"},{\"method\":\"POST\",\"url\":\"/api/torqva/recommendations/interventions?mode=SIMULATION\",\"body\":\"{\\\"category\\\":\\\"operato"
+  },
+  {
+   "id": "M: Page 8 reports physical accuracy as unavailable, with no invented figure",
+   "ok": true,
+   "evidence": "Physical accuracy Unavailable 0 verified physical recordings"
+  },
+  {
+   "id": "M: Page 8 claims no mechanical efficiency",
+   "ok": true,
+   "evidence": "What each result is based on Test results score generated scenarios against the generator's own labels. Nothing here is a measurement on the physical motor. Sel"
+  },
+  {
+   "id": "N: the incident id survives a refresh",
+   "ok": true,
+   "evidence": "SIM-INC-0004 -> SIM-INC-0004"
+  },
+  {
+   "id": "N: Back returns to the previous page",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/tests"
+  },
+  {
+   "id": "N: Back keeps the same incident",
+   "ok": true,
+   "evidence": "SIM-INC-0004"
+  },
+  {
+   "id": "N: Forward returns to the later page",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/recovery"
+  },
+  {
+   "id": "N: Edge Neural AI opens independently from the sidebar",
+   "ok": true,
+   "evidence": "http://127.0.0.1:5181/#/edgeai"
+  },
+  {
+   "id": "N: leaving the diagnostic pages does not drop the incident",
+   "ok": true,
+   "evidence": "SIM-INC-0004"
+  },
+  {
+   "id": "N: a direct link in a new tab loads the page and finds the open incident from the backend",
+   "ok": true,
+   "evidence": "Assessment Open Diagnostic Investigation / collect targeted evidence window Rank #1 (supported evide"
+  },
+  {
+   "id": "N: a direct link did not send a command",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "no page error or console error in the run",
+   "ok": true,
+   "evidence": "[]"
+  },
+  {
+   "id": "no write to the device command path in the whole run",
+   "ok": true,
+   "evidence": ""
+  }
+ ],
+ "consoleErrors": [],
+ "nonGetRequests": [
+  {
+   "method": "POST",
+   "url": "/api/torqva/prediction/what-if?mode=SIMULATION",
+   "body": "{\"scenario_type\":\"reduce_demand\",\"target_rpm\":null,\"load_delta_a\":0,\"horizon_s\":60}"
+  },
+  {
+   "method": "POST",
+   "url": "/api/torqva/prediction/what-if?mode=SIMULATION",
+   "body": "{\"scenario_type\":\"reduce_demand\",\"target_rpm\":null,\"load_delta_a\":0,\"horizon_s\":60}"
+  },
+  {
+   "method": "POST",
+   "url": "/api/torqva/investigation/hypotheses/HYP-SIM-0006/select?mode=SIMULATION",
+   "body": ""
+  },
+  {
+   "method": "POST",
+   "url": "/api/torqva/recommendations/interventions?mode=SIMULATION",
+   "body": "{\"category\":\"operator_inspection\",\"action_description\":\"Carried out manually: Open Diagnostic Investigation / collect targeted evidence window\",\"intended_result\":\"\",\"recommendation_id\":\"REC-SIM-0043\","
+  }
+ ]
+}
