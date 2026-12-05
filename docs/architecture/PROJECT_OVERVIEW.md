@@ -1,17 +1,21 @@
 # TORQVA — Complete Project Overview
 
-> **Last updated:** 2 Dec 2026 (speed-control investigation, see the status table) · Branch `main` (head `b35b911`) · GitHub `PrasadBant/TORQVA`
+> **Last updated:** 5 Dec 2026 (Diagnostic Intelligence V2 and its final corrections) · Working branch `cleanup/no-legacy` (head `96b2748` plus uncommitted work; nothing staged) · GitHub `PrasadBant/TORQVA`
 >
 > This single file captures everything about the project: what it is, how it works, the full tech stack, hardware, firmware, backend, frontend, AI pipeline, test suite, API surface, and development status. Use it as the canonical briefing document.
 
 ---
 
-## Status at a glance (28 Nov 2026)
+## Status at a glance (5 Dec 2026)
 
 | Area | State | Evidence |
 |---|---|---|
 | **Wi-Fi device link** | **Bench-verified on RIG-1** with firmware **3.2.6**, with motor power disconnected and no motor commands sent | [WIFI_LINK_RELIABILITY_RESULTS_20261127.md](../reports/WIFI_LINK_RELIABILITY_RESULTS_20261127.md) |
 | **Wi-Fi provisioning & network switching** | Implemented: USB provisioning, staged switch with verified rollback, scan, history, recovery. Exercised on RIG-1 on 27 Nov. The formal acceptance procedure has no recorded pass. | [WIFI_PROVISIONING_ACCEPTANCE.md](../hardware/WIFI_PROVISIONING_ACCEPTANCE.md) |
+| **Diagnostic Intelligence V2** (eight diagnostic pages) | Implemented and **software-verified** in Simulation and against a mocked device. No serial port, flashing, OTA or motor was involved. Physical behaviour is **NOT VERIFIED**. | the Diagnostic Intelligence V2 acceptance report and correction addendum (in the `diagnostic-intelligence-v2` report folder; untracked until committed) |
+| **STOP priority (software)** | A STOP no longer waits behind a motion command that is waiting for a session renewal. In process: 1,394 ms → 0.11 ms (one waiting command) and 4,367 ms → 0.10 ms (three queued); no motion line reaches the wire after the STOP. A write already in progress is still waited for (single writer). **Physical STOP latency is NOT VERIFIED.** | [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md) (STOP priority), the addendum above |
+| **Target reached** | One shared definition: within max(2 % of target, 1.5 × the firmware deadband) and sustained over fresh readings (±20 rpm at 1,000 rpm). It is the firmware's design accuracy, not a bench measurement; the Hall scatter on the rig is **NOT VERIFIED**. Pages 5 and 6 show requested, measured and deviation. | the shared `targetReached.js` module |
+| **Accessibility contrast** | Text and status colours meet 4.5:1 in both themes on all 19 routes (computed against the composited background); focus rings preserved. | the `dv2-a11y.mjs` audit script |
 | **Digital Twin V3** | Committed (`b35b911`). It covers geometry, inspection, status layer, snapshots and faster startup. | §7 below |
 | **Physical speed-control investigation** | In progress, **not solved**. Controller and Hall instrumentation (`ctl`, `cfgx` frames), a 3000 RPM speed ceiling at every layer and a latched overspeed trip in direct mode are implemented and compiled (image `ee80f834…`, source fingerprint `4a0896e26258`). Flashing and physical re-measurement are pending; absolute RPM accuracy is unverified (no independent tachometer yet). | [MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md](../reports/physical_validation/MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md) |
 | **Powered motor testing** | Limits and link-loss behaviour are defined by the source; the image on RIG-1 has not been read back (**NOT VERIFIED**). The earlier claim that a disabled link-loss stop blocks powered testing is superseded | [OPERATING_LIMITS.md](OPERATING_LIMITS.md) |
@@ -77,8 +81,8 @@ The product has two explicit modes. **Physical** is the default and presents the
 The application shell groups the pages into Monitor, Diagnose, Intelligence, Engineering, and Hardware & Device. Current navigation includes:
 
 - **Monitor**: Overview, Live Monitor, Digital Twin.
-- **Diagnose**: Diagnostic Workflow, Anomaly Detection, Failure Prediction, Action Recommendations, Diagnostic Investigation.
-- **Intelligence**: Recovery Verification, Continuous Intelligence, Performance Evaluation.
+- **Diagnose**: Diagnostic Summary, Anomaly Detection, Failure Prediction, Root Cause Analysis, Action Recommendations.
+- **Intelligence**: Recovery Verification, Continuous Intelligence, Performance Evaluation, Edge Neural AI.
 - **Engineering**: Scenario Studio and Lab, primarily simulation research tools.
 - **Hardware & Device**: Hardware Manager and Firmware Manager.
 
@@ -252,7 +256,7 @@ NEVER: active braking / regeneration (INA219 bus limit 26 V)
 
 ### Emergency stop
 
-There is no E-stop input or E-stop state in the current architecture. GPIO 15 is intentionally unused (`ESTOP_INPUT = UNCONFIGURED` in `pinmap.h`), the `EXTERNAL_ESTOP` trip reason and the `TORQVA_ESTOP_INPUT_WIRED` build flag were removed, and the `es` field of the `status` frame is still emitted by firmware. The stop paths are the operator STOP command (sent to the wire ahead of every other command), the authenticated-session loss stop, the electrical and thermal protections listed below, and the task watchdog. A physical cut-off (power switch or relay) is a rig decision outside TORQVA software.
+There is no E-stop input or E-stop state in the current architecture. GPIO 15 is intentionally unused (`ESTOP_INPUT = UNCONFIGURED` in `pinmap.h`), the `EXTERNAL_ESTOP` trip reason and the `TORQVA_ESTOP_INPUT_WIRED` build flag were removed, and the `es` field of the `status` frame is still emitted by firmware. The stop paths are the operator STOP command (it does not wait for a session renewal and supersedes motion commands that arrived before it; see STOP priority in [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md)), the authenticated-session loss stop, the electrical and thermal protections listed below, and the task watchdog. A physical cut-off (power switch or relay) is a rig decision outside TORQVA software.
 
 > [!IMPORTANT]
 > GPIO 15 is also `XTAL_32K_P` on the ESP32-S3. Confirm on your board's schematic that no 32 kHz crystal or other circuit uses it before wiring.
@@ -480,20 +484,22 @@ Quality bitmask `q` per `fast` frame: bit 0 current, 1 voltage, 2 housing, 3 ret
 - **In-memory SQLite** (no migrations, no deployed database)
 - **pytest** (1573 tests in 94 files), `cryptography`, esptool 4.x and `esp-idf-nvs-partition-gen` (USB provisioning)
 
-### Package layout (`backend/torqva/`: 67 modules, in 12 sub-packages plus the top-level `service.py`)
+### Package layout (`backend/torqva/`: sub-packages plus the top-level `service.py`)
 
 | Sub-package | Modules |
 |---|---|
-| `api/` | `routes`, `device_routes`, `firmware_routes`, `provisioning_routes` |
+| `api/` | `routes`, `device_routes`, `hardware_routes`, `diagnostics_routes`, `edge_ai_routes`, `recording_routes`, `simulation_routes`, `firmware_routes`, `provisioning_routes`, `request_guard` |
 | `device/` | `serial_bridge`, `transport`, `wire_protocol`, `device_link`, `autoconnect`, `discovery`, `readiness`, `provisioning`, `network_switch`, `nvs`, `operation_lock`, `pki`; `firmware/` (`firmware`, `compiler`, `assistant`, `usb_flasher`) |
 | `access/` | `auth`, `device_keys` |
 | `safety/` | `device_config`, `limits_manager`, `operating_policy` |
 | `control/` | `commands`, `manual` |
 | `telemetry/` | `recording`, `decimation`, `device_state`, `events` |
-| `analysis/` | `detection`, `hypotheses`, `prediction`, `diagnostics`, `recovery`, `learning`, `attestation`, `investigation`, `workbench`, `pipeline`, `evaluation`, `incident`, `lab`, `physical_adapter`, `report` |
+| `analysis/` | `detection`, `hypotheses`, `prediction`, `diagnostics`, `recovery`, `learning`, `attestation`, `investigation`, `workbench`, `pipeline`, `workflow`, `evaluation`, `incident`, `lab`, `physical_adapter`, `report` |
 | `simulation/` | `sim`, `simdevice`, `scenarios` |
 | `research/` | `c1_robust`, `c2_robust`, `c4_robust`, `c2_conditional`, the `*_study` harnesses, `generalization_study` |
-| `legacy/` | `supervisor`, `gate`, `workflow`, `dispatch`, `device_protocol`, `device_transport` |
+| `incident_pipeline/` | `supervisor`, `gate`, `dispatch` (the simulation incident loop; the Diagnostic Workflow itself is `analysis/workflow.py`) |
+| `intelligence/` | the nine intelligence pages' services (`anomaly`, `prediction`, `diagnostics`, `investigation`, `recommendation`, `recovery`, `learning_hub`, `incidents`) and the Copilot (`copilot*`, retrieval, claim validation) |
+| `edge_ai/` | Edge Neural AI: dataset, features, model, registry, parity and verification (software-only, synthetic-trained) |
 | `models/`, `shared/` | `schemas`; `store` |
 
 The table below lists the modules by responsibility. File names are as above, and some names in it predate the sub-package split.
@@ -586,7 +592,7 @@ STOP is available to **every signed-in role** while the device is connected.
 
 ### Authentication
 
-Token-based (`TORQVA_TOKENS` env var, SHA-256 hashes). The API **fails closed** without tokens — returns 401 to all requests. Local dev token auto-signs in as `local-dev / admin`.
+Token-based (`TORQVA_TOKENS` env var, SHA-256 hashes). The API **fails closed** without tokens — returns 401 to all requests. The published development token (`local-dev / admin`) is accepted only when the backend and the Vite server are bound to loopback and the launcher sets `TORQVA_ALLOW_PUBLIC_DEV_TOKEN=1` (`npm run dev` does); on any other bind the launcher refuses it and requires a token of your own, and the backend drops its digest otherwise. See `docs/reports/SECURITY_AUDIT.md` (4 Dec 2026, final closure pass).
 
 ---
 
@@ -610,17 +616,18 @@ Monitor
   ├── Live Monitor
   └── Digital Twin
 
-Diagnose
-  ├── Diagnostic Workflow  ← (both modes, one click)
+Diagnose  (route keys: workflow, diagnostics, predictions, tests, interventions)
+  ├── Diagnostic Summary     ← (both modes, one click)
   ├── Anomaly Detection
-  ├── Failure Prediction
-  ├── Action Recommendations
-  └── Diagnostic Investigation
+  ├── Failure Prediction     (Continue / Reduce speed / Stop what-ifs)
+  ├── Root Cause Analysis    (cause is understood before a solution is chosen)
+  └── Action Recommendations (preview, send, track one corrective action)
 
 Intelligence
   ├── Recovery Verification  (C5)
   ├── Continuous Intelligence (C6)
-  └── Performance Evaluation
+  ├── Performance Evaluation
+  └── Edge Neural AI
 
 Engineering
   ├── Scenario Studio
@@ -682,6 +689,29 @@ or interrupted step ends the run as FAILED with outcome `COMMAND_NOT_EXECUTED`, 
 not diagnostic evidence; no later step is sent, nothing is retried and the workflow sends no extra STOP (the operator keeps manual control; a manual command ends the sequence).
 A measured speed that differs from the setpoint is evidence, not a failed command. A completed run ends at MORE_EVIDENCE_REQUIRED: no diagnosis, prediction or recommendation exists for
 physical data, so a physical workflow never awaits authorization (`POST /workflow/runs/{id}/authorize` answers 409 for it).
+
+### Diagnostic Intelligence V2 (the eight diagnostic pages, both modes)
+
+Each page opens with a short, plain upper workspace (what is happening, how sure, what to do next) and keeps the detailed engineering evidence in expanders below it. One unified component set serves Physical and Simulation; the analysis context carries identifiers only (incident, hypothesis, action, command), so a page change, refresh or direct link keeps the same incident.
+
+| # | Page | What the upper workspace answers |
+|---|---|---|
+| 1 | Diagnostic Summary | The current condition from the backend, with no invented issue; the primary next action |
+| 2 | Anomaly Detection | Whether behaviour is abnormal, and which signals say so; missing sensors never read as normal |
+| 3 | Failure Prediction | Continue / Reduce speed / Stop what-ifs (read-only preview) with assumptions and uncertainty |
+| 4 | Root Cause Analysis | Hypotheses with status labels (`Confirmed` only for the backend's `CONFIRMED`), an evidence matrix with a text legend |
+| 5 | Action Recommendations | Preview the exact command, send it once, track it; blocked when it would START a stopped motor, when the recommendation is stale, or when execution is uncertain |
+| 6 | Recovery Verification | Three independent assessments (outcome, speed, symptom); a commanded slowdown can improve symptoms without repairing a fault, so `NOT_COMPARABLE` is kept |
+| 7 | Continuous Intelligence | Evidence class and task matrices; verified physical evidence kept apart from simulation |
+| 8 | Performance Evaluation | The basis matrix; physical accuracy shows "Unavailable" rather than an invented figure |
+
+**Target reached** (Pages 5 and 6; the shared `targetReached.js` module). The band is the larger of 2 % of the target and 1.5 × the firmware's proportional deadband (0.4 % of target, clamped to 3..12 rpm): ±20 rpm at 1,000 rpm, ±10 rpm at 500 rpm. The speed must also stay inside the band on fresh readings (3 s, at least 3 samples spanning 2 s; widened to 2.5 × the median gap when the page is polling). The earlier 40 rpm / 3 % figure is the backend's *saturation* test and now only serves that purpose. The pages show requested speed, measured speed, deviation (rpm and %) and the band. This is the controller's design accuracy; the rig's real Hall scatter is NOT VERIFIED.
+
+**STOP.** A STOP raises the bridge's stop epoch and goes straight to the single writer. Motion commands that arrived earlier are rejected with `SUPERSEDED_BY_STOP` at three points (after the manual lock, after the renewal wait, and inside the wire lock just before the write), so the wire order is never "STOP, then motion". Authentication, sequence numbering and the single-writer rule are unchanged. A diagnostic step's own STOP does not supersede anything; an unauthorised or not-connected STOP supersedes nothing. Measurements: the `stop-contention-before` and `stop-contention-after` JSON files in the report folder's `e2e` directory (regenerate with the `measure_stop_contention.py` script).
+
+**Physical command path.** Page 5 sends only `SET_SPEED` or `STOP` through the existing authenticated bridge. The recorded command id is read back from the bridge's command list; a request that left without an answer is "execution uncertain" and is never resent.
+
+**Verification in this work** (all in software): browser scenarios 71/0 in Simulation and 44/0 against a mocked device; 80 screenshots across both themes and three sizes with 0 overflow and 0 console errors; accessibility audit 16/16 clean. See the two reports linked in the status table.
 
 ### Digital Twin (V3, committed 28 Nov in `b35b911`)
 
@@ -884,9 +914,9 @@ The Digital Twin is read-only: **no rendering control issues a motor command.**
 
 | Suite | Result | Run command |
 |---|---|---|
-| **Backend pytest** | 1573 tests in 94 files. **1573 passed, 0 failed, 0 skipped** (the FITL binary was rebuilt first, so the p14 and p18 tests ran). Run 3 Dec. | `cd backend; python -m pytest -q` |
-| **Frontend Vitest** | **534 / 534 passed** in 53 files, and the production build is OK. Run 3 Dec. | `cd frontend; npx vitest run` |
-| **Firmware host tests** | **277 / 277** passed. Run 3 Dec. | `cd firmware; python -m platformio test -e native` |
+| **Backend pytest** | **1,910 passed, 1 skipped (POSIX file permissions), 1 failed.** The failure is the real-tree repository-integrity test: four `source_doc_paths` errors for the untracked `docs/eval/copilot/*` files. On a temporary index that includes them, the check reports 0 errors and `test_repo_integrity.py` passes (53). Run 5 Dec, after rebuilding `fitl` and `edge_host`. | `cd backend; python -m pytest -q` |
+| **Frontend Vitest** | **731 passed**; the production build is OK. Browser end-to-end: 71/0 (Simulation) and 44/0 (mocked device). Run 5 Dec. | `cd frontend; npx vitest run` |
+| **Firmware host tests** | **302 / 302** passed. Run 5 Dec. | `cd firmware; python -m platformio test -e native` |
 
 > [!IMPORTANT]
 > `pio test -e native` deletes the `fitl` build. Run `python -m platformio run -e fitl` again before the backend suite, or the FITL-dependent tests (p14, p18 and others) silently skip.
@@ -898,13 +928,13 @@ The Digital Twin is read-only: **no rendering control issues a motor command.**
 
 The previously intermittent test in `torqva_app.test.jsx` (*every page in both modes renders its own heading*) was **permanently resolved** by scoping navigation button queries within `within(screen.getByRole('navigation', { name: /TORQVA sections/i }))`. This completely eliminated DOM collisions with action buttons inside rendered views without relying on retries or timeouts.
 
-### Backend Test Files (50 files)
+### Backend test files (107)
 
-`test_direct_operator_control.py` · `test_torqva_api.py` · `test_torqva_attestation.py` · `test_torqva_c1.py` · `test_torqva_c1_robust.py` · `test_torqva_c2.py` · `test_torqva_c2c4.py` · `test_torqva_c3_c4.py` · `test_torqva_c5.py` · `test_torqva_c6.py` · `test_torqva_conformance.py` · `test_torqva_device_link.py` · `test_torqva_device_link_admit.py` · `test_torqva_e2e.py` · `test_torqva_eval.py` · `test_torqva_feature_audit.py` · `test_torqva_firmware.py` · `test_torqva_gateway_relay.py` · `test_torqva_incident.py` · `test_torqva_investigation.py` · `test_torqva_lab.py` · `test_torqva_p11.py` · `test_torqva_p12.py` · `test_torqva_p13.py` · `test_torqva_p14_contract.py` · `test_torqva_p15a.py` · `test_torqva_p15b_transport.py` · `test_torqva_p16_serial.py` · `test_torqva_p17_serial_errors.py` · `test_torqva_p18_firmware_bringup.py` · `test_torqva_p19_pins.py` · `test_torqva_p20_telemetry.py` · `test_torqva_p21_legacy_retired.py` · `test_torqva_p23_serial_robustness.py` · `test_torqva_p27_auth_session.py` · `test_torqva_p27_physical_adapter.py` · `test_torqva_p29_physical_first.py` · `test_torqva_persistence_and_ds18.py` · `test_torqva_physical_c1.py` · `test_torqva_physical_evaluation.py` · `test_torqva_physical_intelligence.py` · `test_torqva_provision_script.py` · `test_torqva_readiness.py` · `test_torqva_recording.py` · `test_torqva_sensor_validity.py` · `test_torqva_wifi_provisioning.py` · `test_torqva_wifi_switch.py` · `test_torqva_workbench.py` · `test_torqva_workflow.py` · `test_wireless_ota_workspace.py`
+See `backend/tests/` (one file per area: API, device link and serial, direct control, wire protocol, firmware build, Wi-Fi provisioning and switching, recording, the intelligence pages, Edge AI, Copilot, repository integrity). The direct-control and STOP-priority tests are in `test_torqva_direct_control_link.py` (27 tests).
 
-### Frontend Vitest Files (31 files)
+### Frontend test files (63)
 
-`test_live_repro.test.jsx` · `torqva.test.jsx` · `torqva_api.test.js` · `torqva_app.test.jsx` · `torqva_attestation.test.jsx` · `torqva_c2c4.test.jsx` · `torqva_chart_axis.test.js` · `torqva_charts.test.jsx` · `torqva_charts_decimation.test.jsx` · `torqva_device.test.jsx` · `torqva_features.test.jsx` · `torqva_firmware.test.jsx` · `torqva_investigation.test.jsx` · `torqva_journey.test.jsx` · `torqva_lab.test.jsx` · `torqva_live.test.jsx` · `torqva_phase4_ux.test.jsx` · `torqva_physical.test.jsx` · `torqva_plain.test.js` · `torqva_routing.test.jsx` · `torqva_shell.test.jsx` · `torqva_sim_overview.test.jsx` · `torqva_structure.test.js` · `torqva_twin.test.jsx` · `torqva_twin3d.test.jsx` · `torqva_twin3d_engine.test.js` · `torqva_wifi_link.test.jsx` · `torqva_wifi_provisioning.test.jsx` · `torqva_wireless_workspace.test.jsx` · `torqva_workbench.test.jsx` · `torqva_workflow.test.jsx`
+See `frontend/src/tests/`. The Diagnostic Intelligence V2 tests are the `dv2_*` files (action plan, target reached, recovery assessments, and the page and block tests).
 
 ### Key Test Invariants
 
@@ -912,6 +942,8 @@ The previously intermittent test in `torqva_app.test.jsx` (*every page in both m
 - `torqva_feature_audit` (backend) — no C1–C6 labels visible in any page or backend prose
 - `test_direct_operator_control.py` — Hall sensor never throttles motor; duty and RPM controls are independent
 - `test_torqva_p19_pins.py` — every required GPIO is assigned; none uses a reserved ESP32-S3 N16R8 pin
+- `test_torqva_direct_control_link.py`: a STOP is never queued behind a motion command waiting for a session renewal; a superseded motion command never reaches the wire after the STOP; the single writer and sequence monotonicity hold
+- `dv2_target_reached.test.js`: 1,036 rpm is not "reached" at a 1,000 rpm target; one reading in the band is not enough
 - `test_torqva_p21_legacy_retired.py` — legacy sketch text (`MOTOR_ON`, `MOTOR_OFF`, old TCP endpoints) is rejected; cannot enter physical mode via old protocol
 
 ---
@@ -987,6 +1019,15 @@ python -m platformio run -e esp32s3_uart -t upload --upload-port COM10
 
 | Commit | Date | Description |
 |---|---|---|
+| (uncommitted) | 5 Dec | Diagnostic Intelligence V2 (eight pages) and its corrections: STOP priority, one definition of "target reached", contrast tokens, keyboard-reachable scroll regions |
+| `96b2748` | 4 Dec | Evidence: Firmware Manager V2 screenshots |
+| `1cf45cf` | 4 Dec | Evidence: Hardware Manager V3 and simplified 3D screenshots and measurements |
+| `5f9e4bb` | 4 Dec | Hardware Manager V2/V3: connections, inventory, pin mapping, calibration, diagnostics; simplified 3D pin twin |
+| `e34303d` | 4 Dec | Coordinated Wi-Fi switching: follow the board to the new network, roll back on failure |
+| `ce47c6d` | 4 Dec | Firmware Manager V2: PlatformIO build, signed OTA and USB flash, firmware studio, history |
+| `60e8f50` | 4 Dec | Firmware: authenticate every OTA request in every build; one build-policy function |
+| `199eb8e` | 3 Dec | Move the Diagnostic Workflow out of incident_pipeline into analysis (pure move) |
+| `872bf35` | 3 Dec | The No-Legacy policy, compatibility register, AGENTS.md, repository integrity check and CI workflow |
 | `b35b911` | 28 Nov | Digital Twin V3 and UI/UX refinement: geometry, inspection (explode, X/Y/Z section, isolate/restore), status layer from real data only, transparent snapshots, faster startup |
 | `53f52f3` | 27 Nov | Wi-Fi link reliability (firmware 3.2.6): no driver connect for an absent network, authenticated USB standby, stall-tolerant sends; bench-verified on RIG-1 |
 | `7ab44cf` | 27 Nov | NVS encode: never inject the generator's hardcoded Wi-Fi entries; open each namespace once |
@@ -1024,7 +1065,7 @@ Earlier commits (before 25 Nov):
 | `8c62741` | fix(control): prevent motor stall on Hall sensor reading and auto-clear transient trips |
 | `3a6451a` | fix(safety): debounce sensor invalid trips against EMI and auto-reset cleared trips on motion command |
 
-**Branch:** `main`, tracking `origin/main`, where all work since 25 Nov lives.
+**Branch:** work since 3 Dec is on `cleanup/no-legacy` (branched from `main`). Run `git log --oneline` for the exact head; the table lists the milestones, not every commit.
 **Remote branches:** `origin/main` and `origin/torqva/phase-0-audit`. GitHub still lists `torqva/phase-0-audit` as the default branch, so the repository's front page doesn't show `main` until the default is switched.
 
 ---
@@ -1050,7 +1091,10 @@ Earlier commits (before 25 Nov):
 | **7 Operational Features (Fullstack)** | ✅ Done (CSV recording, copy summary, click-to-inspect, telemetry windows, 3000 rpm alarm, limits panel, report export) |
 | Wi-Fi device link | ✅ Bench-verified on RIG-1 with firmware 3.2.6, motor power disconnected. Power-rail cold boots and a hotspot power-off on 3.2.6 not run. |
 | Wi-Fi provisioning & network switching | ✅ Implemented and exercised on RIG-1. No recorded pass of the formal acceptance procedure. |
-| Digital Twin V3 | ✅ Committed `b35b911` (332 frontend tests, build OK) |
+| Digital Twin V3 | ✅ Committed `b35b911` |
+| Hardware Manager V2/V3 and Firmware Manager V2 | ✅ Implemented and verified in software (committed 4 Dec); not run on a board |
+| Diagnostic Intelligence V2 (eight pages) | ✅ Implemented; software-verified (Simulation and mocked device); uncommitted. Physical behaviour NOT VERIFIED |
+| Final diagnostic corrections (STOP priority, target band, contrast) | ✅ Implemented; software-verified; physical STOP timing NOT VERIFIED |
 | **Hardware integration (physical motor operation)** | Powered runs are recorded in `docs/reports/physical_validation/`. The limits of the deployed image are NOT VERIFIED (not read back); see [OPERATING_LIMITS.md](OPERATING_LIMITS.md). |
 
 ---
@@ -1069,6 +1113,11 @@ Earlier commits (before 25 Nov):
 | Token rotation / expiry | Static SHA-256 hashes; no expiry mechanism |
 | Rate limiting | No rate limiting on the API |
 | Physical motor power relay | Not installed (manual disconnect only) |
+| Physical STOP latency | Not measured. Software figures are in-process only (USB and Wi-Fi transport, firmware loop, driver stage and mechanical stop are not included). Needs a controlled bench measurement, including during a real session renewal and with a heavy write. |
+| Target-reached band | Derived from the firmware's design accuracy; the Hall speed's real steady-state scatter at several speeds, a real speed reduction and real communication loss are NOT VERIFIED. |
+| Drive recorder residual | The recorder is notified just before the wire lock, so a STOP landing in those few milliseconds can leave one recorded command that was then superseded (advisory; moving it after the write breaks the firmware-in-the-loop ACK ordering). |
+| Repository integrity (real tree) | Four `source_doc_paths` errors until `docs/eval/copilot/` is tracked (owner decision). On a temporary index the check reports 0 errors. |
+| Dark-theme primary-button hover | About 3.6:1 contrast; outside the corrected scope. |
 | E2E test selector maintenance | Some E2E selectors go stale when UI text changes |
 
 ---
@@ -1083,10 +1132,10 @@ TORQVA/
 ├── backend/
 │   ├── main.py                      FastAPI entry point
 │   ├── requirements.txt             includes esptool 4.x and esp-idf-nvs-partition-gen (provisioning)
-│   ├── torqva/                      67 modules in 12 sub-packages (see §5)
-│   │   ├── api/ device/ access/ safety/ control/ telemetry/
-│   │   └── analysis/ simulation/ research/ legacy/ models/ shared/
-│   ├── tests/                       50 pytest files
+│   ├── torqva/                      sub-packages (see §5)
+│   │   ├── api/ device/ access/ safety/ control/ telemetry/ analysis/
+│   │   └── intelligence/ edge_ai/ incident_pipeline/ simulation/ research/ models/ shared/
+│   ├── tests/                       107 test files
 │   └── data/firmware/               OTA images and release registry
 ├── frontend/
 │   ├── package.json                 dev, dev:lan, dev:sim, dev:ui, build, test
@@ -1100,7 +1149,7 @@ TORQVA/
 │       ├── telemetry/ safety/ control/ access/ components/
 │       ├── shared/                  api.js, charts, recording, windows, twin (2D)
 │       │   └── twin3d/              engine, assembly, look, viewport, overlay, quality, support (Three.js)
-│       └── tests/                   31 Vitest files
+│       └── tests/                   63 test files
 ├── firmware/
 │   ├── platformio.ini               native, fitl, esp32s3, esp32s3_uart, *_wireless, OTA LED bench profiles
 │   ├── src/                         main.cpp, communication/ (Wi-Fi link, OTA), drivers/, ota_pubkey.h
