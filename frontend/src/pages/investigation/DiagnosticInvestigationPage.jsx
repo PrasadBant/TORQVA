@@ -21,8 +21,8 @@ import { DiagnosticTimeline, Heatmap } from '../../shared/viz/charts.jsx';
 import { SCALES, colorAt } from '../../shared/viz/scale.js';
 import { CAUSE_STATUS_KEY, MATRIX_LEGEND, causeStatus, cellState } from './causeStatus.js';
 import {
-  AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar,
-  TermHelp, WorkspaceSection, getAnalysisContext, useAnalysisContext,
+  AdvancedDisclosure, AnalysisStatusBar, ChartGuide, ConclusionBanner, GuidedNextStep, RelatedPagesBar,
+  TermHelp, WorkspaceSection, getAnalysisContext, useAnalysisContext, useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Expand as ExpandSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 
@@ -476,19 +476,46 @@ export function DiagnosticInvestigationPage({
     if (Object.keys(patch).length > 0) setAnalysisCtx(patch);
   }, [state, selectedHyp?.title, analysisCtx?.incidentId, analysisCtx?.sessionId, analysisCtx?.focusLabel, analysisCtx?.sourcePage, setAnalysisCtx]);
 
+  const runInvestigateCb = useCallback(async ({ setPhase }) => {
+    setPhase('collecting');
+    const res = await api.invRun(mode, {
+      method: methodPick === 'auto' ? null : methodPick,
+      incident_id: ctxIncidentRef.current || state?.incident_id || undefined,
+      objective: `Manual ${methodPick} investigation`,
+    });
+    if (!res || typeof res !== 'object' || !res.overall) {
+      throw new Error('The backend returned an incomplete root-cause investigation.');
+    }
+    setPhase('analysing');
+    if (alive.current) {
+      setState(res);
+      setErr(null);
+      setSelHypId(res.selected_hypothesis_id);
+    }
+    const lead = (res.hypotheses || []).find((h) => h.hypothesis_id === res.selected_hypothesis_id) || (res.hypotheses || [])[0] || null;
+    setAnalysisCtx({
+      ...(res.incident_id ? { incidentId: res.incident_id } : {}),
+      ...(res.session_id ? { sessionId: res.session_id } : {}),
+      ...(lead ? { hypothesisId: lead.hypothesis_id, focusLabel: `Hypothesis: ${lead.title}` } : {}),
+      sourcePage: 'tests',
+    });
+    const missCount = (res.sensor_quality?.missing_signals || []).length + (res.sensor_quality?.stale_signals || []).length;
+    return {
+      status: !res.online ? 'insufficient' : (missCount > 0 ? 'partial' : 'completed'),
+      incidentId: res.incident_id || ctxIncidentRef.current || null,
+      outcome: lead?.status || res.overall.state,
+      summary: lead?.title || res.overall.label,
+      source: physical ? 'DERIVED' : 'SIMULATED',
+    };
+  }, [mode, methodPick, state?.incident_id, physical, setAnalysisCtx]);
+
+  const guided = useGuidedAnalysis({ mode, stageKey: 'rootCause', onRun: runInvestigateCb });
+
   const runInvestigateNow = async () => {
+    if (busy === 'investigate' || guided.isRunning) return;
     setBusy('investigate');
     try {
-      const res = await api.invRun(mode, {
-        method: methodPick === 'auto' ? null : methodPick,
-        incident_id: ctxIncidentRef.current || state?.incident_id || undefined,
-        objective: `Manual ${methodPick} investigation`,
-      });
-      if (alive.current) {
-        setState(res);
-        setErr(null);
-        setSelHypId(res.selected_hypothesis_id);
-      }
+      await guided.run();
     } catch (e) {
       if (alive.current) setErr(e);
     } finally {
@@ -728,13 +755,13 @@ export function DiagnosticInvestigationPage({
     <>
       <PageHead
         title="Root Cause Analysis"
-        sub="Explore possible causes and the evidence for and against each."
+        sub="Identify the most likely reason and the evidence behind it."
         right={(
           <div className="tq-inv5-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
-            <button type="button" className="tq-btn tq-primary" onClick={runInvestigateNow} disabled={busy === 'investigate'} data-testid="inv5-run-now">
-              {busy === 'investigate' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
-              Investigate Now
+            <button type="button" className="tq-btn tq-primary" onClick={runInvestigateNow} disabled={busy === 'investigate' || guided.isRunning} data-testid="inv5-run-now">
+              {busy === 'investigate' || guided.isRunning ? <Loader2 size={14} className="tq-spin" /> : <Microscope size={14} />}
+              {busy === 'investigate' || guided.isRunning ? 'Finding root cause…' : 'Find Root Cause'}
             </button>
             <button type="button" className="tq-btn" onClick={exportReport} data-testid="inv5-export-report">
               <Download size={14} /> Report JSON
@@ -752,6 +779,18 @@ export function DiagnosticInvestigationPage({
       />
 
       <div className="tq-inv5 dv2" data-testid="investigation-page" data-mode={mode}>
+        <AnalysisStatusBar
+          status={guided.status}
+          durationMs={guided.durationMs}
+          completedAt={guided.completedAt}
+          source={physical ? 'Multisensor & FFT/acoustic' : 'Simulation causal + Bayes'}
+          dataQuality={state?.sensor_quality ? `${(state.sensor_quality.missing_signals || []).length} missing · ${(state.sensor_quality.stale_signals || []).length} stale` : null}
+          contextLabel={state?.incident_id || analysisCtx?.incidentId ? `Incident ${state?.incident_id || analysisCtx.incidentId}` : null}
+          error={guided.error}
+          onCancel={guided.cancel}
+          onAnalyzeAgain={runInvestigateNow}
+        />
+
         {physical && !online && (
           <AlertPanel
             tone="off"
@@ -769,8 +808,7 @@ export function DiagnosticInvestigationPage({
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying latest captured investigation state.</AlertPanel>}
 
         <Assessment tone={toConclusionTone(OVERALL_TONE[overall.state] || overall.tone) === 'neutral' ? (overall.tone === 'off' ? 'off' : 'neutral') : toConclusionTone(OVERALL_TONE[overall.state] || overall.tone)}
-          state={overall.state} testid="inv5-conclusion-banner" title={overall.label || 'Root cause analysis summary'}
-          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={goSolutions} data-testid="inv5-solutions">View solutions <ArrowRight size={15} aria-hidden="true" /></button> : null}>
+          state={overall.state} testid="inv5-conclusion-banner" title={overall.label || 'Root cause analysis summary'}>
           {summary.what}{' '}
           {summary.leading
             ? `Most likely: ${summary.leading}${summary.alternatives?.length ? `; also possible: ${summary.alternatives.join(', ')}` : ''}${coexistingText}. `
@@ -778,7 +816,6 @@ export function DiagnosticInvestigationPage({
           {conclusionReliability}
         </Assessment>
 
-        {physical && <AcousticLevelsNote mode={mode} context="investigation" />}
         {physical && state?.sensor_quality?.audio_clipping && (
           <AlertPanel tone="warn" title="Acoustic channel clipping detected">
             INMP441 audio clipping detected — uncalibrated dBFS frames are treated as low-quality context only.
@@ -797,11 +834,11 @@ export function DiagnosticInvestigationPage({
           <Measure testid="inv5-tile-incident" label="Problem under investigation" value={state?.incident_id || 'None open'} note={p4?.selected_recommendation_id ? `Action ref: ${p4.selected_recommendation_id}` : 'No corrective action linked yet'} />
         </MeasureGrid>
 
-        <div className="dv2-col" data-testid="inv5-upper">
+        <div className="tq-inv5-main" data-testid="inv5-upper">
                   <Card
                     title="Competing hypotheses"
                     icon={Microscope}
-                    sub="Ranked physical explanations — select to focus evidence and actions"
+                    sub="Select a possible cause to inspect its evidence"
                     right={<Pill tone="info">{hypotheses.length} active</Pill>}
                   >
                     {!hypotheses.length ? (
@@ -860,9 +897,7 @@ export function DiagnosticInvestigationPage({
                     </ExpandSection>
                   </Card>
 
-
-              {/* Selected Hypothesis Evidence + Direct Operator Observations (Confirm, Exclude, Note) */}
-              <div className="tq-inv5-grid2">
+              <div className="dv2-col">
                 <Card
                   title={selectedHyp ? `Selected hypothesis: ${selectedHyp.title}` : 'Selected hypothesis evidence'}
                   icon={ShieldAlert}
@@ -1028,9 +1063,28 @@ export function DiagnosticInvestigationPage({
 
         </div>
 
+        {go && (
+          <GuidedNextStep
+            eyebrow={guided.status === 'completed' ? 'Analysis completed' : (selectedHyp ? 'Hypotheses ranked' : 'Next step')}
+            tone={selectedHyp && STATUS_TONE[selectedHyp.status] === 'crit' ? 'crit' : (selectedHyp && STATUS_TONE[selectedHyp.status] === 'warn' ? 'warn' : 'info')}
+            title="Continue to Action Recommendations"
+            why={selectedHyp
+              ? `Carry leading explanation "${selectedHyp.title}" (${causeStatus(selectedHyp.status).label}) and ${hypotheses.length} ranked cause(s) to evaluate safe corrective options.`
+              : 'Open Action Recommendations to review inspection, maintenance, and operating options.'}
+            continueLabel="Continue to Action Recommendations"
+            continueTestId="inv5-solutions"
+            onContinue={goSolutions}
+            prevLabel="Failure Prediction"
+            onPrev={() => go('predictions')}
+            onAnalyzeAgain={runInvestigateNow}
+            analyzeAgainDisabled={busy === 'investigate' || guided.isRunning}
+          />
+        )}
+
         <EngineeringSection sub="The evidence matrix, fault knowledge graph, timeline, similar incidents, observations and the reasoning behind the ranking.">
+          {physical && <AcousticLevelsNote mode={mode} context="investigation" />}
           {matrixCard}
-          <EdgeEvidence mode={mode} variant="chip" framing="investigation" />
+          <EdgeEvidence mode={mode} variant="panel" framing="investigation" />
         {/* Flat Single-Level Views */}
         <Tabs
           label="Investigation views"

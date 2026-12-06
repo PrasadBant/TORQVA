@@ -1,7 +1,7 @@
 /* Organization only. Theme tokens, colors, materials and Twin viewport styling stay in their existing stylesheets. */
 
 /* Shared shell and section rhythm */
-.tq-main { max-width: 1840px; padding: 24px 28px 48px; }
+.tq-main { max-width: 1520px; margin-inline: auto; padding: 20px 28px 44px; }
 .tq-main:has([data-page=twin]) { max-width: 1560px; padding: 26px 32px 64px; }
 .tq-top { gap: 10px 12px; }
 .tq-top > .tq-grow { min-width: 0; flex-shrink: 1; }
@@ -16,7 +16,7 @@
 
 /* Page-level primitives are deliberately unavailable to Digital Twin. */
 @scope (.tq-view:not([data-page=twin])) {
-.tq-page-head { gap: 12px 20px; align-items: flex-start; margin-bottom: 24px; }
+.tq-page-head { gap: 12px 20px; align-items: flex-start; margin-bottom: 16px; }
 .tq-page-head-main { flex-basis: 340px; }
 .tq-page-head > .tq-row { justify-content: flex-end; gap: 8px; max-width: 100%; }
 .tq-page-head p { line-height: 1.55; max-width: 82ch; }

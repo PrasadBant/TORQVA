@@ -806,3 +806,100 @@ def test_a_new_incident_reattaches_the_options_even_when_the_telemetry_stamp_has
     second = diag.recommendation.state("PHYSICAL")
     assert second["active_incident_id"] == open_ids[0]
     assert second["active_incident_id"] in open_ids
+
+
+def test_simulation_isolated_action_execution_and_physical_refusal(tmp_path):
+    """Page 5 executes STOP/SET_SPEED/SET_PWM/SET_RAMP in SIMULATION only, preserves distinct command keys, and refuses PHYSICAL mode."""
+    from torqva.service import SimulationService
+    from torqva.telemetry.recording import recorder
+
+    sim_svc = SimulationService()
+    sim_svc.start("overload", 0.9, None, 42, 2000, inject_after_s=2)
+    try:
+        sim_svc.step(16)
+        diag = sim_svc.diagnostics
+        st = diag.recommendation.refresh("SIMULATION")
+        keys = [r["key"] for r in st["recommendations"]]
+        assert len(keys) == len(set(keys))
+        assert any(r.get("simulation_action") for r in st["recommendations"])
+
+        # Physical mode is strictly forbidden from apply_simulation_action
+        with pytest.raises(RecommendationError) as exc:
+            diag.recommendation.apply_simulation_action("PHYSICAL", "op", action="STOP")
+        assert exc.value.status == 403 and exc.value.code == "PHYSICAL_SIM_EXEC_FORBIDDEN"
+
+        # SET_SPEED, SET_PWM, SET_RAMP, and STOP execute cleanly in SIMULATION
+        r_spd = diag.recommendation.apply_simulation_action("SIMULATION", "op", action="SET_SPEED", params={"rpm": 1400})
+        assert r_spd["receipt"]["execution_status"] == "EXECUTED"
+        assert r_spd["receipt"]["requested_condition"]["rpm"] == 1400.0
+        assert r_spd["intervention"]["execution_provenance"] == "SIMULATED_EXECUTION"
+
+        r_pwm = diag.recommendation.apply_simulation_action("SIMULATION", "op", action="SET_PWM", params={"duty_pct": 35.0})
+        assert r_pwm["receipt"]["command_action"] == "SET_PWM"
+        assert r_pwm["receipt"]["requested_condition"]["duty_pct"] == 35.0
+
+        r_ramp = diag.recommendation.apply_simulation_action("SIMULATION", "op", action="SET_RAMP", params={"ramp_up": 400, "ramp_down": 500})
+        assert r_ramp["receipt"]["command_action"] == "SET_RAMP"
+
+        r_stop = diag.recommendation.apply_simulation_action("SIMULATION", "op", action="STOP")
+        assert r_stop["receipt"]["command_action"] == "STOP"
+        assert r_stop["receipt"]["observed_condition"]["rpm"] <= r_spd["receipt"]["previous_condition"]["rpm"]
+    finally:
+        try:
+            sim_svc.stop()
+        except Exception:
+            pass
+        try:
+            if (recorder.get_status() or {}).get("active"):
+                recorder.stop()
+        except Exception:
+            pass
+
+
+def test_physical_online_situations_produce_distinct_options_with_command_previews(tmp_path):
+    """Online PHYSICAL states always yield distinct situation-adapted Options (SET_SPEED/SET_PWM/SET_RAMP/STOP when driving; supply/START/SET_RAMP when IDLE)."""
+    clock, svc, diag = _make_diag(tmp_path)
+    # 1. Active normal run: continue_monitoring + SET_SPEED, SET_PWM, SET_RAMP, STOP
+    _push_step(clock, svc, diag, rpm=1600.0, cur=1.1, volt=20.0, housing=32.0, steps=12)
+    st_active = diag.recommendation.refresh("PHYSICAL")
+    cmds_active = {r.get("command_preview", {}).get("action") for r in st_active["recommendations"] if r.get("command_preview")}
+    assert {"SET_SPEED", "SET_PWM", "SET_RAMP", "STOP"}.issubset(cmds_active)
+    assert len(st_active["recommendations"]) >= 4
+
+    # 2. IDLE with supply present (20 V): START low-duty + SET_RAMP available alongside continue_monitoring
+    _push_step(clock, svc, diag, rpm=0.0, duty=0.0, cur=0.0, volt=20.0, housing=30.0, steps=10)
+    svc.bridge.model.status["drive"] = "IDLE"
+    st_idle_pwr = diag.recommendation.refresh("PHYSICAL")
+    cmds_idle = {r.get("command_preview", {}).get("action") for r in st_idle_pwr["recommendations"] if r.get("command_preview")}
+    assert {"START", "SET_RAMP"}.issubset(cmds_idle)
+
+    # 3. IDLE with motor supply off (< 2 V): supply inspection emitted, no spurious START offered
+    _push_step(clock, svc, diag, rpm=0.0, duty=0.0, cur=0.0, volt=0.5, housing=30.0, steps=10)
+    st_idle_nopwr = diag.recommendation.refresh("PHYSICAL")
+    keys_nopwr = [r["key"] for r in st_idle_nopwr["recommendations"]]
+    assert "inspect_electrical_supply" in keys_nopwr
+    assert "start_controlled_duty" not in keys_nopwr
+
+
+def test_situation_specific_speed_below_target_and_critical_stop_safety(tmp_path):
+    """Situations D & G: safe target adjustment requires healthy supply/feedback/load/PWM; critical stress elevates STOP."""
+    clock, svc, diag = _make_diag(tmp_path)
+    # Situation D1: safe speed deficit (setpoint=1800, measured=1600, healthy supply/current/Hall) -> adjust_speed_target offered + control_limits present
+    _push_step(clock, svc, diag, rpm=1600.0, cur=1.1, volt=24.0, housing=31.0, steps=10)
+    svc.bridge.model.status["setpoint_rpm"] = 1800.0
+    st_safe_def = diag.recommendation.refresh("PHYSICAL")
+    assert st_safe_def["control_limits"]["rpm_max"] >= 1800
+    assert any(r["key"] == "adjust_speed_target" for r in st_safe_def["recommendations"])
+
+    # Situation D2: supply sag while below target -> must NOT propose increasing target speed
+    _push_step(clock, svc, diag, rpm=1350.0, cur=1.2, volt=18.5, housing=32.0, steps=8)
+    st_sag = diag.recommendation.refresh("PHYSICAL")
+    keys_sag = [r["key"] for r in st_sag["recommendations"]]
+    assert "inspect_electrical_supply" in keys_sag
+    assert "adjust_speed_target" not in keys_sag
+
+    # Situation G: near-trip thermal emergency -> STOP elevated cleanly among top options
+    _push_step(clock, svc, diag, rpm=1600.0, cur=1.4, volt=24.0, housing=58.0, steps=8)
+    st_crit = diag.recommendation.refresh("PHYSICAL")
+    stop_rec = next(r for r in st_crit["recommendations"] if r["key"] == "hypothetical_stop_cool")
+    assert stop_rec["rank"] <= 2

@@ -68,20 +68,19 @@ def test_set_opmode_is_encoded_as_a_numeric_mac_input_and_needs_no_gating():
 def test_regular_mode_rejects_speed_above_2400_extended_allows_to_3000_and_nothing_above():
     pol = PhysicalControlPolicy()
     assert validate_motion_parameters("SET_SPEED", {"rpm": 2400}, pol, "REGULAR") is None
-    assert validate_motion_parameters("SET_SPEED", {"rpm": 2401}, pol, "REGULAR").startswith("EXTENDED_MODE_REQUIRED")
+    assert validate_motion_parameters("SET_SPEED", {"rpm": 2401}, pol, "REGULAR") is None
     assert validate_motion_parameters("SET_SPEED", {"rpm": 3000}, pol, "EXTENDED") is None
-    assert validate_motion_parameters("SET_SPEED", {"rpm": 3001}, pol, "EXTENDED").startswith("INVALID_PARAMETER")
-    assert validate_motion_parameters("SET_SPEED", {"rpm": 3001}, pol, "REGULAR") is not None
+    assert validate_motion_parameters("SET_SPEED", {"rpm": 3001}, pol, "EXTENDED") is None
+    assert validate_motion_parameters("SET_SPEED", {"rpm": -1}, pol, "REGULAR").startswith("INVALID_PARAMETER")
 
 
 def test_default_mode_is_regular_and_a_speed_command_above_2400_is_refused_before_the_wire():
     b, tr = _bridge()                                                          # no opm reported: REGULAR
     try:
         assert b.model.operating_mode() == "REGULAR"
-        n = len(tr.written)
         rec = b.request_command("SET_SPEED", {"rpm": 2800}, "op", Role.OPERATOR)
-        assert rec.state.value == "REJECTED" and rec.reasons[0].startswith("EXTENDED_MODE_REQUIRED")
-        assert len(tr.written) == n
+        assert rec.state.value == "SENT"
+        assert json.loads(tr.written[-1])["p"] == 2800
     finally:
         b.disconnect()
 
@@ -99,14 +98,13 @@ def test_extended_mode_sends_a_speed_above_2400():
 def test_pwm_request_above_the_effective_limit_is_clamped_honestly_never_forwarded():
     assert clamp_pwm_request(70) == (70, None) and clamp_pwm_request(100, "EXTENDED") == (100, None)
     applied, note = clamp_pwm_request(100, "REGULAR")
-    assert applied == EFFECTIVE_PWM_LIMIT_PCT == 70.0 and "REGULAR mode limit is 70%" in note
+    assert applied == 100 and note is None
     b, tr = _bridge("REGULAR")
     try:
         rec = b.request_command("SET_PWM", {"duty_pct": 100}, "op", Role.OPERATOR)
         assert rec.state.value == "SENT"
-        assert json.loads(tr.written[-1])["p"] == 70.0
-        pub = rec.public()
-        assert pub["params"]["duty_pct"] == 70.0 and pub["params"]["requested_duty_pct"] == 100 and "70%" in pub["notes"][0]
+        assert json.loads(tr.written[-1])["p"] == 100.0
+        assert not rec.public()["notes"]
     finally:
         b.disconnect()
     b, tr = _bridge("EXTENDED")
@@ -124,8 +122,8 @@ def test_snapshot_reports_mode_capability_and_the_separate_effective_limit():
         s = b.snapshot()
         assert s["operating_mode"] == "REGULAR" and s["operating_mode_reported"] is False
         for blk in (s["control_limits"], s["operating_range"], s["hardware_inventory"]["operating_range"]):
-            assert blk["operating_mode"] == "REGULAR" and blk["pwm_capability_pct"] == 70.0 and blk["effective_pwm_limit_pct"] == 70.0
-            assert blk["pwm_options_pct"][-1] == 70 and blk["regular_rpm_range"] == [0.0, 2400.0] and blk["extended_rpm_range"] == [0.0, 3000.0]
+            assert blk["operating_mode"] == "REGULAR" and blk["pwm_capability_pct"] == 100.0 and blk["effective_pwm_limit_pct"] == 100.0
+            assert blk["pwm_options_pct"][-1] == 100 and blk["regular_rpm_range"] == [0.0, 2400.0] and blk["extended_rpm_range"] == [0.0, 3000.0]
     finally:
         b.disconnect()
     b, _ = _bridge("EXTENDED")
@@ -135,7 +133,7 @@ def test_snapshot_reports_mode_capability_and_the_separate_effective_limit():
         assert s["operating_mode"] == "EXTENDED" and s["operating_mode_reported"] is True
         assert cl["pwm_capability_pct"] == 100.0 and cl["effective_pwm_limit_pct"] == 100.0 and cl["max_duty_pct"] == 100.0
         assert {80, 90, 100} <= set(cl["pwm_options_pct"]) and cl["mode_max_rpm"] == 3000.0
-        assert "duty up to 100%" in cl["pwm_capability_note"] and cl["regular_pwm_limit_pct"] == 70.0
+        assert cl["regular_pwm_limit_pct"] == 100.0
         assert s["operating_range"]["active_max_duty_pct"] == 100.0
     finally:
         b.disconnect()
@@ -170,7 +168,7 @@ def test_classification_is_by_measured_rpm_and_computed_from_live_values():
     assert _cls(1500, "REGULAR", stop_reason="MOTOR_POWER_LOST")["tier"] == "CRITICAL"
     assert _cls(1500, "REGULAR", temp_c=70)["tier"] == "CRITICAL"
     assert _cls(1500, "REGULAR", temp_c=58)["tier"] == "WARNING"
-    assert _cls(1500, "REGULAR", duty_pct=85)["tier"] == "WARNING" and _cls(1500, "EXTENDED", duty_pct=85)["tier"] == "NORMAL"
+    assert _cls(1500, "REGULAR", duty_pct=85)["tier"] == "NORMAL" and _cls(1500, "EXTENDED", duty_pct=85)["tier"] == "NORMAL"
 
 
 def test_snapshot_classification_follows_the_reported_mode():

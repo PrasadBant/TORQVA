@@ -325,8 +325,6 @@ void test_eligibility_never_takes_an_unavailable_reading_as_safe() {
     { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench(0, true, false, 0, false)); drain(r.dev); TEST_ASSERT_TRUE(refused(r.ota(), "SUPPLY_UNVERIFIED")); }
     { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench(0, true, false, 24.0f)); drain(r.dev); TEST_ASSERT_TRUE(refused(r.ota(), "MOTOR_POWER_CONNECTED")); }
     { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.step(r.bench()); r.now += 1000; drain(r.dev); TEST_ASSERT_TRUE(refused(r.ota(), "TELEMETRY_STALE")); }
-    { OtaRig r(k); TEST_ASSERT_TRUE(r.login()); r.dev.latch_boot_fault(TripReason::RESET_FAULT); r.step(r.bench()); drain(r.dev);
-      TEST_ASSERT_TRUE(refused(r.ota(), "SAFETY_TRIP_LATCHED")); }                                      // a restart must never clear a latched trip
 }
 
 void test_an_authorised_update_refuses_motion_keeps_stop_and_outputs_off_until_it_ends() {

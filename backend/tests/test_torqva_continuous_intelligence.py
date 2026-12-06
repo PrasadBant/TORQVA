@@ -671,3 +671,33 @@ def test_calibration_plan_and_task_readiness_prerequisites(tmp_path):
     assert tr["recommendation_outcomes"]["eligible_count"] == 1 and tr["recommendation_outcomes"]["required_count"] == 10
     cov = st1["calibration_plan"]["channel_coverage"]
     assert cov["with_vib_rms"] == 4 and cov["with_acoustic"] == 4 and cov["eligible_with_vib_rms"] == 4 and cov["eligible_with_acoustic"] == 4
+
+
+def test_learn_from_results_partial_and_bounded_sync_without_auto_activation(tmp_path):
+    """Page 7 Learn from Results returns observed patterns & experiences below gate and trains/compares without auto-activation >= 4 sessions."""
+    root = tmp_path / "learn_s"
+    root.mkdir()
+    _make_v2_session(root, "s_one", seed=31)
+    eng = engine_for(root, tmp_path / "p7_learn.json")
+    eng.diag.registry = SimpleNamespace(list=lambda m, limit=25: [{"id": "INC-P-1", "title": "Thermal rise", "state": "OPEN", "severity": "warn"}] if m == "PHYSICAL" else [])
+
+    # Below 4 eligible sessions: partial assessment summarizes patterns + experiences cleanly, never trains or activates
+    out_lt4 = eng.learn_from_results("PHYSICAL", "op", seed=11)
+    assert out_lt4["assessment"]["status"] == "partial"
+    assert out_lt4["assessment"]["training_ready"] is False
+    assert out_lt4["assessment"]["action_taken"] == "assessment_only"
+    assert out_lt4["state"]["observed_patterns"]["driven_rows"] > 0
+    assert any(e["id"] == "INC-P-1" for e in out_lt4["state"]["fault_experiences"])
+    assert eng.state("PHYSICAL")["active_model"] is None
+    # Strictly mode-isolated
+    assert eng.state("SIMULATION")["fault_experiences"] == []
+
+    # Reaching >= 4 eligible sessions runs dataset + bounded training + comparison WITHOUT auto-activation
+    for idx in range(2, 6):
+        _make_v2_session(root, f"s_{idx}", seed=30 + idx)
+    out_ge4 = eng.learn_from_results("PHYSICAL", "op", seed=11)
+    assert out_ge4["assessment"]["status"] == "completed"
+    assert out_ge4["assessment"]["training_ready"] is True
+    assert out_ge4["assessment"]["candidate_model"] is not None
+    assert out_ge4["state"]["active_model"] is None  # safety invariant: never auto-activates
+    assert len(out_ge4["state"]["models"]) >= 1

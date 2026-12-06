@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { vi, describe, it, expect, afterEach } from 'vitest';
-import { MotionPanel } from '../control/MotionPanel.jsx';
+import { MotionPanel, reasonText } from '../control/MotionPanel.jsx';
 import { setToken } from '../access/token.js';
 import { physHealth } from '../pages/physical/physical.jsx';
 
@@ -11,27 +11,34 @@ const snap = (over = {}) => ({ connection: 'CONNECTED', handshake: true, telemet
 const stream = (s) => ({ snap: s, commands: [], unreachable: false, refresh: vi.fn() });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-describe('latched protective trip', () => {
-  it('is shown with its reason and sends RESET_ESTOP only when the operator presses Clear', async () => {
+describe('latched protective trip banner removed in direct mode', () => {
+  it('never renders a latched-fault blocker or clear-fault button even when safety_state reports EMERGENCY_STOP', () => {
     setToken('t');
-    const bodies = [];
-    vi.stubGlobal('fetch', vi.fn(async (url, o = {}) => { if (o.body) bodies.push(JSON.parse(o.body)); return { ok: true, status: 200, json: async () => ({ id: 1, state: 'SENT' }) }; }));
     render(<MotionPanel stream={stream(snap({ safety_state: 'EMERGENCY_STOP', trip_reason: 'OVERSPEED' }))} role="operator" />);
-    expect(screen.getByTestId('latched-fault').textContent).toContain('OVERSPEED');
-    expect(bodies).toEqual([]);                                                    // nothing is sent by merely showing it
-    fireEvent.click(screen.getByTestId('btn-clear-fault'));
-    await waitFor(() => expect(bodies).toEqual([{ action: 'RESET_ESTOP' }]));
-  });
-  it('is absent when no trip is latched, and offers no clear button to a viewer', () => {
-    const { unmount } = render(<MotionPanel stream={stream(snap())} role="operator" />);
     expect(screen.queryByTestId('latched-fault')).toBeNull();
-    unmount();
-    render(<MotionPanel stream={stream(snap({ safety_state: 'EMERGENCY_STOP', trip_reason: 'OVERSPEED' }))} role="viewer" />);
-    expect(screen.getByTestId('latched-fault')).toBeTruthy();
     expect(screen.queryByTestId('btn-clear-fault')).toBeNull();
   });
 });
 
+describe('refusal reason formatting', () => {
+  const trip = {
+    reason: 'RPM_LOSS', title: 'Speed feedback lost', what_happened: 'No recent Hall pulse for 3 s.', why: 'Hall signal, magnet or motor.',
+    motor_condition: 'The motor is stopped (drive IDLE) and stays stopped.', evidence: ['The board has counted no Hall pulse since it started.'],
+    other_causes: ['SENSOR_INVALID'], how_to_resolve: ['Check 3.3 V at the sensor.'], recovery: 'Fix the cause first. Neither restarts the motor.',
+  };
+  it('the Physical verdict still surfaces the telemetry headline when reported in snapshot', () => {
+    const h = physHealth(snap({ handshake: true, origin: 'physical_device', firmware_mode: 'HW', sensor_status: { rpm: 'valid', current: 'valid', housing: 'valid' },
+      safety_state: 'EMERGENCY_STOP', trip_reason: 'RPM_LOSS', protective_trip: trip }));
+    expect(h.status).toBe('Critical');
+    expect(h.why).toContain('Protective trip: Speed feedback lost (RPM_LOSS)');
+    expect(h.why).not.toContain('No recent Hall pulse');
+  });
+  it('a refusal code is shown in words, never raw', () => {
+    expect(reasonText('DUTY_OUT_OF_RANGE')).toMatch(/0–100%/);
+    expect(reasonText('RPM_OUT_OF_RANGE')).toMatch(/non-negative/);
+    expect(reasonText('SOME_NEW_CODE')).toBe('SOME_NEW_CODE');                       // an unknown code is passed through unchanged
+  });
+});
 
 describe('motor condition verdict', () => {
   const live = (over = {}) => snap({ handshake: true, origin: 'physical_device', firmware_mode: 'HW', sensor_status: { rpm: 'valid', current: 'valid', housing: 'valid' }, ...over });

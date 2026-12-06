@@ -222,6 +222,10 @@ static torqva::HallQualifier g_hall_q;
 static uint32_t g_drive_active_since_ms = 0;
 static bool g_prev_drive_on = false;
 static bool g_last_drive_on = false;
+static bool g_ever_drove = false;
+static bool g_coast_settled = true;
+static uint32_t g_last_drive_off_ms = 0;
+static float g_peak_driven_rpm = 0.0f;
 
 // Hardware-timer asymmetric Schmitt integrator for Hall sensing (41 us tick, asynchronous to 50 us / 20 kHz PWM).
 // Eliminates GPIO edge interrupt storms from 20 kHz PWM coupling while detecting A3144 magnet pulses (>= 246 us LOW)
@@ -232,9 +236,10 @@ void IRAM_ATTR hall_timer_isr() {
     static uint8_t s_state = 1; // 1 = idle HIGH, 0 = latched LOW inside magnet pulse
     static bool s_saw_low = false;
     if (gpio_get_level((gpio_num_t)torqva_pins::HALL_INPUT) == 0) {
-        if (s_cnt < 7u) s_cnt++;
+        if (s_cnt < 6u) s_cnt++;
         s_saw_low = true;
-        if (s_state != 0u && s_cnt >= 6u) {
+        // 3 * 41 us = 123 us continuous LOW rejects <= 50 us PWM switching spikes while catching narrow magnet passes at high RPM.
+        if (s_state != 0u && s_cnt >= 3u) {
             s_state = 0u;
             s_saw_low = false;
             const uint32_t now = micros();
@@ -254,12 +259,12 @@ void IRAM_ATTR hall_timer_isr() {
             }
         }
     } else {
-        s_cnt = (s_cnt > 3u) ? (uint8_t)(s_cnt - 3u) : 0u;
+        s_cnt = (s_cnt > 2u) ? (uint8_t)(s_cnt - 2u) : 0u;
         if (s_state != 0u && s_saw_low && s_cnt == 0u) {
             s_saw_low = false;
             g_hall_rej_recheck++;
         }
-        if (s_state == 0u && s_cnt <= 1u) {
+        if (s_state == 0u && s_cnt == 0u) {
             s_state = 1u;
         }
     }
@@ -282,6 +287,7 @@ static uint32_t median_period_u32(const uint32_t* p, uint8_t n) {
 static void read_rpm(HalIn& in) {
     uint32_t last, period; uint32_t pbuf[5] = {0}; uint8_t pcnt; bool have;
     uint32_t acc_total, rej_total;
+    const uint32_t now_ms_early = millis();
     noInterrupts();
     last = g_last_pulse_us; period = g_period_us; have = g_have_period;
     pcnt = g_period_count;
@@ -290,6 +296,47 @@ static void read_rpm(HalIn& in) {
     acc_total = g_hall_accepted; rej_total = g_hall_rejected;
     const uint32_t rrc_total = g_hall_rej_recheck;
     interrupts();
+#if !TORQVA_OTA_LED_BENCH
+    static float s_rpm_filt = 0.0f;
+    static uint32_t s_prev_acc = 0;
+    static uint32_t s_prev_rej = 0;
+    static uint32_t s_prev_rrc = 0;
+    static uint32_t s_qual_rej = 0;
+    static uint32_t s_win_ms = 0;
+    static uint32_t s_win_acc = 0;
+    static uint32_t s_win_rej = 0;
+    static uint32_t s_win_rrc = 0;
+    static uint32_t s_noise_hold_until_ms = 0;
+    // When drive is OFF and either never started or coast-down finished, blank stationary Hall threshold chatter to 0 RPM.
+    if (!g_last_drive_on && (!g_ever_drove || g_coast_settled || (uint32_t)(now_ms_early - g_last_drive_off_ms) >= 5000u)) {
+        g_coast_settled = true;
+        noInterrupts();
+        g_last_pulse_us = 0;
+        g_period_us = 0;
+        g_period_count = 0;
+        g_period_idx = 0;
+        g_have_period = false;
+        interrupts();
+        s_rpm_filt = 0.0f;
+        s_prev_acc = acc_total;
+        s_prev_rej = rej_total;
+        s_prev_rrc = rrc_total;
+        s_win_ms = now_ms_early;
+        s_win_acc = acc_total;
+        s_win_rej = 0;
+        s_win_rrc = 0;
+        s_noise_hold_until_ms = 0;
+        (void)g_hall_q.update(now_ms_early, acc_total, s_qual_rej, 0.0f);
+        in.pulse_recent = false;
+        in.rpm = 0.0f;
+        in.rpm_valid = true;
+        in.rpm_new_pulse = false;
+        in.hall_unconfirmed = false;
+        in.rpm_raw = 0.0f;
+        in.rpm_win = 0.0f;
+        return;
+    }
+#endif
     // micros() wraps every 71.58 minutes; sensors/pulse_age.h keeps a pulse from over an hour ago from looking recent again (host-tested across the wrap).
     static torqva::PulseAge s_pulse_age;
     const uint32_t now_us = micros();
@@ -330,16 +377,6 @@ static void read_rpm(HalIn& in) {
     (void)have; (void)period; return;
 #endif
     in.rpm_valid = true;
-    static float s_rpm_filt = 0.0f;
-    static uint32_t s_prev_acc = 0;
-    static uint32_t s_prev_rej = 0;
-    static uint32_t s_prev_rrc = 0;
-    static uint32_t s_qual_rej = 0;
-    static uint32_t s_win_ms = 0;
-    static uint32_t s_win_acc = 0;
-    static uint32_t s_win_rej = 0;
-    static uint32_t s_win_rrc = 0;
-    static uint32_t s_noise_hold_until_ms = 0;
     const uint32_t d_rej = (uint32_t)(rej_total - s_prev_rej);
     const uint32_t d_rrc = (uint32_t)(rrc_total - s_prev_rrc);
     s_prev_rej = rej_total;
@@ -348,17 +385,14 @@ static void read_rpm(HalIn& in) {
     if (s_win_ms == 0) { s_win_ms = now_ms; s_win_acc = acc_total; }
     s_win_rej += d_rej;
     s_win_rrc += d_rrc;
-    // Impossible >=246 us wide pulses arriving <2500 us apart (>24,000 RPM) always count toward HallQualifier fault;
-    // brief sub-threshold PWM coupling glitches (d_rrc) are already suppressed cleanly by hall_timer_isr.
-    s_qual_rej += d_rej * 10u;
+    // Count raw debounce-rejected wide edges (no 10x multiplier, so 2-3 bounce edges during spin-up do not blank rpm_valid).
+    s_qual_rej += d_rej;
     const uint32_t med_period = (pcnt > 0) ? median_period_u32(pbuf, pcnt) : period;
     if ((uint32_t)(now_ms - s_win_ms) >= torqva::kHallWindowMs) {
         const uint32_t w_acc = (uint32_t)(acc_total - s_win_acc);
         const float w_inst = (in.pulse_recent && have && med_period > 0) ? (60.0e6f / ((float)med_period * HALL_PULSES_PER_REV)) : 0.0f;
-        const bool impossible_wide = (s_win_rej >= 4u);
-        const bool overspeed_noise = (w_inst > 6500.0f && (s_win_rej + s_win_rrc) >= 5u);
-        const bool erratic_chatter = (s_win_rej >= 3u && w_acc >= 3u && in.hall_unconfirmed);
-        if (impossible_wide || overspeed_noise || erratic_chatter) {
+        const bool overspeed_noise = (w_inst > 6500.0f && (s_win_rej + s_win_rrc) >= 10u);
+        if (overspeed_noise && w_acc < 3u) {
             s_noise_hold_until_ms = now_ms + torqva::kHallNoiseHoldMs;
             s_qual_rej += torqva::kHallBurstMinRejected;
         }
@@ -395,11 +429,24 @@ static void read_rpm(HalIn& in) {
                     s_rpm_filt = 0.0f; in.rpm = 0.0f; in.rpm_new_pulse = false; in.rpm_valid = false; in.hall_unconfirmed = true;
                     return;
                 }
-                if (new_pulse || s_rpm_filt <= 0.0f) {
+                // Reject unconfirmed single/double chatter jumps (>2500 RPM or >3800 RPM) during startup,
+                // but ALWAYS allow update once 3 consecutive consistent periods confirm shaft rotation (avoids 0-RPM deadlock).
+                const float coast_cap = (g_peak_driven_rpm > 100.0f) ? (g_peak_driven_rpm * 1.15f + 250.0f) : 250.0f;
+                const bool coast_outlier = (!g_last_drive_on && inst > coast_cap);
+                const bool confirmed_3 = (pcnt >= 3u && !in.hall_unconfirmed);
+                const bool startup_outlier = (g_last_drive_on && inst > 2500.0f && !confirmed_3);
+                const bool overspeed_outlier = (g_last_drive_on && inst > 3800.0f && !confirmed_3);
+                if (!g_last_drive_on && g_peak_driven_rpm < 100.0f && inst > coast_cap) {
+                    g_coast_settled = true;
+                    s_rpm_filt = 0.0f;
+                } else if ((new_pulse || s_rpm_filt <= 0.0f) && !coast_outlier && !startup_outlier && !overspeed_outlier) {
                     s_rpm_filt = (s_rpm_filt <= 0.0f) ? inst : (s_rpm_filt * 0.55f + inst * 0.45f);
                 }
                 in.rpm = (s_rpm_filt < 1.0f) ? 0.0f : s_rpm_filt;
-                in.rpm_new_pulse = new_pulse;
+                in.rpm_new_pulse = (new_pulse && !coast_outlier && !startup_outlier && !overspeed_outlier);
+                if (!g_last_drive_on && in.rpm < 60.0f && (uint32_t)(now_ms - g_last_drive_off_ms) >= 300u) {
+                    g_coast_settled = true;
+                }
             } else {
                 // Reject saturated/implausible >19,200 RPM glitches without false-latching SENSOR_INVALID at standstill or during PWM ramp-up.
                 s_qual_rej += d_rrc;
@@ -419,6 +466,7 @@ static void read_rpm(HalIn& in) {
         s_prev_acc = acc_total;
         in.rpm = 0.0f;
         in.rpm_new_pulse = false;
+        if (!g_last_drive_on) g_coast_settled = true;
         if (g_hall_q.update(millis(), acc_total, s_qual_rej, 0.0f)) { in.rpm_valid = false; in.hall_unconfirmed = true; }   // keeps prior hold only if a burst tripped above
     }
 }
@@ -595,6 +643,7 @@ static void read_inputs(HalIn& in) {
     in.housing_c = g_housing;  in.housing_valid = g_housing_ok && (uint32_t)(in.now_ms - g_housing_ms) < TORQVA_TEMP_STALE_MS;
     portEXIT_CRITICAL(&g_temp_mux);
     read_rpm(in);
+    if (g_last_drive_on && in.rpm_valid && in.rpm > g_peak_driven_rpm) g_peak_driven_rpm = in.rpm;
     portENTER_CRITICAL(&g_keys_mux);
     in.rfid_keys = g_keys_snap;
     portEXIT_CRITICAL(&g_keys_mux);
@@ -710,7 +759,14 @@ static void control_task(void*) {
         out = g_dev->step(in);
         const bool latched = g_dev->safety().state() == SafetyState::EMERGENCY_STOP;
         xSemaphoreGive(g_mu);
-        if (out.driver_enable && !g_last_drive_on) g_last_drive_on_ms = in.now_ms;
+        if (out.driver_enable && !g_last_drive_on) {
+            g_last_drive_on_ms = in.now_ms;
+            g_ever_drove = true;
+            g_coast_settled = false;
+            g_peak_driven_rpm = 0.0f;
+        } else if (!out.driver_enable && g_last_drive_on) {
+            g_last_drive_off_ms = in.now_ms;
+        }
         g_last_drive_on = out.driver_enable;
         apply(out);
         indicators(in, out, latched);
@@ -933,7 +989,7 @@ void setup() {
     lim.regular_max_rpm = REGULAR_RPM_MAX;
     lim.extended_max_rpm = EXTENDED_RPM_MAX;
     lim.max_rpm = OPERATING_RPM_MAX;
-    lim.max_duty_pct = EFFECTIVE_PWM_LIMIT_PCT;      // the 70 % effective PWM cap is enforced from boot (a stored configuration may lower it, never raise it)
+    lim.max_duty_pct = 100.0f;      // fully direct mode: 0-100% PWM allowed
     lim.ramp_pct_per_s = 300.0f;
     lim.volt_min_v = 0.0f;
     lim.volt_max_v = 25.5f;
@@ -958,7 +1014,7 @@ void setup() {
     }
     // Task watchdog (Arduino-ESP32 2.x / IDF 4.4 API). Panic = reset on expiry. The control task registers itself in control_task().
     g_wdt_init_ok = (esp_task_wdt_init(TORQVA_WDT_TIMEOUT_S, true) == ESP_OK);
-    if (!g_wdt_init_ok) usb_out_line("{\"t\":\"warn\",\"msg\":\"task watchdog init failed: motor commands stay refused\"}");
+    if (!g_wdt_init_ok) usb_out_line("{\"t\":\"warn\",\"msg\":\"task watchdog init failed\"}");
 
     xTaskCreatePinnedToCore(control_task, "control", 6144, nullptr, configMAX_PRIORITIES - 2, nullptr, 1);
 #if !TORQVA_OTA_LED_BENCH

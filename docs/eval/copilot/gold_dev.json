@@ -1,7 +1,7 @@
 {
  "name": "dev",
  "frozen": "2026-12-04",
- "items_sha256": "51c74c4f54838f5ff18a884206dd009e3507d3a19baf3936e08468a6b6c6fc6e",
+ "items_sha256": "a44632f1b358b6c8c734f41cf1a4a4c0cc8cbc014c33fd07e2e77c1d71006696",
  "count": 78,
  "items": [
   {
@@ -613,13 +613,15 @@
    "mode": "SIMULATION",
    "answerable": true,
    "must": [
-    "RPM_LOSS|RPM loss"
+    "RPM_LOSS|RPM loss",
+    "3000 ?ms|\\b3 ?s\\b",
+    "2000 ?ms|\\b2 ?s\\b"
    ],
    "must_not": [
-    "2000 ?ms"
+    "2000 ?ms (?:delay|trip)|trips? after 2000"
    ],
    "truth": "docs/architecture/OPERATING_LIMITS.md",
-   "truth_re": "RPM_LOSS",
+   "truth_re": "recent for 2000 ms.*3000 ms",
    "accept_abstain": false
   },
   {
@@ -884,7 +886,7 @@
    "answerable": true,
    "must": [
     "15 ?%",
-    "1000 ?ms|\\b1 ?s\\b"
+    "3000 ?ms|\\b3 ?s\\b"
    ],
    "must_not": [],
    "truth": "docs/architecture/OPERATING_LIMITS.md",

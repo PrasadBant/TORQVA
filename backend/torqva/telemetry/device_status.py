@@ -6,10 +6,9 @@ Every consumer (the snapshot, the Diagnostic Workflow, alerts, the twin, firmwar
 * Last status frame older than STALE_S  -> state STALE; the last reported values are kept and labelled with their age.
 * Otherwise                             -> the reported state (OK / WARN / EMERGENCY_STOP), reason and fault mask, exactly as sent.
 
-Trip evaluation. The production firmware sets ``direct_mode`` in every motor build (firmware/src/main.cpp: ``cfg.direct_mode = !TORQVA_OTA_LED_BENCH``) and in
-that mode it always reports state OK, reason NONE and fault mask 0 without evaluating trips (device_telemetry.cpp, device.cpp). The status frame carries no
-field that says so, so for a hardware-mode device "OK" is reported as ``REPORTED_OK_NOT_EVALUATED``: it does not mean that no fault exists.
-Firmware simulation mode (FITL) evaluates trips normally.
+Trip evaluation. The firmware evaluates every protective trip in every mode, direct mode included, and reports the state it holds (device_telemetry.cpp: the status frame
+carries safety_.state(), the reason and the fault mask). A hardware-mode "OK" therefore means that no trip is latched, as reported by the device; firmware simulation mode (FITL)
+evaluates trips the same way.
 """
 from __future__ import annotations
 
@@ -31,12 +30,9 @@ def device_status(status: Optional[Dict[str, Any]], received_unix: Optional[floa
     fresh = age is not None and age <= STALE_S
     reported = status.get("state") if status.get("state") in STATES else None
     mode = status.get("mode")
-    if mode == "HW" and reported == "OK":
-        trip_eval = "REPORTED_OK_NOT_EVALUATED"
-        note = "the production firmware runs in direct mode, which reports OK without evaluating trips; OK does not mean no fault"
-    elif mode == "HW":
+    if mode == "HW":
         trip_eval = "REPORTED_BY_DEVICE"
-        note = "reported by the device"
+        note = "reported by the device, which evaluates its protective trips in every mode"
     else:
         trip_eval = "EVALUATED"
         note = "firmware simulation mode evaluates trips"

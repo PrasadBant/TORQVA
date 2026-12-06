@@ -11,12 +11,10 @@ from torqva.safety.operating_policy import NOMINAL_RPM_MAX, PhysicalControlPolic
 
 def test_the_default_policy_refuses_a_speed_above_the_operating_range():
     p = PhysicalControlPolicy()
-    assert p.max_rpm == NOMINAL_RPM_MAX == 3000.0
-    assert validate_motion_parameters("SET_SPEED", {"rpm": 3000}, p) is None
-    for rpm in (3001, 6000, 10000, 20000):
-        assert validate_motion_parameters("SET_SPEED", {"rpm": rpm}, p) is not None
-    # even a policy that leaves the limit unset falls back to the operating range, not 35000
-    assert validate_motion_parameters("SET_SPEED", {"rpm": 6000}, PhysicalControlPolicy(max_rpm=None)) is not None
+    assert NOMINAL_RPM_MAX == 3000.0 and p.max_rpm is None
+    for rpm in (3000, 3001, 6000, 10000):
+        assert validate_motion_parameters("SET_SPEED", {"rpm": rpm}, p) is None
+    assert validate_motion_parameters("SET_SPEED", {"rpm": -1}, p) is not None
 
 
 def test_a_stored_limit_above_the_operating_range_is_clamped_on_load(tmp_path):

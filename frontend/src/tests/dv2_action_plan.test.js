@@ -63,8 +63,10 @@ describe('Page 5 action plan', () => {
     expect(p.blockers.map((b) => b.code)).toContain('NO_FEEDBACK');
   });
 
-  it('a latched protective trip blocks a reduction', () => {
-    expect(planAction({ rec: reduceRec(), snap: snap({ safety: 'EMERGENCY_STOP' }) }).blockers.map((b) => b.code)).toContain('TRIPPED');
+  it('a latched protective trip does not block direct commands', () => {
+    const p = planAction({ rec: reduceRec(), snap: snap({ safety: 'EMERGENCY_STOP' }) });
+    expect(p.executable).toBe(true);
+    expect(p.blockers).toEqual([]);
   });
 
   it('a role that cannot control gets the manual path with the reason, and STOP stays a command for everyone it is offered to', () => {
@@ -176,5 +178,22 @@ describe('Page 5 command progress', () => {
     const stop = { id: 3, action: 'STOP', state: 'ACKNOWLEDGED', params: {}, reasons: [] };
     expect(progressOf({ cmd: stop, target: 0, snap: snap({ drive: 'IDLE', rpm: 0, setpoint: 0 }) })).toMatchObject({ key: 'target_reached', label: 'Stopped' });
     expect(progressOf({ cmd: stop, target: 0, snap: snap() }).key).toBe('acknowledged');
+  });
+
+  it('editable overrides and safety limits apply cleanly to SET_SPEED / SET_PWM / SET_RAMP', () => {
+    const speedRec = {
+      recommendation_id: 'REC-SPD',
+      key: 'adjust_speed_target',
+      proposed_action_type: 'adjust_speed_target',
+      command_preview: { action: 'SET_SPEED', params: { rpm: 1400 } },
+      current_condition: { rpm: 1200 },
+    };
+    const okPlan = planAction({ mode: 'PHYSICAL', rec: speedRec, snap: snap({ rpm: 1200, setpoint: 1200 }), canControl: true, overrides: { targetRpm: 1600 }, limits: { rpm_min: 300, rpm_max: 2400 } });
+    expect(okPlan.executable).toBe(true);
+    expect(okPlan.body).toEqual({ action: 'SET_SPEED', rpm: 1600 });
+
+    const outOfRange = planAction({ mode: 'PHYSICAL', rec: speedRec, snap: snap({ rpm: 1200, setpoint: 1200 }), canControl: true, overrides: { targetRpm: 3500 }, limits: { rpm_min: 300, rpm_max: 2400 } });
+    expect(outOfRange.executable).toBe(false);
+    expect(outOfRange.blockers.some((b) => b.code === 'OUT_OF_LIMITS')).toBe(true);
   });
 });

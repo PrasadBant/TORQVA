@@ -547,11 +547,13 @@ class _ModeState:
         self.knowledge: List[Dict[str, Any]] = []
         self.active_id: Optional[str] = None
         self.activation_stack: List[Optional[str]] = []
+        self.latest_assessment: Optional[Dict[str, Any]] = None
         self.seq = {"ds": 0, "mdl": 0, "job": 0, "sh": 0, "kb": 0}
 
     def to_dict(self) -> Dict[str, Any]:
         return {"datasets": self.datasets, "models": self.models, "jobs": self.jobs[-MAX_JOBS:], "shadow": self.shadow[-MAX_SHADOW:], "history": self.history[-MAX_HISTORY:],
-                "knowledge": self.knowledge[-MAX_HISTORY:], "active_id": self.active_id, "activation_stack": self.activation_stack, "seq": self.seq}
+                "knowledge": self.knowledge[-MAX_HISTORY:], "active_id": self.active_id, "activation_stack": self.activation_stack,
+                "latest_assessment": self.latest_assessment, "seq": self.seq}
 
 
 class ContinuousIntelligenceEngine:
@@ -608,6 +610,7 @@ class ContinuousIntelligenceEngine:
             st.jobs, st.shadow = list(md.get("jobs") or []), list(md.get("shadow") or [])
             st.history, st.knowledge = list(md.get("history") or []), list(md.get("knowledge") or [])
             st.active_id, st.activation_stack = md.get("active_id"), list(md.get("activation_stack") or [])
+            st.latest_assessment = md.get("latest_assessment")
             st.seq.update(md.get("seq") or {})
             for j in st.jobs:                                  # a job that was running when the process ended did not finish
                 if j.get("status") in ("QUEUED", "RUNNING"):
@@ -1734,6 +1737,244 @@ class ContinuousIntelligenceEngine:
             "class_counts": q.get("class_counts") or {},
         }
 
+    def _observed_patterns(self, mode: str, q: Dict[str, Any]) -> Dict[str, Any]:
+        """Compute non-mutating speed-bin operating summaries over valid driven rows of `mode` only (no auto-activation)."""
+        elig_sessions = [r["session"] for r in (q.get("sessions") or []) if (r.get("tasks") or {}).get("healthy_reference", {}).get("eligible") and not r.get("duplicate_of")]
+        rows: List[Dict[str, Any]] = []
+        source_kind = "qualified_sessions"
+        for sid in elig_sessions[:12]:
+            try:
+                rows.extend(read_session_rows(self._resolve_session_dir(sid)))
+            except Exception:  # noqa: BLE001
+                pass
+        if not rows:
+            # Inspect live mode-specific telemetry strictly isolated by mode
+            source_kind = "live_window_only"
+            rows = list(self._live_rows(mode))
+
+        driven = [
+            r for r in rows
+            if r.get("valid", True) and isinstance(r.get("rpm"), (int, float)) and float(r["rpm"]) > 100.0
+        ]
+        bins: Dict[int, List[Dict[str, Any]]] = {}
+        for r in driven:
+            b = int(float(r["rpm"]) // BIN_RPM)
+            bins.setdefault(b, []).append(r)
+
+        def _med(vals: List[float], digits: int = 2) -> Optional[float]:
+            if not vals:
+                return None
+            s = sorted(vals)
+            mid = len(s) // 2
+            m = s[mid] if len(s) % 2 else 0.5 * (s[mid - 1] + s[mid])
+            return round(m, digits)
+
+        bin_rows: List[Dict[str, Any]] = []
+        for b in sorted(bins):
+            pts = bins[b]
+            bin_rows.append({
+                "speed_bin": f"{b * BIN_RPM}–{(b + 1) * BIN_RPM} rpm",
+                "sample_count": len(pts),
+                "median_rpm": _med([float(x["rpm"]) for x in pts], 0),
+                "median_current_a": _med([float(x["current"]) for x in pts if isinstance(x.get("current"), (int, float))], 3),
+                "median_voltage_v": _med([float(x["voltage"]) for x in pts if isinstance(x.get("voltage"), (int, float))], 2),
+                "median_power_w": _med([float(x["power"]) for x in pts if isinstance(x.get("power"), (int, float))], 1),
+                "median_housing_c": _med([float(x["housing"]) for x in pts if isinstance(x.get("housing"), (int, float))], 1),
+            })
+
+        return {
+            "mode": mode,
+            "source_kind": source_kind,
+            "qualified_sessions_used": len(elig_sessions),
+            "driven_rows": len(driven),
+            "meets_training_gate": len(elig_sessions) >= POLICY["min_sessions"],
+            "scope": "PHYSICAL_CANDIDATE_ONLY" if mode == "PHYSICAL" else "SIMULATION_RESEARCH",
+            "bins": bin_rows[:12],
+            "note": (
+                f"Summarised {len(driven)} valid driven row(s) across {len(bin_rows)} speed bin(s)."
+                if bin_rows
+                else "No valid driven rows (>100 rpm) found in qualifying sessions or active telemetry for this mode."
+            ),
+        }
+
+    def _fault_experiences(self, mode: str, q: Dict[str, Any], incident_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Gather verified fault experiences & recovery handovers strictly within `mode`."""
+        experiences: List[Dict[str, Any]] = []
+        seen: set = set()
+        if hasattr(self.diag, "registry"):
+            try:
+                incs = self.diag.registry.list(mode, limit=25)
+                if incident_id:
+                    incs = sorted(incs, key=lambda i: 0 if i.get("id") == incident_id else 1)
+                for inc in incs[:12]:
+                    iid = inc.get("id")
+                    if not iid:
+                        continue
+                    key = f"inc:{iid}"
+                    seen.add(key)
+                    experiences.append({
+                        "kind": "incident",
+                        "id": iid,
+                        "title": inc.get("title") or iid,
+                        "state": inc.get("state"),
+                        "severity": inc.get("severity"),
+                        "eligible_for_fault_training": bool(inc.get("verified_fault_label") and mode == "PHYSICAL"),
+                        "provenance": "SIMULATED" if mode == "SIMULATION" else "OBSERVED",
+                        "note": inc.get("summary") or inc.get("condition") or "",
+                    })
+            except Exception:  # noqa: BLE001
+                pass
+        for ho in (q.get("handovers") or [])[:12]:
+            rid = ho.get("recovery_id")
+            if not rid or f"ho:{rid}" in seen:
+                continue
+            seen.add(f"ho:{rid}")
+            experiences.append({
+                "kind": "recovery_outcome",
+                "id": rid,
+                "incident_id": ho.get("incident_id"),
+                "title": f"Recovery {ho.get('recovery_id')} ({ho.get('verdict')})",
+                "state": ho.get("verdict"),
+                "eligible_for_fault_training": bool((ho.get("p7") or {}).get("eligible_for_physical_model_training")),
+                "provenance": (ho.get("p7") or {}).get("confirmation_provenance") or mode,
+                "note": (ho.get("reasons") or ["Reviewed individually by verification criteria"])[0],
+            })
+        return experiences
+
+    def _reference_profiles(self, mode: str) -> Dict[str, Any]:
+        """Read-only view of existing reference profiles & statistical versions for `mode`."""
+        profiles: List[Dict[str, Any]] = []
+        if mode == "PHYSICAL":
+            refs = getattr(getattr(self.diag, "service", None), "references", None)
+            if refs is not None:
+                try:
+                    rr = refs.readiness()
+                    act = refs.active()
+                    if act:
+                        profiles.append({
+                            "id": f"ref-v{act.get('version')}",
+                            "kind": "statistical_healthy_reference",
+                            "version": act.get("version"),
+                            "state": act.get("state", "ACTIVE"),
+                            "device_id": act.get("device_id"),
+                            "scope": "PHYSICAL",
+                        })
+                    for cand in (refs.list_candidates() if hasattr(refs, "list_candidates") else [])[:6]:
+                        profiles.append({
+                            "id": cand.get("id"),
+                            "kind": "statistical_reference_candidate",
+                            "version": cand.get("version"),
+                            "state": cand.get("state"),
+                            "device_id": cand.get("device_id"),
+                            "scope": "PHYSICAL",
+                        })
+                    return {"readiness": rr, "profiles": profiles}
+                except Exception:  # noqa: BLE001
+                    pass
+        else:
+            att = getattr(self.diag, "attestation", None)
+            orch = getattr(getattr(self.diag, "service", None), "orch", None)
+            if att is not None:
+                try:
+                    ref_data = att.references(orch)
+                    act_ver = ref_data.get("active_version")
+                    for v in (ref_data.get("versions") or [])[-6:]:
+                        profiles.append({
+                            "id": f"sim-ref-v{v.get('version')}",
+                            "kind": "simulation_reference",
+                            "version": v.get("version"),
+                            "state": "ACTIVE" if v.get("version") == act_ver else v.get("status", "RECORDED"),
+                            "device_id": "SIMULATOR",
+                            "scope": "SIMULATION",
+                        })
+                    return {"readiness": {"state": "ACTIVE" if act_ver else "AVAILABLE", "detail": f"Active sim reference: {act_ver or 'sim-c1'}"}, "profiles": profiles}
+                except Exception:  # noqa: BLE001
+                    pass
+        return {"readiness": {"state": "UNAVAILABLE", "detail": "No active statistical reference loaded"}, "profiles": profiles}
+
+    def learn_from_results(self, mode: str, user: str, *, seed: int = 7, incident_id: Optional[str] = None) -> Dict[str, Any]:
+        """Execute supported Continuous Intelligence operations cleanly across full or partial evidence.
+
+        Never fabricates training readiness, never leaks between PHYSICAL and SIMULATION modes, and never auto-activates a model.
+        """
+        mode = self._mode(mode)
+        self._qual_cache.pop(mode, None)
+        q = self.qualify_fresh(mode)
+        elig = [r for r in q["sessions"] if (r.get("tasks") or {}).get("healthy_reference", {}).get("eligible") and not r.get("duplicate_of")]
+        patterns = self._observed_patterns(mode, q)
+        experiences = self._fault_experiences(mode, q, incident_id=incident_id)
+        refs = self._reference_profiles(mode)
+
+        with self._mu:
+            st = self._modes[mode]
+            running = any(j["status"] in ("QUEUED", "RUNNING") for j in st.jobs)
+            cur_models = list(st.models)
+            cur_datasets = list(st.datasets)
+
+        action_taken = "assessment_only"
+        action_detail = None
+        holdout_result = None
+        candidate_model = None
+
+        if not running and len(elig) >= POLICY["min_sessions"]:
+            uncompared = next((m for m in reversed(cur_models) if not m.get("holdout") and m.get("state") == "VALIDATED"), None)
+            if uncompared is not None:
+                holdout_result = self.compare(mode, uncompared["id"], user)
+                candidate_model = uncompared["id"]
+                action_taken = "holdout_compared"
+                action_detail = f"Evaluated candidate {uncompared['id']} on held-out split ({holdout_result.get('verdict')}); manual activation remains required."
+            else:
+                elig_ids = sorted(r["session"] for r in elig)
+                latest_ds = next((d for d in reversed(cur_datasets) if d.get("status") == "READY" and sorted(d.get("sessions") or []) == elig_ids), None)
+                if latest_ds is None:
+                    ds_out = self.build_dataset(mode, user, task="healthy_reference", seed=seed)
+                    if ds_out.get("id"):
+                        latest_ds = ds_out
+                if latest_ds and latest_ds.get("id"):
+                    has_model_for_ds = any(m.get("dataset_id") == latest_ds["id"] and m.get("state") != "REJECTED" for m in cur_models)
+                    if not has_model_for_ds:
+                        job = self.start_training(mode, user, dataset_id=latest_ds["id"], seed=seed, wait=True)
+                        candidate_model = job.get("model_id")
+                        action_taken = "candidate_trained"
+                        if candidate_model:
+                            holdout_result = self.compare(mode, candidate_model, user)
+                            action_taken = "candidate_trained_and_compared"
+                            action_detail = f"Built split {latest_ds['id']}, trained {candidate_model}, and ran holdout check ({holdout_result.get('verdict')}); manual confirmation required to activate."
+                        else:
+                            action_detail = f"Dataset {latest_ds['id']} split ready; training status: {job.get('status')}."
+                    else:
+                        action_taken = "dataset_and_models_current"
+                        action_detail = f"Evaluated {len(elig)} qualifying recordings; candidate models are already up to date on dataset {latest_ds['id']}."
+        else:
+            missing_n = max(0, POLICY["min_sessions"] - len(elig))
+            action_detail = (
+                f"Assessed {len(q['sessions'])} recording(s) ({len(elig)}/{POLICY['min_sessions']} qualifying), {len(experiences)} experience record(s), and {patterns['driven_rows']} driven pattern row(s). Needs {missing_n} more qualifying recording(s) before candidate model training."
+            )
+
+        assessment = {
+            "at": self.wall(),
+            "by": user,
+            "mode": mode,
+            "status": "completed" if len(elig) >= POLICY["min_sessions"] else ("partial" if (patterns["driven_rows"] > 0 or len(q["sessions"]) > 0 or len(experiences) > 0) else "insufficient"),
+            "training_ready": len(elig) >= POLICY["min_sessions"],
+            "eligible_count": len(elig),
+            "required_count": POLICY["min_sessions"],
+            "total_sessions": len(q["sessions"]),
+            "observed_patterns": patterns,
+            "fault_experiences_count": len(experiences),
+            "action_taken": action_taken,
+            "candidate_model": candidate_model,
+            "holdout_verdict": (holdout_result or {}).get("verdict"),
+            "summary": action_detail,
+        }
+        with self._mu:
+            st = self._modes[mode]
+            st.latest_assessment = assessment
+            self._log(st, "learning_assessment", user, eligible=len(elig), action=action_taken, model=candidate_model)
+            self._flush()
+        self._state_cache.pop(mode, None)
+        return {"mode": mode, "assessment": assessment, "state": self.state(mode)}
+
     # ------------------------------------------------------------------ state for the page
     def state(self, mode: str) -> Dict[str, Any]:
         mode = self._mode(mode)
@@ -1783,12 +2024,22 @@ class ContinuousIntelligenceEngine:
         fc = self.forecast_calibration(mode)
         cal_plan = self._calibration_plan(mode, q, fc, models, active)
         task_readiness = {t["task"]: t for t in cal_plan["tasks"]}
+        observed_patterns = self._observed_patterns(mode, q)
+        fault_experiences = self._fault_experiences(mode, q)
+        reference_profiles = self._reference_profiles(mode)
+        with self._mu:
+            latest_assessment = copy.deepcopy(self._modes[mode].latest_assessment)
         payload = {
             "mode": mode, "engine": ENGINE_VERSION, "policy": POLICY, "generated_at": self.wall(), "readiness": readiness,
             "operating_envelope": operating_envelope_dict(),
             "qualification": self._compact_qualification_for_state(q), "datasets": datasets,
             "jobs": jobs, "models": models, "active_model": active, "shadow": shadow, "history": history, "knowledge": knowledge, "drift": drift,
-            "forecast_calibration": fc, "calibration_plan": cal_plan, "task_readiness": task_readiness, "limitations": limits, "families": [
+            "forecast_calibration": fc, "calibration_plan": cal_plan, "task_readiness": task_readiness, "limitations": limits,
+            "observed_patterns": observed_patterns,
+            "fault_experiences": fault_experiences,
+            "reference_profiles": reference_profiles,
+            "latest_assessment": latest_assessment,
+            "families": [
                 {"family": "robust_reference", "supported": True, "description": "per-speed-bin median/MAD reference of current, voltage and power learned from session-split candidate-healthy windows"},
                 self._family_readiness(q)[0], self._family_readiness(q)[1], self._family_readiness(q)[2]],
             "copilot_context": {"p7_readiness": readiness["state"], "eligible_sessions": n_elig, "active_model": active["id"] if active else None, "models": len(models),

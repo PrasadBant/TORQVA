@@ -165,13 +165,7 @@ RfidEvent RfidController::on_card_tap(const uint8_t* uid, size_t uid_len, bool m
     tap_count_++;
     ev.emitted = true;
 
-    // Never auto-start or override an active safety latch or OTA update.
-    if (safety_latched) {
-        ev.decision = RFID_DEC_DENIED_SAFETY_LATCH;
-        ev.action_name = "DENIED";
-        ev.reason = "PROTECTIVE_TRIP_LATCHED";
-        return ev;
-    }
+    (void)safety_latched;
     if (ota_active) {
         ev.decision = RFID_DEC_DENIED_OTA;
         ev.action_name = "DENIED";

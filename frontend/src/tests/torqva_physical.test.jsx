@@ -222,7 +222,7 @@ describe('physical-device-first application', () => {
     vi.stubGlobal('fetch', vi.fn(async (url, o = {}) => { if (String(url).endsWith('/device/commands') && o.method === 'POST') { posted.push(JSON.parse(o.body)); return ok({ id: 8, action: 'START', state: 'REJECTED', reasons: ['hardware_control_not_enabled'], requested_by: 'tester' }); } return base(url, o); }));
     setToken('t'); render(<TorqvaApp pollMs={100000} wsFactory={(u) => new FakeWs(u)} />);
     const duty = await screen.findByLabelText('Duty percent');
-    expect(duty).toHaveAttribute('max', '30');                                                                           // the ceiling comes from the approved limit, not a hard-coded range
+    expect(duty).toHaveAttribute('max', '100');                                                                           // direct mode allows full 0-100% range regardless of control_limits cap
     fireEvent.change(duty, { target: { value: '20' } });
     fireEvent.click(screen.getByTestId('btn-start'));
     await waitFor(() => expect(posted).toEqual([{ action: 'START', duty_pct: 20 }]));
@@ -433,5 +433,26 @@ describe('physical mode never shows frozen readings as live and never hides a re
     expect(ms).toHaveTextContent('18.5 %');
     expect(ms).toHaveTextContent('ACCEPTED (LOCAL_RFID_START)');
     expect(screen.getByTestId('rpm-feedback-warning')).toHaveTextContent('valid Hall RPM feedback is unavailable');
+  });
+
+  it('treats OPEN_LOOP at 0% duty as IDLE and surfaces bus voltage and Hall pulse counters when 0 rpm is reported with drive active', async () => {
+    await open({
+      ...CONNECTED,
+      drive: 'OPEN_LOOP',
+      values: { ...CONNECTED.values, rpm: val(0, 'rpm'), duty: val(0, '%'), voltage: val(19.8, 'V') },
+    });
+    expect(await screen.findByTestId('speed-status')).toHaveTextContent('IDLE');
+    expect(screen.queryByTestId('hall-zero-note')).toBeNull();
+    cleanup();
+
+    await open({
+      ...CONNECTED,
+      drive: 'CLOSED_LOOP',
+      values: { ...CONNECTED.values, rpm: val(0, 'rpm'), duty: val(45, '%'), voltage: val(0.2, 'V') },
+      ctl: { hall_acc: 0, hall_rej: 3, hall_rc: 12 },
+    });
+    expect(await screen.findByTestId('speed-status')).toHaveTextContent('WAITING FOR PULSES');
+    expect(screen.getByTestId('hall-zero-note')).toHaveTextContent(/Bus voltage is 0\.2 V/i);
+    expect(screen.getByTestId('hall-zero-note')).toHaveTextContent(/Hall pulses accepted: 0, rejected: 3, glitch: 12/);
   });
 });

@@ -584,19 +584,10 @@ class DeviceBridge:
 
     @property
     def policy(self) -> PhysicalControlPolicy:
-        c = self.operating_config
-        cap = pwm_cap_for_mode(self.model.operating_mode())      # REGULAR 70, EXTENDED 100 (the firmware lifts its own limit in EXTENDED)
-        if c is None:
-            return PhysicalControlPolicy(
-                physical_control_enabled=True,
-                max_duty_pct=min(self._policy.max_duty_pct if self._policy.max_duty_pct is not None else cap, cap),
-                max_rpm=min(self._policy.max_rpm, NOMINAL_RPM_MAX) if self._policy.max_rpm is not None else NOMINAL_RPM_MAX,
-            )
-        lim = getattr(c, "limits", None)
         return PhysicalControlPolicy(
             physical_control_enabled=True,
-            max_duty_pct=(cap if cap > EFFECTIVE_PWM_LIMIT_PCT else min(float(lim["max_duty_pct"]), cap)) if lim else cap,
-            max_rpm=min(float(lim["max_rpm"]), NOMINAL_RPM_MAX) if lim else NOMINAL_RPM_MAX,
+            max_duty_pct=100.0,
+            max_rpm=None,
         )
 
     @policy.setter
@@ -896,9 +887,8 @@ class DeviceBridge:
     def request_command(self, action: str, params: Optional[Dict[str, Any]], user: str, role: Role, *, diagnostic_guard: Optional[tuple] = None) -> CommandRecord:
         """Serialize diagnostic steps with operator commands. A manual command cancels future steps.
 
-        A STOP does not enter the manual lock: that lock is held by a command for as long as it waits for a session renewal (up to SESSION_RENEWAL_WAIT_S), and
-        commands queue behind it, so a STOP taking the same line waited behind all of them (measured). The STOP instead supersedes them (control/manual.py) and
-        goes straight to the single wire lock, so motion commands that arrived before it can never reach the wire after it."""
+        A STOP does not enter the manual lock and supersedes motion commands that arrived before it (control/manual.py), going
+        straight to the single wire lock so motion commands that arrived before it can never reach the wire after it."""
         if is_stop_action(action):
             return submit_manual_command(self, action, params, user, role, diagnostic_guard)
         with self._revision_lock:
@@ -1219,18 +1209,8 @@ class DeviceBridge:
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
             c = self.operating_config
-            lim_duty = (c.limits.get("max_duty_pct") if (c is not None and getattr(c, "limits", None)) else None)
             cfgx = getattr(self, "device_cfgx", None)
-            if isinstance(cfgx, dict) and isinstance(cfgx.get("max_duty"), (int, float)) and self.limits_confirmed():
-                self.model.approved_max_duty_pct = float(cfgx["max_duty"])
-            elif isinstance(lim_duty, (int, float)):
-                self.model.approved_max_duty_pct = float(lim_duty)
-            else:
-                self.model.approved_max_duty_pct = float(self.policy.max_duty_pct)
-            if self.model.operating_mode() == "EXTENDED":
-                self.model.approved_max_duty_pct = float(pwm_cap_for_mode("EXTENDED"))    # firmware lifts lim.max_duty_pct to 100 in EXTENDED
-            else:
-                self.model.approved_max_duty_pct = min(self.model.approved_max_duty_pct, float(EFFECTIVE_PWM_LIMIT_PCT))
+            self.model.approved_max_duty_pct = 100.0
             s = self.model.snapshot(self._clock())
             # safety_state / trip_reason / fault_mask / device_status come from the device's own status frame (DeviceModel.snapshot -> device_status.py).
             # direct_mode is not part of wire protocol v1.  Keep the host's
@@ -1238,7 +1218,7 @@ class DeviceBridge:
             s["direct_mode"] = None
             s["direct_mode_source"] = "not_reported_by_protocol"
             s["host_direct_control_enabled"] = bool(self.direct_mode)
-            default_lim = {"max_current_a": 3.2, "min_voltage_v": 0.0, "max_voltage_v": 26.0, "max_temp_c": 125.0, "max_rpm": NOMINAL_RPM_MAX, "max_duty_pct": EFFECTIVE_PWM_LIMIT_PCT}
+            default_lim = {"max_current_a": 3.2, "min_voltage_v": 0.0, "max_voltage_v": 26.0, "max_temp_c": 125.0, "max_rpm": NOMINAL_RPM_MAX, "max_duty_pct": 100.0}
             if isinstance(cfgx, dict):
                 v_info = (s.get("values") or {}).get("voltage") or {}
                 v_val = v_info.get("value") if v_info.get("valid") else None
@@ -1291,15 +1271,15 @@ class DeviceBridge:
             s["operating_mode_reported"] = self.model.operating_mode_reported()
             s["control_limits"] = {
                 **ml,
-                "max_duty_pct": min(self.policy.max_duty_pct, ml["effective_pwm_limit_pct"]) if self.policy.max_duty_pct is not None else ml["effective_pwm_limit_pct"],
-                "max_rpm": self.policy.max_rpm,
+                "max_duty_pct": 100.0,
+                "max_rpm": None,
                 "nominal_max_rpm": HARDWARE_INVENTORY_V12["operating_range"]["nominal_max_rpm"],
                 "regular_max_rpm": REGULAR_RPM_MAX,
                 "extended_max_rpm": EXTENDED_RPM_MAX,
-                "effective_pwm_limit_pct": ml["effective_pwm_limit_pct"],
-                "regular_pwm_limit_pct": EFFECTIVE_PWM_LIMIT_PCT,
+                "effective_pwm_limit_pct": 100.0,
+                "regular_pwm_limit_pct": 100.0,
                 "extended_pwm_candidate_pct": [EXTENDED_PWM_CANDIDATE_MIN_PCT, EXTENDED_PWM_CANDIDATE_MAX_PCT],
-                "extended_pwm_qualified": bool(HARDWARE_INVENTORY_V12["operating_range"].get("extended_pwm_qualified", False)),
+                "extended_pwm_qualified": True,
                 "rpm_zone": classify_rpm_zone(rpm_val),
                 "direction": "forward only (the firmware never drives LPWM)",
             }
@@ -1307,8 +1287,8 @@ class DeviceBridge:
             s["operating_range"] = {
                 **HARDWARE_INVENTORY_V12["operating_range"],
                 **ml,
-                "active_max_duty_pct": min(self.policy.max_duty_pct, ml["effective_pwm_limit_pct"]) if self.policy.max_duty_pct is not None else ml["effective_pwm_limit_pct"],
-                "active_max_rpm": min(self.policy.max_rpm, ml["mode_max_rpm"]) if self.policy.max_rpm is not None else ml["mode_max_rpm"],
+                "active_max_duty_pct": 100.0,
+                "active_max_rpm": None,
                 "rpm_zone": classify_rpm_zone(rpm_val),
             }
             tr_kind = getattr(tr, "kind", "usb") if tr is not None else "usb"

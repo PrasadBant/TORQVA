@@ -99,6 +99,26 @@ def test_live_sensors_are_signal_valid_only_on_firmware_evidence():
     assert by_id(hr.evaluate_inventory(st, 1000.0, {}, {}))["a3144"]["state"] in ("awaiting_motion", "awaiting_measurement")
 
 
+def test_a_hall_input_toggling_with_the_shaft_still_is_not_reported_as_awaiting_motion():
+    """Live evidence, 5 Dec 2026: motor supply off, drive idle, ~124 accepted pulses/s on GPIO 9. The firmware flagged the speed invalid and the Overview showed a critical Hall warning,
+    while this page said 'the shaft is stationary: no pulses are expected'. The two pages must agree: a sustained invalid speed at idle is an invalid-readings fault of the sensor."""
+    invalid = {**snap()["sensor_status"], "rpm": "invalid"}
+    ctl = {"hall_acc": 460525, "hall_rej": 346241, "hall_rc": 2540779}
+    failed = {"sensors": {"hall": {"state": "failed", "invalid_samples_60s": 200}}}
+    a = by_id(hr.evaluate_inventory(snap(sensor_status=invalid, sensor_health=failed, ctl=ctl, sensor_health_leds=[0, 1, 1, 1, 1]), 1000.0, {}, {}))["a3144"]
+    assert a["state"] == "invalid_readings" and a["data_quality"] == "invalid"
+    text = " ".join(a["evidence"])
+    assert "no pulses are expected" not in text and "stationary shaft cannot make" in text
+    assert "460525 accepted pulses" in text and "346241 rejected edges" in text
+    # the first invalid sample is not yet a failure: still 'awaiting', and it no longer claims that no pulses are expected
+    brief = {"sensors": {"hall": {"state": "invalid_sample", "invalid_samples_60s": 1}}}
+    b = by_id(hr.evaluate_inventory(snap(sensor_status=invalid, sensor_health=brief, sensor_health_leds=[0, 1, 1, 1, 1]), 1000.0, {}, {}))["a3144"]
+    assert b["state"] == "awaiting_motion" and "no pulses are expected" not in " ".join(b["evidence"])
+    # a quiet line at rest is a valid 0 rpm and stays signal_valid (the firmware's own verdict)
+    ok = by_id(hr.evaluate_inventory(snap(), 1000.0, {}, {}))["a3144"]
+    assert ok["state"] == "signal_valid"
+
+
 def test_a_faulting_sensor_is_unresponsive_and_output_only_parts_are_never_claimed_working():
     s = snap(sensor_health_leds=[1, 1, 1, 2, 1], sensor_status={**snap()["sensor_status"], "current": "invalid"})
     inv = by_id(hr.evaluate_inventory(s, 1000.0, {}, {}))

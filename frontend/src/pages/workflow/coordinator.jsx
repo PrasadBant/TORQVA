@@ -14,9 +14,11 @@ import { Card, Empty, ErrorBox, PageHead, Pill, canControl, fmt, title } from '.
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { DiagnosticTimeline } from '../../shared/viz/charts.jsx';
 import {
+  AnalysisStatusBar,
   TermHelp,
   ChartGuide,
   useAnalysisContext,
+  useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { WorkflowPage } from './workflow.jsx';
 import { EngineeringSection, Expand, Panel } from '../../shared/v2/blocks.jsx';
@@ -126,16 +128,66 @@ export function DiagnosticWorkflowPage({ mode = 'SIMULATION', d, role, stale, go
   const tlStamp = incidents.map((i) => i.updated_at).join(',');
   useEffect(() => { let ok = true; api.dgTimeline(mode).then((x) => ok && setTimeline(x)).catch(() => {}); return () => { ok = false; }; }, [mode, tlStamp]);
 
+  const analyzeCb = useCallback(async ({ setPhase }) => {
+    setPhase('collecting');
+    const r = await api.dgAnalyze(mode);
+    if (!r || typeof r !== 'object' || !r.assessment) {
+      throw new Error('The backend returned an incomplete diagnostic assessment.');
+    }
+    setPhase('analysing');
+    if (alive.current) {
+      setAssess(r.assessment);
+      if (r.overview?.condition) setOv(r.overview);
+      setErr(null);
+    }
+    const nextOv = r.overview || ov;
+    const nextIncs = nextOv?.incidents || [];
+    const nextOpen = nextIncs.filter((i) => i.open);
+    const nextInc = (sel && nextIncs.some((i) => i.id === sel) ? sel : null) || nextOpen[0]?.id || null;
+    const vals = Object.values(nextOv?.measurements?.values || {});
+    const measuredN = vals.filter((m) => m && m.value != null && m.source !== 'UNAVAILABLE' && m.source !== 'STALE').length;
+    setCtx({
+      workflowId: ctx?.workflowId || r.assessment.id || `WF-${mode.slice(0, 3)}-${Date.now()}`,
+      deviceId: physical ? (stream?.snap?.device_id || nextOv?.measurements?.device_id || null) : 'simulator',
+      ...(nextInc ? { incidentId: nextInc } : {}),
+      dataQuality: { availableCount: measuredN, totalCount: vals.length, source: physical ? 'MEASURED' : 'SIMULATED' },
+      sourcePage: 'workflow',
+    });
+    const unavail = r.assessment.unavailable || [];
+    const condState = nextOv?.condition?.state;
+    return {
+      status: condState === 'TELEMETRY_UNAVAILABLE' ? 'insufficient' : (unavail.length > 0 ? 'partial' : 'completed'),
+      incidentId: nextInc,
+      outcome: condState || null,
+      summary: nextOv?.situation?.what || nextOv?.condition?.label || null,
+      source: physical ? 'MEASURED' : 'SIMULATED',
+    };
+  }, [mode, ov, sel, physical, stream?.snap?.device_id, ctx?.workflowId, setCtx]);
+
+  const guided = useGuidedAnalysis({ mode, stageKey: 'diagnosticSummary', onRun: analyzeCb });
+
   const analyze = async () => {
-    if (busy) return;
+    if (busy || guided.isRunning) return;
     setBusy('analyze'); setErr(null);
-    try { const r = await api.dgAnalyze(mode); if (alive.current) { setAssess(r.assessment); if (r.overview?.condition) setOv(r.overview); } } catch (e) { if (alive.current) setErr(e); }
-    finally { if (alive.current) setBusy(null); }
+    try {
+      await guided.run();
+    } finally {
+      if (alive.current) setBusy(null);
+    }
   };
   const act = (a) => {
     if (!a) return;
-    if (a.type === 'navigate') go?.(a.page);
-    else if (a.type === 'analyze') analyze();
+    if (a.type === 'navigate') {
+      if (a.page === 'diagnostics') {
+        setCtx({
+          workflowId: ctx?.workflowId || ov?.last_assessment?.id || null,
+          deviceId: physical ? (stream?.snap?.device_id || ov?.measurements?.device_id || null) : 'simulator',
+          ...(selected ? { incidentId: selected } : {}),
+          sourcePage: 'workflow',
+        });
+      }
+      go?.(a.page);
+    } else if (a.type === 'analyze') analyze();
     else if (a.type === 'history') { setHistOpen(true); setTimeout(() => reveal('dg-history-disclosure'), 30); }
     else if (a.type === 'incident') { selectIncident(a.id); setTimeout(() => reveal('dg-incident'), 30); }
   };
@@ -152,17 +204,28 @@ export function DiagnosticWorkflowPage({ mode = 'SIMULATION', d, role, stale, go
       <PageHead title="Diagnostic Summary" sub="Understand the motor condition at a glance."
         right={<span className="tq-dg-head-actions">
           {selected && <span className="dv2-chip" data-testid="dv2-incident-chip">{physical ? 'Physical' : 'Simulation'} · incident {selected}</span>}
-          <button type="button" className="tq-btn tq-primary" onClick={analyze} disabled={!!busy} data-testid="dg-analyze" aria-describedby="dg-analyze-note">
-            {busy === 'analyze' ? <Loader2 size={14} className="tq-spin" aria-hidden="true" /> : <Stethoscope size={14} aria-hidden="true" />}{busy === 'analyze' ? 'Analyzing…' : 'Analyze now'}</button>
-          <span id="dg-analyze-note" className="tq-sr">Analyze now is passive: it reads the current evidence and never operates the motor.</span></span>} />
+          <button type="button" className="tq-btn tq-primary" onClick={analyze} disabled={!!busy || guided.isRunning} data-testid="dg-analyze" aria-describedby="dg-analyze-note">
+            {busy === 'analyze' || guided.isRunning ? <Loader2 size={14} className="tq-spin" aria-hidden="true" /> : <Stethoscope size={14} aria-hidden="true" />}{busy === 'analyze' || guided.isRunning ? 'Running diagnosis…' : 'Run Diagnosis'}</button>
+          <span id="dg-analyze-note" className="tq-sr">Run Diagnosis is passive: it reads the current evidence and never operates the motor.</span></span>} />
       <div className="tq-dg dv2" data-testid="dg-page" data-mode={mode}>
+        <AnalysisStatusBar
+          status={guided.status}
+          durationMs={guided.durationMs}
+          completedAt={guided.completedAt}
+          source={physical ? 'Physical telemetry' : 'Simulation telemetry'}
+          dataQuality={ov ? `${measuredCount}/${measVals.length} signals` : null}
+          contextLabel={selected ? `Incident ${selected}` : null}
+          error={guided.error}
+          onCancel={guided.cancel}
+          onAnalyzeAgain={analyze}
+        />
         <ErrorBox error={err} />
         {!ov && !err && <p className="dv2-empty" aria-busy="true" data-testid="dg-strip">Loading the diagnostic overview…</p>}
         {ov && (<>
           <SummaryUpper ov={ov} mode={mode} d={d} act={act} selectedIncident={selected} />
-          {assess && <AssessmentResult a={assess} onClose={() => setAssess(null)} />}
           <EngineeringSection chip={`${availStages} of ${readyList.length} analyses available · ${measuredCount} measured value(s)`}
             sub="Findings, incident records, data availability and the technical record behind the summary above.">
+            {assess && <AssessmentResult a={assess} onClose={() => setAssess(null)} />}
             <FindingsMatrix ov={ov} />
             <IncidentWorkspace mode={mode} role={role} open={openInc} all={incidents} selected={selected} setSel={selectIncident} incident={incident} setIncident={setIncident}
               go={go} focusEv={focusEv} onChanged={load} />

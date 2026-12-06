@@ -1,8 +1,11 @@
 /* Page 4 — Action Recommendations styles. Consumes TORQVA shared typography, spacing, control & theme tokens (--tq-*). */
 
-.tq-rc4 { display: grid; gap: var(--tq-sp-panel, 22px); min-width: 0; }
+.tq-rc4 { display: grid; gap: 12px; min-width: 0; }
 .tq-rc4 > * { min-width: 0; }
-.tq-rc4-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tq-rc4-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tq-rc4-workspace { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.tq-rc4-col { display: grid; gap: 12px; min-width: 0; align-content: start; }
+@media (max-width: 1080px) { .tq-rc4-workspace { grid-template-columns: minmax(0, 1fr); } }
 
 .tq-rc4-seg { display: inline-flex; padding: 4px; border-radius: 10px; background: var(--tq-s2); border: 1px solid var(--tq-border); gap: 4px; flex-wrap: wrap; }
 .tq-rc4-seg button {
@@ -53,22 +56,31 @@
   color: var(--tq-text-2, var(--tq-text));
 }
 
-/* Two-column decision workspace: Ranked List | Detail Inspector */
+/* Two-column option grid & parameter controls */
+.tq-rc4-options-sec { min-width: 0; }
+.tq-rc4-opt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.tq-rc4-opt-item { display: grid; gap: 6px; padding: 10px; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft); background: var(--tq-s2); align-content: start; }
+.tq-rc4-opt-item.is-selected { border-color: var(--tq-accent); background: color-mix(in srgb, var(--tq-accent) 6%, var(--tq-s1)); box-shadow: var(--tq-shadow-1); }
+.tq-rc4-card-foot { justify-content: space-between; align-items: center; gap: 8px; padding: 2px 4px 0; }
+.tq-rc4-params { padding: 12px 14px; border-radius: var(--tq-r-s); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); margin: 4px 0 8px; }
+@media (max-width: 960px) { .tq-rc4-opt-grid { grid-template-columns: minmax(0, 1fr); } }
 .tq-rc4-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px; align-items: start; }
-.tq-rc4-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.tq-rc4-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tq-rc4-opt-item { display: grid; gap: 6px; padding: 8px; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft); background: var(--tq-s2); align-content: start; }
+.tq-rc4-opt-item.is-selected { border-color: var(--tq-accent); background: color-mix(in srgb, var(--tq-accent) 6%, var(--tq-s1)); box-shadow: var(--tq-shadow-1); }
 .tq-rc4-opt {
   width: 100%;
   text-align: left;
   display: grid;
-  gap: 8px;
-  padding: 14px 16px;
-  border-radius: var(--tq-r);
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: var(--tq-r-s);
   border: 1px solid var(--tq-border-soft);
   background: var(--tq-s1);
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: border-color .15s var(--tq-ease), background .15s var(--tq-ease), transform .15s var(--tq-ease);
+  transition: border-color .15s var(--tq-ease), background .15s var(--tq-ease);
 }
 .tq-rc4-opt:hover { border-color: var(--tq-border-strong); background: var(--tq-s2); }
 .tq-rc4-opt.is-selected {
@@ -87,11 +99,13 @@
   color: var(--tq-text);
 }
 .tq-rc4-rank-badge {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  flex-shrink: 0;
   height: 24px;
-  padding: 0 7px;
+  padding: 0 9px;
   border-radius: 999px;
   font: 700 12.5px var(--tq-font);
   background: var(--tq-s2);
@@ -141,7 +155,7 @@
 .tq-rc4-field strong { color: var(--tq-text); font-weight: 600; }
 
 /* Visual Comparison & Analytics Grids */
-.tq-rc4-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.tq-rc4-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
 .tq-rc4-cell-info {
   display: flex;
   flex-wrap: wrap;

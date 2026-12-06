@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 from torqva.access.auth import manual_command_denial
 from torqva.control.commands import CmdState, CommandRecord, validate_motion_parameters
 from torqva.models.schemas import Role
-from torqva.safety.operating_policy import clamp_pwm_request
 from torqva.telemetry.recording import recorder
 
 log = logging.getLogger("torqva.control")
@@ -51,12 +50,6 @@ def submit_manual_command(bridge: DeviceBridge, action: str, params: Optional[Di
     if diagnostic_guard is not None and diagnostic_guard != (bridge._manual_revision, bridge._transport, bridge._auth.get("sid")):
         return bridge._reject(rec, ["DIAGNOSTIC_INTERRUPTED"])
 
-    if action in ("START", "SET_PWM") and isinstance(params.get("duty_pct"), (int, float)) and not isinstance(params.get("duty_pct"), bool):
-        # The displayed capability (up to 100% in EXTENDED) is not the validated protection limit: a request above it is clamped, never forwarded, and said so.
-        applied, note = clamp_pwm_request(float(params["duty_pct"]), bridge.model.operating_mode())
-        if note:
-            params["requested_duty_pct"], params["duty_pct"] = params["duty_pct"], applied
-            rec.params, rec.notes = params, [note]
     reason = validate_motion_parameters(action, params, bridge.policy, bridge.model.operating_mode())
     if reason:
         return bridge._reject(rec, [reason])
@@ -80,16 +73,9 @@ def submit_manual_command(bridge: DeviceBridge, action: str, params: Optional[Di
     if diagnostic_guard is None:
         bridge._bump_manual_revision()
     rec.state = CmdState.AUTHORIZED
-    superseded_now = (lambda: bridge._stop_epoch != arrival_epoch) if action in MOTION_ACTIONS and arrival_epoch is not None else None
-    _await_session_renewal(bridge, abandon=superseded_now)             # a superseded command stops waiting at once, so it does not hold the manual lock against the next, deliberate one
-    if superseded_now is not None and superseded_now():
-        return bridge._reject(rec, [SUPERSEDED])                       # a STOP was issued during the renewal wait
     if action not in ("RFID_ENROLL", "RFID_REMOVE", "SET_OPMODE"):          # key management and a mode switch are not drive commands and must not appear in the drive log
-        _record_drive_command(bridge, action, params)             # before the write, as it always was (the drive's own acknowledgement can arrive before the call returns). A STOP that lands in the few
-                                                                  # milliseconds between this line and the wire lock leaves a recorded drive command that was then superseded; the recording is advisory
+        _record_drive_command(bridge, action, params)
     with bridge._command_wire_lock:
-        # The decisive check: STOP raises the epoch before it queues for this lock, so a motion command can reach the wire only if no STOP arrived after it, and a STOP that
-        # arrives later queues behind the write in progress. Wire order is therefore: motion that was already sending, then the STOP, never motion after it.
         if action in MOTION_ACTIONS and arrival_epoch is not None and bridge._stop_epoch != arrival_epoch:
             superseded = True
         else:
@@ -98,26 +84,6 @@ def submit_manual_command(bridge: DeviceBridge, action: str, params: Optional[Di
     if superseded:
         return bridge._reject(rec, [SUPERSEDED])
     return out
-
-
-SESSION_RENEWAL_WAIT_S = 1.5
-
-
-def _await_session_renewal(bridge: DeviceBridge, timeout: float = SESSION_RENEWAL_WAIT_S, abandon: Optional[Callable[[], bool]] = None) -> None:
-    """A command that arrives while an idle session renewal is in flight waits briefly for the new session and its first heartbeat instead of being sent
-    unauthenticated (the device would refuse it). A wait, not a gate: on timeout the command is sent anyway and the device's acknowledgement decides."""
-    if (bridge._auth or {}).get("state") not in ("wait_challenge", "wait_ok"):
-        return
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if abandon is not None and abandon():
-            return
-        a = bridge._auth or {}
-        if a.get("state") == "active" and bridge._hb_last >= a.get("established", float("inf")):
-            return
-        if a.get("state") not in ("wait_challenge", "wait_ok", "active"):
-            return
-        time.sleep(0.02)
 
 
 def _record_drive_command(bridge: DeviceBridge, action: str, params: Dict[str, Any]) -> None:

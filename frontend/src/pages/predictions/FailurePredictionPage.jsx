@@ -13,7 +13,16 @@ import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { Heatmap, TimeSeriesChart } from '../../shared/viz/charts.jsx';
 import { SCALES } from '../../shared/viz/scale.js';
 import {
-  AdvancedDisclosure, ChartGuide, ConclusionBanner, RelatedPagesBar, TermHelp, WorkspaceSection, useAnalysisContext,
+  AdvancedDisclosure,
+  AnalysisStatusBar,
+  ChartGuide,
+  ConclusionBanner,
+  GuidedNextStep,
+  RelatedPagesBar,
+  TermHelp,
+  WorkspaceSection,
+  useAnalysisContext,
+  useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import ScenarioExplorer from './ScenarioExplorer.jsx';
@@ -179,17 +188,44 @@ export function FailurePredictionPage({
     };
   }, [load]);
 
-  const generateNow = async (hOverride = horizonRef.current) => {
+  const generateCb = useCallback(async ({ setPhase }, hOverride = horizonRef.current) => {
+    setPhase('collecting');
     const seq = ++reqSeqRef.current;
+    setPhase('analysing');
+    const ps = await api.predGenerate(mode, hOverride, targetRef.current);
+    if (!alive.current || seq !== reqSeqRef.current) return null;
+    if (!ps || typeof ps !== 'object' || !ps.overall) {
+      throw new Error('The backend returned an incomplete prediction response.');
+    }
+    setState(ps);
+    setErr(null);
+    const w0 = (ps.warnings || []).find((w) => ['newly_generated', 'active', 'increasing_concern', 'decreasing_concern'].includes(w.state)) || ps.warnings?.[0] || null;
+    const fcSel = ps.forecasts?.[targetRef.current] || Object.values(ps.forecasts || {}).find((f) => f.available) || null;
+    setCtx({
+      ...(w0?.incident_id ? { incidentId: w0.incident_id } : {}),
+      ...(w0?.label || fcSel?.label ? { focusLabel: w0?.label || fcSel?.label } : {}),
+      sourcePage: 'predictions',
+    });
+    return {
+      status: !ps.online || ps.overall.state === 'WAITING_FOR_TELEMETRY' || ps.overall.state === 'INSUFFICIENT_EVIDENCE' ? 'insufficient' : 'completed',
+      incidentId: w0?.incident_id || ctxRef.current?.incidentId || null,
+      outcome: ps.overall.state,
+      summary: ps.summary?.what || ps.overall.label,
+      source: 'PREDICTED',
+    };
+  }, [mode, setCtx]);
+
+  const guided = useGuidedAnalysis({ mode, stageKey: 'failurePrediction', onRun: generateCb });
+
+  const generateNow = async (hOverride = horizonRef.current) => {
+    if (busy === 'generate' || guided.isRunning) return;
     setBusy('generate');
     try {
-      const ps = await api.predGenerate(mode, hOverride, targetRef.current);
-      if (!alive.current || seq !== reqSeqRef.current) return;
-      if (ps && typeof ps === 'object' && ps.overall) { setState(ps); setErr(null); }
+      await guided.run(hOverride);
     } catch (e) {
-      if (alive.current && seq === reqSeqRef.current) setErr(e);
+      if (alive.current) setErr(e);
     } finally {
-      if (alive.current && seq === reqSeqRef.current) setBusy(null);
+      if (alive.current) setBusy(null);
     }
   };
 
@@ -585,7 +621,7 @@ export function FailurePredictionPage({
               description={activeFc?.available ? `${activeFc.method} · Assumes ${activeFc.operating_assumptions || 'current conditions held constant'}` : (activeFc?.limitations?.[0] || 'Collecting history for forecasting')}
               series={forecastChartSeries}
               events={warnEvents}
-              height={320}
+              height={240}
               timeKind={physical ? 'unix' : 'relative'}
               state={online && activeFc?.available ? 'ready' : 'unavailable'}
               stateMessage={!online ? 'Waiting for live telemetry to generate forward forecasts.' : (activeFc?.limitations?.[0] || 'Collecting minimum telemetry span.')}
@@ -628,20 +664,22 @@ export function FailurePredictionPage({
               </p>
             )}
             {lims.length > 0 && (
-              <ul className="tq-list tq-small" style={{ marginTop: 8 }} data-testid="pr3-limitations">
-                {lims.slice(0, 5).map((l, i) => <li key={i}>{l}</li>)}
+              <ul className="tq-list tq-small" style={{ marginTop: 6, marginBottom: 0 }} data-testid="pr3-limitations">
+                {lims.slice(0, 2).map((l, i) => <li key={i}>{l}</li>)}
               </ul>
             )}
           </Card>
 
-          <Card
-            title="Predictive warnings"
-            sub="Estimated threshold-crossing progression linked to incidents & anomalies"
-            icon={ShieldAlert}
-            right={<Pill tone={activeWarns.length ? 'warn' : 'ok'}>{activeWarns.length} active</Pill>}
-          >
-            {!warnings.length ? (
-              <Empty>{online ? 'No threshold crossing predicted within the current horizon under steady assumptions.' : 'Unavailable while telemetry is offline.'}</Empty>
+          <div className="dv2-col">
+            <ScenarioExplorer mode={mode} online={online} horizon={horizon} />
+            <Card
+              title="Predictive warnings"
+              sub="Projected threshold crossings within horizon"
+              icon={ShieldAlert}
+              right={<Pill tone={activeWarns.length ? 'warn' : 'ok'}>{activeWarns.length} active</Pill>}
+            >
+              {!warnings.length ? (
+                <Empty>{online ? 'No threshold crossing predicted within the horizon.' : 'Unavailable while telemetry is offline.'}</Empty>
             ) : (
               <>
                 <ul className="tq-pr3-warns" role="listbox" aria-label="Predictive warnings" data-testid="pr3-warnings">
@@ -685,11 +723,14 @@ export function FailurePredictionPage({
                 )}
               </>
             )}
-          </Card>
+            </Card>
+          </div>
         </div>
       </WorkspaceSection>
+    </>
+  );
 
-      {/* Risk & Horizon Heatmap */}
+  const heatmapSection = (
       <WorkspaceSection
         id="pr3-sec-heatmap"
         stepLabel="Risk Matrix"
@@ -731,7 +772,6 @@ export function FailurePredictionPage({
           })()}
         </div>
       </WorkspaceSection>
-    </>
   );
 
   const passiveWhatIfSection = (
@@ -853,13 +893,13 @@ export function FailurePredictionPage({
       {!embedded && (
         <PageHead
           title="Failure Prediction"
-          sub="Understand what may happen if the issue continues."
+          sub="See what may happen next if the current condition continues."
           right={(
             <div className="tq-pr3-head-actions">
               <ProvBadge kind="PREDICTED" />
-              <button type="button" className="tq-btn tq-primary" onClick={() => generateNow(horizon)} disabled={busy === 'generate'} data-testid="pr3-generate">
-                {busy === 'generate' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
-                Generate forecast
+              <button type="button" className="tq-btn tq-primary" onClick={() => generateNow(horizon)} disabled={busy === 'generate' || guided.isRunning} data-testid="pr3-generate">
+                {busy === 'generate' || guided.isRunning ? <Loader2 size={14} className="tq-spin" /> : <LineChart size={14} />}
+                {busy === 'generate' || guided.isRunning ? 'Predicting…' : 'Predict Risk'}
               </button>
               <button type="button" className="tq-btn" onClick={exportSnapshot} data-testid="pr3-export">
                 <Download size={14} />Export JSON
@@ -871,6 +911,17 @@ export function FailurePredictionPage({
       )}
 
       <div className="tq-pr3 tq-dg dv2" data-testid="prediction-page" data-mode={mode}>
+        <AnalysisStatusBar
+          status={guided.status}
+          durationMs={guided.durationMs}
+          completedAt={guided.completedAt}
+          source={physical ? 'Physical trend + RC thermal' : 'Simulation trend + conformal'}
+          dataQuality={online ? `${state?.history_samples ?? 0} samples · +${horizon} s` : 'Offline'}
+          contextLabel={ctx?.incidentId ? `Incident ${ctx.incidentId}` : (ctx?.anomalySignature ? `Anomaly ${ctx.anomalySignature}` : null)}
+          error={guided.error}
+          onCancel={guided.cancel}
+          onAnalyzeAgain={() => generateNow(horizon)}
+        />
         {/* Offline / Error / Stale alerts */}
         {physical && !online && (
           <AlertPanel
@@ -888,20 +939,10 @@ export function FailurePredictionPage({
         {err && !state && <ErrorBox title="Failure Prediction read error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying cached forecast state; future observations cannot be verified until link recovers.</AlertPanel>}
 
-        <Assessment tone={conclTone === 'crit' ? 'crit' : conclTone === 'warn' ? 'warn' : conclTone === 'ok' ? 'ok' : (overall.tone === 'off' ? 'off' : 'info')} state={overall.state} testid="pr3-conclusion" title={overall.label}
-          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={goInvestigate} data-testid="pr3-investigate">Investigate cause <ArrowRight size={15} aria-hidden="true" /></button> : null}>
-          <span data-testid="pr3-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="pr3-why">{summary.why}</span>
-          {' '}<span data-testid="pr3-rul-guard"><strong>Remaining useful life and failure date: unsupported.</strong>{' '}
-            {state?.rul_support?.reason || 'Requires validated degradation or survival evidence.'}{activeFc?.uncertainty_note ? ` ${activeFc.uncertainty_note}` : ''}</span>
+        <Assessment tone={conclTone === 'crit' ? 'crit' : conclTone === 'warn' ? 'warn' : conclTone === 'ok' ? 'ok' : (overall.tone === 'off' ? 'off' : 'info')} state={overall.state} testid="pr3-conclusion" title={overall.label}>
+          <span data-testid="pr3-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="pr3-why">{summary.why}</span>{' '}
+          <span data-testid="pr3-rul-guard" className="tq-muted">Remaining useful life and failure date: unsupported without a degradation model (short-horizon estimate only).</span>
         </Assessment>
-
-        {banner}
-
-        {physical && online && state?.calibration_readiness && !state.calibration_readiness.physical_calibrated && (
-          <AlertPanel tone="warn" icon={AlertTriangle} title="Physical interval calibration pending" testid="pr3-calib-banner">
-            {state.calibration_readiness.thermal_coverage_note || 'Physical prediction intervals remain heuristic until held-out driven physical residuals are collected.'}
-          </AlertPanel>
-        )}
 
         {/* Section C: Horizon Bar + KPI Strip */}
         <div className="tq-pr3-targets" role="group" aria-label="Forecast horizon selector">
@@ -946,8 +987,6 @@ export function FailurePredictionPage({
             note={online ? `${state?.reliability?.verified_count || 0} verified forecasts · remaining useful life unsupported` : 'Read-only historical backtest active'} />
         </MeasureGrid>
 
-        <ScenarioExplorer mode={mode} online={online} horizon={horizon} />
-
         {simTabSection ? (
           <>
             <Tabs
@@ -973,7 +1012,29 @@ export function FailurePredictionPage({
           </>
         )}
 
-        <EngineeringSection sub="Forecast comparison, prediction intervals and calibration, backtesting, predicted versus actual results and model readiness.">
+        {go && (
+          <GuidedNextStep
+            eyebrow={guided.status === 'completed' ? 'Analysis completed' : (activeWarns.length > 0 ? 'Predictive warning ready' : 'Next step')}
+            tone={activeWarns.length > 0 ? 'warn' : (online ? 'info' : 'neutral')}
+            title="Continue to Root Cause Analysis"
+            why={activeWarns.length > 0
+              ? `${activeWarns.length} predictive warning(s) (${activeWarns[0].label}) and forecast uncertainty results are ready to investigate competing causes.`
+              : (online
+                ? 'Carry current trends, horizon checks, and sensor context into Root Cause Analysis to compare candidate explanations.'
+                : 'Live forecasting is offline. Inspect historical backtests below or open Root Cause Analysis independently.')}
+            continueLabel="Continue to Root Cause Analysis"
+            continueTestId="pr3-investigate"
+            onContinue={goInvestigate}
+            prevLabel="Anomaly Detection"
+            onPrev={() => go('diagnostics')}
+            onAnalyzeAgain={() => generateNow(horizon)}
+            analyzeAgainDisabled={busy === 'generate' || guided.isRunning}
+          />
+        )}
+
+        <EngineeringSection sub="Risk heatmap, forecast comparison, prediction intervals and calibration, backtesting, and model readiness.">
+          {banner}
+          {heatmapSection}
           {passiveWhatIfSection}
           {advancedCalibrationAndBacktests}
         {physical && <AcousticLevelsNote mode={mode} context="prediction" />}

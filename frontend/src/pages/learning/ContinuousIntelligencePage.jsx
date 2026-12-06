@@ -14,10 +14,13 @@ import { BenchmarkChart } from '../../shared/viz/charts.jsx';
 import {
   AdvancedDisclosure,
   AnalysisStatePanel,
+  AnalysisStatusBar,
   ChartGuide,
+  GuidedNextStep,
   TermHelp,
   WorkspaceSection,
   useAnalysisContext,
+  useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import '../../app/styles/learning.css';
@@ -223,7 +226,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
   const [notice, setNotice] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
   const [jumpTarget, setJumpTarget] = useState(null);
-  const [, setAnalysisCtx] = useAnalysisContext(mode);
+  const [analysisCtx, setAnalysisCtx] = useAnalysisContext(mode);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
@@ -270,6 +273,73 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
       else if (okMsg) setNotice({ tone: 'ok', text: okMsg });
       await load();
     } catch (e) { if (alive.current) setErr(e); } finally { if (alive.current) setBusy(null); }
+  };
+
+  const learnCb = useCallback(async ({ setPhase }) => {
+    setPhase('collecting');
+    let latest;
+    let assessOut = null;
+    if (ctl) {
+      setPhase('analysing');
+      const res = await api.continuousLearn(mode, {
+        ...(analysisCtx?.incidentId ? { incident_id: analysisCtx.incidentId } : {}),
+      });
+      if (!res || typeof res !== 'object' || !res.state) {
+        throw new Error('The backend returned an incomplete continuous learning response.');
+      }
+      latest = res.state;
+      assessOut = res.assessment || latest.latest_assessment || null;
+    } else {
+      latest = await api.continuousState(mode);
+    }
+    if (!latest || typeof latest !== 'object' || !latest.readiness) {
+      throw new Error('The backend returned an incomplete continuous intelligence state.');
+    }
+    if (alive.current) { setState(latest); setErr(null); }
+
+    const qInfo = latest.qualification || {};
+    const funnelInfo = qInfo.funnel || [];
+    const elCount = funnelInfo.find((f) => f.stage?.startsWith('Eligible'))?.count ?? 0;
+    const reqNeed = latest.policy?.min_sessions ?? 4;
+    const handoversList = qInfo.handovers || [];
+    const patRows = latest.observed_patterns?.driven_rows ?? 0;
+    const outcomeMsg = assessOut?.summary
+      || (elCount < reqNeed
+        ? `Assessed ${qInfo.sessions?.length ?? 0} recording(s) (${elCount}/${reqNeed} qualifying) and ${patRows} driven pattern row(s). Only verified, steady, non-duplicate recordings qualify for model training.`
+        : `Assessed ${elCount}/${reqNeed} qualifying recordings.`);
+
+    if (alive.current) {
+      setNotice({
+        tone: elCount >= reqNeed ? 'ok' : (!ctl ? 'info' : 'warn'),
+        text: !ctl ? 'Refreshed continuous intelligence records (operator role required to execute learning jobs).' : outcomeMsg,
+      });
+    }
+
+    setAnalysisCtx({
+      sourcePage: 'learning',
+      ...(latest.active_model?.id ? { focusLabel: `Active model ${latest.active_model.id}` } : {}),
+    });
+
+    return {
+      status: elCount < reqNeed ? 'insufficient' : 'completed',
+      outcome: assessOut?.action_taken || latest.readiness?.state || null,
+      summary: outcomeMsg || `${elCount}/${reqNeed} qualifying · ${handoversList.length} handover(s)`,
+      source: mode === 'PHYSICAL' ? 'MEASURED' : 'SIMULATED',
+    };
+  }, [mode, ctl, analysisCtx?.incidentId, setAnalysisCtx]);
+
+  const guided = useGuidedAnalysis({ mode, stageKey: 'continuousIntelligence', onRun: learnCb });
+
+  const learnNow = async () => {
+    if (busy || guided.isRunning) return;
+    setBusy('learn'); setNotice(null);
+    try {
+      await guided.run();
+    } catch (e) {
+      if (alive.current) setErr(e);
+    } finally {
+      if (alive.current) setBusy(null);
+    }
   };
 
   const ask = (kind, question) => (cp ? (s) => cp.ask({ selection: { ...s, kind, page: 'learning', label: s?.label || `${s?.row ?? ''} ${s?.column ?? ''}`.trim() } }, question) : undefined);
@@ -386,24 +456,37 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
     <>
       <PageHead
         title="Continuous Intelligence"
-        sub="See what the system learned from verified evidence."
+        sub="Review what TORQVA learned and what evidence is still needed."
         right={(
           <div className="tq-p7-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
+            <button type="button" className="tq-btn tq-primary" onClick={learnNow} disabled={busy === 'learn' || guided.isRunning} data-testid="p7-learn-now">
+              {busy === 'learn' || guided.isRunning ? <Loader2 size={14} className="tq-spin" /> : <Brain size={14} />}
+              {busy === 'learn' || guided.isRunning ? 'Learning…' : 'Learn from Results'}
+            </button>
             <button type="button" className="tq-btn" onClick={load} data-testid="p7-refresh"><RefreshCw size={14} /> Refresh</button>
             {cp && <AskCopilot selection={{ kind: 'page', page: 'learning', label: 'Continuous Intelligence overview', summary }} label="Ask Copilot" testid="p7-ask-page" />}
           </div>
         )}
       />
       <div className="tq-p7 dv2" data-testid="learning-page" data-mode={mode}>
+        <AnalysisStatusBar
+          status={guided.status}
+          durationMs={guided.durationMs}
+          completedAt={guided.completedAt}
+          source={physical ? 'Verified physical recordings' : 'Simulation research datasets'}
+          dataQuality={state ? `${eligible}/${need} qualifying · ${handovers.length} handover(s)` : null}
+          contextLabel={active ? `Active ${active.id}` : (analysisCtx?.incidentId ? `Incident ${analysisCtx.incidentId}` : null)}
+          error={guided.error}
+          onCancel={guided.cancel}
+          onAnalyzeAgain={learnNow}
+        />
         {banner}
         {err && !state && <ErrorBox title="Continuous Intelligence backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Showing the last captured learning state.</AlertPanel>}
-        <Assessment tone={conclusionTone} state={readiness.state} testid="p7-conclusion" title={conclusionHeadline}
-          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={() => go('evaluation')} data-testid="p7-next">Review performance results <ArrowRight size={15} aria-hidden="true" /></button> : null}>
-          {summary} {conclusionReliability} {conclusionNext} <span className="dv2-note">A new model is never activated automatically: comparing a candidate and activating it are separate manual steps.</span>
+        <Assessment tone={conclusionTone} state={readiness.state} testid="p7-conclusion" title={conclusionHeadline}>
+          {summary} {conclusionNext} <span className="dv2-note">Models never activate automatically; review candidates in Technical Evidence.</span>
         </Assessment>
-        {physical && <AcousticLevelsNote mode={mode} context="learning" coverage={state?.calibration_plan?.channel_coverage} />}
         {notice && <AlertPanel tone={notice.tone} title={notice.tone === 'ok' ? 'Done' : 'Notice'} testid="p7-notice">{notice.text}</AlertPanel>}
 
         <MeasureGrid cols={4} label="Continuous intelligence summary">
@@ -413,14 +496,94 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
           <Measure testid="p7-tile-drift" label="Drift" value={title(drift.status || 'UNAVAILABLE')} tone={DRIFT_TONE[drift.status] === 'warn' || DRIFT_TONE[drift.status] === 'crit' ? DRIFT_TONE[drift.status] : undefined} note={drift.psi != null ? `PSI ${drift.psi}` : (drift.reason || 'Not available')} />
         </MeasureGrid>
 
+        {(state?.observed_patterns || state?.reference_profiles || state?.fault_experiences?.length > 0) && (
+          <div className="tq-p7-grid2" style={{ marginTop: 6 }} data-testid="p7-partial-insights">
+            <Card
+              title="Observed healthy operating patterns"
+              icon={Activity}
+              sub={state?.observed_patterns?.note || 'Operating-pattern summary from valid driven sessions'}
+              testid="p7-patterns"
+              right={state?.reference_profiles?.readiness?.state ? <Pill tone={state.reference_profiles.readiness.state === 'ACTIVE' ? 'ok' : 'info'}>{title(state.reference_profiles.readiness.state)}</Pill> : null}
+            >
+              {(state?.observed_patterns?.bins || []).length === 0 ? (
+                <Empty>No valid driven operating bins (&gt;100 rpm) observed yet for this mode.</Empty>
+              ) : (
+                <DataTable
+                  caption="Observed speed-bin operating patterns"
+                  rowKey={(r) => r.speed_bin}
+                  rows={state.observed_patterns.bins}
+                  columns={[
+                    { key: 'speed_bin', label: 'Speed bin' },
+                    { key: 'sample_count', label: 'Rows' },
+                    { key: 'median_rpm', label: 'RPM', render: (r) => (r.median_rpm != null ? `${r.median_rpm}` : '—') },
+                    { key: 'median_current_a', label: 'Current', render: (r) => (r.median_current_a != null ? `${r.median_current_a} A` : '—') },
+                    { key: 'median_voltage_v', label: 'Voltage', render: (r) => (r.median_voltage_v != null ? `${r.median_voltage_v} V` : '—') },
+                    { key: 'median_housing_c', label: 'Temp', render: (r) => (r.median_housing_c != null ? `${r.median_housing_c} °C` : '—') },
+                  ]}
+                />
+              )}
+              {(state?.reference_profiles?.profiles || []).length > 0 && (
+                <p className="tq-small tq-muted" data-testid="p7-refs" style={{ marginTop: 8 }}>
+                  <strong>Existing reference profiles:</strong>{' '}
+                  {state.reference_profiles.profiles.map((rp) => `${rp.id} (${title(rp.state)})`).join(' · ')}
+                </p>
+              )}
+            </Card>
+
+            <Card
+              title="Recorded fault & recovery experiences"
+              icon={ListChecks}
+              sub="Incidents & recovery verification outcomes"
+              testid="p7-experiences"
+            >
+              {!(state?.fault_experiences || []).length ? (
+                <Empty>No recorded incidents or recovery handovers yet.</Empty>
+              ) : (
+                <DataTable
+                  caption="Fault and recovery experiences"
+                  rowKey={(r) => `${r.kind}-${r.id}`}
+                  rows={state.fault_experiences}
+                  maxRows={6}
+                  columns={[
+                    { key: 'id', label: 'Record', render: (r) => <><strong>{r.id}</strong> · <small className="tq-muted">{title(r.kind)}</small></> },
+                    { key: 'state', label: 'Status', render: (r) => <Pill tone={r.eligible_for_fault_training ? 'ok' : 'info'}>{title(r.state || 'recorded')}</Pill> },
+                    { key: 'note', label: 'Details', render: (r) => <span className="tq-small">{String(r.note || r.title || '—').slice(0, 80)}</span> },
+                  ]}
+                />
+              )}
+            </Card>
+          </div>
+        )}
+
+        {go && (
+          <GuidedNextStep
+            eyebrow={guided.status === 'insufficient' ? 'Waiting for qualified evidence' : (active ? 'Reference model active' : 'Next step')}
+            tone={conclusionTone === 'ok' ? 'ok' : (eligible >= need ? 'info' : 'warn')}
+            title="Continue to Performance Evaluation"
+            why={eligible >= need
+              ? `${eligible} qualifying recording(s) and ${models.length} model version(s) ready for benchmark comparison on Performance Evaluation.`
+              : `Only ${eligible} of ${need} qualifying recordings exist right now. You can still inspect Performance Evaluation baselines and limitations.`}
+            continueLabel="Continue to Performance Evaluation"
+            continueTestId="p7-next"
+            onContinue={() => {
+              setAnalysisCtx({ sourcePage: 'learning' });
+              go('evaluation');
+            }}
+            prevLabel="Recovery Verification"
+            onPrev={() => go('recovery')}
+            onAnalyzeAgain={learnNow}
+            analyzeAgainDisabled={busy === 'learn' || guided.isRunning}
+          />
+        )}
+
+        <EngineeringSection sub="Recording classes, task readiness matrices, datasets, candidate models, drift, calibration and full history.">
+        {physical && <AcousticLevelsNote mode={mode} context="learning" coverage={state?.calibration_plan?.channel_coverage} />}
         <Matrix testid="p7-evidence-matrix" title="What the recordings are" sub="Each recording has exactly one class. Only verified physical recordings can train physical models. Select a cell to read why."
           corner="Class" columns={['Recordings', 'May train physical models']} rows={evidenceRows}
           legend={[['ok', 'Verified'], ['warn', 'Excluded'], ['accent', 'Research or case by case']]} />
         <Matrix testid="p7-task-matrix" title="What the system may learn next" sub="Each learning task, how much qualifying evidence it has, and what blocks it."
           corner="Learning task" columns={['Status', 'Qualifying / needed', 'What blocks it']} rows={taskRows}
           legend={[['ok', 'Ready or met'], ['warn', 'Blocked']]} emptyText="The backend has not reported any learning tasks yet." />
-
-        <EngineeringSection sub="The learning workflow, qualification and datasets, models and validation, drift, calibration and the full history.">
         <section className="tq-p7-flow" aria-label="Learning flow and readiness" data-testid="p7-flow-strip">
           <div className="tq-p7-flow-head">
             <span className="tq-p7-flow-eyebrow">Learning workflow</span>

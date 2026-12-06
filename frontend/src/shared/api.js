@@ -346,6 +346,7 @@ export const api = {
   recDecide: (mode, recId, body) => req(`/recommendations/${encodeURIComponent(recId)}/decide?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   recWhatIf: (mode, body) => req(`/recommendations/what-if?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   recIntervention: (mode, body) => req(`/recommendations/interventions?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
+  recApplySimulation: (body) => req('/recommendations/interventions/apply-simulation?mode=SIMULATION', { method: 'POST', body }),
   recHistory: (mode, { category = '', status = '', q = '' } = {}) => req(`/recommendations/interventions/history?mode=${encodeURIComponent(mode)}&category=${encodeURIComponent(category)}&status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`),
   recHandover: (mode, intId) => req(`/recommendations/handover/${encodeURIComponent(intId)}?mode=${encodeURIComponent(mode)}`),
   // Page 5: Diagnostic Investigation (root-cause hypotheses, graph, history, observations, simulation tests).
@@ -360,7 +361,7 @@ export const api = {
   invReport: (mode) => req(`/investigation/report?mode=${encodeURIComponent(mode)}`),
   invHandover: (mode) => req(`/investigation/handover?mode=${encodeURIComponent(mode)}`),
   // Page 6 — Recovery Verification (authoritative before/after effectiveness, criteria & Page 7 learning evidence)
-  recoveryState: (mode) => req(`/recovery/state?mode=${encodeURIComponent(mode)}`),
+  recoveryState: (mode, incident = '', interventionId = '') => req(`/recovery/state?mode=${encodeURIComponent(mode)}${incident ? `&incident=${encodeURIComponent(incident)}` : ''}${interventionId ? `&intervention_id=${encodeURIComponent(interventionId)}` : ''}`),
   recoveryVerify: (mode, body = {}) => req(`/recovery/verify?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   recoveryReevaluate: (mode, rid, body = {}) => req(`/recovery/records/${encodeURIComponent(rid)}/reevaluate?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   recoveryHistory: (mode, { q = '', verdict = '', incident_id = '' } = {}) => req(`/recovery/history?mode=${encodeURIComponent(mode)}&q=${encodeURIComponent(q)}&verdict=${encodeURIComponent(verdict)}&incident_id=${encodeURIComponent(incident_id)}`),
@@ -368,6 +369,7 @@ export const api = {
   recoveryReport: (mode, { recovery_id = '', format = 'json' } = {}) => req(`/recovery/report?mode=${encodeURIComponent(mode)}${recovery_id ? `&recovery_id=${encodeURIComponent(recovery_id)}` : ''}&format=${encodeURIComponent(format)}`),
   recoveryHandover: (mode, recovery_id = '') => req(`/recovery/handover?mode=${encodeURIComponent(mode)}${recovery_id ? `&recovery_id=${encodeURIComponent(recovery_id)}` : ''}`),
   continuousState: (mode) => req(`/continuous/state?mode=${encodeURIComponent(mode)}`),
+  continuousLearn: (mode, body = {}) => req(`/continuous/learn?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   continuousDataset: (mode, body = {}) => req(`/continuous/datasets?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   continuousTrain: (mode, body = {}) => req(`/continuous/training?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   continuousJob: (mode, id) => req(`/continuous/jobs/${encodeURIComponent(id)}?mode=${encodeURIComponent(mode)}`),

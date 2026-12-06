@@ -9,7 +9,7 @@ import { TimeSeriesChart } from '../../shared/viz/charts.jsx';
 import { Panel } from '../../shared/v2/blocks.jsx';
 
 export const SCENARIOS = [
-  { key: 'continue_current', short: 'Continue', long: 'Continue as now' },
+  { key: 'continue_current', short: 'Continue operating', long: 'Continue operating as now' },
   { key: 'reduce_demand', short: 'Reduce speed', long: 'Reduce speed' },
   { key: 'stop_cool', short: 'Stop', long: 'Stop the drive' },
 ];
@@ -178,10 +178,10 @@ export default function ScenarioExplorer({ mode, online, horizon = 60 }) {
           </div>
           <TimeSeriesChart
             title={`${sigMeta[1]} over the next ${res.horizon_s} s`}
-            description="Three predicted futures from the same starting state. The selected one is solid, with its uncertainty band for temperature."
+            description="Three predicted futures from the same state."
             series={series}
             timeKind="relative"
-            height={280}
+            height={210}
             filename={`torqva-scenarios-${sig}-${String(mode).toLowerCase()}`}
           />
           {cur ? (
@@ -198,9 +198,9 @@ export default function ScenarioExplorer({ mode, online, horizon = 60 }) {
               <p className="tq-small" data-testid="pr3-sc-warn">
                 <strong>Limits:</strong> {cur.warnings.length ? cur.warnings.join(' ') : 'No warning limit is predicted to be crossed in this period.'}
               </p>
-              <p className="tq-small tq-muted" data-testid="pr3-sc-assume"><strong>Assumptions:</strong> {cur.assumption || 'Not stated by the engine.'}</p>
-              <p className="tq-small tq-muted" data-testid="pr3-sc-uncertainty"><strong>Uncertainty:</strong> {cur.uncertainty || 'Not stated by the engine.'}{cur.uncertaintyStatus ? ` (${String(cur.uncertaintyStatus).toLowerCase().replaceAll('_', ' ')})` : ''}</p>
-              <p className="tq-small" data-testid="pr3-sc-basis">
+              <p className="tq-small tq-muted" data-testid="pr3-sc-assume" style={{ margin: 0 }}><strong>Assumptions:</strong> {cur.assumption || 'Not stated.'}</p>
+              <p className="tq-small tq-muted" data-testid="pr3-sc-uncertainty" style={{ margin: 0 }}><strong>Uncertainty:</strong> {cur.uncertainty || 'Not stated.'}{cur.uncertaintyStatus ? ` (${String(cur.uncertaintyStatus).toLowerCase().replaceAll('_', ' ')})` : ''}</p>
+              <p className="tq-small" data-testid="pr3-sc-basis" style={{ margin: 0 }}>
                 <Pill tone={cur.eligible ? 'info' : 'wait'}>{cur.eligible ? 'Model-based estimate' : 'Illustrative only'}</Pill>{' '}
                 {cur.eligible ? (cur.applicability || cur.provenance) : `${cur.applicability || 'No validated model exists for this scenario on this motor.'} Do not use it to choose a correction.`}
               </p>

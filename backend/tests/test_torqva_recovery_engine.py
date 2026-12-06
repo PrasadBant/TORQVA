@@ -1015,3 +1015,73 @@ def test_a_simulated_command_is_listed_under_the_unique_registry_incident_with_w
     # a pipeline id with no registry entry is passed through unchanged, never invented
     assert diag.recovery._registry_incident_id(_FakeOrch(), "INC-777") == "INC-777"
     assert diag.recovery._registry_incident_id(_FakeOrch(), None) is None
+
+
+def test_meaningful_simulated_speed_reduction_and_passive_telemetry_refresh_without_duplicates(tmp_path):
+    """End-to-end simulation check: meaningful SET_SPEED reduction records sim_t_before & command metadata, passive GET /recovery/state
+    refreshes evidence cleanly without creating duplicate recovery records while waiting, and respects comparability rules."""
+    from torqva.service import SimulationService
+    from torqva.telemetry.recording import recorder
+
+    svc = SimulationService()
+    diag = svc.diagnostics
+    try:
+        svc.start("imbalance", 0.78, 1350.0, 1, 1500.0, inject_after_s=4, hardware_like_approval=True)
+        svc.step(20)
+
+        # First exercise a large meaningful demand reduction (1500 -> 1050 rpm): executes, records pre-step sim_t, and keeps comparability strict
+        rec_large = diag.recommendation.apply_simulation_action(
+            "SIMULATION", "op_alice", action="SET_SPEED", params={"rpm": 1050}, incident_id=None,
+        )
+        iv_large = rec_large["intervention"]
+        assert iv_large["command_action"] == "SET_SPEED"
+        assert iv_large["command_params"]["rpm"] == 1050.0
+        assert iv_large["actual_intervention_sim_t"] == 20.0
+        assert rec_large["receipt"]["previous_condition"]["rpm"] > 1400.0
+        assert rec_large["receipt"]["observed_condition"]["rpm"] < 1150.0
+
+        # Passive monitoring picks up post-step samples immediately (> 0 samples) and honestly reports DIFFERENT_OPERATING_CONDITION
+        st_large = diag.recovery.evaluate("SIMULATION", intervention_id=iv_large["intervention_id"], force=False)
+        assert st_large["current_record"]["post_n_samples"] >= 4
+        assert st_large["current_record"]["comparability"]["classification"] == "DIFFERENT_OPERATING_CONDITION"
+        assert st_large["overall"]["verdict"] == "NOT_COMPARABLE"
+
+        # Next, start a fresh run with a gentle comparable trim (1500 -> 1410 rpm, clears_below_rpm=1430): starts in MONITORING, then RECOVERED passively
+        svc.start("imbalance", 0.78, 1430.0, 2, 1500.0, inject_after_s=4, hardware_like_approval=True)
+        svc.step(20)
+        rec_comp = diag.recommendation.apply_simulation_action(
+            "SIMULATION", "op_alice", action="SET_SPEED", params={"rpm": 1410}, incident_id=None,
+        )
+        iv_comp = rec_comp["intervention"]
+        st1 = diag.recovery.evaluate("SIMULATION", intervention_id=iv_comp["intervention_id"], force=False)
+        assert st1["overall"]["verdict"] in ("MONITORING", "EARLY_IMPROVEMENT")
+        assert st1["current_record"]["post_n_samples"] >= 4
+        recs_after_step4 = len([r for r in st1["history"] if r["intervention_id"] == iv_comp["intervention_id"]])
+
+        # Arrival of additional fresh telemetry increments post samples passively without creating duplicate records in the same MONITORING verdict
+        svc.step(5)
+        st2 = diag.recovery.evaluate("SIMULATION", intervention_id=iv_comp["intervention_id"], force=False)
+        assert st2["current_record"]["post_n_samples"] > st1["current_record"]["post_n_samples"]
+        assert len([r for r in st2["history"] if r["intervention_id"] == iv_comp["intervention_id"]]) == recs_after_step4
+
+        # Arrival of sustained telemetry (>= 20s) completes recovery automatically via passive monitoring
+        svc.step(20)
+        st3 = diag.recovery.evaluate("SIMULATION", intervention_id=iv_comp["intervention_id"], force=False)
+        assert st3["overall"]["verdict"] == "RECOVERED"
+        assert st3["current_record"]["post_n_samples"] >= 20
+        assert st3["page7_handover"]["learning_suitability"] == "simulation_outcome"
+    finally:
+        try:
+            svc.stop()
+        except Exception:
+            pass
+        try:
+            if svc.bridge.autoconnect is not None:
+                svc.bridge.autoconnect.stop()
+        except Exception:
+            pass
+        try:
+            if (recorder.get_status() or {}).get("active"):
+                recorder.stop()
+        except Exception:
+            pass

@@ -22,6 +22,10 @@ One cockpit for a small motor rig. It shows what was requested, what the board a
 
 </div>
 
+> **Firmware status.** `firmware/` (PlatformIO) is the **sole supported firmware**. The old `smart_motor_monitor` sketch was retired from the current tree, together with its backend (unauthenticated `/api/motor`, `/api/ingest`, TCP port 5001); they exist only in Git history and must not be recovered, built or uploaded. Old serial text such as `STATUS: MOTOR OFF` is **not** valid TORQVA telemetry; the supported firmware must implement the current TORQVA device protocol.
+>
+> **Hardware readiness is unverified; the hardware is not ready for physical motor operation.** Software builds and simulated tests do not prove physical motor behaviour, and the limits of the image on the board have not been read back ([what the source defines](docs/architecture/OPERATING_LIMITS.md)). The software architecture is direct manual control (see [the control architecture](docs/architecture/CONTROL_ARCHITECTURE.md)): START, STOP, manual RPM/PWM, ramps and the Regular/Extended modes are available to an authenticated operator, and the electrical, thermal and feedback protections are enforced by the firmware. Firmware and integration history is in [TORQVA_HARDWARE_READINESS.md](docs/hardware/TORQVA_HARDWARE_READINESS.md).
+
 ## Contents
 
 [Overview](#overview) · [Key features](#key-features) · [Product showcase](#product-showcase) · [System architecture](#system-architecture) · [How it works](#how-it-works) · [Technology stack](#technology-stack) · [Core modules](#core-modules) · [Engineering highlights](#engineering-highlights) · [Repository structure](#repository-structure) · [Getting started](#getting-started) · [Configuration](#configuration) · [Usage](#usage-guide) · [API](#api) · [Testing](#testing-and-validation) · [Performance](#performance-and-measurements) · [Security and limitations](#security-safety-and-known-limitations) · [Deployment](#deployment) · [Roadmap](#roadmap) · [Contributing](#contributing) · [License](#license) · [Authors](#authors)

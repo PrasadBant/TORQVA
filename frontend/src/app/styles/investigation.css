@@ -1,6 +1,6 @@
 /* Page 5 — Diagnostic Investigation styles. Follows TORQVA soft industrial design tokens (--tq-*). */
 
-.tq-inv5 { display: grid; gap: var(--tq-sp-panel, 22px); min-width: 0; }
+.tq-inv5 { display: grid; gap: 12px; min-width: 0; }
 .tq-inv5 > * { min-width: 0; }
 .tq-inv5 .tq-small { font-size: var(--tq-fs-desc, 0.875rem); line-height: var(--tq-lh-desc, 1.55); }
 .tq-inv5 .tq-table.tq-small { font-size: var(--tq-fs-table, 0.90625rem); }
@@ -17,7 +17,7 @@
 .tq-inv5-meta-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 /* Master-Detail Workspace: Competing Hypotheses | Interactive Fault Knowledge Graph */
-.tq-inv5-main { display: grid; grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.38fr); gap: 20px; align-items: start; }
+.tq-inv5-main { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: 14px; align-items: start; }
 .tq-inv5-hlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .tq-inv5-hitem { width: 100%; text-align: left; display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft); background: var(--tq-s1); color: inherit; font: inherit; cursor: pointer; transition: border-color .15s var(--tq-ease), background .15s var(--tq-ease), box-shadow .15s var(--tq-ease); }
 .tq-inv5-hitem:hover { border-color: var(--tq-border-strong); background: var(--tq-s2); }

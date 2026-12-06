@@ -22,8 +22,8 @@ def test_direct_mode_enabled_with_zero_blockers(tmp_path, monkeypatch):
     cfg = OperatingConfigManager(str(tmp_path / "device_config.json"), auto_init=True)
     bridge.operating_config = cfg
     assert cfg.physical_control_enabled() is True
-    assert bridge.policy.max_duty_pct == 70.0
-    assert bridge.policy.max_rpm == 3000.0
+    assert bridge.policy.max_duty_pct == 100.0
+    assert bridge.policy.max_rpm is None
 
     token = "admin-token"
     auth = TokenAuth([{"sha256": hashlib.sha256(token.encode()).hexdigest(), "user": "admin", "role": "admin"}])

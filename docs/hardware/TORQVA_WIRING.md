@@ -1,9 +1,9 @@
-# TORQVA — Wiring & Hardware (DRAFT, wiring ID `W0-legacy` → target `W1`)
+# TORQVA — Wiring & Hardware (HISTORICAL DRAFT, wiring ID `W0-legacy` → target `W1`)
 
 > **Status: early wiring plan, not the installed wiring.** The "Target (W1)" column proposed a second DS18B20 for ambient temperature, a latching E-stop and a relay in series with the motor supply. None of these is part of the current architecture (one DS18B20 on the motor housing, no E-stop input, GPIO 15 unused). For the pin map and wiring that match the firmware, use [HARDWARE_WIRING.md](HARDWARE_WIRING.md), [hardware.md](hardware.md) and `firmware/lib/torqva_core/drivers/pinmap.h`.
 
 
-Status: **draft for human confirmation.** Nothing here has been wired, measured or flashed by the agent. Where this file disagrees with `docs/hardware/HARDWARE_WIRING.md` (old, stale), this file wins; see Audit finding R-2.
+Status: **draft for human confirmation.** Nothing here has been wired, measured or flashed by the agent. This file is a historical record and is **not** authoritative: where it disagrees with `docs/hardware/HARDWARE_WIRING.md`, `docs/hardware/hardware.md` or `firmware/lib/torqva_core/drivers/pinmap.h`, those win (Audit finding R-2 predates the corrected tables). The pin tables below are the legacy and proposed maps of that time, not the firmware's.
 
 ## 1. Parts & roles
 See the master prompt §2.1. Summary of what changes from the legacy build:

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RecoveryVerificationPage } from '../pages/recovery/RecoveryVerificationPage.jsx';
 import { api } from '../shared/api.js';
@@ -315,5 +315,55 @@ describe('Page 6 — RecoveryVerificationPage', () => {
     vi.spyOn(api, 'recoveryState').mockResolvedValue(MOCK_RECOVERED_STATE);
     render(<RecoveryVerificationPage mode="PHYSICAL" stream={{ status: { connection: 'CONNECTED', handshake: true, device_id: 'RIG-1' } }} role="operator" />);
     await waitFor(() => expect(getAnalysisContext('PHYSICAL').incidentId).toBe('PHY-INC-0001'));
+  });
+
+  it('automatically monitors post-action telemetry with "Collecting motor response data" and upgrades without duplicate verify jobs', async () => {
+    vi.useFakeTimers();
+    try {
+      resetAnalysisContext('SIMULATION');
+      setAnalysisContext('SIMULATION', { incidentId: 'SIM-INC-0001', actionId: 'INT-SIM-0001' });
+      const monitoringState = {
+        ...MOCK_RECOVERED_STATE,
+        mode: 'SIMULATION',
+        online: true,
+        overall: { verdict: 'MONITORING', label: 'Monitoring post-intervention behavior (3s elapsed)', tone: 'info', criteria_passed: 0, criteria_evaluated: 2 },
+        summary: { what: 'Intervention INT-SIM-0001: SET_SPEED 1320 rpm', why: 'Collecting post window', changed: '—', next: 'Continue passive monitoring for sustained persistence.' },
+        selected_intervention_id: 'INT-SIM-0001',
+        interventions: [{ ...MOCK_RECOVERED_STATE.interventions[0], intervention_id: 'INT-SIM-0001', mode: 'SIMULATION', execution_provenance: 'SIMULATED_EXECUTION', command_action: 'SET_SPEED', command_params: { rpm: 1320 } }],
+        current_record: { ...MOCK_RECOVERED_STATE.current_record, recovery_id: 'REC6-SIM-0001', intervention_id: 'INT-SIM-0001', incident_id: 'SIM-INC-0001', verdict: 'MONITORING', post_n_samples: 4, post_coverage_s: 3.0, post_n_eff: 1.8 },
+        criteria: [{ ...MOCK_RECOVERED_STATE.criteria[0], required_duration_s: 20, observed_duration_s: 3.0, status: 'MONITORING' }],
+      };
+      const settledState = {
+        ...MOCK_RECOVERED_STATE,
+        mode: 'SIMULATION',
+        online: true,
+        overall: { verdict: 'RECOVERED', label: 'Simulated recovery verified across 22s', tone: 'ok', criteria_passed: 2, criteria_evaluated: 2 },
+        selected_intervention_id: 'INT-SIM-0001',
+        interventions: monitoringState.interventions,
+        current_record: { ...MOCK_RECOVERED_STATE.current_record, recovery_id: 'REC6-SIM-0001', intervention_id: 'INT-SIM-0001', incident_id: 'SIM-INC-0001', verdict: 'RECOVERED', post_n_samples: 24, post_coverage_s: 23.0, post_n_eff: 12.0 },
+      };
+      const stateSpy = vi.spyOn(api, 'recoveryState')
+        .mockResolvedValueOnce(monitoringState)
+        .mockResolvedValue(settledState);
+      const verifySpy = vi.spyOn(api, 'recoveryVerify').mockResolvedValue(settledState);
+
+      const { rerender } = render(
+        <RecoveryVerificationPage mode="SIMULATION" d={{ status: { t: 28 } }} role="operator" go={vi.fn()} />,
+      );
+      await act(async () => { await Promise.resolve(); await vi.advanceTimersByTimeAsync(20); });
+      expect(screen.getByTestId('analysis-status-bar')).toHaveTextContent(/Collecting motor response data/i);
+      expect(screen.getByTestId('rec6-collecting-requirement')).toHaveTextContent(/4 post-action sample\(s\).*12–20 s/i);
+      expect(verifySpy).not.toHaveBeenCalled();
+
+      // New telemetry tick arrives -> refreshes via GET /recovery/state without calling POST /recovery/verify
+      rerender(<RecoveryVerificationPage mode="SIMULATION" d={{ status: { t: 48 } }} role="operator" go={vi.fn()} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2700); await Promise.resolve(); });
+      expect(screen.getByTestId('analysis-status-bar')).toHaveAttribute('data-status', 'completed');
+      expect(screen.getByTestId('rec6-next')).toHaveTextContent('Continue to Continuous Intelligence');
+      expect(stateSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(verifySpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

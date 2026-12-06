@@ -1,8 +1,8 @@
 /* Page 6 — Recovery Verification styles. Consumes TORQVA shared typography, spacing, control & theme tokens (--tq-*). */
 
-.tq-rec6 { display: grid; gap: var(--tq-sp-panel, 22px); min-width: 0; }
+.tq-rec6 { display: grid; gap: 12px; min-width: 0; }
 .tq-rec6 > * { min-width: 0; }
-.tq-rec6-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tq-rec6-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tq-rec6-head-actions select { width: auto; max-width: min(100%, 440px); min-height: var(--tq-ctrl-h, 40px); font-size: 14.5px; }
 
 .tq-rec6-seg { display: inline-flex; padding: 4px; border-radius: 10px; background: var(--tq-s2); border: 1px solid var(--tq-border); gap: 4px; flex-wrap: wrap; }
@@ -40,46 +40,45 @@
 .tq-rec6-side { padding: 16px; border-radius: var(--tq-r); background: var(--tq-s2); border: 1px solid var(--tq-border-soft); display: grid; gap: 10px; }
 .tq-rec6-meta-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
-.tq-rec6-grid2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.tq-rec6-equal2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
-.tq-rec6-hist-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-/* As many columns as fit at 200 px: inside the narrow checklist card the three stages stack instead of squeezing the labels and state pills until they clip. */
-.tq-rec6-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.tq-rec6-grid2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.tq-rec6-equal2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.tq-rec6-hist-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.tq-rec6-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tq-rec6-stage-box { min-width: 0; overflow-wrap: anywhere; }
 .tq-rec6-stage-box {
-  padding: 16px 18px;
-  border-radius: var(--tq-r);
+  padding: 9px 11px;
+  border-radius: var(--tq-r-s);
   background: var(--tq-s2);
   border: 1px solid var(--tq-border-soft);
   display: grid;
-  gap: 8px;
+  gap: 4px;
   transition: border-color .15s var(--tq-ease);
 }
 .tq-rec6-stage-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   font-weight: var(--tq-fw-subhead, 600);
-  font-size: var(--tq-fs-subhead, 16px);
-  line-height: var(--tq-lh-subhead, 1.4);
+  font-size: 13.5px;
+  line-height: 1.3;
   color: var(--tq-text);
 }
 
-.tq-rec6-crit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.tq-rec6-crit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
 .tq-rec6-crit-item {
   width: 100%;
   text-align: left;
-  padding: 14px 16px;
-  border-radius: var(--tq-r);
+  padding: 10px 12px;
+  border-radius: var(--tq-r-s);
   border: 1px solid var(--tq-border-soft);
   background: var(--tq-s1);
   color: inherit;
   font: inherit;
   cursor: pointer;
   display: grid;
-  gap: 8px;
+  gap: 4px;
   transition: border-color .15s var(--tq-ease), background .15s var(--tq-ease);
 }
 .tq-rec6-crit-item:hover { border-color: var(--tq-border-strong); background: var(--tq-s2); }

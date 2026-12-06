@@ -45,8 +45,8 @@ def test_every_frame_the_firmware_emits_passes_the_real_backend_validator_and_th
         model.ingest(f, float(i), float(i))
     assert {"fast", "slow", "status"} <= kinds
     st = model.status
-    assert st["proto"] == 1 and st["dev"] == "FITL-1" and st["blk"] == "TRANSPORT_NOT_SECURED" and st["mode"] in ("SIM", "HW")
-    assert (st["state"] == "OK") == (st["fm"] == 0)                         # a latched fault (here HEARTBEAT_LOST: no heartbeat was sent in 3 s) is always visible in the mask
+    assert st["proto"] == 1 and st["dev"] == "FITL-1" and st["blk"] == "" and st["mode"] in ("SIM", "HW")
+    assert st["state"] == "OK" and st["fm"] == 0                             # direct mode: no trip latch on missing heartbeat
     assert model.counters["gaps"] == 0 and model.counters["duplicates"] == 0                 # one gapless shared sequence
     assert model.values["rpm"]["valid"] and model.values["housing"]["valid"]
     assert all(len(l) <= 287 for l in lines)                                                  # fits the firmware line buffer and the backend bound

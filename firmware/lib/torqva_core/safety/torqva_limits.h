@@ -32,7 +32,7 @@ inline Limits default_limits() {
     Limits l;
     l.version = 1;
     l.ramp_pct_per_s = 30.0f;
-    l.max_duty_pct = 70.0f;
+    l.max_duty_pct = 100.0f;
     l.current_stop_a = 4.0f;
     l.current_stop_ms = 2000;
     l.current_inst_a = 5.0f;     // ASSUMPTION: PSU limit unknown (human task H-10)
