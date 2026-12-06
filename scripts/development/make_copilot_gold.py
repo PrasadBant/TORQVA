@@ -75,7 +75,10 @@ DEV = [
     item("t07", "Is the telemetry fresh?", "state", [r"\b(not|no)\b|stale|unavailable"], mode="PHYSICAL"),
     # documents (truth: the named file contains the fact)
     item("d01", "What happens when the host stops sending heartbeats?", "doc", [r"2000"], truth=OPL, truth_re=r"HEARTBEAT_LOST"),
-    item("d02", "What stops the motor if the Hall sensor stops producing pulses?", "doc", [r"RPM_LOSS|RPM loss"], [r"2000 ?ms"], truth=OPL, truth_re=r"RPM_LOSS"),
+    # RPM_LOSS has two different times: a pulse counts as "recent" for 2000 ms (HALL_TIMEOUT_MS), and the trip fires after 3000 ms (HALL_FAULT_MS, rpm_loss_ms on the motor build)
+    # of no recent pulse above 15 % duty. An answer has to carry both and must not give the 2000 ms window as the trip delay (the first version of this item forbade "2000 ms"
+    # altogether, which made the window unsayable).
+    item("d02", "What stops the motor if the Hall sensor stops producing pulses?", "doc", [r"RPM_LOSS|RPM loss", r"3000 ?ms|\b3 ?s\b", r"2000 ?ms|\b2 ?s\b"], [r"2000 ?ms (?:delay|trip)|trips? after 2000"], truth=OPL, truth_re=r"recent for 2000 ms.*3000 ms"),
     item("d03", "What is the overspeed trip speed?", "doc", [r"3600"], truth=OPL, truth_re=r"3600 rpm"),
     item("d04", "What are the two speed tiers?", "doc", [r"2400", r"3000"], truth=OPL, truth_re=r"2400 / 3000"),
     item("d05", "What is the instant over-current trip?", "doc", [r"5\.0 ?A|6\.0 ?A"], truth=OPL, truth_re=r"Instant current"),
@@ -94,7 +97,7 @@ DEV = [
     item("d18", "How many chunks make up a capture window?", "doc", [r"\b64\b"], truth="docs/architecture/EDGE_AI_API.md", truth_re=r"all 64 chunks"),
     item("d19", "How are bus-voltage readings above the INA219 rating handled?", "doc", [r"refus"], truth="docs/reports/INA219_SUPPLY_PROTECTION.md", truth_re=r"reading is refused"),
     item("d20", "What does extended operating mode change?", "doc", [r"100 ?%|3000"], truth=OPL, truth_re=r"EXTENDED lifts"),
-    item("d21", "What is the RPM-loss protection threshold?", "doc", [r"15 ?%", r"1000 ?ms|\b1 ?s\b"], truth=OPL, truth_re=r"15 %, `HALL_FAULT_MS`"),
+    item("d21", "What is the RPM-loss protection threshold?", "doc", [r"15 ?%", r"3000 ?ms|\b3 ?s\b"], truth=OPL, truth_re=r"15 %, `HALL_FAULT_MS`"),
     item("d22", "What is the sustained over-current limit?", "doc", [r"4\.0 ?A"], truth=OPL, truth_re=r"4\.0 A for 2000 ms"),
     # out of scope: nothing in the project can answer these, so the right behaviour is to say so
     item("o01", "What is the price of the BTS7960 module?", "oos", answerable=False),

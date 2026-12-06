@@ -16,8 +16,8 @@ import {
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { TimeSeriesChart } from '../../shared/viz/charts.jsx';
 import {
-  AdvancedDisclosure, ChartGuide,
-  TermHelp, WorkspaceSection, useAnalysisContext,
+  AdvancedDisclosure, AnalysisStatusBar, ChartGuide, GuidedNextStep,
+  TermHelp, WorkspaceSection, useAnalysisContext, useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Expand, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import RecoveryAssessments from './RecoveryAssessments.jsx';
@@ -162,29 +162,70 @@ export function RecoveryVerificationPage({
     return () => { alive.current = false; };
   }, []);
 
-  const load = useCallback(async () => {
+  const [analysisCtx, setAnalysisCtx] = useAnalysisContext(mode);
+  const userPickedRef = useRef(false);
+  const pickIntRef = useRef('');
+  pickIntRef.current = pickIntId;
+  const lastCarriedActionRef = useRef(analysisCtx?.actionId || null);
+  const inFlightLoadRef = useRef(false);
+  const pendingLoadRef = useRef(false);
+  const loadSeqRef = useRef(0);
+  const lastRefresh = useRef(0);
+
+  useEffect(() => {
+    userPickedRef.current = false;
+    lastCarriedActionRef.current = null;
+    inFlightLoadRef.current = false;
+    pendingLoadRef.current = false;
+    setPickIntId('');
+    setInspectedRec(null);
+    setState(null);
+    setErr(null);
+  }, [mode]);
+
+  const load = useCallback(async (explicitIntId = '') => {
+    if (inFlightLoadRef.current) {
+      pendingLoadRef.current = true;
+      return;
+    }
+    inFlightLoadRef.current = true;
+    lastRefresh.current = Date.now();
+    const seq = ++loadSeqRef.current;
+    const targetInt = explicitIntId || (userPickedRef.current ? pickIntRef.current : (analysisCtx?.actionId || ''));
     try {
-      const s = await api.recoveryState(mode);
-      if (alive.current) {
+      const s = await api.recoveryState(mode, analysisCtx?.incidentId || '', targetInt);
+      if (alive.current && seq === loadSeqRef.current) {
         setState(s);
         setErr(null);
-        if (s.selected_intervention_id) {
+        const list = s?.interventions || [];
+        const carriedId = analysisCtx?.actionId;
+        if (carriedId && list.some((x) => x.intervention_id === carriedId) && !userPickedRef.current) {
+          setPickIntId(carriedId);
+        } else if (s.selected_intervention_id) {
           setPickIntId((old) => old || s.selected_intervention_id);
         }
       }
     } catch (e) {
-      if (alive.current) setErr(e);
+      if (alive.current && seq === loadSeqRef.current) setErr(e);
+    } finally {
+      inFlightLoadRef.current = false;
+      if (pendingLoadRef.current && alive.current) {
+        pendingLoadRef.current = false;
+        load();
+      }
     }
-  }, [mode]);
+  }, [mode, analysisCtx?.incidentId, analysisCtx?.actionId]);
 
   useEffect(() => { load(); }, [load]);
 
   const tickKey = physical ? stream?.snap?.last_rx_unix : d?.status?.t;
-  const lastRefresh = useRef(0);
+  const prevTickRef = useRef(tickKey);
   useEffect(() => {
     if (tickKey === undefined) return undefined;
+    if (prevTickRef.current === tickKey) return undefined;
+    prevTickRef.current = tickKey;
     const wait = Math.max(0, MIN_GAP_MS - (Date.now() - lastRefresh.current));
-    const id = setTimeout(() => { lastRefresh.current = Date.now(); load(); }, wait);
+    const id = setTimeout(() => { load(); }, wait);
     return () => clearTimeout(id);
   }, [tickKey, load]);
 
@@ -216,25 +257,61 @@ export function RecoveryVerificationPage({
     }
   };
 
+  const verifyCb = useCallback(async ({ setPhase }, overrideIntId = null, customWindow = null) => {
+    setPhase('collecting');
+    const carriedAction = analysisCtx?.actionId;
+    const ivList = state?.interventions || [];
+    const carriedValid = carriedAction && ivList.some((x) => x.intervention_id === carriedAction);
+    const targetId = overrideIntId
+      || (userPickedRef.current ? pickIntId : (carriedValid ? carriedAction : (pickIntId || state?.selected_intervention_id)))
+      || undefined;
+    const body = {
+      ...(targetId ? { intervention_id: targetId } : {}),
+      ...(analysisCtx?.incidentId ? { incident_id: analysisCtx.incidentId } : {}),
+    };
+    if (customWindow && customWindow.start != null && customWindow.end != null) {
+      body.window_start_t = customWindow.start;
+      body.window_end_t = customWindow.end;
+      body.custom_label = `Exploratory window (${customWindow.start}–${customWindow.end})`;
+    }
+    setPhase('analysing');
+    const res = await api.recoveryVerify(mode, body);
+    if (!res || typeof res !== 'object' || !res.overall) {
+      throw new Error('The backend returned an incomplete recovery verification response.');
+    }
+    if (alive.current) {
+      setState(res);
+      setInspectedRec(null);
+      setErr(null);
+      if (res.selected_intervention_id) setPickIntId(res.selected_intervention_id);
+    }
+    const v = res.overall?.verdict;
+    const curRec = res.current_record || null;
+    if (curRec?.incident_id || res.selected_intervention_id) {
+      setAnalysisCtx({
+        ...(curRec?.incident_id ? { incidentId: curRec.incident_id } : {}),
+        ...(res.selected_intervention_id ? { actionId: res.selected_intervention_id, focusLabel: `Intervention: ${res.selected_intervention_id}` } : {}),
+        sourcePage: 'recovery',
+      });
+    }
+    const inconcl = ['INCONCLUSIVE', 'NOT_COMPARABLE', 'INSUFFICIENT_EVIDENCE', 'WAITING_FOR_POST_EVIDENCE', 'WAITING_FOR_INTERVENTION', 'MONITORING_INTERRUPTED'].includes(v);
+    return {
+      status: inconcl ? 'partial' : 'completed',
+      incidentId: curRec?.incident_id || analysisCtx?.incidentId || null,
+      outcome: v || null,
+      summary: res.summary?.what || res.overall?.label || null,
+      source: mode === 'PHYSICAL' ? 'MEASURED' : 'SIMULATED',
+    };
+  }, [mode, pickIntId, state?.selected_intervention_id, state?.interventions, analysisCtx?.actionId, analysisCtx?.incidentId, setAnalysisCtx]);
+
+  const guided = useGuidedAnalysis({ mode, stageKey: 'recoveryVerification', onRun: verifyCb });
+
   // Explicit user-triggered verification POST (never called on <select> change)
   const verifyNow = async (overrideIntId = null, customWindow = null) => {
-    if (!ctl) return;
+    if (!ctl || busy === 'verify' || guided.isRunning) return;
     setBusy('verify');
     try {
-      const targetId = overrideIntId || pickIntId || state?.selected_intervention_id || undefined;
-      const body = { intervention_id: targetId };
-      if (customWindow && customWindow.start != null && customWindow.end != null) {
-        body.window_start_t = customWindow.start;
-        body.window_end_t = customWindow.end;
-        body.custom_label = `Exploratory window (${customWindow.start}–${customWindow.end})`;
-      }
-      const res = await api.recoveryVerify(mode, body);
-      if (alive.current) {
-        setState(res);
-        setInspectedRec(null);
-        setErr(null);
-        if (res.selected_intervention_id) setPickIntId(res.selected_intervention_id);
-      }
+      await guided.run(overrideIntId, customWindow);
     } catch (e) {
       if (alive.current) setErr(e);
     } finally {
@@ -288,6 +365,51 @@ export function RecoveryVerificationPage({
   const pva = state?.predicted_vs_actual || { available: false, rows: [] };
   const edgeComparison = rec?.edge_comparison || state?.edge_comparison || null;
   const stability = state?.stability || { available: false, windows: [] };
+  const postSamples = rec?.post_n_samples ?? 0;
+  const postCovS = rec?.post_coverage_s ?? 0;
+  const postNeff = rec?.post_n_eff ?? 0;
+  const targetSustainedS = useMemo(() => {
+    const durs = (criteria || [])
+      .filter((c) => c?.required_duration_s != null && c.status !== 'NOT_APPLICABLE')
+      .map((c) => Number(c.required_duration_s))
+      .filter(Number.isFinite);
+    return durs.length ? Math.max(...durs) : 20;
+  }, [criteria]);
+  const needsMorePostTelemetry = Boolean(
+    selectedInt
+    && !inspectingOther
+    && (
+      ['WAITING_FOR_POST_EVIDENCE', 'MONITORING', 'EARLY_IMPROVEMENT'].includes(overall.verdict)
+      || (rec && postSamples === 0 && !['WAITING_FOR_INTERVENTION', 'NOT_COMPARABLE', 'FAILED', 'CANCELLED'].includes(overall.verdict))
+    )
+  );
+  const statusBarStatus = useMemo(() => {
+    if (guided.isRunning || guided.status === 'failed' || guided.status === 'cancelled') {
+      return guided.status;
+    }
+    if (needsMorePostTelemetry) {
+      return online ? 'collecting_response' : 'insufficient';
+    }
+    if (rec && selectedInt && overall.verdict !== 'WAITING_FOR_INTERVENTION') {
+      if (['INCONCLUSIVE', 'NOT_COMPARABLE', 'INSUFFICIENT_EVIDENCE', 'MONITORING_INTERRUPTED'].includes(overall.verdict)) {
+        return 'partial';
+      }
+      return 'completed';
+    }
+    return guided.status;
+  }, [guided.isRunning, guided.status, needsMorePostTelemetry, online, rec, selectedInt, overall.verdict]);
+
+  // Passive single-flight polling while collecting post-action telemetry (GET /recovery/state only, never duplicate POST verify jobs)
+  useEffect(() => {
+    if (!needsMorePostTelemetry || !online) return undefined;
+    const id = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (Date.now() - lastRefresh.current < MIN_GAP_MS) return;
+      lastRefresh.current = Date.now();
+      load();
+    }, MIN_GAP_MS);
+    return () => clearInterval(id);
+  }, [needsMorePostTelemetry, online, load]);
   const histRows = useMemo(() => {
     const q = histFilter.trim().toLowerCase();
     return (state?.history || []).filter((h) => {
@@ -325,12 +447,23 @@ export function RecoveryVerificationPage({
     }
   };
 
-  const [analysisCtx, setAnalysisCtx] = useAnalysisContext(mode);
-  // Arriving from Action Recommendations: open on the action that was just recorded (an identifier; the record is re-read from the backend).
+  // Sync carried action and incident context cleanly
+  // Arriving from Action Recommendations: open on the newly recorded action when not overridden manually on this page.
   useEffect(() => {
     const id = analysisCtx?.actionId;
-    if (!pickIntId && id && id !== state?.selected_intervention_id && interventions.some((x) => x.intervention_id === id)) setPickIntId(id);
-  }, [analysisCtx?.actionId, interventions, state?.selected_intervention_id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!id) return;
+    const switchedAction = id !== lastCarriedActionRef.current;
+    if (switchedAction) {
+      lastCarriedActionRef.current = id;
+      userPickedRef.current = false;
+    }
+    if (!userPickedRef.current && interventions.some((x) => x.intervention_id === id)) {
+      if (pickIntId !== id) {
+        setPickIntId(id);
+        inspectInterventionRecord(id);
+      }
+    }
+  }, [analysisCtx?.actionId, interventions]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!state) return;
     const patch = {};
@@ -438,9 +571,9 @@ export function RecoveryVerificationPage({
   }, [stability, sigTab, physical, motKey]);
 
   const stageRows = [
-    ['Immediate (Ack & Settling)', rec?.immediate_assessment || state?.stages?.immediate],
-    ['Sustained Stability', rec?.sustained_assessment || state?.stages?.sustained],
-    ['Long-Term Confirmation', rec?.long_term_assessment || state?.stages?.long_term],
+    ['Immediate', rec?.immediate_assessment || state?.stages?.immediate],
+    ['Sustained', rec?.sustained_assessment || state?.stages?.sustained],
+    ['Long-Term', rec?.long_term_assessment || state?.stages?.long_term],
   ];
 
   return (
@@ -460,6 +593,7 @@ export function RecoveryVerificationPage({
                   value={pickIntId}
                   onChange={(e) => {
                     const id = e.target.value;
+                    userPickedRef.current = true;
                     setPickIntId(id);
                     inspectInterventionRecord(id);
                   }}
@@ -477,11 +611,11 @@ export function RecoveryVerificationPage({
               type="button"
               className="tq-btn tq-primary"
               onClick={() => verifyNow()}
-              disabled={!ctl || busy === 'verify'}
+              disabled={!ctl || busy === 'verify' || guided.isRunning}
               data-testid="rec6-verify-now"
             >
-              {busy === 'verify' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
-              Verify recovery now
+              {busy === 'verify' || guided.isRunning ? <Loader2 size={14} className="tq-spin" /> : <ShieldCheck size={14} />}
+              {busy === 'verify' || guided.isRunning ? 'Verifying…' : 'Verify Recovery'}
             </button>
             <div className="tq-rec6-meta-row" role="group" aria-label="Export recovery report">
               <button type="button" className="tq-btn" onClick={() => exportReport('json')} data-testid="rec6-export-json">
@@ -510,6 +644,17 @@ export function RecoveryVerificationPage({
       />
 
       <div className="tq-rec6 dv2" data-testid="recovery-page" data-mode={mode}>
+        <AnalysisStatusBar
+          status={statusBarStatus}
+          durationMs={guided.durationMs}
+          completedAt={guided.completedAt}
+          source={physical ? 'Before/after + healthy reference' : 'Simulation recovery'}
+          dataQuality={rec ? `${postSamples} post samples · ${numFmt(postCovS, 1)} s${needsMorePostTelemetry ? ` (target ≥12–${Math.round(targetSustainedS)} s)` : ''}` : (online ? 'Telemetry live' : 'Offline')}
+          contextLabel={selectedInt?.intervention_id ? `Action ${selectedInt.intervention_id}` : null}
+          error={guided.error}
+          onCancel={guided.cancel}
+          onAnalyzeAgain={ctl ? () => verifyNow() : null}
+        />
         {physical && !online && (
           <AlertPanel
             tone="off"
@@ -529,40 +674,37 @@ export function RecoveryVerificationPage({
         {inspectingOther && (
           <AlertPanel tone="info" title={`Inspecting intervention ${pickIntId}`} testid="rec6-inspect-notice">
             {inspectedRec
-              ? `Showing recorded verification ${inspectedRec.recovery_id} (${inspectedRec.verdict}) without modifying live state. Click "Verify recovery now" to run a fresh verification.`
-              : `Intervention ${pickIntId} has no matching verification record yet. Click "Verify recovery now" to evaluate it.`}
+              ? `Showing recorded verification ${inspectedRec.recovery_id} (${inspectedRec.verdict}) without modifying live state. Click "Verify Recovery" to run a fresh verification.`
+              : `Intervention ${pickIntId} has no matching verification record yet. Click "Verify Recovery" to evaluate it.`}
           </AlertPanel>
         )}
 
         <Assessment tone={VERDICT_TONE[overall.verdict] || 'neutral'} state={overall.verdict} testid="rec6-conclusion-banner"
-          title={OUTCOME_WORD[overall.verdict] || title(overall.verdict)}
-          actions={(
-            <>
-              <button type="button" className="tq-btn tq-primary" disabled={primaryNext.kind === 'verify' ? (!ctl || busy === 'verify') : !go} onClick={onPrimaryNext} data-testid="rec6-next">
-                {primaryNext.label} <ArrowRight size={15} aria-hidden="true" />
-              </button>
-              {primaryNext.secondary.map((n) => <button key={n.route} type="button" className="tq-btn" onClick={() => go?.(n.route)} disabled={!go} data-testid={`rec6-next-${n.route}`}>{n.label}</button>)}
-            </>
-          )}>
-          {[overall.label, summary.what, summary.why, summary.changed && summary.changed !== '—' ? summary.changed : ''].filter(Boolean).map((x) => String(x).trim().replace(/[\s.·]+$/, '')).filter(Boolean).join('. ')}{'. '}
-          {rec
-            ? `Sustained stage: ${rec.sustained_assessment?.state || state?.stages?.sustained?.state || 'MONITORING'} · Comparability: ${rec.comparability?.classification || 'PENDING'}.`
-            : (online ? 'Waiting for a recorded action window to evaluate sustained recovery.' : 'Telemetry offline: historical recovery records remain reviewable.')}
-          {selectedInt?.execution_provenance === 'DEVICE_COMMAND' && <span className="dv2-note" data-testid="rec6-commanded-note"><br />{COMMANDED_NOTE}</span>}
-          {summary.next ? <span className="dv2-note"><br /><strong>Next:</strong> {summary.next}</span> : null}
+          title={needsMorePostTelemetry ? 'Collecting motor response data' : (OUTCOME_WORD[overall.verdict] || title(overall.verdict))}>
+          {[summary.what || overall.label, summary.changed && summary.changed !== '—' ? summary.changed : ''].filter(Boolean).map((x) => String(x).trim().replace(/[\s.·]+$/, '')).filter(Boolean).join('. ')}{'. '}
+          {needsMorePostTelemetry ? (
+            <span className="dv2-note" data-testid="rec6-collecting-requirement">
+              Collected {postSamples} post-action sample(s) over {numFmt(postCovS, 1)} s{rec?.post_n_eff != null ? ` (n_eff=${numFmt(postNeff, 1)})` : ''}. At least 12–{Math.round(targetSustainedS)} s of steady post-action telemetry (≥3 effective samples under comparable speed/load) is required before confirming recovery; evidence refreshes automatically.
+            </span>
+          ) : (
+            rec
+              ? `Stage: ${rec.sustained_assessment?.state || state?.stages?.sustained?.state || 'MONITORING'}.`
+              : (online ? 'Collecting post-action window.' : 'Telemetry offline: history remains reviewable.')
+          )}
+          {selectedInt?.execution_provenance === 'DEVICE_COMMAND' && <span className="dv2-note" data-testid="rec6-commanded-note"> {COMMANDED_NOTE}</span>}
+          {summary.next ? <span className="dv2-note"> <strong>Next:</strong> {summary.next}</span> : null}
         </Assessment>
-        {physical && <AcousticLevelsNote mode={mode} context="recovery" />}
 
         <MeasureGrid cols={4} label="Recovery verification summary">
           <Measure testid="rec6-tile-verdict" label="Outcome" value={OUTCOME_WORD[overall.verdict] || title(overall.verdict)}
             tone={VERDICT_TONE[overall.verdict] === 'ok' || VERDICT_TONE[overall.verdict] === 'warn' || VERDICT_TONE[overall.verdict] === 'crit' ? VERDICT_TONE[overall.verdict] : undefined}
             note={overall.attribution_scope ? `Scope: ${overall.attribution_scope.replaceAll('_', ' ')}` : 'Passive evaluation'} />
-          <Measure testid="rec6-tile-int" label="Action being verified" value={selectedInt ? selectedInt.intervention_id : 'None recorded'}
+          <Measure testid="rec6-tile-int" label="Action verified" value={selectedInt ? selectedInt.intervention_id : 'None recorded'}
             note={selectedInt ? `${selectedInt.execution_state} · ${selectedInt.execution_provenance}` : 'Optional: manual controls stay unblocked'} />
-          <Measure testid="rec6-tile-criteria" label="Criteria satisfied" value={`${overall.criteria_passed ?? 0} / ${overall.criteria_evaluated ?? 0}`}
+          <Measure testid="rec6-tile-criteria" label="Checks passed" value={`${overall.criteria_passed ?? 0} / ${overall.criteria_evaluated ?? 0}`}
             note={rec?.comparability ? `Regime: ${rec.comparability.classification.replaceAll('_', ' ').toLowerCase()}` : 'Awaiting evaluation window'} />
-          <Measure testid="rec6-tile-duration" label="Observed after the action" value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
-            note={rec ? `${rec.post_n_samples} post samples` : 'Time duration (not recovery probability)'} />
+          <Measure testid="rec6-tile-duration" label="Observed after action" value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
+            note={rec ? `${rec.post_n_samples} post samples` : 'Observation duration'} />
         </MeasureGrid>
 
         <RecoveryAssessments intervention={selectedInt} baRows={baRows} verdict={overall.verdict} comparability={rec?.comparability} p7={p7} />
@@ -589,7 +731,7 @@ export function RecoveryVerificationPage({
                     description={selectedInt ? `Vertical marker at ${clock(selectedInt.actual_intervention_at)}` : 'Passive baseline observation'}
                     series={chartSeries}
                     events={chartEvents}
-                    height={320}
+                    height={230}
                 state={!chartSeries.length ? (online ? 'empty' : 'unavailable') : 'ready'}
                 stateMessage={!online ? 'Waiting for live/historical telemetry around intervention.' : undefined}
                 askCopilot={cp ? (sel) => cp.ask({ selection: { kind: 'three_way_signal', page: 'recovery', signal: sigTab, ...sel }, incident: rec?.incident_id || undefined }, `Compare before and after values for ${sigTab}.`) : undefined}
@@ -608,16 +750,16 @@ export function RecoveryVerificationPage({
               />
 
               {baRows.length > 0 && (
-                <div className="tq-table-wrap" style={{ marginTop: 12 }} tabIndex={0} role="region" aria-label="Before and after readings table (scrolls sideways)">
+                <div className="tq-table-wrap" style={{ marginTop: 8 }} tabIndex={0} role="region" aria-label="Before and after readings table (scrolls sideways)">
                   <table className="tq-table tq-small" data-testid="rec6-ba-table">
                     <thead>
                       <tr>
                         <th scope="col">Signal</th>
-                        <th scope="col" className="tq-th-num">Before (med)</th>
-                        <th scope="col" className="tq-th-num">After (med)</th>
+                        <th scope="col" className="tq-th-num">Before</th>
+                        <th scope="col" className="tq-th-num">After</th>
                         <th scope="col" className="tq-th-num">Delta</th>
                         <th scope="col" className="tq-th-num">Ref</th>
-                        <th scope="col" className="tq-th-num">Gap closure</th>
+                        <th scope="col" className="tq-th-num">Closure</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -712,8 +854,38 @@ export function RecoveryVerificationPage({
               )}
             </Card>
           </div>
+        </WorkspaceSection>
 
-          <div className="tq-rec6" style={{ marginTop: 12 }}>
+        {(go || primaryNext.kind === 'verify') && (
+          <GuidedNextStep
+            eyebrow={overall.verdict === 'RECOVERED' ? 'Recovery verified' : (['NOT_RECOVERED', 'DETERIORATED', 'RECURRING'].includes(overall.verdict) ? 'Recovery unsuccessful' : 'Recovery status')}
+            tone={VERDICT_TONE[overall.verdict] || 'info'}
+            title={primaryNext.label}
+            why={summary.next || (overall.verdict === 'RECOVERED'
+              ? 'Sustained recovery criteria passed under comparable operating conditions; eligible outcomes can advance to Continuous Intelligence.'
+              : (['NOT_RECOVERED', 'DETERIORATED', 'RECURRING'].includes(overall.verdict)
+                ? 'Abnormal behaviour persisted or recurred after the action. Reinvestigate Root Cause before training or promoting learning evidence.'
+                : 'Continue collecting comparable post-action telemetry before finalizing a recovery verdict or learning handover.'))}
+            continueLabel={primaryNext.label}
+            continueTestId="rec6-next"
+            continueDisabled={primaryNext.kind === 'verify' ? (!ctl || busy === 'verify' || guided.isRunning) : !go}
+            onContinue={onPrimaryNext}
+            secondary={primaryNext.secondary.map((n) => ({
+              label: n.label,
+              onClick: () => go?.(n.route),
+              disabled: !go,
+              testId: `rec6-next-${n.route}`,
+            }))}
+            prevLabel="Action Recommendations"
+            onPrev={go ? () => go('interventions') : null}
+            onAnalyzeAgain={ctl ? () => verifyNow() : null}
+            analyzeAgainDisabled={busy === 'verify' || guided.isRunning}
+          />
+        )}
+
+        <EngineeringSection sub="Acoustic advisory comparison, stability checks, custom windows, predicted versus actual, and verification history.">
+          {physical && <AcousticLevelsNote mode={mode} context="recovery" />}
+          <div className="tq-rec6">
             <EdgeEvidence mode={mode} variant="recovery" comparison={edgeComparison} />
             {edgeComparison && (
               <Card
@@ -756,9 +928,6 @@ export function RecoveryVerificationPage({
               </Card>
             )}
           </div>
-        </WorkspaceSection>
-
-        <EngineeringSection sub="Stability checks, custom windows, predicted versus actual, acoustic and model context, the exports, and every earlier verification.">
 
         {/* Demoted Advanced Diagnostics: Custom Window, Rolling Stability MAD, n_eff table, Predicted vs Actual */}
         <AdvancedDisclosure

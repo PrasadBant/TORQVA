@@ -1533,7 +1533,7 @@ class RecoveryVerificationEngine:
             return criteria
 
         # Electrical demand / Overload / Resistance
-        if any(k in cat for k in ("electrical", "demand", "overload", "mechanical", "resistance", "custom", "inspection", "adjustment", "maintenance")):
+        if any(k in cat for k in ("electrical", "demand", "overload", "mechanical", "resistance", "custom", "inspection", "adjustment", "maintenance", "simulation_corrective_action")):
             def eval_cur(r):
                 b = (r.get("before") or {}).get("median")
                 a = r["after"]["median"]
@@ -1556,7 +1556,7 @@ class RecoveryVerificationEngine:
             running_check("CRIT-CUR-DEMAND", "Abnormal current demand reduction", "current", "decrease_to_regime", 20.0, True, eval_cur)
 
         # Speed restoration & stability
-        if any(k in cat for k in ("mechanical", "imbalance", "looseness", "overload", "supply", "speed", "custom", "inspection", "adjustment")):
+        if any(k in cat for k in ("mechanical", "imbalance", "looseness", "overload", "supply", "speed", "custom", "inspection", "adjustment", "simulation_corrective_action")):
             def eval_rpm(r):
                 b = (r.get("before") or {}).get("median")
                 a = r["after"]["median"]
@@ -2200,6 +2200,7 @@ class RecoveryVerificationEngine:
         mode: str,
         *,
         intervention_id: Optional[str] = None,
+        incident_id: Optional[str] = None,
         window_start_t: Optional[float] = None,
         window_end_t: Optional[float] = None,
         custom_label: str = "",
@@ -2224,7 +2225,14 @@ class RecoveryVerificationEngine:
             st.last_session_id = sess_now
 
             ivs = self._collect_interventions(mode, up)
-            target_iv_id = intervention_id or st.selected_intervention_id or (ivs[0]["intervention_id"] if ivs else None)
+            inc_match_iv = next((x["intervention_id"] for x in ivs if incident_id and x.get("incident_id") == incident_id), None)
+            sel_iv = next((x for x in ivs if x["intervention_id"] == st.selected_intervention_id), None)
+            if intervention_id:
+                target_iv_id = intervention_id
+            elif incident_id and inc_match_iv and (sel_iv is None or sel_iv.get("incident_id") != incident_id):
+                target_iv_id = inc_match_iv
+            else:
+                target_iv_id = st.selected_intervention_id or inc_match_iv or (ivs[0]["intervention_id"] if ivs else None)
             iv = next((x for x in ivs if x["intervention_id"] == target_iv_id), ivs[0] if ivs else None)
             is_custom_win = bool(_fin(window_start_t) and _fin(window_end_t))
 
@@ -2699,6 +2707,7 @@ class RecoveryVerificationEngine:
         user: str,
         *,
         intervention_id: Optional[str] = None,
+        incident_id: Optional[str] = None,
         window_start_t: Optional[float] = None,
         window_end_t: Optional[float] = None,
         custom_label: str = "",
@@ -2715,6 +2724,7 @@ class RecoveryVerificationEngine:
             res = self.evaluate(
                 mode,
                 intervention_id=intervention_id,
+                incident_id=incident_id,
                 window_start_t=window_start_t,
                 window_end_t=window_end_t,
                 custom_label=custom_label or f"manual review by {user}",

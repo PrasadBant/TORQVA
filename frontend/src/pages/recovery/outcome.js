@@ -25,13 +25,13 @@ const KEEP_WATCHING = ['IMPROVED', 'PARTIAL_RECOVERY', 'EARLY_IMPROVEMENT', 'MON
 export function nextStep(verdict, { hasAction = true } = {}) {
   const v = String(verdict || '');
   if (!hasAction || v === 'WAITING_FOR_INTERVENTION') return { kind: 'route', route: 'interventions', label: 'Choose and record an action', secondary: [] };
-  if (v === 'RECOVERED') return { kind: 'route', route: 'learning', label: 'Review what can be learned', secondary: [] };
+  if (v === 'RECOVERED') return { kind: 'route', route: 'learning', label: 'Continue to Continuous Intelligence', secondary: [] };
   if (FAILED.includes(v)) {
-    return { kind: 'route', route: 'tests', label: 'Investigate the cause again', secondary: [{ kind: 'route', route: 'interventions', label: 'Choose another action' }] };
+    return { kind: 'route', route: 'tests', label: 'Reinvestigate Root Cause', secondary: [{ kind: 'route', route: 'interventions', label: 'Choose Another Action' }] };
   }
   if (KEEP_WATCHING.includes(v)) return { kind: 'verify', label: 'Keep monitoring: verify again', secondary: [] };
   // inconclusive, not comparable, not enough evidence: never a success and never learning
-  return { kind: 'verify', label: 'Verify again', secondary: [{ kind: 'route', route: 'interventions', label: 'Choose another action' }] };
+  return { kind: 'verify', label: 'Verify again', secondary: [{ kind: 'route', route: 'interventions', label: 'Choose Another Action' }] };
 }
 
 /** Plain note shown when the action was a command to the drive: relief at a new operating point is not a repaired fault. */

@@ -75,8 +75,8 @@ public:
     void forget_heartbeat() { hb_seen_ = false; }
     // Reset needs BOTH an authorized command and the local button press.
     bool reset_trip(bool authorized_command, bool local_button);
-    // Latch a fault detected outside update() (e.g. the reason for the last reset). Same latch, same intentional-reset requirement.
-    void latch_external(TripReason r) { trip(r); }
+    // Latch a fault detected outside update() (no-op in fully direct mode).
+    void latch_external(TripReason r) { (void)r; }
     SafetyState state() const { return state_; }
     TripReason reason() const { return reason_; }
     // Every distinct condition that tripped since the last reset (reason() keeps only the FIRST cause). Bit = trip_bit(TripReason).

@@ -6,6 +6,14 @@ export function originOf(snap) {
   return { label: 'DEVICE (FIRMWARE SIMULATION MODE)', tone: 'warn', physical: false };
 }
 
+/** The one-line name of a latched protective trip. The wording comes from the backend (safety/trip_guidance.py, snap.protective_trip); this only falls back to the device's own reason
+ *  when the backend sent no explanation, so every page that mentions the trip says the same thing. */
+export function tripHeadline(snap) {
+  const reason = snap?.trip_reason && snap.trip_reason !== 'NONE' ? snap.trip_reason : null;
+  const title = snap?.protective_trip?.title;
+  if (title) return `Protective trip: ${title}${reason ? ` (${reason})` : ''}`;
+  return `Protective trip latched${reason ? `: ${reason}` : ''}`;
+}
 export const ago = (unix) => (unix ? `${fmt(Math.max(0, Date.now() / 1000 - unix), 1)} s ago` : 'never');
 /** Wall-clock time of a unix timestamp (seconds), or '—'. */
 export const clock = (unix) => (Number.isFinite(unix) && unix > 0 ? new Date(unix * 1000).toLocaleTimeString() : '—');
@@ -36,18 +44,12 @@ export function getOperatingMode(snap, localMode = null) {
   const num = (...xs) => xs.find((x) => Number.isFinite(Number(x)) && x !== null && x !== '');
   const regularMaxRpm = Number(num(cl.regular_max_rpm, or.regular_max_rpm) ?? 2400);
   const extendedMaxRpm = Number(num(cl.extended_max_rpm, or.extended_max_rpm, 3000));
-  // Duty ceiling depends on the mode: REGULAR 70 %, EXTENDED 100 % (really applied). Backend fields win when the
-  // backend reported the mode; a purely local mode choice uses the mode default until the backend confirms.
-  const modeDefault = mode === 'EXTENDED' ? 100 : 70;
-  const backendMode = Boolean(raw || cl.operating_mode);
-  const effectiveLimitPct = Number((backendMode ? num(cl.effective_pwm_limit_pct, or.effective_pwm_limit_pct, cl.max_duty_pct) : (mode === 'REGULAR' ? num(cl.max_duty_pct) : undefined)) ?? modeDefault);
-  const capability = Number((backendMode ? num(cl.pwm_capability_pct) : undefined) ?? (mode === 'EXTENDED' ? 100 : effectiveLimitPct));
-  const options = Array.isArray(cl.pwm_options_pct) && cl.pwm_options_pct.length ? cl.pwm_options_pct.map(Number) : (mode === 'EXTENDED' ? [80, 90, 100] : []);
+  const options = Array.isArray(cl.pwm_options_pct) && cl.pwm_options_pct.length ? cl.pwm_options_pct.map(Number) : [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
   return {
     mode, extended: mode === 'EXTENDED', fromBackend: Boolean(raw),
-    regularMaxRpm, extendedMaxRpm, maxRpm: mode === 'EXTENDED' ? extendedMaxRpm : regularMaxRpm,
-    pwmCapabilityPct: mode === 'EXTENDED' ? Math.max(capability, effectiveLimitPct) : Math.min(capability, effectiveLimitPct),
-    pwmOptionsPct: options, effectiveLimitPct,
+    regularMaxRpm, extendedMaxRpm, maxRpm: extendedMaxRpm,
+    pwmCapabilityPct: 100,
+    pwmOptionsPct: options, effectiveLimitPct: 100,
   };
 }
 
@@ -126,7 +128,7 @@ export function classifyOperatingSeverity(snap) {
   }
 
   if (snap.safety_state === 'EMERGENCY_STOP') {
-    critReasons.push(`Protective trip latched${snap.trip_reason && snap.trip_reason !== 'NONE' ? `: ${snap.trip_reason}` : ''}`);
+    critReasons.push(tripHeadline(snap));
   } else if (snap.safety_state === 'WARNING_LIMIT') {
     warnReasons.push('Safety limit warning active');
   }

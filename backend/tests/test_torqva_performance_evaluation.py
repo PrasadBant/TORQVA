@@ -358,3 +358,17 @@ def test_acoustic_feature_comparison_exports_json_csv_pdf(diag):
     import base64
     raw_pdf = base64.b64decode(p["pdf_base64"])
     assert raw_pdf.startswith(b"%PDF-1.4") and b"ACOUSTIC FEATURE COMPARISON" in raw_pdf and b"AC2" in raw_pdf
+
+
+def test_accuracy_and_duration_fields_reported_on_completed_runs(diag):
+    eng = PerformanceEvaluationEngine(diag, store_path=None)
+    r = run_to_end(eng, suite_ids=["anomaly_vs_thresholds", "forecast_vs_persistence"], seed=42)
+    assert r["started_at"] is not None and r["finished_at"] is not None
+    slim = next(x for x in eng.state("SIMULATION")["runs"] if x["id"] == r["id"])
+    assert slim["duration_s"] is not None and slim["duration_s"] >= 0.0
+    an = r["results"]["anomaly_vs_thresholds"]
+    for arm_name in ("torqva_page2", "fixed_threshold_baseline"):
+        acc = an[arm_name]["accuracy"]
+        m = an[arm_name]["matrix"]
+        assert acc["k"] == m["tp"] + m["tn"] and acc["n"] == m["tp"] + m["fp"] + m["tn"] + m["fn"]
+        assert 0.0 <= acc["value"] <= 1.0

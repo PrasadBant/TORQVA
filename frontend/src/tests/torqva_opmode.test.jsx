@@ -14,19 +14,19 @@ const stream = (s) => ({ snap: s, commands: [], refresh: vi.fn(), ws: 'open' });
 describe('operating mode', () => {
   beforeEach(() => { vi.restoreAllMocks(); });
 
-  it('defaults to REGULAR: 0-70% PWM, no 80/90/100 presets', () => {
+  it('defaults to REGULAR with full 0-100% PWM and 80/90/100 presets in direct mode', () => {
     render(<MotionPanel stream={stream(snap())} role="operator" />);
     expect(screen.getByTestId('mode-regular').getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByLabelText('Duty percent').getAttribute('max')).toBe('70');
-    expect(screen.queryByText('90%')).toBeNull();
-    expect(screen.getByLabelText('Speed slider').getAttribute('max')).toBe('2400');
+    expect(screen.getByLabelText('Duty percent').getAttribute('max')).toBe('100');
+    ['80%', '90%', '100%'].forEach((t) => expect(screen.getByText(t)).toBeTruthy());
+    expect(screen.getByLabelText('Speed slider').getAttribute('max')).toBe('3000');
   });
 
-  it('EXTENDED applies 0-100% with 80/90/100; Regular stays limited to 70%', () => {
+  it('EXTENDED and REGULAR both allow 0-100% PWM and direct RPM commands', () => {
     render(<MotionPanel stream={stream(snap({ operating_mode: 'EXTENDED', control_limits: { effective_pwm_limit_pct: 100, pwm_capability_pct: 100 } }))} role="operator" />);
     expect(screen.getByLabelText('Duty percent').getAttribute('max')).toBe('100');
     ['80%', '90%', '100%'].forEach((t) => expect(screen.getByText(t)).toBeTruthy());
-    expect(screen.getByTestId('opmode-note').textContent).toMatch(/up to 100% is applied in Extended mode \(Regular is limited to 70%\)/);
+    expect(screen.getByTestId('opmode-note').textContent).toMatch(/0–100% PWM and direct RPM commands are enabled in all modes/);
     fireEvent.change(screen.getByLabelText('Duty percent'), { target: { value: '90' } });
     expect(screen.queryByTestId('pwm-limit-note')).toBeNull();
     expect(screen.getByLabelText('Speed slider').getAttribute('max')).toBe('3000');
@@ -41,11 +41,11 @@ describe('operating mode', () => {
     await waitFor(() => expect(screen.getByLabelText('Duty percent').getAttribute('max')).toBe('100'));
   });
 
-  it('shows the lower-RPM message when firmware refuses REGULAR', async () => {
+  it('shows the rejection code when SET_OPMODE is rejected', async () => {
     vi.spyOn(api, 'deviceCommand').mockResolvedValue({ id: 2, action: 'SET_OPMODE', state: 'REJECTED', ack_reason: 'RPM_ABOVE_REGULAR', reasons: ['RPM_ABOVE_REGULAR'] });
     render(<MotionPanel stream={stream(snap({ operating_mode: 'EXTENDED' }))} role="operator" />);
     fireEvent.click(screen.getByTestId('mode-regular'));
-    await waitFor(() => expect(screen.getByTestId('last-command').textContent).toMatch(/lower RPM below 2400 first/));
+    await waitFor(() => expect(screen.getByTestId('last-command').textContent).toMatch(/RPM_ABOVE_REGULAR/));
   });
 
   it('fallback classification is mode-aware and backend tier wins', () => {
@@ -55,7 +55,7 @@ describe('operating mode', () => {
     expect(classifyOperatingSeverity({ ...hi, operating_classification: { tier: 'NORMAL' } }).tier).toBe('NORMAL');
     expect(getOperatingMode({ operating_mode: { mode: 'EXTENDED' } }).extended).toBe(true);
     expect(getOperatingMode({ operating_mode: 'EXTENDED' }).effectiveLimitPct).toBe(100);
-    expect(getOperatingMode({ operating_mode: 'REGULAR' }).effectiveLimitPct).toBe(70);
+    expect(getOperatingMode({ operating_mode: 'REGULAR' }).effectiveLimitPct).toBe(100);
   });
 
   it('running speed bands: <1100 LOW, 1100-2000 NORMAL, >2000 CRITICAL; idle stays NORMAL', () => {

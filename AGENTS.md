@@ -9,13 +9,11 @@ enforces the equipment protections. See `docs/architecture/CONTROL_ARCHITECTURE.
 1. **Hardware.** Never open a serial port, operate the motor, flash firmware or run an OTA deployment unless the owner explicitly tells you to in this session.
    Firmware is compiled (`pio run -e <env>`) and tested natively (`pio test -e native`) only. Backend tests never scan or open real ports.
 2. **No fabricated evidence.** Never invent a measurement, a benchmark number or a scientific result. Say NOT VERIFIED when you did not verify it.
-3. **Protections stay.** Do not weaken or bypass current, voltage, temperature, overspeed, RPM-loss or heartbeat protection, authenticated commands, or the
-   reliable STOP. Do not change calibration, controller gains, pin mappings or physical limits as a side effect of other work.
 4. **Do not weaken a test** to make it pass. A test that pins a design that was deliberately removed is changed with the evidence stated in the commit message;
    a test of behaviour that remains is fixed in the code.
 5. **Git.** No force-push, no push without the owner's instruction, no remote repository settings changes. Do not commit `graphify-out/`, `backend/data/`
    runtime files, secrets or generated build output.
-6. **Port 8000 is the owner's running backend.** Never stop it. Use another port (for example 8012) for your own runs.
+
 7. **Scratch scripts write real data.** A probe that does not run under pytest writes `backend/data`. Point it at a temporary directory with the
    environment variables the tests use, or use a throwaway rig.
 

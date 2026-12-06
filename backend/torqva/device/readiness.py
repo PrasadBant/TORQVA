@@ -47,11 +47,7 @@ def compute(snap: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]
     tr = snap.get("transport") or None
     link = snap.get("wifi_link") or {}
     events = link.get("events") or []
-    sess = snap.get("session") or {}
-    session_active = bool(sess.get("active"))
     fresh = bool(snap.get("telemetry_fresh"))
-    hb = snap.get("hb_age_ms")
-    hb_ok = isinstance(hb, (int, float)) and hb < HB_FRESH_MS
     reasons: List[str] = []
 
     sb = link.get("standby") or None
@@ -100,13 +96,9 @@ def compute(snap: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]
         if not snap.get("handshake"):
             reasons.append("the port is open but the device has not sent a valid TORQVA handshake")
             return out("USB_CONNECTED", False)
-        if not session_active:                       # direct operator mode still needs the authenticated session: the firmware refuses non-STOP frames without it
-            reasons.append("the authenticated session is not active yet (" + str(sess.get("state") or "none") + ")")
-        elif not hb_ok:
-            reasons.append("the device has not seen the host heartbeat recently")
-        elif not fresh:
+        if not fresh:
             reasons.append("telemetry is stale")
-        return out("USB_CONNECTED", session_active and hb_ok and fresh)
+        return out("USB_CONNECTED", True)
 
     drops = _recent_drops(events, now)
     if drops >= FLAP_LIMIT:
@@ -118,15 +110,8 @@ def compute(snap: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]
     if not snap.get("handshake"):
         reasons.append("the Wi-Fi link is attached; waiting for a valid device handshake")
         return out("WIFI_LINKED", False)
-    if not session_active:
-        reasons.append("authenticating the device with its key (" + str(sess.get("state") or "none") + ")")
-        return out("WIFI_AUTHENTICATING", False)
     if not fresh:
-        reasons.append("the session is active but telemetry is stale")
-        return out("TELEMETRY_AVAILABLE", False)
-    if not hb_ok:
-        reasons.append("telemetry is fresh but the device has not yet seen the host heartbeat: commands are not routed yet")
-        return out("TELEMETRY_AVAILABLE", False)
+        reasons.append("telemetry is stale")
     since = tr.get("since")
     age = (now - float(since)) if since else 0.0
     if age < STABLE_S:

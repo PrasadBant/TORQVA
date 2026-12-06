@@ -68,6 +68,14 @@ class InterventionIn(BaseModel):
     command_id: Optional[int] = Field(None, ge=0)                    # the device command this action produced; its state comes from the bridge, not from the caller
 
 
+class SimApplyIn(BaseModel):
+    action: str = Field(..., max_length=32)
+    params: Dict[str, Any] = Field(default_factory=dict)
+    recommendation_id: Optional[str] = Field(None, max_length=48)
+    incident_id: Optional[str] = Field(None, max_length=48)
+    observations: str = Field("", max_length=1000)
+
+
 class RecWhatIfIn(BaseModel):
     scenario_type: str = Field("reduce_demand", max_length=32)
     target_rpm: Optional[float] = Field(None, ge=0.0, le=5000.0)
@@ -105,6 +113,7 @@ class InvExperimentIn(BaseModel):
 
 class VerifyRecoveryIn(BaseModel):
     intervention_id: Optional[str] = Field(None, max_length=48)
+    incident_id: Optional[str] = Field(None, max_length=48)
     window_start_t: Optional[float] = None
     window_end_t: Optional[float] = None
     custom_label: str = Field("", max_length=120)
@@ -113,6 +122,11 @@ class VerifyRecoveryIn(BaseModel):
 
 class ReevaluateIn(BaseModel):
     note: str = Field("", max_length=300)
+
+
+class LearnIn(BaseModel):
+    seed: int = Field(7, ge=0, le=1_000_000)
+    incident_id: Optional[str] = Field(None, max_length=48)
 
 
 class DatasetIn(BaseModel):
@@ -135,7 +149,7 @@ class KnowledgeIn(BaseModel):
 
 
 class BenchmarkIn(BaseModel):
-    suites: Optional[List[str]] = Field(None, max_length=12)
+    suites: Optional[List[str]] = Field(None, max_length=24)
     seed: int = Field(20260101, ge=0, le=2_000_000_000)
 
 
@@ -538,6 +552,26 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
         audit(p, "intervention_recorded", mode=m, intervention_id=out["intervention"]["intervention_id"], category=body.category)
         return out
 
+    @r.post("/recommendations/interventions/apply-simulation")
+    def rec_apply_simulation(body: SimApplyIn, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        m = _mode(mode)
+        if m != "SIMULATION":
+            raise HTTPException(403, {"code": "PHYSICAL_SIM_EXEC_FORBIDDEN", "message": "apply-simulation is restricted to SIMULATION mode; physical commands use /device/commands."})
+        try:
+            out = diag.recommendation.apply_simulation_action(
+                m,
+                p.user,
+                action=body.action,
+                params=body.params,
+                recommendation_id=body.recommendation_id,
+                incident_id=body.incident_id,
+                observations=body.observations,
+            )
+        except RecommendationError as e:
+            raise _rec_http(e)
+        audit(p, "simulation_intervention_applied", mode=m, action=body.action, intervention_id=(out.get("intervention") or {}).get("intervention_id"))
+        return out
+
     @r.get("/recommendations/handover/{int_id}")
     def rec_handover(int_id: str, mode: str = Query(...), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         try:
@@ -675,9 +709,14 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
         return HTTPException(e.status, {"error": e.code, "message": e.message})
 
     @r.get("/recovery/state")
-    def rec6_state(mode: str = Query(...), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+    def rec6_state(
+        mode: str = Query(...),
+        incident: Optional[str] = Query(None, max_length=48),
+        intervention_id: Optional[str] = Query(None, max_length=48),
+        p: Principal = Depends(need(Role.VIEWER)),
+    ) -> Dict[str, Any]:
         try:
-            return diag.recovery.state(_mode(mode))
+            return diag.recovery.evaluate(_mode(mode), intervention_id=intervention_id, incident_id=incident, force=False)
         except RecoveryError as e:
             raise _rec6_http(e)
 
@@ -689,6 +728,7 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
             out = diag.recovery.verify_manual(
                 m, p.user,
                 intervention_id=b.intervention_id,
+                incident_id=b.incident_id,
                 window_start_t=b.window_start_t,
                 window_end_t=b.window_end_t,
                 custom_label=b.custom_label,
@@ -770,6 +810,14 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
     @r.get("/continuous/state")
     def p7_state(mode: str = Query(...), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         return _p7(lambda: cont.state(_mode(mode)))
+
+    @r.post("/continuous/learn")
+    def p7_learn(body: Optional[LearnIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        m = _mode(mode)
+        b = body or LearnIn()
+        out = _p7(lambda: cont.learn_from_results(m, p.user, seed=b.seed, incident_id=b.incident_id))
+        audit(p, "continuous_learn", mode=m, status=(out.get("assessment") or {}).get("status"))
+        return out
 
     @r.post("/continuous/datasets")
     def p7_dataset(body: Optional[DatasetIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:

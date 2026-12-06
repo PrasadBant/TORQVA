@@ -148,10 +148,11 @@ def ratio(num: int, den: int) -> Dict[str, Any]:
 
 def confusion_metrics(tp: int, fp: int, tn: int, fn: int) -> Dict[str, Any]:
     prec, rec, spec = ratio(tp, tp + fp), ratio(tp, tp + fn), ratio(tn, tn + fp)
+    acc = ratio(tp + tn, tp + fp + tn + fn)
     f1 = None
     if prec["value"] is not None and rec["value"] is not None and (prec["value"] + rec["value"]) > 0:
         f1 = 2 * prec["value"] * rec["value"] / (prec["value"] + rec["value"])
-    return {"matrix": {"tp": tp, "fp": fp, "tn": tn, "fn": fn}, "precision": prec, "recall": rec, "specificity": spec, "f1": f1,
+    return {"matrix": {"tp": tp, "fp": fp, "tn": tn, "fn": fn}, "accuracy": acc, "precision": prec, "recall": rec, "specificity": spec, "f1": f1,
             "false_positive_rate": ratio(fp, fp + tn), "false_negative_rate": ratio(fn, fn + tp), "n": tp + fp + tn + fn}
 
 
@@ -345,6 +346,7 @@ class PerformanceEvaluationEngine:
             else:
                 scope_stmt = f"Synthetic and live-process results only ({vc} verified physical recording(s) found, {elig} steady driven passing quality gates; physical fault-detection accuracy remains UNAVAILABLE without independently labelled fault recordings)."
             run = {"id": rid, "mode": mode, "status": "QUEUED", "created_at": self.wall(), "created_by": user, "seed": seed, "suites": ids, "progress": 0.0, "phase": "queued",
+                   "completed_suites": 0, "total_suites": len(ids), "current_suite": None, "elapsed_s": 0.0,
                    "started_at": None, "finished_at": None, "error": None, "results": {}, "environment": self._env(),
                    "definitions": {i: suite_digest(next(s for s in SUITES if s["id"] == i)) for i in ids},
                    "scope_statement": scope_stmt,
@@ -397,7 +399,8 @@ class PerformanceEvaluationEngine:
         run = self.get_run(rid)
         tmp = Path(tempfile.mkdtemp(prefix="torqva-bench-"))
         try:
-            self._upd(rid, status="RUNNING", started_at=self.wall(), phase="starting")
+            started_wall = self.wall()
+            self._upd(rid, status="RUNNING", started_at=started_wall, phase="starting")
             ids = run["suites"]
             fns = {"anomaly_vs_thresholds": self._anomaly, "anomaly_ablation": self._ablation, "forecast_vs_persistence": self._forecast,
                    "learning_integrity": self._learning, "system_latency": self._latency, "copilot_grounding": self._copilot,
@@ -413,11 +416,11 @@ class PerformanceEvaluationEngine:
             cache: Dict[str, Any] = {}
             for k, sid in enumerate(ids):
                 if ev.is_set():
-                    self._upd(rid, status="CANCELLED", finished_at=self.wall(), phase="cancelled")
+                    self._upd(rid, status="CANCELLED", finished_at=self.wall(), phase="cancelled", current_suite=None)
                     with self._mu:
                         self._flush()
                     return
-                self._upd(rid, phase=f"running {sid}", progress=k / len(ids))
+                self._upd(rid, phase=f"running {sid}", current_suite=sid, completed_suites=k, total_suites=len(ids), elapsed_s=round(max(0.0, self.wall() - started_wall), 1), progress=k / len(ids))
                 t0 = time.perf_counter()
                 try:
                     res = fns[sid](run["mode"], run["seed"], tmp, ev, cache)
@@ -427,8 +430,12 @@ class PerformanceEvaluationEngine:
                 res["runtime_s"] = round(time.perf_counter() - t0, 3)
                 res["definition_digest"] = run["definitions"][sid]
                 with self._mu:
-                    next(x for x in self.runs if x["id"] == rid)["results"][sid] = res
-            self._upd(rid, status="COMPLETED", finished_at=self.wall(), phase="done", progress=1.0)
+                    row_r = next(x for x in self.runs if x["id"] == rid)
+                    row_r["results"][sid] = res
+                    row_r["completed_suites"] = k + 1
+                    row_r["elapsed_s"] = round(max(0.0, self.wall() - started_wall), 1)
+            finished_wall = self.wall()
+            self._upd(rid, status="COMPLETED", finished_at=finished_wall, duration_s=round(max(0.0, finished_wall - started_wall), 2), phase="done", progress=1.0, current_suite=None, completed_suites=len(ids), elapsed_s=round(max(0.0, finished_wall - started_wall), 2))
         except Exception as e:                                 # noqa: BLE001
             self._upd(rid, status="FAILED", finished_at=self.wall(), phase="failed", error=f"{type(e).__name__}: {e}"[:300])
         finally:
@@ -687,7 +694,12 @@ class PerformanceEvaluationEngine:
 
     @staticmethod
     def _slim(r: Dict[str, Any]) -> Dict[str, Any]:
-        return {k: r[k] for k in ("id", "mode", "status", "created_at", "created_by", "seed", "suites", "progress", "phase", "finished_at", "error")}
+        out = {k: r[k] for k in ("id", "mode", "status", "created_at", "created_by", "seed", "suites", "progress", "phase", "started_at", "finished_at", "error")}
+        if r.get("duration_s") is not None:
+            out["duration_s"] = r["duration_s"]
+        elif r.get("started_at") is not None and r.get("finished_at") is not None:
+            out["duration_s"] = round(max(0.0, float(r["finished_at"]) - float(r["started_at"])), 2)
+        return out
 
     def _verified_count(self) -> int:
         try:

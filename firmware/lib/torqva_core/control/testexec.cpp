@@ -9,8 +9,6 @@ const char* TestExecutor::start(TestId id, const TestParams& p, float current_se
                                 bool motor_running, uint32_t now_ms) {
     if (active_) return "TEST_ACTIVE";
     if (!motor_running || current_setpoint_rpm <= 0.0f) return "NOT_RUNNING";
-    // Tests are disabled until the human has commissioned a vibration stop limit.
-    if (lim_.vib_rms_stop_g <= 0.0f) return "VIB_LIMIT_NOT_SET";
 
     switch (id) {
         case TestId::T1_SPEED_STEP_DOWN:

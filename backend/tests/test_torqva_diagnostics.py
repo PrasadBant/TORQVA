@@ -523,7 +523,10 @@ def test_device_status_is_never_a_hard_coded_ok():
     assert (trip["state"], trip["reason"], trip["fault_mask"], trip["trip_evaluation"]) == ("EMERGENCY_STOP", "OVER_CURRENT_INSTANT", 1, "EVALUATED")
     assert "estop_input" not in trip and "blocked_reason" not in trip
     hw = device_status({"state": "OK", "mode": "HW"}, 99.5, 100.0, True)
-    assert hw["state"] == "OK" and hw["trip_evaluation"] == "REPORTED_OK_NOT_EVALUATED" and "does not mean no fault" in hw["note"]
+    # The firmware evaluates trips in direct mode too (device_telemetry.cpp reports safety_.state()), so a hardware-mode OK is the device's own report, not "not evaluated".
+    assert hw["state"] == "OK" and hw["trip_evaluation"] == "REPORTED_BY_DEVICE" and "does not mean no fault" not in hw["note"]
+    hw_trip = device_status({"state": "EMERGENCY_STOP", "reason": "RPM_LOSS", "fm": 64, "mode": "HW"}, 99.5, 100.0, True)
+    assert (hw_trip["state"], hw_trip["reason"], hw_trip["trip_evaluation"]) == ("EMERGENCY_STOP", "RPM_LOSS", "REPORTED_BY_DEVICE")
 
 
 def test_snapshot_without_a_device_reports_unknown_safety_state():

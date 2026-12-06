@@ -14,10 +14,13 @@ import { BenchmarkChart, ConfusionMatrix } from '../../shared/viz/charts.jsx';
 import {
   AdvancedDisclosure,
   AnalysisStatePanel,
+  AnalysisStatusBar,
   ChartGuide,
+  GuidedNextStep,
   TermHelp,
   WorkspaceSection,
   useAnalysisContext,
+  useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import '../../app/styles/evaluation.css';
@@ -25,6 +28,7 @@ import '../../app/styles/evaluation.css';
 const RUN_TONE = { COMPLETED: 'ok', RUNNING: 'info', QUEUED: 'info', FAILED: 'crit', CANCELLED: 'off' };
 const OUT_TONE = { TP: 'ok', TN: 'ok', FP: 'crit', FN: 'crit' };
 const NON_SYNTHETIC_SUITES = new Set(['system_latency', 'soak_smoke', 'copilot_grounding', 'copilot_llm']);
+const LONG_RUNNING_SUITES = new Set(['soak_smoke', 'copilot_llm']);
 const METRIC_INTERPRETATION_KEY = [
   { name: 'Recall', direction: 'Higher is better', tone: 'ok', desc: 'Share of injected faults caught by the detector.' },
   { name: 'False-Positive Rate', direction: 'Lower is better', tone: 'info', desc: 'Healthy runs wrongly flagged as alarms.' },
@@ -57,6 +61,7 @@ function Kpis({ items, testid }) {
 function ArmCard({ name, arm, testid, onCell, ask }) {
   if (!arm) return null;
   const m = arm.matrix;
+  const acc = arm.accuracy || (arm.n > 0 && m ? { value: (m.tp + m.tn) / arm.n, k: m.tp + m.tn, n: arm.n } : null);
   return (
     <Card title={name} icon={BarChart3} testid={testid} right={<ProvBadge kind="SIMULATED" />}>
       <ConfusionMatrix title={`${name} — confusion matrix (scenario level)`} labels={['Fault present', 'No fault']} description="Rows: ground truth from the generator. Columns: what the detector reported." filename={`torqva-p8-${testid}`}
@@ -65,13 +70,16 @@ function ArmCard({ name, arm, testid, onCell, ask }) {
         title={`How to read ${name} confusion matrix`}
         shows="Counts of True Positives (TP), False Negatives (FN), False Positives (FP), and True Negatives (TN) across synthetic scenarios."
         howToRead="Top-left (TP) and bottom-right (TN) are correct calls; top-right (FN) are missed faults and bottom-left (FP) are false alarms."
-        reading={`Recall ${ratioTxt(arm.recall)}, Specificity ${ratioTxt(arm.specificity)} (n = ${arm.n})`}
+        reading={`Accuracy ${ratioTxt(acc)}, Recall ${ratioTxt(arm.recall)}, Specificity ${ratioTxt(arm.specificity)} (n = ${arm.n})`}
         limitations="Scored against synthetic generator labels only; synthetic benchmarks do not equal real-motor accuracy."
       />
       <ul className="tq-p8-metrics">
+        <li><span>Accuracy</span><strong>{ratioTxt(acc)}</strong><small>{ciTxt(acc) || (acc ? `${acc.k}/${acc.n} synthetic` : '')}</small></li>
         <li><span>Recall</span><strong>{ratioTxt(arm.recall)}</strong><small>{ciTxt(arm.recall)}</small></li>
-        <li><span>Specificity</span><strong>{ratioTxt(arm.specificity)}</strong><small>{ciTxt(arm.specificity)}</small></li>
+        <li><span>False-negative rate</span><strong>{arm.recall?.value != null ? `${(1 - arm.recall.value).toFixed(2)} (${arm.recall.n - arm.recall.k}/${arm.recall.n})` : 'undefined'}</strong><small>missed faults</small></li>
+        <li><span>False-positive rate</span><strong>{ratioTxt(arm.false_positive_rate)}</strong><small>{ciTxt(arm.false_positive_rate)}</small></li>
         <li><span>Precision</span><strong>{ratioTxt(arm.precision)}</strong><small>{ciTxt(arm.precision)}</small></li>
+        <li><span>Specificity</span><strong>{ratioTxt(arm.specificity)}</strong><small>{ciTxt(arm.specificity)}</small></li>
         <li><span>F1</span><strong>{arm.f1 == null ? 'undefined' : arm.f1.toFixed(2)}</strong><small>n = {arm.n}</small></li>
       </ul>
     </Card>
@@ -95,7 +103,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
   const [caseFilter, setCaseFilter] = useState('ALL');
   const [sel, setSel] = useState(null);
   const [notice, setNotice] = useState(null);
-  const [, setAnalysisCtx] = useAnalysisContext(mode);
+  const [analysisCtx, setAnalysisCtx] = useAnalysisContext(mode);
   const alive = useRef(true);
   const pickSeq = useRef(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -186,6 +194,120 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
     ? 'SIMULATED'
     : (state?.motor?.status === 'OBSERVED' ? 'MEASURED' : 'DERIVED');
 
+  const evaluateCb = useCallback(async ({ setPhase, signal }) => {
+    setPhase('collecting');
+    let latest = await api.evaluationState(mode);
+    if (!latest || typeof latest !== 'object' || !Array.isArray(latest.runs)) {
+      throw new Error('The backend returned an incomplete evaluation state.');
+    }
+    if (alive.current) { setState(latest); setErr(null); }
+
+    const activeRun = (latest.runs || []).find((r) => r.status === 'RUNNING' || r.status === 'QUEUED');
+    const allCatalogueSuites = latest.catalogue ? latest.catalogue.suites.map((s) => s.id) : [];
+    const defaultFastSuites = allCatalogueSuites.filter((id) => !LONG_RUNNING_SUITES.has(id));
+    const catSuites = suites || (defaultFastSuites.length > 0 ? defaultFastSuites : allCatalogueSuites);
+    let msg = null;
+    let queuedRun = null;
+    if (ctl && !activeRun && catSuites.length > 0) {
+      setPhase('analysing');
+      queuedRun = await api.evaluationRun(mode, { suites: catSuites, seed: Number(seed) || 20260101 });
+    } else if (activeRun) {
+      setPhase('analysing');
+      msg = `Evaluation ${activeRun.id} is ${String(activeRun.status).toLowerCase()}; tracking completion.`;
+    } else if (!ctl) {
+      msg = 'Refreshed evaluation metrics (operator role required to launch a new benchmark run).';
+    }
+
+    const ridToTrack = queuedRun?.id || activeRun?.id;
+    let trackedRun = queuedRun || activeRun || null;
+    if (ridToTrack && (!trackedRun?.status || trackedRun.status === 'QUEUED' || trackedRun.status === 'RUNNING')) {
+      const deadline = Date.now() + 240_000;
+      while (!signal?.aborted && alive.current && Date.now() < deadline) {
+        let probed = null;
+        try {
+          probed = await api.evaluationRunGet(mode, ridToTrack);
+        } catch {
+          break;
+        }
+        if (!probed || typeof probed !== 'object' || !probed.status) break;
+        trackedRun = probed;
+        if (alive.current) {
+          setState((prev) => {
+            if (!prev) return prev;
+            const exists = (prev.runs || []).some((r) => r.id === probed.id);
+            const nextRuns = exists
+              ? prev.runs.map((r) => (r.id === probed.id ? { ...r, ...probed } : r))
+              : [probed, ...(prev.runs || [])];
+            return {
+              ...prev,
+              runs: nextRuns,
+              latest: probed.status === 'COMPLETED' ? probed : prev.latest,
+            };
+          });
+        }
+        if (probed.status !== 'QUEUED' && probed.status !== 'RUNNING') break;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      try {
+        const refreshed = await api.evaluationState(mode);
+        if (refreshed && typeof refreshed === 'object' && Array.isArray(refreshed.runs)) {
+          latest = refreshed;
+          if (alive.current) setState(latest);
+        }
+      } catch {
+        // Keep the latest state retrieved from polling if final refresh fails transiently.
+      }
+    }
+
+    if (queuedRun || activeRun) {
+      if (trackedRun?.status === 'COMPLETED') {
+        const resultEntries = Object.values(trackedRun.results || {});
+        const failedSuites = resultEntries.filter((x) => x?.status === 'FAILED').length;
+        const dur = trackedRun.duration_s ?? ((trackedRun.finished_at && trackedRun.started_at) ? (trackedRun.finished_at - trackedRun.started_at) : null);
+        msg = `Evaluation ${trackedRun.id} completed (${resultEntries.length - failedSuites}/${resultEntries.length || catSuites.length} suites passed${failedSuites ? `, ${failedSuites} failed` : ''}${dur != null ? ` in ${Number(dur).toFixed(2)} s` : ''}).`;
+      } else if (trackedRun?.status === 'FAILED') {
+        msg = `Evaluation ${trackedRun.id} failed: ${trackedRun.error || 'see run details'}`;
+      } else if (!msg) {
+        msg = `Evaluation ${ridToTrack || ''} queued; live progress updates below.`;
+      }
+    }
+
+    if (alive.current && msg) setNotice({ tone: trackedRun?.status === 'FAILED' ? 'crit' : 'ok', text: msg });
+    const latestRun = (trackedRun?.status === 'COMPLETED' ? trackedRun : null) || latest.latest || null;
+    const physCount = latest.physical_validation?.verified_physical_sessions ?? 0;
+    setAnalysisCtx({
+      sourcePage: 'evaluation',
+      ...(latestRun?.id ? { focusLabel: `Evaluation ${latestRun.id}` } : {}),
+    });
+
+    const jobInFlight = Boolean(
+      (queuedRun || activeRun)
+      && (!trackedRun?.status || trackedRun.status === 'QUEUED' || trackedRun.status === 'RUNNING'),
+    );
+    return {
+      status: trackedRun?.status === 'FAILED' ? 'failed' : (latestRun ? 'completed' : (jobInFlight ? 'partial' : 'insufficient')),
+      outcome: latestRun?.id || trackedRun?.id || 'NO_RUN',
+      summary: latestRun?.results?.anomaly_vs_thresholds
+        ? `Run ${latestRun.id} · ${physCount} verified physical session(s)`
+        : (msg || 'Evaluation metrics refreshed'),
+      source: latestRun ? 'SYNTHETIC' : 'DERIVED',
+    };
+  }, [mode, suites, seed, ctl, setAnalysisCtx]);
+
+  const guided = useGuidedAnalysis({ mode, stageKey: 'performanceEvaluation', onRun: evaluateCb });
+
+  const evaluateNow = async () => {
+    if (busy === 'run' || guided.isRunning) return;
+    setBusy('run'); setNotice(null);
+    try {
+      await guided.run();
+    } catch (e) {
+      if (alive.current) setErr(e);
+    } finally {
+      if (alive.current) setBusy(null);
+    }
+  };
+
   const ask = (kind, q) => (cp ? (s) => cp.ask({ selection: { ...s, kind, page: 'evaluation', label: s?.label || `${s?.row ?? ''} ${s?.column ?? ''}`.trim() } }, q) : undefined);
   const start = async () => {
     if (!ctl) return;
@@ -251,25 +373,59 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
           <div className="tq-p8-head-actions">
             {physical && isSyntheticRun && <Pill tone="warn">SYNTHETIC</Pill>}
             <ProvBadge kind={headerProvKind} />
+            <button type="button" className="tq-btn tq-primary" onClick={evaluateNow} disabled={busy === 'run' || guided.isRunning || !!active} data-testid="p8-evaluate-now">
+              {busy === 'run' || guided.isRunning || active ? <Loader2 size={14} className="tq-spin" /> : <Play size={14} />}
+              {active ? 'Evaluating…' : 'Evaluate Performance'}
+            </button>
             <button type="button" className="tq-btn" onClick={load} data-testid="p8-refresh"><RefreshCw size={14} /> Refresh</button>
             {cp && <AskCopilot selection={{ kind: 'page', page: 'evaluation', label: 'Performance Evaluation overview', summary: headline || 'No benchmark run yet' }} label="Ask Copilot" testid="p8-ask-page" />}
           </div>
         )}
       />
       <div className="tq-p8 dv2" data-testid="evaluation-page" data-mode={mode}>
+        <AnalysisStatusBar
+          status={active ? 'analysing' : (guided.status === 'partial' && run?.status === 'COMPLETED' ? 'completed' : guided.status)}
+          durationMs={guided.durationMs}
+          completedAt={guided.completedAt}
+          source={isSyntheticRun ? 'Synthetic frozen suites + physical stats' : 'Measured statistics'}
+          dataQuality={`${physSessions} verified physical session(s)`}
+          contextLabel={run ? `Run ${run.id}` : (analysisCtx?.incidentId ? `Incident ${analysisCtx.incidentId}` : null)}
+          error={guided.error}
+          onCancel={active && ctl ? () => cancel(active.id) : guided.cancel}
+          onAnalyzeAgain={evaluateNow}
+        />
         {banner}
         {err && !state && <ErrorBox title="Performance Evaluation backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Showing the last captured evaluation state.</AlertPanel>}
-        <Assessment tone={conclusionTone} testid="p8-conclusion" title={conclusionHeadline}
-          actions={go ? <button type="button" className="tq-btn tq-primary" onClick={() => go('workflow')} data-testid="p8-return-summary">Return to summary <ArrowRight size={15} aria-hidden="true" /></button> : null}>
-          {conclusionWhat} {conclusionWhy} {conclusionReliability} {conclusionNext}
+        <Assessment tone={conclusionTone} testid="p8-conclusion" title={conclusionHeadline}>
+          {conclusionWhat} {conclusionWhy} {conclusionReliability}
         </Assessment>
-        {physical && <AcousticLevelsNote mode={mode} context="evaluation" />}
         {notice && <AlertPanel tone={notice.tone} title="Done" testid="p8-notice">{notice.text}</AlertPanel>}
+
+        {active && (() => {
+          const doneN = active.completed_suites ?? Object.keys(active.results || {}).length;
+          const totalN = active.total_suites ?? active.suites?.length ?? 0;
+          const pct = active.progress != null
+            ? Math.round(active.progress * 100)
+            : (totalN > 0 ? Math.round((doneN / totalN) * 100) : 0);
+          return (
+            <Card title={`Running benchmark ${active.id}`} icon={Loader2} testid="p8-live-progress"
+              sub={active.current_suite ? `Active suite: ${String(active.current_suite).replaceAll('_', ' ')}` : (active.phase || 'Queued')}
+              right={<span className="dv2-chip tq-num">{pct}%</span>}>
+              <div className="tq-p8-bar" aria-hidden="true">
+                <i style={{ width: `${Math.max(4, pct)}%` }} />
+              </div>
+              <p className="tq-small tq-muted" style={{ margin: '8px 0 0' }}>
+                {totalN > 0 ? (<>Completed <strong className="tq-num">{doneN}</strong> of <strong className="tq-num">{totalN}</strong> suites</>) : (active.phase || 'Running benchmarks')}
+                {active.elapsed_s != null ? ` · Elapsed ${Number(active.elapsed_s).toFixed(1)} s` : ''}
+              </p>
+            </Card>
+          );
+        })()}
 
         <MeasureGrid cols={4} label="Performance evaluation summary">
           <Measure testid="p8-tile-run" label={isViewingHistorical ? 'Selected historical run' : 'Latest completed run'} value={run ? run.id : (pickedLoading ? 'Loading…' : 'None yet')}
-            note={run ? `seed ${run.seed} · ${when(run.finished_at)}` : 'Start one in Benchmark History'} />
+            note={run ? `seed ${run.seed}${(run.duration_s ?? ((run.finished_at && run.started_at) ? (run.finished_at - run.started_at) : null)) != null ? ` · ${Number(run.duration_s ?? (run.finished_at - run.started_at)).toFixed(2)}s` : ''} · ${when(run.finished_at)}` : 'Start one in Benchmark History'} />
           <Measure testid="p8-tile-recall" label="Anomaly recall (current vs fixed threshold)" value={an ? `${ratioTxt(an.torqva_page2.recall).split(' ')[0]} vs ${ratioTxt(an.fixed_threshold_baseline.recall).split(' ')[0]}` : '—'}
             note={an ? `n = ${an.n_faulty} faulty, ${an.n_healthy} healthy · synthetic` : 'not run'} />
           <Measure testid="p8-tile-skill" label="Forecast vs persistence" value={fc?.by_signal?.housing ? `${v3(fc.by_signal.housing.skill_vs_persistence)} skill` : '—'}
@@ -318,11 +474,36 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
           </AlertPanel>
         )}
 
+        {go && (
+          <GuidedNextStep
+            eyebrow="Diagnostic workflow summary"
+            tone={run ? 'ok' : 'info'}
+            title="Return to Diagnostic Summary"
+            why={[
+              analysisCtx?.incidentId ? `Incident ${analysisCtx.incidentId}` : null,
+              analysisCtx?.stages?.recoveryVerification?.outcome ? `Recovery: ${analysisCtx.stages.recoveryVerification.outcome.replaceAll('_', ' ').toLowerCase()}` : null,
+              run ? `Latest evaluation ${run.id} (${run.suites?.length || 0} suites)` : 'Evaluation metrics honest about physical gaps',
+              'Export the report below or return to Diagnostic Summary for a new investigation.',
+            ].filter(Boolean).join(' · ')}
+            continueLabel="Return to Diagnostic Summary"
+            continueTestId="p8-return-summary"
+            onContinue={() => go('workflow')}
+            secondary={[
+              ...(run ? [{ label: 'Export JSON', onClick: () => exportRun('json'), testId: 'p8-next-export-json' }] : []),
+              ...(run ? [{ label: 'Export CSV', onClick: () => exportRun('csv'), testId: 'p8-next-export-csv' }] : []),
+            ]}
+            prevLabel="Continuous Intelligence"
+            onPrev={() => go('learning')}
+            onAnalyzeAgain={evaluateNow}
+            analyzeAgainDisabled={busy === 'run' || guided.isRunning || !!active}
+          />
+        )}
+
+        <EngineeringSection sub="Method comparison, confusion matrices, acoustic advisory notes, run history, and full exports.">
+        {physical && <AcousticLevelsNote mode={mode} context="evaluation" />}
         <AlertPanel tone="warn" icon={ShieldCheck} title="Synthetic benchmarks — physical accuracy is not yet measured" testid="p8-scope">
           Every benchmark here uses generated scenarios scored against the generator&apos;s own labels. There are {physSessions} verified physical recordings, so detection, forecast and recovery accuracy on the real motor are <strong>unavailable</strong>, rather than reported as zero or as perfect.
         </AlertPanel>
-
-        <EngineeringSection sub="Every benchmark, method comparison, confusion matrix, run history, report and export.">
         <Tabs tabs={tabs} value={tab} onChange={setTab} label="Performance evaluation sections" idBase="p8" />
         <TabPanel tab={tab} idBase="p8">
           {tab === 'summary' && (
@@ -347,6 +528,21 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
                 <Card title="Conventional vs TORQVA" icon={BarChart3} testid="p8-compare" right={an && <ProvBadge kind="SIMULATED" />}>
                   {!an ? <Empty>Run the anomaly benchmark to compare.</Empty> : (
                     <>
+                      <BenchmarkChart
+                        title="Accuracy on labelled scenarios (higher is better)"
+                        items={[
+                          {
+                            label: 'Page 2 (TORQVA)',
+                            value: an.torqva_page2.accuracy?.value ?? (an.torqva_page2.n > 0 ? (an.torqva_page2.matrix.tp + an.torqva_page2.matrix.tn) / an.torqva_page2.n : null),
+                            kind: 'p8_suite',
+                          },
+                          {
+                            label: 'Fixed thresholds',
+                            value: an.fixed_threshold_baseline.accuracy?.value ?? (an.fixed_threshold_baseline.n > 0 ? (an.fixed_threshold_baseline.matrix.tp + an.fixed_threshold_baseline.matrix.tn) / an.fixed_threshold_baseline.n : null),
+                            kind: 'p8_suite',
+                          },
+                        ]}
+                      />
                       <BenchmarkChart title="Recall on faulty scenarios (higher is better)" items={[{ label: 'Page 2 (TORQVA)', value: an.torqva_page2.recall.value, kind: 'p8_suite' }, { label: 'Fixed thresholds', value: an.fixed_threshold_baseline.recall.value, kind: 'p8_suite' }]}
                         onSelect={(i) => { setSel({ kind: 'p8_suite', label: i.label, suite: 'anomaly_vs_thresholds' }); setAnalysisCtx({ focusLabel: `${i.label} (recall benchmark)`, sourcePage: 'evaluation' }); }} askCopilot={ask('p8_suite', 'How does this compare with fixed thresholds?')} />
                       <BenchmarkChart title="False-positive rate on healthy scenarios (lower is better)" items={[{ label: 'Page 2 (TORQVA)', value: an.torqva_page2.false_positive_rate.value }, { label: 'Fixed thresholds', value: an.fixed_threshold_baseline.false_positive_rate.value }]} />
@@ -363,6 +559,30 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
                   )}
                 </Card>
               </div>
+
+              {physical && (
+                <Card
+                  title="Observed physical motor & link summary"
+                  icon={Activity}
+                  testid="p8-phys-summary"
+                  right={<ProvBadge kind={state?.motor?.status === 'OBSERVED' ? 'MEASURED' : 'UNAVAILABLE'} />}
+                >
+                  {state?.motor?.status === 'OBSERVED' ? (
+                    <Kpis
+                      testid="p8-phys-summary-kpis"
+                      items={[
+                        ['Speed (measured)', state.motor.speed?.measured ? `${fmt(state.motor.speed.measured.mean, 1)} rpm` : 'unavailable', state.motor.speed?.measured ? `±${fmt(state.motor.speed.measured.std, 1)} · n=${state.motor.speed.measured.n}` : ''],
+                        ['Current', state.motor.electrical?.current_a ? `${fmt(state.motor.electrical.current_a.mean, 2)} A` : 'unavailable', state.motor.electrical?.current_a ? `n=${state.motor.electrical.current_a.n}` : ''],
+                        ['Bus voltage', state.motor.electrical?.bus_voltage_v ? `${fmt(state.motor.electrical.bus_voltage_v.mean, 2)} V` : 'unavailable', state.motor.electrical?.bus_voltage_v ? `n=${state.motor.electrical.bus_voltage_v.n}` : ''],
+                        ['Housing temperature', state.motor.thermal?.housing_c ? `${fmt(state.motor.thermal.housing_c.mean, 2)} °C` : 'unavailable', state.motor.thermal?.housing_c ? `n=${state.motor.thermal.housing_c.n}` : ''],
+                        ['Device link', state?.communication?.status === 'OBSERVED' ? 'Observed' : 'Unavailable', state?.communication?.status === 'OBSERVED' ? `${Object.keys(state.communication.counters || {}).length} link counter(s)` : (state?.communication?.reason || '')],
+                      ]}
+                    />
+                  ) : (
+                    <p className="tq-muted">{state?.motor?.reason || 'No live physical motor session telemetry has been captured yet.'}</p>
+                  )}
+                </Card>
+              )}
 
               <Card title="Metric interpretation key" icon={ListChecks} testid="p8-metric-key">
                 <div className="tq-p8-key-grid">
@@ -381,6 +601,19 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
               {fc && (
                 <Card title="Forecast accuracy vs persistence (Page 3)" icon={Activity} testid="p8-forecast" right={<ProvBadge kind="SIMULATED" />}>
                   <div className="tq-p8-actions"><TermHelp term="skill_score" label="Forecast skill score" /></div>
+                  <div className="tq-p8-grid2" style={{ marginBottom: 12 }}>
+                    {Object.entries(fc.by_signal).map(([sig, v]) => (
+                      <BenchmarkChart
+                        key={sig}
+                        title={`${title(sig)} MAE vs Persistence (lower is better)`}
+                        digits={3}
+                        items={[
+                          { label: 'TORQVA', value: v.mae, unit: v.unit || '', kind: 'p8_forecast' },
+                          { label: 'Persistence', value: v.persistence_mae, unit: v.unit || '', kind: 'p8_forecast' },
+                        ]}
+                      />
+                    ))}
+                  </div>
                   <DataTable caption="Forecast evaluation" rowKey={(r) => r.signal} rows={Object.entries(fc.by_signal).map(([signal, v]) => ({ signal, ...v }))} columns={[
                     { key: 'signal', label: 'Signal', render: (r) => title(r.signal) }, { key: 'origins', label: 'Origins' }, { key: 'mae', label: 'MAE', render: (r) => `${v3(r.mae)} ${r.unit || ''}` },
                     { key: 'persistence_mae', label: 'Persistence MAE', render: (r) => v3(r.persistence_mae) }, { key: 'skill', label: 'Skill', render: (r) => v3(r.skill_vs_persistence) },

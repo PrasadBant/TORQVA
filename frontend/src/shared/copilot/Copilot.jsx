@@ -4,6 +4,7 @@
 import React, { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles, X, Send, Square, RotateCcw, Copy, Check, Download, Plus, ThumbsUp, ThumbsDown, FileText, ChevronDown, AlertTriangle, Settings, History, GraduationCap, ClipboardList } from 'lucide-react';
 import { api } from '../api.js';
+import { useAnalysisContext } from '../IntelligenceWorkspace.jsx';
 
 const SPEEDS = [
   ['fast', 'Fast', 'short answer, smallest context'],
@@ -181,6 +182,7 @@ const Message = React.memo(function Message({ m, onRetry, onFeedback, mode, canR
 
 export function CopilotPanel() {
   const c = useCopilot();
+  const [analysisCtx] = useAnalysisContext(c?.mode || 'PHYSICAL');
   const [thread, setThread] = useState([]);
   const [text, setText] = useState('');
   const [include, setInclude] = useState(() => load('torqva.copilot.include', CHIPS.map(([k]) => k)));
@@ -218,7 +220,22 @@ export function CopilotPanel() {
     if (!c || !question.trim() || busy) return;
     setView('chat');
     const asJudge = opts.judge ?? judge;
-    const incident = c.focus.incident;
+    const incident = c.focus.incident || analysisCtx?.incidentId || null;
+    const wfStageSummary = Object.entries(analysisCtx?.stages || {})
+      .filter(([, st]) => st && (st.summary || st.outcome))
+      .map(([k, st]) => `${k}: ${st.summary || st.outcome}`)
+      .slice(-4)
+      .join(' | ');
+    const carriedSel = c.focus.selection || (wfStageSummary ? {
+      kind: 'workflow_context',
+      page: c.page,
+      label: analysisCtx?.focusLabel || `Guided workflow (${c.page})`,
+      summary: wfStageSummary,
+      ...(analysisCtx?.sessionId ? { session: analysisCtx.sessionId } : {}),
+      ...(analysisCtx?.hypothesisId ? { hypothesis_id: analysisCtx.hypothesisId } : {}),
+      ...(analysisCtx?.recommendationId ? { recommendation_id: analysisCtx.recommendationId } : {}),
+      ...(analysisCtx?.actionId ? { intervention_id: analysisCtx.actionId } : {}),
+    } : null);
     const history = thread.filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.error && (m.incident || null) === (incident || null))
       .slice(-6).map((m) => ({ role: m.role, content: m.content }));
     const last = [...thread].reverse().find((m) => m.role === 'user');
@@ -239,7 +256,7 @@ export function CopilotPanel() {
     };
     try {
       await api.copilotChat({ mode: c.mode, page: c.page, question: question.trim(), include, incident: incident || null, evidence: c.focus.evidence || null,
-        selection: c.focus.selection || null, history, model: model || null, speed, judge: asJudge }, (ev) => {
+        selection: carriedSel || null, history, model: model || null, speed, judge: asJudge }, (ev) => {
         if (ev.type === 'meta') patch((m) => ({ ...m, context: ev.context, sources: ev.sources, model: ev.model, route: ev.route, speed: ev.speed, prepare_ms: ev.prepare_ms }));
         else if (ev.type === 'token') {
           tokenBuf += ev.text;
@@ -257,7 +274,7 @@ export function CopilotPanel() {
       flushTokens();
       patch((m) => (ac.signal.aborted ? { ...m, streaming: false, content: m.content || '_Stopped._', stopped: true } : { ...m, streaming: false, error: `The Copilot request failed: ${e.message}` }));
     } finally { if (tokenTimer) clearTimeout(tokenTimer); setBusy(false); ctl.current = null; }
-  }, [c, busy, thread, include, speed, model, judge]);
+  }, [c, busy, thread, include, speed, model, judge, analysisCtx]);
 
   useEffect(() => { if (c?.open && c.pending && !busy) { const q = c.pending; c.setPending(null); send(q); } }, [c?.open, c?.pending, busy, send]); // eslint-disable-line react-hooks/exhaustive-deps
 

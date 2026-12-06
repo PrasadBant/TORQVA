@@ -4,7 +4,7 @@
 // These blocks hold no data of their own: a page passes in values the backend already computed, and a missing value is shown as unavailable,
 // never as a zero or a default.
 import React, { useId, useState } from 'react';
-import { ArrowRight, AlertTriangle, CheckCircle2, HelpCircle, Clock, WifiOff, Info } from 'lucide-react';
+import { ArrowRight, AlertTriangle, CheckCircle2, ChevronDown, HelpCircle, Clock, WifiOff, Info } from 'lucide-react';
 
 const TONE_ICON = { ok: CheckCircle2, warn: AlertTriangle, crit: AlertTriangle, info: Info, neutral: HelpCircle, wait: Clock, off: WifiOff };
 
@@ -97,16 +97,44 @@ export function NextAction({ title, text, label, onClick, disabled = false, why,
   );
 }
 
-/** The divider between the upper workspace and the engineering evidence. */
-export function EngineeringSection({ title = 'Detailed engineering evidence', sub = 'Matrices, calculations and records that support the conclusion above.', chip, children, testid = 'dv2-engineering' }) {
+/** The divider between the upper workspace and the engineering evidence (collapsed by default so main surface stays clean). */
+export function EngineeringSection({
+  title = 'Detailed engineering evidence',
+  sub = 'Matrices, calculations and records that support the conclusion above.',
+  chip,
+  children,
+  defaultOpen = false,
+  open: openProp,
+  onOpenChange,
+  testid = 'dv2-engineering',
+}) {
+  const [innerOpen, setInnerOpen] = useState(defaultOpen);
+  const open = openProp ?? innerOpen;
+  const toggle = (e) => {
+    e.preventDefault();
+    const next = !open;
+    if (openProp === undefined) setInnerOpen(next);
+    onOpenChange?.(next);
+  };
   return (
-    <section className="dv2-eng" aria-label={title} data-testid={testid}>
-      <header className="dv2-eng-head">
-        <div><h2>{title}</h2><p className="dv2-sub">{sub}</p></div>
-        {chip && <span className="dv2-chip">{chip}</span>}
-      </header>
+    <details className="dv2-eng" open={open} aria-label={title} data-testid={testid}>
+      <summary className="dv2-eng-summary" onClick={toggle} aria-expanded={open}>
+        <header className="dv2-eng-head">
+          <div>
+            <h2>{title}</h2>
+            {sub && <p className="dv2-sub">{sub}</p>}
+          </div>
+          <span className="dv2-eng-right">
+            {chip && <span className="dv2-chip">{chip}</span>}
+            <span className="dv2-eng-toggle">
+              {open ? 'Hide Technical Evidence' : 'View Technical Evidence'}
+              <ChevronDown size={15} className="dv2-eng-chev" aria-hidden="true" />
+            </span>
+          </span>
+        </header>
+      </summary>
       <div className="dv2-eng-body">{children}</div>
-    </section>
+    </details>
   );
 }
 

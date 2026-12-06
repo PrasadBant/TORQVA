@@ -10,6 +10,7 @@ import torqva.safety.operating_policy as _operating_policy
 from torqva.device.transport import ERROR_HELP
 from torqva.device.wire_protocol import Q_BITS, UINT32
 from torqva.safety.operating_policy import RFID_DEFAULT_TARGET_RPM
+from torqva.safety.trip_guidance import explain_trip
 from torqva.telemetry.recording import recorder
 
 REGULAR_RPM_MAX = float(getattr(_operating_policy, "REGULAR_RPM_MAX", 2400.0))
@@ -206,10 +207,6 @@ def classify_operating_severity(
     for ev in (fault_evidence or []):
         if ev:
             warn_reasons.append(str(ev))
-
-    # Duty above the REGULAR cap while the mode is REGULAR (firmware should not allow it): a warning, never a stop.
-    if mode == "REGULAR" and duty_pct is not None and math.isfinite(float(duty_pct)) and float(duty_pct) > _operating_policy.EFFECTIVE_PWM_LIMIT_PCT + 0.5:
-        warn_reasons.append(f"Duty {float(duty_pct):.0f}% above the REGULAR cap ({_operating_policy.EFFECTIVE_PWM_LIMIT_PCT:.0f}%)")
 
     if crit_reasons:
         tier, tone = "CRITICAL", "crit"
@@ -802,6 +799,9 @@ class DeviceModel:
                 "label": "PHYSICAL DEVICE" if physical else ("DEVICE (FIRMWARE SIMULATION MODE)" if handshake else "SIMULATION"),
                 "firmware": st.get("fw"), "wiring_id": st.get("wiring"), "wire_protocol": st.get("proto"), "firmware_mode": mode,
                 **safety,
+                # What a latched trip means and how to recover, for the operator (one explanation for every page; the firmware stays the only authority). Hall counters are used only while fresh.
+                "protective_trip": (explain_trip(safety.get("trip_reason"), safety.get("fault_mask"), st.get("drive"), self.latest_ctl if ctl_fresh else None)
+                                    if safety.get("safety_state") == "EMERGENCY_STOP" else None),
                 "drive": st.get("drive"), "stop_reason": stop_reason, "hb_age_ms": st.get("hb_age"), "control_enabled_in_firmware": True if st else None,
                 "telemetry_fresh": fr["fresh"], "telemetry_age_s": fr["age_s"], "last_rx_unix": self.last_rx_wall, "values": vals,
                 "audio": None if aud is None else {**aud, "stale": now - aud["received_at"] > 5.0,
@@ -973,7 +973,7 @@ class DeviceModel:
                 target_str = f"{req_rpm:.0f} rpm" if req_rpm is not None else "target speed"
                 feedback_limitation = (
                     f"Target speed {target_str} requested (CLOSED_LOOP), but valid Hall RPM feedback is unavailable — "
-                    "not claiming target RPM achieved or falling back to fixed PWM."
+                    "driving on feedforward estimate without closed-loop trim."
                 )
         elif drive == "OPEN_LOOP":
             exec_status = f"Active open-loop ({applied_pwm:.1f}% PWM)" if applied_pwm is not None else "Active open-loop"

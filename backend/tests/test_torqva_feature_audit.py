@@ -99,7 +99,7 @@ ROLE = {
     ("POST", "/prediction/what-if"): "viewer", ("POST", "/prediction/sessions/{sid}/backtest"): "viewer",
     ("GET", "/recommendations/state"): "viewer", ("POST", "/recommendations/refresh"): "viewer",
     ("POST", "/recommendations/what-if"): "viewer", ("GET", "/recommendations/interventions/history"): "viewer",
-    ("POST", "/recommendations/interventions"): "operator", ("GET", "/recommendations/handover/{int_id}"): "viewer",
+    ("POST", "/recommendations/interventions"): "operator", ("POST", "/recommendations/interventions/apply-simulation"): "operator", ("GET", "/recommendations/handover/{int_id}"): "viewer",
     ("GET", "/recommendations/{rec_id}"): "viewer", ("POST", "/recommendations/{rec_id}/decide"): "operator",
     ("GET", "/investigation/state"): "viewer", ("POST", "/investigation/run"): "viewer",
     ("POST", "/investigation/hypotheses/{hid}/select"): "viewer", ("POST", "/investigation/hypotheses/{hid}/confirm"): "operator",
@@ -111,7 +111,7 @@ ROLE = {
     ("GET", "/recovery/records/{rid}"): "viewer", ("GET", "/recovery/report"): "viewer",
     ("GET", "/recovery/handover"): "viewer",
     # Page 7 Continuous Intelligence and Page 8 Performance Evaluation (never write to the device)
-    ("GET", "/continuous/state"): "viewer", ("GET", "/continuous/report"): "viewer", ("POST", "/continuous/datasets"): "operator", ("POST", "/continuous/training"): "operator",
+    ("GET", "/continuous/state"): "viewer", ("GET", "/continuous/report"): "viewer", ("POST", "/continuous/learn"): "operator", ("POST", "/continuous/datasets"): "operator", ("POST", "/continuous/training"): "operator",
     ("GET", "/continuous/jobs/{jid}"): "viewer", ("POST", "/continuous/jobs/{jid}/cancel"): "operator", ("GET", "/continuous/models/{mid}"): "viewer",
     ("POST", "/continuous/models/{mid}/compare"): "operator", ("POST", "/continuous/models/{mid}/shadow"): "operator",
     ("POST", "/continuous/models/{mid}/activate"): "operator", ("POST", "/continuous/models/{mid}/reject"): "operator",

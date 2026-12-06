@@ -2,18 +2,21 @@ import React, { useState } from 'react';
 import { Octagon, Play, SlidersHorizontal } from 'lucide-react';
 import { api } from '../shared/api.js';
 import { Card, ErrorBox, Pill, fmt, title } from '../components/components.jsx';
-import { STATE_TONE, ago, getOperatingMode, isLive, readingOf, transportOf } from '../telemetry/devicePresentation.js';
+import { STATE_TONE, ago, getOperatingMode, readingOf, transportOf } from '../telemetry/devicePresentation.js';
 
-// Plain wording for device refusal reasons. Direct mode reports PROTECTIVE_TRIP_LATCHED for latched protective trips.
+// Plain wording for any remaining error codes.
 const REASON_TEXT = {
-  PROTECTIVE_TRIP_LATCHED: 'a protective trip is latched: clear the fault first (the motor is stopped)',
-  RPM_ABOVE_REGULAR: 'lower RPM below 2400 first (Regular mode is limited to 2400 rpm)',
+  RPM_OUT_OF_RANGE: 'the requested speed must be a valid non-negative number',
+  DUTY_OUT_OF_RANGE: 'the requested PWM duty must be in 0–100%',
+  RAMP_OUT_OF_RANGE: 'the requested ramp must be at least 0.001%/s',
+  TEST_ACTIVE: 'a firmware test is running: stop it first',
+  NOT_IN_HARDWARE_CONTROL: 'the board is not in hardware-control mode',
 };
 export const reasonText = (r) => REASON_TEXT[r] || r;
 
 /** Motor Control: the ONLY physical control surface. Connection and STOP first, followed by state and operating controls.
- *  Every request goes to /device/commands -> firmware; direct operator control. */
-export function MotionPanel({ stream, role, go }) {
+ *  Every request goes to /device/commands -> firmware; fully direct operator control. */
+export function MotionPanel({ stream, role }) {
   const { snap, commands } = stream;
   const [duty, setDuty] = useState('0');
   const [rpm, setRpm] = useState('1200');
@@ -24,26 +27,20 @@ export function MotionPanel({ stream, role, go }) {
   const [stopBusy, setStopBusy] = useState(false);   // STOP has its own in-flight state: a pending START or speed request never holds STOP back
   const [err, setErr] = useState(null);
   const [last, setLast] = useState(null);
-  const live = isLive(snap);
   const operator = !role || role === 'operator' || role === 'admin';
   const connected = !stream.unreachable && snap?.connection && !['DISCONNECTED', 'ERROR'].includes(snap.connection);
   const fresh = connected && snap.telemetry_fresh;
-  const [localMode, setLocalMode] = useState(null);   // last accepted mode, used only until the backend snapshot reports operating_mode
+  const [localMode, setLocalMode] = useState(null);
   const om = getOperatingMode(snap, localMode);
-  const { extended, regularMaxRpm, extendedMaxRpm, effectiveLimitPct: effectivePwmCap } = om;
-  const maxDuty = om.pwmCapabilityPct;                 // PWM CAPABILITY offered by the control; the applied duty is bounded separately by the protection limit
+  const { regularMaxRpm, extendedMaxRpm } = om;
+  const maxDuty = 100;
   const maxRpm = om.maxRpm;
-  const dutyAboveLimit = Number(duty) > effectivePwmCap;
-  const pwmOptions = extended ? (om.pwmOptionsPct.length ? om.pwmOptionsPct : [80, 90, 100]) : [];
+  const pwmOptions = [80, 90, 100];
   const requestedRpmNum = Number(rpm);
-  const targetTierLabel = !Number.isFinite(requestedRpmNum) || rpm === ''
+  const targetTierLabel = !Number.isFinite(requestedRpmNum) || rpm === '' || requestedRpmNum < 0
     ? 'Invalid'
-    : requestedRpmNum <= regularMaxRpm
-      ? `Regular (0–${regularMaxRpm} RPM)`
-      : requestedRpmNum <= extendedMaxRpm
-        ? (extended ? `Extended (${regularMaxRpm}–${extendedMaxRpm} RPM)` : 'Extended mode only')
-        : 'Above Envelope';
-  const targetTierTone = targetTierLabel.startsWith('Regular') ? 'ok' : targetTierLabel.startsWith('Extended') && extended ? 'warn' : 'off';
+    : 'Direct';
+  const targetTierTone = targetTierLabel === 'Direct' ? 'ok' : 'off';
 
   const send = (body) => async () => {
     setBusy(true);
@@ -173,9 +170,7 @@ export function MotionPanel({ stream, role, go }) {
           ))}
         </div>
         <span className="tq-muted" data-testid="opmode-note">
-          {extended
-            ? `Duty up to ${fmt(effectivePwmCap, 0)}% is applied in Extended mode (Regular is limited to 70%).`
-            : `PWM 0–${fmt(maxDuty, 0)}% in Regular mode (Extended allows up to 100%). Switching mode does not start or change the motor.`}
+          Direct mode: 0–100% PWM and direct RPM commands are enabled in all modes.
         </span>
       </div>
       {/* 2. STOP: enabled whenever the device is connected, for every signed-in role */}
@@ -194,19 +189,6 @@ export function MotionPanel({ stream, role, go }) {
       </div>
       {connected ? <p className="tq-stop-note">STOP is available to all signed-in roles while the device is connected.</p>
         : <p className="tq-stop-note">STOP cannot be delivered: device is disconnected.</p>}
-      {connected && snap?.safety_state === 'EMERGENCY_STOP' && (
-        <div className="tq-callout warn" role="alert" data-testid="latched-fault">
-          <strong>Protective trip latched{snap.trip_reason ? `: ${snap.trip_reason}` : ''}.</strong>{' '}
-          The motor is stopped and stays stopped. Clear the latch only after the cause is resolved; clearing never restarts the motor, a new START is needed, and a cause that is still present trips again.
-          {operator && (
-            <div>
-              <button type="button" className="tq-btn" disabled={busy} onClick={send({ action: 'RESET_ESTOP' })} data-testid="btn-clear-fault">
-                <span>Clear latched fault</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
 
       <div className="tq-motor-state-box" data-testid="motor-state">
         <div className="tq-motor-state-header">
@@ -282,7 +264,7 @@ export function MotionPanel({ stream, role, go }) {
         <div className="tq-control-card">
           <div className="tq-control-card-header">
             <strong>Duty cycle (open loop) — Direct Manual Control</strong>
-            <span className="tq-muted" data-testid="pwm-capability">0 – {fmt(maxDuty, 0)}% ({extended ? 'Extended' : 'Regular'})</span>
+            <span className="tq-muted" data-testid="pwm-capability">0 – 100% (Direct)</span>
           </div>
           <div className="tq-control-card-inputs">
             <label>
@@ -302,14 +284,9 @@ export function MotionPanel({ stream, role, go }) {
                 {running ? 'Apply PWM' : 'START'}
               </button>
             </div>
-            {dutyAboveLimit && (
-              <p className="tq-callout warn tq-small" role="status" data-testid="pwm-limit-note" style={{ margin: '0.4rem 0 0' }}>
-                Requested {fmt(Number(duty), 0)}% exceeds the {fmt(effectivePwmCap, 0)}% {extended ? 'duty' : 'Regular-mode duty'} limit: at most {fmt(effectivePwmCap, 0)}% is applied, not {fmt(Number(duty), 0)}%.
-              </p>
-            )}
             <div className="tq-row" style={{ gap: '0.35rem', marginTop: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="tq-muted" style={{ fontSize: '0.75rem' }}>Presets:</span>
-              {[...[10, 20, 25, 30, 40, 50, 60, 70].filter((d) => d <= maxDuty), ...pwmOptions.filter((d) => d > 70)].map((d) => (
+              {[10, 20, 25, 30, 40, 50, 60, 70, ...pwmOptions].map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -323,7 +300,7 @@ export function MotionPanel({ stream, role, go }) {
               ))}
             </div>
             <p className="tq-muted tq-small" style={{ marginTop: '0.35rem', marginBottom: 0 }}>
-              {extended ? `Extended mode: duty up to ${fmt(effectivePwmCap, 0)}% is applied; Regular mode is limited to 70%.` : `Regular mode: duty is limited to ${fmt(effectivePwmCap, 0)}%; Extended mode applies up to 100%.`}{Number.isFinite(cmdSt?.max_duty_pct) ? ` Last applied cap reported: ${fmt(cmdSt.max_duty_pct, 0)}%.` : ''}
+              Direct mode: 0–100% PWM duty applied directly without mode or protection caps.
             </p>
           </div>
         </div>
@@ -332,7 +309,7 @@ export function MotionPanel({ stream, role, go }) {
         <div className="tq-control-card">
           <div className="tq-control-card-header">
             <strong>Target speed (closed-loop RPM)</strong>
-            <span className="tq-muted">{extended ? `Extended 0–${extendedMaxRpm}` : `Regular 0–${regularMaxRpm}`} rpm</span>
+            <span className="tq-muted">Direct RPM (0+)</span>
           </div>
           <div className="tq-control-card-inputs">
             <label>
@@ -343,27 +320,27 @@ export function MotionPanel({ stream, role, go }) {
                 </span>
               </div>
               <div className="tq-input-pair">
-                <input type="number" min="0" max={maxRpm} step="10" value={rpm} disabled={!operator}
+                <input type="number" min="0" step="10" value={rpm} disabled={!operator}
                   onChange={(e) => setRpm(e.target.value)} aria-label="Speed setpoint rpm" placeholder="e.g. 1200" />
                 <input type="range" min="0" max={maxRpm} step="25" value={rpm === '' ? 0 : Math.min(Number(rpm), maxRpm)} disabled={!operator}
                   onChange={(e) => setRpm(e.target.value)} aria-label="Speed slider" />
               </div>
             </label>
             <button type="button" className="tq-btn tq-primary" data-testid="btn-speed"
-              disabled={busy || stopBusy || !operator || rpm === '' || Number(rpm) < 0 || Number(rpm) > maxRpm}
+              disabled={busy || stopBusy || !operator || rpm === '' || !Number.isFinite(Number(rpm)) || Number(rpm) < 0}
               onClick={send({ action: 'SET_SPEED', rpm: Number(rpm) })}>
               <Play size={14} aria-hidden="true" />
               {Number(rpm) === 0 ? 'Set speed (0 rpm — Stop)' : running ? `Update speed to ${rpm} rpm` : `Set speed (${rpm} rpm)`}
             </button>
             <div className="tq-row" style={{ gap: '0.35rem', marginTop: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="tq-muted" style={{ fontSize: '0.75rem' }}>Presets:</span>
-              {[600, 1000, 1200, 1500, 1800, 2400, 3000].filter((p) => p <= maxRpm).map((p) => (
+              {[600, 1000, 1200, 1500, 1800, 2400, 3000].map((p) => (
                 <button
                   key={p}
                   type="button"
                   className="tq-btn tq-small"
                   style={{ padding: '0.15rem 0.45rem', fontSize: '0.75rem' }}
-                  disabled={busy || stopBusy || !operator || p > maxRpm}
+                  disabled={busy || stopBusy || !operator}
                   onClick={() => { setRpm(String(p)); send({ action: 'SET_SPEED', rpm: p })(); }}
                 >
                   {p}
@@ -371,7 +348,7 @@ export function MotionPanel({ stream, role, go }) {
               ))}
             </div>
             <p className="tq-muted tq-small" style={{ marginTop: '0.35rem', marginBottom: 0 }}>
-              Achievable RPM tracks supply voltage (V_bus sag), load current, and the {fmt(effectivePwmCap, 0)}% duty limit of the active mode (a PWM percentage does not by itself guarantee an RPM).
+              Achievable RPM tracks supply voltage (V_bus sag) and load current (0–100% PWM available).
             </p>
           </div>
         </div>

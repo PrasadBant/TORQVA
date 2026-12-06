@@ -30,7 +30,7 @@ no stored record, no `cfg` frame and no backend setting changes them.**
 | Bus voltage | 20.0 V to 25.5 V | 0.0 V to 25.5 V | minimum above 0 V, maximum up to 26 V | `safety.cpp`: `VOLTAGE_LOW`, `VOLTAGE_HIGH` |
 | Speed | `max_rpm` 0 (speed requests refused), tiers 2400 / 3000 rpm | `max_rpm` 3000, tiers 2400 / 3000 rpm | `max_rpm` up to 3000 | command validator; the overspeed trip is 1.2 x the ceiling (3600 rpm) held 100 ms, on the measured speed |
 | PWM duty | 70 % | 70 % (`EFFECTIVE_PWM_LIMIT_PCT`) | duty ceiling, lowered only | `Device::set_limits`: 70 % in REGULAR, 100 % in EXTENDED |
-| RPM loss | duty above 15 % with no Hall pulses for 1000 ms | 15 %, `HALL_FAULT_MS` | none | `safety.cpp`: `RPM_LOSS` |
+| RPM loss | duty above 15 % with no recent Hall pulse (a pulse is recent for 2000 ms, `HALL_TIMEOUT_MS`) for 3000 ms on the motor build (`HALL_FAULT_MS`; compiled default 1000 ms) | 15 %, `HALL_FAULT_MS` (3000 ms) | none | `safety.cpp`: `RPM_LOSS` |
 
 Two things in this table are easy to misread:
 

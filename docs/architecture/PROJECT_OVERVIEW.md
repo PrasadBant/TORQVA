@@ -19,6 +19,7 @@
 | **Digital Twin V3** | Committed (`b35b911`). It covers geometry, inspection, status layer, snapshots and faster startup. | §7 below |
 | **Physical speed-control investigation** | In progress, **not solved**. Controller and Hall instrumentation (`ctl`, `cfgx` frames), a 3000 RPM speed ceiling at every layer and a latched overspeed trip in direct mode are implemented and compiled (image `ee80f834…`, source fingerprint `4a0896e26258`). Flashing and physical re-measurement are pending; absolute RPM accuracy is unverified (no independent tachometer yet). | [MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md](../reports/physical_validation/MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md) |
 | **Powered motor testing** | Limits and link-loss behaviour are defined by the source; the image on RIG-1 has not been read back (**NOT VERIFIED**). The earlier claim that a disabled link-loss stop blocks powered testing is superseded | [OPERATING_LIMITS.md](OPERATING_LIMITS.md) |
+| **Image on RIG-1** | The board's own configuration frame recorded in every physical session through 5 Dec 2026 14:45 UTC reports firmware `3.3.2`, build `Dec  2 2026 13:54:00`, source hash `dfe7219220a7`, over USB. That hash matches no commit in Git (the image was built from an uncommitted working tree on 2 Dec), and the firmware commits of 3 to 5 Dec change the source, so those changes have **not** been flashed. A live read-back was not made (**NOT VERIFIED** now). Evidence: the RPM_LOSS 5 Dec analysis in the physical-validation reports | |
 | **Hardware E-stop** | Not part of the architecture. No E-stop input is configured (`ESTOP_INPUT = UNCONFIGURED`); the firmware protections and STOP are the stop paths | §2 below |
 
 ### Wi-Fi link (firmware 3.2.6, measured 27 Nov)
@@ -123,7 +124,7 @@ The current Firmware Manager (Update Firmware, Code Editor, History) is verified
 | **Temperature** | DS18B20 OneWire (×1, motor housing) | Motor case temperature. No separate ambient sensor is installed |
 | **Accelerometer** | ADXL345 3-axis | Raw total acceleration incl. gravity — **not** vibration RMS |
 | **Display** | SH1106 OLED 128×64 | Local status annunciation only |
-| **Status LEDs ×4** | GPIO 10–13 (motor, temp, accel, INA) | Sensor health indicators — not safety functions |
+| **Status LEDs ×5** | GPIO 10–13 and 42 (Hall, temp, accel, INA, mic) | Sensor health indicators — not safety functions |
 | **Buzzer** | GPIO 14 | Audible fault alert — not a safety function |
 | **E-stop input** | GPIO 15 reserved, **unused** | No E-stop input is configured on v12 hardware (`ESTOP_INPUT = UNCONFIGURED`) |
 | **Power supply** | 24 V DC bench PSU, current-limited | Motor supply; must share GND with ESP32 logic |
@@ -145,6 +146,7 @@ The current Firmware Manager (Update Firmware, Code Editor, History) is verified
 | `LED_TEMP` | **11** | Digital output | Temperature status LED |
 | `LED_ACCEL` | **12** | Digital output | Accelerometer status LED |
 | `LED_INA` | **13** | Digital output | INA219 status LED |
+| `LED_MIC` | **42** | Digital output | Microphone status LED |
 | `BUZZER` | **14** | Digital output | Audible fault beep |
 | `ESTOP_INPUT` | **unused** | — | GPIO 15 is intentionally unused on v12 hardware; no input is configured |
 | `ADXL_SDA` | **16** | I²C bus 0 (Wire) | ADXL345 |
@@ -154,7 +156,15 @@ The current Firmware Manager (Update Firmware, Code Editor, History) is verified
 | `RPWM` | **38** | PWM output (20 kHz) | BTS7960 forward PWM — ⚠ may conflict with on-board RGB LED on some DevKitC-1 v1.1 boards |
 | `LPWM` | **39** | Digital output | BTS7960 reverse PWM (always 0) |
 | `MOTOR_RELAY` | **−1** | UNCONFIGURED | No relay documented; firmware drives no relay |
-| `LOCAL_RESET_BUTTON` | **−1** | UNCONFIGURED | No reset button; latched trip requires power cycle |
+| `LOCAL_RESET_BUTTON` | **−1** | UNCONFIGURED | No local reset button; in direct mode a latched trip clears by itself once its causes are gone, or by an authenticated `RESET_ESTOP` |
+| `RFID_SS` | **1** | SPI | RC522 RFID reader |
+| `RFID_SCK` | **2** | SPI | |
+| `RFID_MOSI` | **3** | SPI | Conditional strapping pin, safe with this passive peripheral |
+| `RFID_MISO` | **40** | SPI | |
+| `RFID_RST` | **41** | Digital output | |
+| `MIC_BCLK` | **47** | I²S | INMP441 microphone |
+| `MIC_WS` | **48** | I²S | |
+| `MIC_DIN` | **46** | I²S | Strapping pin, safe: SD tri-states while the clocks are idle |
 
 **Reserved / unavailable GPIO on ESP32-S3 N16R8:**
 
@@ -203,16 +213,16 @@ The current Firmware Manager (Update Firmware, Code Editor, History) is verified
 #### A3144 Hall Sensor — Speed
 | Signal | Connection |
 |---|---|
-| `VCC` Pin 1 | 3.3 V (or 5 V with 10 kΩ pull-up to 3.3 V — see W1 upgrade) |
+| `VCC` Pin 1 | **4.5 V to 24 V** (A3144 datasheet); 3.3 V is below the minimum. The rail the rig uses is NOT VERIFIED. If it is 5 V, pull the open-collector output up to 3.3 V only (GPIO 9 is not 5 V tolerant) |
 | `GND` Pin 2 | Common ground |
 | `OUT` Pin 3 | GPIO 9, `INPUT_PULLUP`, `FALLING` edge interrupt |
 | Air gap | 1.5 mm ± 0.5 mm to neodymium disc magnet |
 | Magnet polarity | **South pole facing sensor face** |
-| Pulses/rev | 1 (firmware constant `PULSES_PER_REV = 1`) |
+| Pulses/rev | 1 (firmware constant `HALL_PULSES_PER_REV = 1.0f`) |
 | RC filter (W1) | 1 kΩ + 1 nF on output line to suppress EMI |
 
 > [!NOTE]
-> The Hall sensor is a **pure tachometer**. It measures and displays shaft speed but never throttles or stops the motor. The `rpm_loss` safety trip watches for **zero Hall pulses while duty > 15%** for more than 1 s — that trips `RPM_LOSS`, but that is a motor protection trip (stall/sensor-disconnect), not speed control feedback.
+> The Hall sensor is a **pure tachometer**. It measures and displays shaft speed but never throttles or stops the motor. The `rpm_loss` safety trip watches for **zero Hall pulses while duty > 15%** for 3 s on the motor build (after the 2 s recent-pulse window) — that trips `RPM_LOSS`, but that is a motor protection trip (stall/sensor-disconnect), not speed control feedback.
 
 #### BTS7960 Motor Driver
 | Signal | GPIO | Notes |
@@ -378,10 +388,10 @@ Built with PlatformIO (C++, Arduino framework). Host-tested core library at `lib
 
 ### Safety Trips
 
-All trips latch `EMERGENCY_STOP`. Reset requires **both** an authorized command **and** the local reset button press.
+All trips latch `EMERGENCY_STOP` and stop the drive. In direct mode the latch clears in two ways, both only once **every** cause has been gone (`protective_fault_clear`): by itself 1 s later, or at once by an authenticated `RESET_ESTOP` (the *Clear latched fault* button), which the firmware refuses with `FAULT_ACTIVE` while a cause persists. No local reset button is needed in direct mode. Neither ever restarts the motor: it stays IDLE until a new START. `OUTPUT_INIT_FAULT` does not auto-clear.
 
 > [!NOTE]
-> In direct mode (`non_latching_direct`) a trip is cleared on the next cycle unless it is a hard hazard (over-current, over-temperature, over-voltage), which stays latched. A measured **OVERSPEED** or **RPM_LOSS** stops the drive that cycle (the controller goes IDLE and its target is cleared) but never latches, so START and SET_SPEED are never blocked by it (corrected 2 Dec 2026; before that the cut was discarded and direct mode had no overspeed protection at all). Other non-hazard trips (for example `VOLTAGE_LOW`, `SENSOR_INVALID`) are reset at once without a cut.
+> A measured **OVERSPEED**, **RPM_LOSS** or any other trip latches, stops the drive that cycle (the controller goes IDLE and its target is cleared), and blocks START with `PROTECTIVE_TRIP_LATCHED` until it clears as above. The earlier `non_latching_direct` variant (a trip cleared on the next cycle) no longer exists in the source; it survives only in the 2 Dec baseline snapshot under the physical-validation reports.
 
 | Trip Reason | Condition |
 |---|---|
@@ -389,7 +399,7 @@ All trips latch `EMERGENCY_STOP`. Reset requires **both** an authorized command 
 | `OVER_CURRENT_INSTANT` | Current > 5.0 A (instantaneous) |
 | `TEMP_STOP` | Housing temp > 60 °C |
 | `VIBRATION` | Vibration RMS > `vib_rms_stop_g` (disabled — not commissioned) |
-| `RPM_LOSS` | No Hall pulses while duty > 15% for > 1000 ms (stall or sensor disconnect) |
+| `RPM_LOSS` | No *recent* Hall pulse (a pulse counts as recent for 2000 ms, `HALL_TIMEOUT_MS`) while duty > 15 % for `rpm_loss_ms` = 3000 ms on the motor build (`HALL_FAULT_MS`; the compiled default is 1000 ms) |
 | `VOLTAGE_LOW` | Bus voltage < 20.0 V |
 | `VOLTAGE_HIGH` | Bus voltage > 25.5 V |
 | `HEARTBEAT_LOST` | No backend heartbeat for > 2000 ms |
@@ -423,7 +433,7 @@ UI                             (display only, never source of safety decision)
 | `temp_stop_c` | **60 °C** | Emergency stop |
 | `vib_rms_stop_g` | **0** (not commissioned) | ≤ 0 disables imbalance tests |
 | `rpm_loss_duty_pct` | **15 %** | Duty above this with no Hall pulses → stall/sensor-loss trip |
-| `rpm_loss_ms` | **1000 ms** | Duration before `RPM_LOSS` trip |
+| `rpm_loss_ms` | **1000 ms** compiled default; **3000 ms** on the motor build (`lim.rpm_loss_ms = HALL_FAULT_MS`, `firmware/src/main.cpp`) | Duration of "no recent pulse" above `rpm_loss_duty_pct` before `RPM_LOSS` trips |
 | `volt_min_v` | **20.0 V** | Low-voltage trip |
 | `volt_max_v` | **25.5 V** | High-voltage trip |
 | `heartbeat_timeout_ms` | **2000 ms** | Backend heartbeat dead-man timer |

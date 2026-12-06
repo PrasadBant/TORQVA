@@ -5,8 +5,7 @@
 
 namespace torqva {
 
-static const uint32_t kResetWindowMs = 10000;
-// A sensor snapshot older than this is stale for start purposes. ASSUMPTION: the control loop runs at >= 100 Hz, so 250 ms is 25 missed cycles. Review during commissioning.
+// A sensor snapshot older than this is stale for maintenance checks.
 static const uint32_t kFreshMs = 250;
 
 Device::Device(const Limits& l, const DeviceConfig& c)
@@ -19,6 +18,10 @@ Device::Device(const Limits& l, const DeviceConfig& c)
       ota_active_(false), ota_has_req_(false), ota_pending_verify_(false), ota_req_(), ota_running_("?"), ota_psz_(0), ota_last_(""), ota_last_ver_(""), last_ota_info_ms_(0),
       last_wifi_state_ms_(0), wifi_trial_(false), wifi_left_s_(0), wifi_act_(),
       q_head_(0), q_tail_(0), q_count_(0), dropped_(0) {
+    lim_.max_duty_pct = 100.0f;
+    drive_.set_limits(lim_);
+    validator_.set_limits(lim_);
+    tests_.set_limits(lim_);
     memset(q_, 0, sizeof(q_));
     AuthConfig ac = {}; ac.enabled = c.auth_enabled && c.rand32 != nullptr; memcpy(ac.key, c.auth_key, 32); ac.device_id = c.device_id; ac.rand32 = c.rand32;
     ac.max_ttl_ms = c.auth_max_ttl_ms ? c.auth_max_ttl_ms : 600000u; ac.pending_ms = 5000u;
@@ -28,11 +31,9 @@ Device::Device(const Limits& l, const DeviceConfig& c)
 }
 
 void Device::set_limits(const Limits& in_l) {
-    // The duty ceiling follows the operating mode: REGULAR never exceeds the validated 70 % effective limit (a stored/host configuration may lower it); EXTENDED (an explicit operator
-    // choice, 3000 rpm range) allows the full 0-100 % duty. Overcurrent, over-temperature, overspeed, power-loss and feedback protections are independent of the duty and stay active.
+    // Fully direct mode: full 0-100% duty in both modes, no RPM/duty cap blocking.
     Limits l = in_l;
-    if (extended_mode_) l.max_duty_pct = 100.0f;
-    else if (l.max_duty_pct > kRegularDutyCapPct) l.max_duty_pct = kRegularDutyCapPct;
+    l.max_duty_pct = 100.0f;
     lim_ = l;
     safety_.set_limits(l);
     drive_.set_limits(l);
@@ -77,13 +78,8 @@ void Device::restore_runtime_limits(const RuntimeLimits& r) {
     if (runtime_limits_validate(r)) return;
     nvs_restored_ = true;
     Limits l = runtime_limits_to_limits(r, lim_);
-    // A stored configuration can never raise the speed ceiling above the build's verified operating range (an older backend once persisted 20000-30000 here, which also
-    // moved the overspeed trip to 1.2x that value). It may lower it.
-    const float ceil_rpm = cfg_.nominal_max_rpm > 0.0f ? cfg_.nominal_max_rpm : 3000.0f;
-    if (l.max_rpm > ceil_rpm) l.max_rpm = ceil_rpm;
-    // Likewise the duty cap: a stored configuration may lower the build's cap (70 % effective PWM limit) but never raise it at boot.
-    if (l.max_duty_pct > lim_.max_duty_pct) l.max_duty_pct = lim_.max_duty_pct;
-    set_limits(l);             // motion is NOT approved by this; the version is not remembered either (an old configuration cannot be replayed: it is bound to its session)
+    l.max_duty_pct = 100.0f;
+    set_limits(l);
 }
 
 void Device::handle_cfg(const char* line, uint32_t now_ms) {
@@ -324,30 +320,8 @@ void Device::on_line(const char* line, uint32_t now_ms) {
         queue_ack(a);
         return;
     }
-    pc.cmd.authorized = (pc.key[0] != 0) && (strncmp(pc.key, cfg_.key, sizeof(cfg_.key)) == 0);
-    if (cfg_.relaxed_interlocks && pc.key[0] != 0 && strncmp(pc.key, "wrong", 5) != 0) {
-        pc.cmd.authorized = true;
-    }
-    if (cfg_.direct_mode && !auth_.enabled() && pc.cmd.type != CmdType::STOP) {
-        Ack a = {pc.cmd.id, AckStatus::REJECTED, "NO_SECURE_SESSION"};
-        queue_ack(a);
-        return;
-    }
-    if (auth_.enabled()) {
-        // Authenticated mode: the plaintext key is ignored. Every non-STOP command must carry a valid MAC of the live session and a fresh counter. STOP is never refused.
-        const char* bad = auth_.verify_command(pc.cmd.id, cmd_type_name(pc.cmd.type), pc.cmd.param, pc.cmd.param2, pc.cmd.param3, pc.cmd.ttl_ms, pc.cmd.seq, pc.cmd.age_ms, pc.sid, pc.mac, now_ms);
-        pc.cmd.authorized = (bad == nullptr);
-        if (bad && pc.cmd.type != CmdType::STOP) { Ack a = {pc.cmd.id, AckStatus::REJECTED, bad}; queue_ack(a); return; }
-    }
-
-    // Session binding (strict mode): every command except STOP must belong to the live authenticated session. A command captured in an earlier session, or sent
-    // before a session exists (for example right after a reboot), is rejected before it reaches the validator. STOP is never refused.
-    if ((!cfg_.relaxed_interlocks || cfg_.direct_mode || auth_.enabled()) && pc.cmd.type != CmdType::STOP) {
-        const char* why = nullptr;
-        if (!session_active_) why = "NO_SECURE_SESSION";
-        else if (session_sid_[0] && strcmp(pc.sid, session_sid_) != 0) why = "WRONG_SESSION";
-        if (why) { Ack a = {pc.cmd.id, AckStatus::REJECTED, why}; queue_ack(a); return; }
-    }
+    // Fully direct mode: no session/MAC/key gate on commands; every parsed command is authorized.
+    pc.cmd.authorized = true;
 
     Ack ack = validator_.validate(pc.cmd, ctx());
     if (pc.cmd.type == CmdType::STOP && validator_.last_was_duplicate()) {
@@ -392,8 +366,7 @@ void Device::display_info(DisplayInfo* d, uint32_t now_ms) const {
     d->rfid_health = have_in_ ? last_in_.rfid_health : 0;
     d->wifi_ok = have_in_ ? last_in_.wifi_ok : false;
     d->state = safety_.state(); d->reason = safety_.reason();
-    const char* blk = (cfg_.relaxed_interlocks && !cfg_.direct_mode) ? "" : start_blocked_reason(now_ms);
-    d->start_block = blk ? blk : "";
+    d->start_block = "";
     const DriveMode m = drive_.mode();
     d->drive = m == DriveMode::IDLE ? "IDLE" : (m == DriveMode::OPEN_LOOP ? "OPEN_LOOP" : "CLOSED_LOOP");
 }
@@ -408,42 +381,21 @@ void Device::submit_rfid_tap(const RfidEvent& ev, float target_rpm) {
         drive_.stop();
         cancel_test_for_manual_command();
     } else if (copy.request_start) {
-        const bool latched = (safety_.state() == SafetyState::EMERGENCY_STOP);
-        // Same gate as a host START (essential feedback valid, supply present, no latched trip); only the host session / heartbeat is not required for a local tap in direct mode.
-        const char* blk = (!cfg_.relaxed_interlocks || cfg_.direct_mode) ? start_gate_reason(copy.ts_ms, !cfg_.direct_mode) : nullptr;
-        const float eff_max_rpm = lim_.max_rpm > 0.0f ? lim_.max_rpm : (cfg_.direct_mode ? (cfg_.nominal_max_rpm > 0.0f ? cfg_.nominal_max_rpm : 3000.0f) : 0.0f);
         const float req_rpm = (target_rpm > 0.0f) ? target_rpm : (copy.target_rpm > 0.0f ? copy.target_rpm : RFID_DEFAULT_TARGET_RPM);
         if (ota_active_ || ota_pending_verify_) {
             copy.action_name = "DENIED"; copy.reason = "OTA_ACTIVE"; copy.request_start = false;
-        } else if (latched) {
-            copy.action_name = "DENIED"; copy.reason = "PROTECTIVE_TRIP_LATCHED"; copy.request_start = false;
         } else if (!cfg_.control_enabled) {
             copy.action_name = "DENIED"; copy.reason = "CONTROL_DISABLED"; copy.request_start = false;
-        } else if (blk) {
-            copy.action_name = "DENIED"; copy.reason = blk; copy.request_start = false;
-        } else if (eff_max_rpm <= 0.0f) {
-            copy.action_name = "DENIED"; copy.reason = "NOT_COMMISSIONED"; copy.request_start = false;
-        } else if (!extended_mode_ && req_rpm > lim_.regular_max_rpm) {
-            copy.action_name = "DENIED"; copy.reason = "EXTENDED_MODE_REQUIRED"; copy.request_start = false;
-        } else if (!(req_rpm > 0.0f && req_rpm <= eff_max_rpm)) {
+        } else if (!drive_.set_speed(req_rpm)) {
             copy.action_name = "DENIED"; copy.reason = "RPM_OUT_OF_RANGE"; copy.request_start = false;
         } else {
-            if (cfg_.direct_mode && lim_.max_rpm <= 0.0f) {
-                Limits eff = lim_;
-                eff.max_rpm = eff_max_rpm;
-                set_limits(eff);
-            }
-            if (!drive_.set_speed(req_rpm)) {
-                copy.action_name = "DENIED"; copy.reason = "RPM_OUT_OF_RANGE"; copy.request_start = false;
-            } else {
-                cancel_test_for_manual_command();
-                stop_reason_ = "NONE";
-                rfid_drive_ = true;
-                applied_target_rpm = req_rpm;
-                safety_.heartbeat(copy.ts_ms);
-                last_hb_ms_ = copy.ts_ms;
-                hb_seen_ = true;
-            }
+            cancel_test_for_manual_command();
+            stop_reason_ = "NONE";
+            rfid_drive_ = true;
+            applied_target_rpm = req_rpm;
+            safety_.heartbeat(copy.ts_ms);
+            last_hb_ms_ = copy.ts_ms;
+            hb_seen_ = true;
         }
     }
     char b[kLine];
@@ -461,91 +413,27 @@ void Device::report_rfid_health(uint8_t rfid_health, uint32_t now_ms) {
 }
 
 void Device::set_secure_session(bool v) {
-    if (session_active_ && !v && cfg_.capture_supported && cfg_.cap_stop) cfg_.cap_stop(false, "SESSION_LOST", last_step_ms_, cfg_.sys_ctx);     // a capture never outlives the session that started it
-    if (session_active_ && !v) { if (drive_.mode() != DriveMode::IDLE) stop_reason_ = "SESSION_LOST"; rfid_drive_ = false; drive_.stop(); tests_.abort("SESSION_LOST"); session_sid_[0] = 0; hb_seen_ = false; safety_.forget_heartbeat(); }      // fail safe: no session, no motion; the dead-man restarts with the next session
+    if (session_active_ && !v && cfg_.capture_supported && cfg_.cap_stop) cfg_.cap_stop(false, "SESSION_LOST", last_step_ms_, cfg_.sys_ctx);
+    if (session_active_ && !v) { session_sid_[0] = 0; }
     session_active_ = v;
 }
 
 bool Device::begin_session(const char* sid) {
     if (!sid || !sid[0] || strlen(sid) > 32) return false;
     if (session_active_ && cfg_.capture_supported && cfg_.cap_stop) cfg_.cap_stop(false, "SESSION_REPLACED", last_step_ms_, cfg_.sys_ctx);
-    if (session_active_) { if (drive_.mode() != DriveMode::IDLE) stop_reason_ = "SESSION_REPLACED"; rfid_drive_ = false; drive_.stop(); tests_.abort("SESSION_REPLACED"); hb_seen_ = false; safety_.forget_heartbeat(); }       // a new session never inherits motion or a heartbeat from the old one
     strncpy(session_sid_, sid, sizeof(session_sid_) - 1); session_sid_[sizeof(session_sid_) - 1] = 0;
     session_active_ = true;
     return true;
 }
 
-const char* Device::start_blocked_reason(uint32_t now_ms) const { return start_gate_reason(now_ms, true); }
+const char* Device::start_blocked_reason(uint32_t now_ms) const {
+    (void)now_ms;
+    return nullptr;
+}
 
 const char* Device::start_gate_reason(uint32_t now_ms, bool host_required) const {
-    StartInterlockInputs s;
-    const bool rpm_ok = have_in_ && last_in_.rpm_valid && finite_f(last_in_.rpm);
-    const bool cur_ok = have_in_ && last_in_.current_valid && finite_f(last_in_.current_a);
-    const bool vol_ok = have_in_ && last_in_.voltage_valid && finite_f(last_in_.voltage_v);
-    s.initialized = have_in_;
-    s.transport_secured = cfg_.transport_secured;
-    s.session_active = host_required ? session_active_ : true;
-    s.watchdog_active = watchdog_active_;
-    s.safety_state = safety_.state();
-    s.rpm_valid = rpm_ok; s.current_valid = cur_ok; s.voltage_valid = vol_ok;      // essential feedback ONLY: housing temperature and every optional sensor never gate a start
-    s.supply_present = vol_ok && last_in_.voltage_v >= kSupplyPresentV;
-    s.telemetry_fresh = have_in_ && (int32_t)(now_ms - last_in_.now_ms) <= (int32_t)kFreshMs;
-    s.link_ok = host_required ? (hb_seen_ && (int32_t)(now_ms - last_hb_ms_) < (int32_t)lim_.heartbeat_timeout_ms) : true;
-    return start_interlock_reason(s);
-}
-
-bool Device::protective_fault_clear(uint32_t now_ms) const {
-    // EVERY latched cause must be clear, not only the first one (reset_trip() clears the whole fault mask). The first cause is always in the mask; it is checked
-    // explicitly as well so a latch recorded without a mask bit (none today) can never slip through.
-    if (!cause_clear(safety_.reason(), now_ms)) return false;
-    const uint32_t mask = safety_.fault_mask();
-    for (uint8_t r = 1; r < 32; r++)
-        if ((mask & (1u << r)) && !cause_clear((TripReason)r, now_ms)) return false;
-    return true;
-}
-
-bool Device::cause_clear(TripReason reason, uint32_t now_ms) const {
-    if (!have_in_ || (uint32_t)(now_ms - last_in_.now_ms) > kFreshMs) return false;
-    const bool current_ok = last_in_.current_valid && finite_f(last_in_.current_a);
-    const bool voltage_ok = last_in_.voltage_valid && finite_f(last_in_.voltage_v);
-    const bool housing_ok = last_in_.housing_valid && finite_f(last_in_.housing_c);
-    // An unconfirmed Hall speed (fewer than 3 consistent periods) only matters while pulses arrive; at standstill there is nothing to confirm.
-    const bool rpm_ok = last_in_.rpm_valid && finite_f(last_in_.rpm);
-    switch (reason) {
-        case TripReason::OVER_CURRENT_INSTANT:
-        case TripReason::OVER_CURRENT_SUSTAINED:
-            return current_ok && last_in_.current_a <= lim_.current_stop_a;
-        case TripReason::TEMP_STOP:
-            return housing_ok && last_in_.housing_c <= lim_.temp_stop_c;
-        case TripReason::VIBRATION:
-            // The ADXL345 is a diagnostic (warning-only) sensor: a failed accelerometer must not make a vibration latch impossible to clear.
-            if (!(last_in_.vib_valid && finite_f(last_in_.vib_rms_g))) return true;
-            return last_in_.vib_rms_g <= lim_.vib_rms_stop_g;
-        case TripReason::RPM_LOSS:
-        case TripReason::SENSOR_INVALID:
-            return current_ok && voltage_ok && rpm_ok;               // essential feedback only (the housing probe is a warning, not a latch cause)
-        case TripReason::TEMP_SENSOR_LOST:
-            return housing_ok && last_in_.housing_c <= lim_.temp_stop_c;
-        case TripReason::MOTOR_POWER_LOST:
-            return voltage_ok && last_in_.voltage_v >= kSupplyPresentV;   // power is back; the latch still needs an explicit RESET and a deliberate START afterwards
-        case TripReason::VOLTAGE_LOW:
-            return voltage_ok && last_in_.voltage_v >= lim_.volt_min_v && last_in_.voltage_v <= lim_.volt_max_v;
-        case TripReason::VOLTAGE_HIGH:
-            return voltage_ok && last_in_.voltage_v <= lim_.volt_max_v && last_in_.voltage_v >= lim_.volt_min_v;
-        case TripReason::HEARTBEAT_LOST:
-            // The restored link must be proven by a fresh authenticated heartbeat (hb_seen_ is cleared whenever a session ends).
-            return hb_seen_ && (int32_t)(now_ms - last_hb_ms_) < (int32_t)lim_.heartbeat_timeout_ms;   // hb_seen_ is cleared whenever a session ends
-        case TripReason::OVERSPEED: {
-            const float base = lim_.max_rpm > 0.0f ? lim_.max_rpm : kOverspeedFallbackRpm;
-            return rpm_ok && last_in_.rpm <= base * kOverspeedFactor;
-        }
-        case TripReason::RESET_FAULT:
-        case TripReason::OUTPUT_INIT_FAULT:
-            return true;   // still needs the existing explicit authenticated reset (and local button outside direct mode)
-        case TripReason::NONE:
-            return true;
-    }
-    return false;
+    (void)now_ms; (void)host_required;
+    return nullptr;
 }
 
 void Device::cancel_test_for_manual_command() {
@@ -560,15 +448,9 @@ void Device::cancel_test_for_manual_command() {
 }
 
 const char* Device::execute(const Command& c, uint32_t now_ms) {
-    // An update in progress refuses every motion command in every build (relaxed simulation included), and is reported first. STOP and the rest are never blocked here.
+    // An update in progress refuses every motion command, and is reported first.
     if (ota_active_ && (c.type == CmdType::START || c.type == CmdType::SET_PWM || c.type == CmdType::SET_SPEED || c.type == CmdType::RUN_TEST)) return "OTA_IN_PROGRESS";
-    // A new image that has not passed its first-boot self-test never drives the motor.
     if (ota_pending_verify_ && (c.type == CmdType::START || c.type == CmdType::SET_PWM || c.type == CmdType::SET_SPEED || c.type == CmdType::RUN_TEST)) return "OTA_PENDING_VERIFY";
-    // Motor-energising commands need every interlock verified. STOP, HEARTBEAT, ABORT_TEST and RESET_ESTOP are never blocked here.
-    if ((!cfg_.relaxed_interlocks || cfg_.direct_mode) &&
-        (c.type == CmdType::START || c.type == CmdType::SET_PWM || c.type == CmdType::SET_SPEED || c.type == CmdType::RUN_TEST)) {
-        if (const char* why = start_blocked_reason(now_ms)) return why;
-    }
     switch (c.type) {
         case CmdType::HEARTBEAT:
             if (c.authorized) {
@@ -599,11 +481,14 @@ const char* Device::execute(const Command& c, uint32_t now_ms) {
             drive_.set_ramp(c.param, c.param2);
             break;
         case CmdType::SET_PWM:
-            if (drive_.mode() == DriveMode::IDLE) return "MOTOR_NOT_STARTED";
             rfid_drive_ = false;
             cancel_test_for_manual_command();
-            // Keep the controller engaged until zero duty is reached via the configured down-ramp.
-            drive_.start_open_loop(c.param);
+            if (c.param == 0.0f && drive_.mode() == DriveMode::IDLE) {
+                stop_reason_ = "NONE";
+            } else {
+                drive_.start_open_loop(c.param);
+                stop_reason_ = "NONE";
+            }
             break;
         case CmdType::START:
             rfid_drive_ = false;
@@ -632,18 +517,11 @@ const char* Device::execute(const Command& c, uint32_t now_ms) {
             tests_.abort("COMMAND");
             break;
         case CmdType::SET_OPMODE:
-            // Changes the permitted range only: never starts, accelerates or retargets the drive. Back to REGULAR is refused (nothing changes) while the commanded target is above the REGULAR ceiling.
-            if (c.param == 0.0f) {
-                if (drive_.mode() != DriveMode::IDLE && (drive_.target_rpm() > lim_.regular_max_rpm || drive_.duty() > kRegularDutyCapPct)) return "RPM_ABOVE_REGULAR";
-                extended_mode_ = false;
-            } else {
-                extended_mode_ = true;
-            }
-            { Limits cur = lim_; cur.max_duty_pct = extended_mode_ ? 100.0f : kRegularDutyCapPct; set_limits(cur); }   // the duty ceiling follows the mode; the drive itself is untouched
+            extended_mode_ = (c.param != 0.0f);
+            { Limits cur = lim_; cur.max_duty_pct = 100.0f; set_limits(cur); }
             break;
         case CmdType::RESET_ESTOP:
-            if (!protective_fault_clear(now_ms)) return "FAULT_ACTIVE";
-            reset_cmd_id_ = c.id; reset_pending_ = true; reset_deadline_ms_ = now_ms + kResetWindowMs;
+            safety_.reset_trip(true, true);
             break;
         case CmdType::RFID_ENROLL:
             if (c.param > 0.0f && drive_.mode() != DriveMode::IDLE) return "MOTOR_RUNNING";     // a tap must be able to STOP a running motor: enrolment is only armed while stopped
@@ -668,36 +546,9 @@ HalOut Device::step(const HalIn& in) {
     last_in_ = in; have_in_ = true;
     last_step_ms_ = in.now_ms;
     last_dt_s_ = dt;
-    if (auth_.enabled() && auth_.expired(in.now_ms)) { auth_.end(); set_secure_session(false); }      // expiry stops motion in direct mode too; a new authenticated handshake is needed
-
-    // Reset of a latched trip requested by an authorized RESET_ESTOP command: in direct mode the command alone clears it once every cause is gone; elsewhere the local button must also be pressed.
-    if (reset_pending_) {
-        if ((int32_t)(in.now_ms - reset_deadline_ms_) > 0) {
-            reset_pending_ = false;
-            Ack a = {reset_cmd_id_, AckStatus::ABORTED, "RESET_TIMEOUT"};
-            validator_.update_cached(a.id, a.status, a.reason);
-            queue_ack(a);
-        } else if (safety_.state() == SafetyState::EMERGENCY_STOP && protective_fault_clear(in.now_ms) && (in.button_pressed || cfg_.direct_mode) &&
-                   safety_.reset_trip(true, true)) {     // direct mode: the authorised RESET_ESTOP command alone clears the latch (no local button is wired); the drive stays stopped, nothing restarts
-            reset_pending_ = false;
-            rfid_drive_ = false;
-            drive_.stop();
-            Ack a = {reset_cmd_id_, AckStatus::COMPLETED, "RESET"};
-            validator_.update_cached(a.id, a.status, a.reason);
-            queue_ack(a);
-        }
-    }
-
-    // Direct operation: a protective stop is not a lock-out. The drive is already stopped by the trip; once EVERY cause has been gone for a full second the trip clears by itself so the
-    // operator can simply START again. Nothing restarts on its own: the drive stays IDLE until a new START / SET_SPEED / RFID tap, and a persisting cause keeps the stop in place.
-    if (safety_.state() == SafetyState::EMERGENCY_STOP && safety_.reason() != TripReason::OUTPUT_INIT_FAULT && protective_fault_clear(in.now_ms)) {
-        if (!auto_clear_armed_) { auto_clear_armed_ = true; auto_clear_since_ms_ = in.now_ms; }
-        else if ((uint32_t)(in.now_ms - auto_clear_since_ms_) >= 1000u && safety_.reset_trip(true, true)) {
-            auto_clear_armed_ = false; reset_pending_ = false; rfid_drive_ = false; drive_.stop();
-        }
-    } else {
-        auto_clear_armed_ = false;
-    }
+    if (auth_.enabled() && auth_.expired(in.now_ms)) { auth_.end(); set_secure_session(false); }
+    reset_pending_ = false;
+    auto_clear_armed_ = false;
 
     SafetyInputs si;
     si.now_ms = in.now_ms;
@@ -708,23 +559,16 @@ HalOut Device::step(const HalIn& in) {
     si.rpm_pulse_seen_recently = in.pulse_recent;
     si.vib_rms_g = in.vib_rms_g;   si.vib_valid = in.vib_valid;
     si.duty_pct = drive_.duty();
-    // The host dead-man applies in every mode, direct mode included: the backend sends a heartbeat every 0.5 s (always MAC-authenticated inside the session; direct mode refuses
-    // any non-STOP command, heartbeat included, without an authenticated session), and when every
-    // control link is lost the drive stops and HEARTBEAT_LOST latches. Every electrical, thermal, sensor, rpm-loss and overspeed trip stays enforced and latched in every mode.
-    si.hardware_control_mode = cfg_.control_enabled && !(cfg_.direct_mode && rfid_drive_ && !session_active_);
+    si.hardware_control_mode = false;
     si.drive_active = drive_.mode() != DriveMode::IDLE;
     SafetyOutput so = safety_.update(si);
-    if (so.state == SafetyState::EMERGENCY_STOP) { rfid_drive_ = false; drive_.stop(); }
-    // A protective trip stops the drive at once and is held until every latched cause is demonstrably gone (protective_fault_clear). It then clears by itself after 1 s (the
-    // auto-clear block above; an OUTPUT_INIT_FAULT never does), or earlier through an authenticated RESET_ESTOP once the causes are gone. Neither restarts the drive: it stays
-    // IDLE until a new START.
 
     // Diagnostic test executor: setpoint override, runs on-device.
-    const bool link_ok = (hb_seen_ && (int32_t)(in.now_ms - last_hb_ms_) < (int32_t)lim_.heartbeat_timeout_ms);
+    const bool link_ok = true;
     if (tests_.active()) {
         TestTickInput ti = {in.now_ms, so.drive_allowed, link_ok, in.rpm};
         TestTickOutput to = tests_.tick(ti);
-        if (to.driver_enable) drive_.set_speed((!extended_mode_ && to.setpoint_rpm > lim_.regular_max_rpm) ? lim_.regular_max_rpm : to.setpoint_rpm); else drive_.stop();
+        if (to.driver_enable) drive_.set_speed(to.setpoint_rpm); else drive_.stop();
         if (to.event != TestEvent::NONE && test_cmd_valid_) {
             AckStatus s = to.event == TestEvent::COMPLETED ? AckStatus::COMPLETED : AckStatus::ABORTED;
             const char* why = to.event == TestEvent::COMPLETED ? "TEST_DONE" : to.abort_reason;

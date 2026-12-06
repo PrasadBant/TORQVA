@@ -199,7 +199,7 @@ void Device::emit_frames(const HalIn& in) {
         const DriveMode m = drive_.mode();
         const SafetyState st_out = safety_.state();
         const TripReason rsn_out = safety_.reason();
-        const char* blk_out = (cfg_.relaxed_interlocks || cfg_.direct_mode) ? "" : (start_blocked_reason(in.now_ms) ? start_blocked_reason(in.now_ms) : "");
+        const char* blk_out = "";
         StatusFrame f = {seq_++, in.now_ms, cfg_.fw_version, cfg_.wiring_id, lim_.version,
                          st_out, rsn_out, cfg_.mode,
                          m == DriveMode::IDLE ? "IDLE" : (m == DriveMode::OPEN_LOOP ? "OPEN_LOOP" : "CLOSED_LOOP"),

@@ -1,13 +1,16 @@
-import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Compass,
   HelpCircle,
   Info,
   Layers,
   Loader2,
+  RefreshCw,
   ShieldAlert,
   Sparkles,
   X,
@@ -397,6 +400,8 @@ export function DepthHint({ level = 'operator' }) {
 // authoritative one. Each mode has its own entry, kept in sessionStorage so a refresh keeps the selection; a Simulation id is never
 // readable from Physical mode because the two are stored and read under different keys.
 const initialModeContext = () => ({
+  workflowId: null,
+  deviceId: null,
   incidentId: null,
   sessionId: null,
   recommendationId: null,
@@ -409,8 +414,12 @@ const initialModeContext = () => ({
   actionId: null,             // the corrective-action record (intervention id) created on Action Recommendations
   commandId: null,            // the device command receipt id that action produced
   commandRecommendationId: null, // the recommendation that command was sent for; written with commandId and never by selection
+  timeWindow: null,           // { startT, endT, label }
+  dataQuality: null,          // { coveragePct, availableCount, totalCount, source, label }
+  stages: {},                 // compact per-page analysis status/summary/timestamps keyed by stageKey
   updatedAt: null,
 });
+const INCIDENT_SCOPED_STAGES = ['anomalyDetection', 'failurePrediction', 'rootCause', 'actionRecommendations', 'recoveryVerification'];
 const CTX_KEYS = Object.keys(initialModeContext()).filter((k) => k !== 'updatedAt');
 const ctxStorageKey = (mode) => `torqva.ctx.${mode}`;
 function loadModeContext(mode) {
@@ -421,6 +430,7 @@ function loadModeContext(mode) {
     const o = JSON.parse(raw);
     CTX_KEYS.forEach((k) => { if (o && k in o) base[k] = o[k]; });
     if (!Array.isArray(base.affectedSignals)) base.affectedSignals = [];
+    if (!base.stages || typeof base.stages !== 'object' || Array.isArray(base.stages)) base.stages = {};
   } catch { /* unreadable stored context: start empty */ }
   return base;
 }
@@ -449,17 +459,37 @@ export function getAnalysisContext(mode) {
 export function setAnalysisContext(mode, patch) {
   const key = modeKey(mode);
   const prev = contextStore[key];
+  let mergedStages = patch?.stages ? { ...(prev.stages || {}), ...patch.stages } : { ...(prev.stages || {}) };
+  // Prevent old per-incident stage verdicts from silently masquerading as results for a newly selected incident.
+  if (patch && 'incidentId' in patch && patch.incidentId && prev.incidentId && patch.incidentId !== prev.incidentId) {
+    INCIDENT_SCOPED_STAGES.forEach((sk) => {
+      if (mergedStages[sk]?.incidentId && mergedStages[sk].incidentId !== patch.incidentId && !(patch.stages && sk in patch.stages)) {
+        delete mergedStages[sk];
+      }
+    });
+  }
   const next = {
     ...prev,
     ...patch,
+    stages: mergedStages,
     updatedAt: Date.now(),
   };
-  const same = (k) => (Array.isArray(prev[k]) || Array.isArray(next[k]) ? JSON.stringify(prev[k] || []) === JSON.stringify(next[k] || []) : prev[k] === next[k]);
+  const same = (k) => (Array.isArray(prev[k]) || Array.isArray(next[k]) || (typeof prev[k] === 'object' && prev[k] !== null) || (typeof next[k] === 'object' && next[k] !== null)
+    ? JSON.stringify(prev[k] ?? null) === JSON.stringify(next[k] ?? null)
+    : prev[k] === next[k]);
   const changed = CTX_KEYS.some((k) => !same(k));
   if (!changed) return;
   contextStore[key] = next;
   saveModeContext(key, next);
   listeners.forEach((fn) => fn());
+}
+
+export function updateAnalysisStage(mode, stageKey, stagePatch) {
+  const key = modeKey(mode);
+  const prev = contextStore[key];
+  const prevStage = prev.stages?.[stageKey] || {};
+  const nextStage = { ...prevStage, ...stagePatch, updatedAt: Date.now() };
+  setAnalysisContext(key, { stages: { [stageKey]: nextStage } });
 }
 
 export function resetAnalysisContext(mode) {
@@ -486,6 +516,274 @@ export function useAnalysisContext(mode) {
     () => contextStore[key],
   );
   return [snap, (patch) => setAnalysisContext(key, patch)];
+}
+
+export const ANALYSIS_STATUS_META = {
+  ready: { label: 'Ready', tone: 'off' },
+  collecting: { label: 'Collecting data', tone: 'info', spinning: true },
+  collecting_response: { label: 'Collecting motor response data', tone: 'info', spinning: true },
+  analysing: { label: 'Analysing', tone: 'info', spinning: true },
+  completed: { label: 'Completed', tone: 'ok' },
+  partial: { label: 'Partially completed', tone: 'warn' },
+  insufficient: { label: 'Insufficient data', tone: 'warn' },
+  failed: { label: 'Failed', tone: 'crit' },
+  cancelled: { label: 'Cancelled', tone: 'off' },
+};
+
+const fmtDuration = (ms) => {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return null;
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(ms >= 10000 ? 0 : 1)} s`;
+};
+
+const fmtClock = (ts) => {
+  if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return null;
+  const ms = ts < 1e11 ? ts * 1000 : ts;
+  try {
+    return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Reusable guided-analysis execution lifecycle controller.
+ * Prevents duplicate concurrent submissions, supports real AbortController cancellation,
+ * tracks wall-clock execution latency, and persists stage results into mode-isolated context.
+ */
+export function useGuidedAnalysis({ mode, stageKey, onRun }) {
+  const [ctx] = useAnalysisContext(mode);
+  const saved = ctx?.stages?.[stageKey] || null;
+  const [liveStatus, setLiveStatus] = useState(null);
+  const [liveError, setLiveError] = useState(null);
+  const inFlightRef = useRef(false);
+  const abortRef = useRef(null);
+  const seqRef = useRef(0);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    setLiveStatus(null);
+    setLiveError(null);
+    inFlightRef.current = false;
+    abortRef.current?.abort();
+  }, [mode]);
+
+  const status = liveStatus || saved?.status || 'ready';
+  const isRunning = status === 'collecting' || status === 'analysing';
+
+  const cancel = useCallback(() => {
+    if (!inFlightRef.current) return;
+    seqRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    inFlightRef.current = false;
+    setLiveStatus('cancelled');
+    setLiveError(null);
+    updateAnalysisStage(mode, stageKey, { status: 'cancelled', completedAt: Date.now() });
+  }, [mode, stageKey]);
+
+  const run = useCallback(async (...args) => {
+    if (inFlightRef.current || typeof onRun !== 'function') return null;
+    inFlightRef.current = true;
+    const mySeq = ++seqRef.current;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortRef.current = ctrl;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    setLiveError(null);
+    setLiveStatus('collecting');
+    try {
+      const result = await onRun({
+        signal: ctrl?.signal,
+        setPhase: (phase) => {
+          if (aliveRef.current && seqRef.current === mySeq) setLiveStatus(phase);
+        },
+      }, ...args);
+      if (!aliveRef.current || seqRef.current !== mySeq) return null;
+      const durationMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
+      const completedAt = Date.now();
+      const nextStatus = result?.status || 'completed';
+      setLiveStatus(nextStatus);
+      updateAnalysisStage(mode, stageKey, {
+        status: nextStatus,
+        durationMs,
+        completedAt,
+        incidentId: result?.incidentId ?? getAnalysisContext(mode)?.incidentId ?? null,
+        outcome: result?.outcome ?? null,
+        summary: result?.summary ?? null,
+        source: result?.source ?? null,
+        error: null,
+      });
+      return result;
+    } catch (err) {
+      if (ctrl?.signal?.aborted) {
+        if (aliveRef.current) setLiveStatus('cancelled');
+        return null;
+      }
+      if (!aliveRef.current || seqRef.current !== mySeq) return null;
+      const durationMs = Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0));
+      const msg = String(err?.message || err || 'Analysis failed');
+      setLiveStatus('failed');
+      setLiveError(msg);
+      updateAnalysisStage(mode, stageKey, {
+        status: 'failed',
+        durationMs,
+        completedAt: Date.now(),
+        error: msg,
+      });
+      return null;
+    } finally {
+      if (seqRef.current === mySeq) {
+        inFlightRef.current = false;
+        abortRef.current = null;
+      }
+    }
+  }, [mode, stageKey, onRun]);
+
+  return {
+    status,
+    isRunning,
+    durationMs: saved?.durationMs ?? null,
+    completedAt: saved?.completedAt ?? null,
+    saved,
+    error: liveError ?? (status === 'failed' ? saved?.error : null),
+    run,
+    cancel,
+  };
+}
+
+/**
+ * Compact execution status strip showing current phase, real duration, completion clock time,
+ * data quality/provenance context, and optional cancellation / re-run controls.
+ */
+export function AnalysisStatusBar({
+  status = 'ready',
+  durationMs = null,
+  completedAt = null,
+  dataQuality = null,
+  source = null,
+  contextLabel = null,
+  error = null,
+  onCancel = null,
+  onAnalyzeAgain = null,
+  analyzeAgainLabel = 'Analyse Again',
+  testId = 'analysis-status-bar',
+}) {
+  const cfg = ANALYSIS_STATUS_META[status] || ANALYSIS_STATUS_META.ready;
+  const dur = fmtDuration(durationMs);
+  const clk = fmtClock(completedAt);
+  const showAgain = typeof onAnalyzeAgain === 'function' && !cfg.spinning && status !== 'ready';
+  const showCancel = typeof onCancel === 'function' && cfg.spinning;
+
+  return (
+    <div className="dv2-status-bar" data-testid={testId} data-status={status} role="status" aria-live="polite">
+      <span className={`dv2-status-pill tone-${cfg.tone}`}>
+        {cfg.spinning ? <Loader2 size={13} className="tq-spin" aria-hidden="true" />
+          : cfg.tone === 'ok' ? <CheckCircle2 size={13} aria-hidden="true" />
+            : cfg.tone === 'crit' ? <ShieldAlert size={13} aria-hidden="true" />
+              : cfg.tone === 'warn' ? <AlertTriangle size={13} aria-hidden="true" />
+                : <Clock size={13} aria-hidden="true" />}
+        <span>{cfg.label}</span>
+      </span>
+      <span className="dv2-status-meta">
+        {dur && <span>Duration: <strong className="tq-num">{dur}</strong></span>}
+        {clk && <span>Completed: <strong className="tq-num">{clk}</strong></span>}
+        {source && <span>Source: <strong>{source}</strong></span>}
+        {dataQuality && <span>Data: <strong>{dataQuality}</strong></span>}
+        {contextLabel && <span>{contextLabel}</span>}
+        {error && status === 'failed' && <span style={{ color: 'var(--tq-crit)' }}>{error}</span>}
+      </span>
+      {(showCancel || showAgain) && (
+        <span className="dv2-status-actions">
+          {showCancel && (
+            <button type="button" className="tq-btn tq-btn-sm" onClick={onCancel} data-testid="analysis-cancel">
+              <X size={13} aria-hidden="true" /> Cancel
+            </button>
+          )}
+          {showAgain && (
+            <button type="button" className="tq-btn tq-btn-sm" onClick={onAnalyzeAgain} data-testid="analysis-again">
+              <RefreshCw size={13} aria-hidden="true" /> {analyzeAgainLabel}
+            </button>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Dedicated compact Next Step card displayed consistently on every diagnostic page.
+ * Adapts to actual outcomes without forcing a linear wizard.
+ */
+export function GuidedNextStep({
+  eyebrow = 'Analysis completed',
+  tone = 'info',
+  title,
+  why,
+  warning = null,
+  continueLabel,
+  onContinue,
+  continueTestId = 'guided-continue',
+  continueDisabled = false,
+  secondary = [],
+  prevLabel = null,
+  onPrev = null,
+  onAnalyzeAgain = null,
+  analyzeAgainDisabled = false,
+  testId = 'guided-next-step',
+}) {
+  return (
+    <section className={`dv2-next-card tone-${tone}`} data-testid={testId} aria-label="Recommended next step">
+      <div className="dv2-next-card-body">
+        <span className="dv2-next-card-eyebrow">{eyebrow}</span>
+        <h3 className="dv2-next-card-title">{title}</h3>
+        {why && <p className="dv2-next-card-why">{why}</p>}
+        {warning && <p className="dv2-next-card-warn" role="note">{warning}</p>}
+      </div>
+      <div className="dv2-next-card-actions">
+        {typeof onPrev === 'function' && prevLabel && (
+          <button type="button" className="tq-btn" onClick={onPrev} data-testid="guided-prev">
+            <ArrowLeft size={14} aria-hidden="true" /> {prevLabel}
+          </button>
+        )}
+        {typeof onAnalyzeAgain === 'function' && (
+          <button type="button" className="tq-btn" onClick={onAnalyzeAgain} disabled={analyzeAgainDisabled} data-testid="guided-retry">
+            <RefreshCw size={14} aria-hidden="true" /> Analyse Again
+          </button>
+        )}
+        {secondary.map((s) => (
+          <button
+            key={s.label}
+            type="button"
+            className="tq-btn"
+            onClick={s.onClick}
+            disabled={s.disabled}
+            data-testid={s.testId || s.testid}
+          >
+            {s.label}
+          </button>
+        ))}
+        {continueLabel && typeof onContinue === 'function' && (
+          <button
+            type="button"
+            className="tq-btn tq-primary"
+            onClick={onContinue}
+            disabled={continueDisabled}
+            data-testid={continueTestId}
+          >
+            {continueLabel} <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </section>
+  );
 }
 
 /**

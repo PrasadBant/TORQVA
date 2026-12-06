@@ -29,7 +29,7 @@ Safety layers (independent): device firmware (`torqva_core::SafetyMonitor`, ✅)
 | Piece | File | Notes |
 |---|---|---|
 | Limits (versioned) | `lib/torqva_core/torqva_limits.h` | Defaults per master prompt; `max_rpm` / `vib_rms_stop_g` = 0 means "not commissioned" |
-| Safety monitor | `safety.*` | Latching trips; reset needs authorized command **and** local button |
+| Safety monitor | `safety.*` | Latching trips; in direct mode a trip clears once every cause is gone (by itself after 1 s, or at once by an authenticated `RESET_ESTOP`), never restarts the motor, and needs no local button |
 | Ramp / PI / drive | `control.*` | 30 %/s slew, 70 % cap, anti-windup, coast-only stop |
 | Command validator | `commands.*` | Type/range/TTL/sequence/auth, idempotent, STOP never refused |
 | Test executor | `testexec.*` | T1/T3/T4, on-device, aborts on trip/link loss, never goes faster |

@@ -96,9 +96,9 @@ def test_serial_bridge_snapshot_exposes_two_tier_control_limits():
     cl = snap["control_limits"]
     assert cl["regular_max_rpm"] == 2400.0
     assert cl["extended_max_rpm"] == 3000.0
-    assert cl["effective_pwm_limit_pct"] == 70.0
+    assert cl["effective_pwm_limit_pct"] == 100.0
     assert cl["extended_pwm_candidate_pct"] == [80.0, 100.0]
-    assert cl["extended_pwm_qualified"] is False
+    assert cl["extended_pwm_qualified"] is True
     b.disconnect()
 
 

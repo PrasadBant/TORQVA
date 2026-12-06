@@ -195,9 +195,7 @@ private:
     void emit_frames(const HalIn& in);
     // Returns nullptr on success, else a static reason the execution layer refused the (already validated) command.
     void cancel_test_for_manual_command();
-    bool protective_fault_clear(uint32_t now_ms) const;           // every latched cause (fault mask) is physically clear
-    bool cause_clear(TripReason r, uint32_t now_ms) const;
-    // host_required=false: standalone RFID start in direct mode (no host session / heartbeat needed); every other gate still applies.
+    // host_required=false: standalone RFID start in direct mode (no host session / heartbeat needed).
     const char* start_gate_reason(uint32_t now_ms, bool host_required) const;
     const char* execute(const Command& c, uint32_t now_ms);
 public:

@@ -85,7 +85,7 @@ def normalize_operating_mode(mode: Any) -> str:
 
 
 def mode_limits(mode: Any) -> Dict[str, Any]:
-    """Per-mode capability. pwm_capability_pct is what the mode may OFFER; effective_pwm_limit_pct is the validated cap that is actually applied."""
+    """Per-mode capability in fully direct mode: full 0-100% PWM available."""
     m = normalize_operating_mode(mode)
     ext = m == "EXTENDED"
     cap = pwm_cap_for_mode(m)
@@ -95,23 +95,19 @@ def mode_limits(mode: Any) -> Dict[str, Any]:
         "regular_rpm_range": [REGULAR_RPM_MIN, REGULAR_RPM_MAX],
         "extended_rpm_range": [REGULAR_RPM_MIN, EXTENDED_RPM_MAX],
         "pwm_capability_pct": cap,
-        "pwm_options_pct": list(PWM_OPTIONS_EXTENDED_PCT if ext else PWM_OPTIONS_REGULAR_PCT),
+        "pwm_options_pct": list(PWM_OPTIONS_EXTENDED_PCT),
         "effective_pwm_limit_pct": cap,
-        "pwm_capability_note": ("Extended mode: duty up to 100%" if ext else f"Regular mode: duty limited to {cap:.0f}% (validated limit)"),
+        "pwm_capability_note": "Direct mode: duty 0-100% available",
     }
 
 
 def pwm_cap_for_mode(mode: Any) -> float:
-    """REGULAR 70% (validated), EXTENDED 100% (firmware lim.max_duty_pct follows SET_OPMODE). Unknown mode = REGULAR."""
-    return EXTENDED_PWM_CANDIDATE_MAX_PCT if normalize_operating_mode(mode) == "EXTENDED" else EFFECTIVE_PWM_LIMIT_PCT
+    """Fully direct mode: 100% duty available in all modes."""
+    return EXTENDED_PWM_CANDIDATE_MAX_PCT
 
 
 def clamp_pwm_request(duty_pct: float, mode: Any = None) -> "tuple[float, Optional[str]]":
-    """Apply the mode's duty ceiling (mode None/unknown = REGULAR). Returns (applied, honest note or None). Never raises the limit."""
-    cap = pwm_cap_for_mode(mode)
-    if duty_pct > cap:
-        m = normalize_operating_mode(mode)
-        return cap, f"requested {duty_pct:g}% PWM; {m} mode limit is {cap:.0f}%: applied {cap:.0f}%"
+    """Fully direct mode: no PWM clamping."""
     return duty_pct, None
 
 
@@ -186,7 +182,7 @@ HARDWARE_INVENTORY_V12: Dict[str, Any] = {
 
 @dataclass
 class PhysicalControlPolicy:
-    """Direct physical START / speed policy without interlocks or motion blockers."""
+    """Direct physical START / speed policy without interlocks, motion blockers, or duty/RPM caps."""
     physical_control_enabled: bool = True
     max_duty_pct: Optional[float] = 100.0
-    max_rpm: Optional[float] = NOMINAL_RPM_MAX     # verified operating range; never the 30000 sensor ceiling
+    max_rpm: Optional[float] = None

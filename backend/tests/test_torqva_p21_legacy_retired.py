@@ -236,7 +236,7 @@ def test_no_approved_limit_blocks_start_and_speed_and_an_approved_limit_only_rem
     tr.feed(status(0))
     assert wait(lambda: b.model.conn == Conn.CONNECTED)
     snap = b.snapshot()
-    assert snap["control_limits"]["max_duty_pct"] == 70.0 and snap["control_limits"]["max_rpm"] == 3000.0
+    assert snap["control_limits"]["max_duty_pct"] == 100.0 and snap["control_limits"]["max_rpm"] is None
     assert "control_blockers" not in snap
     b.disconnect()
     b2 = DeviceBridge(policy=PhysicalControlPolicy(physical_control_enabled=True, max_duty_pct=40.0, max_rpm=2000.0)); tr2 = MemoryTransport(); b2.connect(tr2)

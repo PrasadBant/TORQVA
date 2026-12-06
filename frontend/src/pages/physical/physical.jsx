@@ -5,7 +5,7 @@ import { Usb, Activity, FlaskConical, Unplug, Hourglass, Bell, BellOff, Gauge, Z
 import { Card, Empty, Pill, ProvBadge, fmt, title, useNavContext, PageHead, StatTile, StatGrid, AlertPanel, LinkButton, DataTable, SourceTag, ConditionBanner } from '../../components/components.jsx';
 import { api } from '../../shared/api.js';
 import { DeviceLive } from '../../telemetry/DeviceLive.jsx';
-import { STATE_TONE, readingOf, ago, clock, transportOf } from '../../telemetry/devicePresentation.js';
+import { STATE_TONE, readingOf, ago, clock, transportOf, tripHeadline } from '../../telemetry/devicePresentation.js';
 import { TEST_SPECS } from '../../shared/diagnostics.js';
 import { useAlarmContext } from '../../safety/alarmContext.jsx';
 
@@ -112,12 +112,16 @@ function useAlarm(zone) {
 }
 
 // ── Speed Status banner ───────────────────────────────────────────────────────
-export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, modeName }) {
+export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, modeName, snap = null }) {
   const alarm = useAlarmContext();
   const isMuted = propMuted !== undefined ? (propMuted || alarm.muted) : alarm.muted;
   const zone = classifyRpm(rpm, isRunning, { mode: modeName });
   const known = zone !== 'UNKNOWN' && rpm !== null && rpm !== undefined;
   const noPulsesSeen = isRunning && rpm !== null && rpm !== undefined && Number(rpm) === 0;
+  const vBus = snap ? readingOf(snap?.values?.voltage) : null;
+  const dutyPct = snap ? (readingOf(snap?.values?.duty) ?? snap?.command_status?.applied_pwm_pct ?? null) : null;
+  const ctl = snap?.ctl || null;
+  const noMotorPower = noPulsesSeen && vBus !== null && vBus < 2.0;
 
   useEffect(() => {
     alarm.evaluate({ rpm, isRunning, valid: known });
@@ -145,7 +149,9 @@ export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, mo
         <span className="tq-speed-rpm tq-num">{known ? <>{Number(rpm).toFixed(0)}<small>rpm</small></> : 'UNAVAILABLE'}</span>
         <span className="tq-speed-desc">
           {noPulsesSeen
-            ? 'Motor drive active — waiting for Hall speed pulses (warning only — motor is not stopped by speed)'
+            ? (noMotorPower
+              ? `Motor power off/low (${vBus.toFixed(1)} V) — switch on the motor supply so the shaft spins`
+              : 'Motor drive active — waiting for Hall speed pulses (warning only — motor is not stopped by speed)')
             : (alarm.active || (zone === 'CRITICAL' && Number(rpm) > 3300))
               ? `Speed advisory: ${Number(rpm).toFixed(0)} rpm (advisory limit ${alarm.threshold} rpm; clears < ${alarm.clearThreshold} rpm)`
               : meta.desc}
@@ -163,8 +169,17 @@ export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, mo
         <span className="tq-muted">Spike Filter: <strong style={{ color: 'var(--tq-ok)' }}>ACTIVE</strong></span>
       </div>
       {noPulsesSeen && (
-        <div className="tq-callout warn tq-mt-xs" style={{ padding: '8px 14px', fontSize: '0.82rem' }}>
-          <strong>ℹ Hall speed sensor note:</strong> The motor drive is active, but the A3144 Hall sensor (GPIO 9) reports zero speed. If the motor is spinning, check: 1) <strong>Magnet polarity</strong> (A3144 requires <em>South pole</em> facing sensor), 2) <strong>Distance</strong> (air gap &lt; 3 mm), 3) <strong>Wiring</strong> (Signal to GPIO 9, VCC 3.3V/5V, GND).
+        <div className="tq-callout warn tq-mt-xs" style={{ padding: '8px 14px', fontSize: '0.82rem' }} data-testid="hall-zero-note">
+          <strong>ℹ Hall speed sensor note:</strong>{' '}
+          {noMotorPower
+            ? <>Bus voltage is <strong>{vBus.toFixed(1)} V</strong> — motor power supply appears off or disconnected, so the shaft cannot spin. </>
+            : <>The motor drive is active, but the A3144 Hall sensor (GPIO 9) reports zero speed. </>}
+          If the motor is spinning, check: 1) <strong>Magnet polarity</strong> (A3144 requires <em>South pole</em> facing sensor), 2) <strong>Distance</strong> (air gap &lt; 3 mm), 3) <strong>Wiring &amp; supply</strong> (Signal to GPIO 9, A3144 VCC 5 V [min 4.5 V], GND — pull-up 3.3 V only).
+          {(dutyPct !== null || vBus !== null || ctl) && (
+            <span className="tq-muted" style={{ display: 'block', marginTop: 4 }}>
+              Live diagnostics:{dutyPct !== null ? ` PWM ${Number(dutyPct).toFixed(0)}%` : ''}{vBus !== null ? ` · Bus ${vBus.toFixed(1)} V` : ''}{ctl && ctl.hall_acc != null ? ` · Hall pulses accepted: ${ctl.hall_acc}, rejected: ${ctl.hall_rej ?? 0}, glitch: ${ctl.hall_rc ?? 0}` : ''}
+            </span>
+          )}
         </div>
       )}
       {isRunning && Number(rpm) > 20000 && (
@@ -240,7 +255,17 @@ function sensorSummary(sens) {
 }
 
 const ZONE_TONE = { IDLE: 'info', LOW: 'warn', NORMAL: 'ok', WARNING: 'warn', CRITICAL: 'crit', UNKNOWN: 'warn' };
-const isRunningOf = (snap, rpm) => isLive(snap) && (snap?.drive ? snap.drive !== 'IDLE' : Number(rpm) > 50);
+const isRunningOf = (snap, rpm) => {
+  if (!isLive(snap)) return false;
+  const drive = snap?.drive;
+  if (!drive) return Number(rpm) > 50;
+  if (drive === 'IDLE') return false;
+  if (drive === 'OPEN_LOOP') {
+    const duty = readingOf(snap?.values?.duty) ?? snap?.command_status?.applied_pwm_pct ?? null;
+    if (duty !== null && Number(duty) <= 0.1 && (rpm === null || Number(rpm) <= 10)) return false;
+  }
+  return true;
+};
 
 /** Headline status of the physical device as four tiles: device link, measured speed, sensors and faults.
  *  Every value is what the backend reports; motion readiness is never inferred from the connection. */
@@ -402,7 +427,7 @@ export function physHealth(snap) {
   if (!snap?.telemetry_fresh) return { status: 'Unavailable', why: 'Device telemetry is stale.', next: ['connection', 'Check the connection'] };
   // "Normal" is only said when nothing the device reports contradicts it: a latched protective trip and a failed operational sensor are never "Normal".
   if (snap?.safety_state === 'EMERGENCY_STOP') {
-    return { status: 'Critical', why: `Protective trip latched${snap.trip_reason && snap.trip_reason !== 'NONE' ? `: ${snap.trip_reason}` : ''}. The motor is stopped; clear the fault in Direct Manual Control once the cause is resolved.`, next: null };
+    return { status: 'Critical', why: `${tripHeadline(snap)}. The motor is stopped; what happened and how to recover are in Direct Manual Control.`, next: null };
   }
   const bad = sensorSummary(snap?.sensor_status).bad;
   if (bad.length) {
@@ -747,7 +772,7 @@ export function PhysicalOverview({ stream, go, role }) {
         <div className="tq-stack">
         {/* Speed status — zone, alarm and the Hall-sensor note. It sits beside the motor controls it describes (and above the live readings),
             which also brings STOP up the page: with this band above the grid the STOP button started below the fold on a 1366x768 screen. */}
-        {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} modeName={getOperatingMode(snap).mode} /></div>}
+        {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} snap={snap} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} modeName={getOperatingMode(snap).mode} /></div>}
         <Card title="Live telemetry" id="p-meas" icon={Activity} sub={live ? 'Last 2 minutes; gaps are invalid readings' : 'No physical readings'}
           right={<><SourceTag kind={!live ? 'UNKNOWN' : snap?.telemetry_fresh ? 'PHYSICAL' : 'STALE'} /></>}
           foot={<><LinkButton onClick={() => go('live')}>Open live charts</LinkButton><LinkButton onClick={() => go('twin')}>See the sensors on the Digital Twin</LinkButton></>}>

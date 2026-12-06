@@ -15,11 +15,14 @@ import { Heatmap, TimeSeriesChart } from '../../shared/viz/charts.jsx';
 import { SCALES } from '../../shared/viz/scale.js';
 import {
   AdvancedDisclosure,
+  AnalysisStatusBar,
   ConclusionBanner,
+  GuidedNextStep,
   TermHelp,
   ChartGuide,
   RelatedPagesBar,
   useAnalysisContext,
+  useGuidedAnalysis,
   getAnalysisContext,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { SimDiagnosticsPage } from '../simulation/diagnose.jsx';
@@ -82,6 +85,12 @@ const SIGNALS_CHART_PHYS = [
 ];
 
 const numFmt = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? fmt(v, d) : '—');
+const fmtPairs = (obj) => {
+  if (!obj || typeof obj !== 'object') return '—';
+  const entries = Object.entries(obj).filter(([, v]) => v != null && v !== '');
+  if (!entries.length) return '—';
+  return entries.map(([k, v]) => `${k.replaceAll('_', ' ')}: ${typeof v === 'number' && Number.isFinite(v) ? numFmt(v, 3) : String(v)}`).join(' · ');
+};
 const clock = (ts) => {
   if (typeof ts !== 'number' || !Number.isFinite(ts)) return '—';
   if (ts < 1e8) return `${Math.round(ts)} s`;
@@ -173,11 +182,48 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
     };
   }, [load]);
 
+  const runAnalyzeCb = useCallback(async ({ setPhase }) => {
+    setPhase('collecting');
+    const s = await api.anomalyAnalyze(mode);
+    if (!s || typeof s !== 'object' || !s.overall) {
+      throw new Error('The backend returned an incomplete anomaly analysis.');
+    }
+    setPhase('analysing');
+    if (alive.current) {
+      setState(s);
+      setErr(null);
+    }
+    const list = s.anomalies || [];
+    const topA = (selId ? list.find((a) => a.id === selId || a.signature === selId) : null)
+      || (ctx?.incidentId ? list.find((a) => a.incident_id === ctx.incidentId) : null)
+      || list[0]
+      || null;
+    const sigs = topA ? (Array.isArray(topA.signals) ? topA.signals.map((x) => x?.key || x).filter(Boolean) : (Array.isArray(topA.affected_signals) ? topA.affected_signals : (topA.signal ? [topA.signal] : []))) : [];
+    const ser = s.series || [];
+    setCtx({
+      ...(topA?.incident_id ? { incidentId: topA.incident_id } : {}),
+      ...(topA ? { anomalySignature: topA.signature || topA.id || null, focusLabel: topA.title || null } : {}),
+      ...(sigs.length ? { affectedSignals: sigs } : {}),
+      ...(ser.length ? { timeWindow: { startT: ser[0].t, endT: ser[ser.length - 1].t, label: `${ser.length} samples` } } : {}),
+      sourcePage: 'diagnostics',
+    });
+    const critMissing = s.sensor_quality?.critical_missing_count || 0;
+    return {
+      status: !s.online ? 'insufficient' : (critMissing > 0 ? 'partial' : 'completed'),
+      incidentId: topA?.incident_id || ctx?.incidentId || null,
+      outcome: s.overall.state,
+      summary: s.summary?.what || s.overall.label,
+      source: physical ? 'MEASURED' : 'SIMULATED',
+    };
+  }, [mode, selId, ctx?.incidentId, physical, setCtx]);
+
+  const guided = useGuidedAnalysis({ mode, stageKey: 'anomalyDetection', onRun: runAnalyzeCb });
+
   const runAnalyze = async () => {
+    if (busy === 'analyze' || guided.isRunning) return;
     setBusy('analyze');
     try {
-      const s = await api.anomalyAnalyze(mode);
-      if (alive.current && s?.overall) { setState(s); setErr(null); }
+      await guided.run();
     } catch (e) {
       if (alive.current) setErr(e);
     } finally {
@@ -445,13 +491,13 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
     <>
       <PageHead
         title="Anomaly Detection"
-        sub="See what changed and why it matters."
+        sub="Spot sudden changes, gradual drift, and unusual sensor patterns."
         right={(
           <div className="tq-an2-head-actions">
             <ProvBadge kind={physical ? 'MEASURED' : 'SIMULATED'} />
-            <button type="button" className="tq-btn tq-primary" onClick={runAnalyze} disabled={busy === 'analyze'} data-testid="an2-analyze" title="Run anomaly check now">
-              {busy === 'analyze' ? <Loader2 size={14} className="tq-spin" /> : <RefreshCw size={14} />}
-              Run check now
+            <button type="button" className="tq-btn tq-primary" onClick={runAnalyze} disabled={busy === 'analyze' || guided.isRunning} data-testid="an2-analyze" title="Run multi-layer anomaly detection now">
+              {busy === 'analyze' || guided.isRunning ? <Loader2 size={14} className="tq-spin" /> : <Microscope size={14} />}
+              {busy === 'analyze' || guided.isRunning ? 'Detecting anomalies…' : 'Detect Anomalies'}
             </button>
             <button type="button" className="tq-btn" onClick={exportSnapshot} data-testid="an2-export">
               <Download size={14} />Export JSON
@@ -462,9 +508,19 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
       />
 
       <div className="tq-an2 tq-dg dv2" data-testid="anomaly-page" data-mode={mode}>
-        <Assessment tone={STATE_TONE[overall.state] || (overall.tone === 'off' ? 'off' : overall.tone) || 'neutral'} state={overall.state} testid="an2-conclusion" title={overall.label}
-          actions={goPredict && anomalies.length > 0 ? <button type="button" className="tq-btn tq-primary" onClick={goPredict} data-testid="an2-predict">Predict impact <ArrowRight size={15} aria-hidden="true" /></button>
-            : conclActionLabel ? <button type="button" className="tq-btn tq-primary" onClick={handleConclAction}>{conclActionLabel} <ArrowRight size={15} aria-hidden="true" /></button> : null}>
+        <AnalysisStatusBar
+          status={guided.status}
+          durationMs={guided.durationMs}
+          completedAt={guided.completedAt}
+          source={physical ? 'Physical telemetry' : 'Simulation telemetry'}
+          dataQuality={state ? `${sq.available.length}/${totalChannels} channels${sq.coverage_pct != null ? ` (${numFmt(sq.coverage_pct, 0)}% coverage)` : ''}` : null}
+          contextLabel={selectedAnomaly?.incident_id || ctx?.incidentId ? `Incident ${selectedAnomaly?.incident_id || ctx.incidentId}` : null}
+          error={guided.error}
+          onCancel={guided.cancel}
+          onAnalyzeAgain={runAnalyze}
+        />
+
+        <Assessment tone={STATE_TONE[overall.state] || (overall.tone === 'off' ? 'off' : overall.tone) || 'neutral'} state={overall.state} testid="an2-conclusion" title={overall.label}>
           <span data-testid="an2-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="an2-why">{summary.why}</span>
         </Assessment>
 
@@ -500,10 +556,10 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
 
         <div data-testid="an2-live" className="dv2-col">
           <>
-            <div className="tq-an2">
+            <div className="tq-an2-workspace">
               <Card
                 title="Multivariate anomaly timeline"
-                sub="Interactive zoom, pan, range brush, and provenance-preserving gaps"
+                sub="Zoom, pan, or inspect recent trajectory"
                 icon={TrendingUp}
               >
                 <div className="tq-an2-chart-tabs" role="group" aria-label="Time series view">
@@ -521,7 +577,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                     description={mv.available ? state?.detector_meta?.score_definition : 'Until a validated healthy motor reference is active, shows maximum per-signal |z| across measured signals'}
                     series={scoreChartSeries}
                     events={anomalyEvents}
-                    height={320}
+                    height={250}
                     timeKind={physical ? 'unix' : 'sim'}
                     state={online ? 'ready' : (seriesRaw.length ? 'stale' : 'unavailable')}
                     stateMessage={!online && !seriesRaw.length ? 'Waiting for telemetry to plot score trajectory.' : undefined}
@@ -541,7 +597,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                     description="Direct telemetry trajectory without zero-filling gaps"
                     series={signalChartSeries}
                     events={anomalyEvents}
-                    height={320}
+                    height={250}
                     timeKind={physical ? 'unix' : 'sim'}
                     state={online || seriesRaw.length ? 'ready' : 'unavailable'}
                     askCopilot={(sel) => cp?.ask({
@@ -565,15 +621,15 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
               </Card>
 
               <Card
-                title="Active anomalies & layered evidence"
-                sub="Select an anomaly to inspect supporting evidence, persistence, and linked incident"
+                title="Active anomalies"
+                sub="Select an anomaly to see details and linked incident"
                 icon={ShieldAlert}
                 right={<Pill tone={anomalies.length ? 'warn' : 'ok'}>{anomalies.length} active</Pill>}
               >
                 {!anomalies.length ? (
-                  <Empty>{online ? 'No engineering, statistical, multisensor, or gradual drift anomalies are currently active.' : 'Waiting for telemetry to monitor anomalies.'}</Empty>
+                  <Empty>{online ? 'No anomaly alerts are currently active.' : 'Waiting for telemetry to monitor anomalies.'}</Empty>
                 ) : (
-                  <div className="tq-an2-split" data-testid="an2-anomalies">
+                  <div className="tq-an2-stack-detail" data-testid="an2-anomalies">
                     <ul className="tq-an2-list" role="listbox" aria-label="Detected anomalies">
                       {anomalies.map((a) => (
                         <li key={a.id || a.signature}>
@@ -614,8 +670,8 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                           <dt>Affected signals</dt><dd>{(selectedAnomaly.affected_signals || []).join(', ') || '—'}</dd>
                           <dt>Deviation</dt><dd className="tq-num">{selectedAnomaly.deviation || '—'}</dd>
                           <dt>Persistence</dt><dd>{selectedAnomaly.persistence_count} observation(s) · {selectedAnomaly.persistence_s} s · {selectedAnomaly.episodes} episode(s)</dd>
-                          <dt>Observed values</dt><dd className="tq-num">{JSON.stringify(selectedAnomaly.measured)}</dd>
-                          <dt>Reference</dt><dd className="tq-num">{selectedAnomaly.reference_val ? JSON.stringify(selectedAnomaly.reference_val) : 'No comparable reference'}</dd>
+                          <dt>Observed values</dt><dd className="tq-num">{fmtPairs(selectedAnomaly.measured)}</dd>
+                          <dt>Reference</dt><dd className="tq-num">{selectedAnomaly.reference_val ? fmtPairs(selectedAnomaly.reference_val) : 'No comparable reference'}</dd>
                           {selectedAnomaly.evidence?.length > 0 && <><dt>Evidence</dt><dd>{selectedAnomaly.evidence.join(' · ')}</dd></>}
                           {selectedAnomaly.acknowledged && (
                             <><dt>Acknowledged</dt><dd>by {selectedAnomaly.acknowledged.by} at {clock(selectedAnomaly.acknowledged.at)}{selectedAnomaly.acknowledged.note ? ` — ${selectedAnomaly.acknowledged.note}` : ''}</dd></>
@@ -666,6 +722,40 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
             </div>
           </>
         </div>
+
+        {go && (
+          <GuidedNextStep
+            eyebrow={guided.status === 'completed' ? 'Analysis completed' : guided.status === 'partial' ? 'Partially completed' : (anomalies.length > 0 ? 'Anomaly context ready' : 'Next step')}
+            tone={anomalies.length > 0 ? (anomalies.some((a) => a.severity === 'crit') ? 'crit' : 'warn') : (online ? 'ok' : 'info')}
+            title={anomalies.length > 0 || overall.state === 'DRIFT_OBSERVED'
+              ? 'Continue to Failure Prediction'
+              : (online ? 'No anomaly detected — Continue Monitoring' : 'Open Failure Prediction or connect hardware')}
+            why={anomalies.length > 0
+              ? `${anomalies.length} active anomaly finding(s)${selectedAnomaly?.title ? ` (${selectedAnomaly.title})` : ''} and affected signals will carry automatically to Failure Prediction.`
+              : (online
+                ? 'Current sensor readings stay within active monitoring bounds. You can continue monitoring live telemetry or still explore Failure Prediction independently.'
+                : 'Live telemetry is offline. You can analyse a historical recording below, inspect Failure Prediction independently, or open Hardware Manager.')}
+            continueLabel={anomalies.length > 0 || overall.state === 'DRIFT_OBSERVED' || !online
+              ? 'Continue to Failure Prediction'
+              : 'Continue Monitoring'}
+            continueTestId={anomalies.length > 0 || overall.state === 'DRIFT_OBSERVED' || !online ? 'an2-predict' : 'an2-continue-monitoring'}
+            onContinue={anomalies.length > 0 || overall.state === 'DRIFT_OBSERVED' || !online ? goPredict : () => go('live')}
+            secondary={[
+              ...(anomalies.length === 0 && overall.state !== 'DRIFT_OBSERVED' && online && goPredict
+                ? [{ label: 'Continue to Failure Prediction', onClick: goPredict, testId: 'an2-predict' }]
+                : []),
+              ...(selectedAnomaly?.incident_id && handleConclAction
+                ? [{ label: `Incident ${selectedAnomaly.incident_id}`, onClick: handleConclAction, testId: 'an2-open-inc' }]
+                : (conclActionLabel && handleConclAction && ref.state !== 'ACTIVE' && online
+                  ? [{ label: conclActionLabel, onClick: handleConclAction }]
+                  : [])),
+            ]}
+            prevLabel="Diagnostic Summary"
+            onPrev={() => go('workflow')}
+            onAnalyzeAgain={runAnalyze}
+            analyzeAgainDisabled={busy === 'analyze' || guided.isRunning}
+          />
+        )}
 
         <EngineeringSection chip={`${corr.window_samples || 0} aligned samples · ${recurrence.tracked_signatures} tracked signature(s)`}
           sub="Contributors, the sensor deviation heatmap, correlation, EWMA / CUSUM and baseline internals, history and detector details.">

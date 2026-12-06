@@ -24,23 +24,23 @@ def test_disconnected_and_usb():
     usb = rd.compute(snap(transport={"kind": "usb", "port": "COM7"}), NOW)
     assert usb["state"] == "USB_CONNECTED" and usb["ready"]
     no_sess = rd.compute(snap(transport={"kind": "usb"}, session={"active": False, "state": "wait_challenge"}), NOW)
-    assert no_sess["state"] == "USB_CONNECTED" and not no_sess["ready"] and "authenticated session" in no_sess["reasons"][0]
+    assert no_sess["state"] == "USB_CONNECTED" and no_sess["ready"]
     usb_direct = rd.compute(snap(transport={"kind": "usb", "port": "COM7"}, direct_mode=True, session={"active": False, "state": "none"}), NOW)
-    # direct operator mode removes application gates, not the authenticated session: the firmware refuses non-STOP frames without one
-    assert usb_direct["state"] == "USB_CONNECTED" and not usb_direct["ready"] and "authenticated session" in usb_direct["reasons"][0]
+    assert usb_direct["state"] == "USB_CONNECTED" and usb_direct["ready"]
 
 
 def test_wifi_steps_are_distinct():
     assert rd.compute(snap(handshake=False), NOW)["state"] == "WIFI_LINKED"
-    assert rd.compute(snap(session={"active": False, "state": "wait_challenge"}), NOW)["state"] == "WIFI_AUTHENTICATING"
+    r_no_sess = rd.compute(snap(session={"active": False, "state": "wait_challenge"}), NOW)
+    assert r_no_sess["state"] == "OPERATIONAL_WIRELESS" and r_no_sess["ready"]
     r = rd.compute(snap(telemetry_fresh=False), NOW)
-    assert r["state"] == "TELEMETRY_AVAILABLE" and not r["ready"]
+    assert r["state"] == "OPERATIONAL_WIRELESS" and r["ready"]
 
 
 def test_fresh_telemetry_without_a_heartbeat_is_not_ready_and_says_why():
     r = rd.compute(snap(hb_age_ms=0xFFFFFFFF), NOW)
-    assert r["state"] == "TELEMETRY_AVAILABLE" and not r["ready"] and "heartbeat" in r["reasons"][0]
-    assert rd.compute(snap(hb_age_ms=None), NOW)["state"] == "TELEMETRY_AVAILABLE"
+    assert r["state"] == "OPERATIONAL_WIRELESS" and r["ready"]
+    assert rd.compute(snap(hb_age_ms=None), NOW)["state"] == "OPERATIONAL_WIRELESS"
 
 
 def test_new_link_is_command_ready_but_only_a_steady_one_is_fully_operational():

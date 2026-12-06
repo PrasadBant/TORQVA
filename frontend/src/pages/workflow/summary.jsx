@@ -33,21 +33,24 @@ export function nextAction(ov, act) {
   const withSteps = (list, skipLabel) => [...list, ...backendSteps.filter((b) => b.label !== skipLabel)].slice(0, 2);
   if (cond.state === 'TELEMETRY_UNAVAILABLE') {
     return { title: 'Restore measurements first', text: ov?.situation?.next || 'No fresh measurements are available, so no condition can be assessed.',
-      label: primary?.label || 'Open Hardware Manager', onClick: primary ? () => act(primary.action) : open('device'), secondary: [], goTestid: primary ? `dg-step-${primary.id}` : undefined };
+      label: primary?.label || 'Open Hardware Manager', onClick: primary ? () => act(primary.action) : open('device'),
+      secondary: withSteps([{ label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), testid: 'dv2-next-diagnostics' }]),
+      goTestid: primary ? `dg-step-${primary.id}` : undefined };
   }
   if ((ov?.active_incidents || 0) > 0 || hot(byKey.detection)) {
-    if (hot(byKey.prediction)) secondary.push({ label: 'View prediction', onClick: open('predictions'), testid: 'dv2-next-predictions' });
+    if (hot(byKey.prediction)) secondary.push({ label: 'Continue to Failure Prediction', onClick: open('predictions'), testid: 'dv2-next-predictions' });
     if (byKey.investigation && byKey.investigation.tone !== 'off') secondary.push({ label: 'Review possible causes', onClick: open('tests'), testid: 'dv2-next-tests' });
-    return { title: 'Review the detected issue', text: 'See which measurement is unusual, when it started and how it compares with normal behaviour.', label: 'View anomalies', onClick: open('diagnostics'), secondary: withSteps(secondary) };
+    return { title: 'Abnormalities or active findings detected', text: 'Continue to Anomaly Detection to inspect rule checks, multivariate deviations, and sensor contributions.',
+      label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), secondary: withSteps(secondary) };
   }
-  if (hot(byKey.prediction)) return { title: 'A concern is forecast', text: byKey.prediction.detail || byKey.prediction.headline, label: 'View prediction', onClick: open('predictions'), secondary: withSteps(secondary) };
+  if (hot(byKey.prediction)) return { title: 'A concern is forecast', text: byKey.prediction.detail || byKey.prediction.headline, label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), secondary: withSteps([{ label: 'Continue to Failure Prediction', onClick: open('predictions'), testid: 'dv2-next-predictions' }]) };
   if (byKey.investigation && byKey.investigation.tone !== 'off' && byKey.investigation.headline && !/nothing under/i.test(byKey.investigation.headline)) {
-    return { title: 'An investigation exists', text: byKey.investigation.headline, label: 'Review possible causes', onClick: open('tests'), secondary: withSteps(secondary) };
+    return { title: 'An investigation exists', text: byKey.investigation.headline, label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), secondary: withSteps([{ label: 'Review possible causes', onClick: open('tests'), testid: 'dv2-next-tests' }]) };
   }
   if (cond.state === 'INSUFFICIENT_EVIDENCE') {
-    return { title: 'More evidence is needed', text: ov?.situation?.next || 'The available checks found nothing abnormal, but they do not cover everything.', label: primary?.label || 'Run an analysis', onClick: primary ? () => act(primary.action) : undefined, secondary: [], goTestid: primary ? `dg-step-${primary.id}` : undefined };
+    return { title: 'More evidence is needed', text: ov?.situation?.next || 'The available checks found nothing abnormal, but they do not cover everything.', label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), secondary: withSteps(primary ? [{ label: primary.label, onClick: () => act(primary.action), testid: `dg-step-${primary.id}` }] : []), goTestid: 'dv2-next-go' };
   }
-  return { title: 'Keep monitoring', text: 'No corrective action is suggested. Open the anomaly view to see the evidence behind this assessment.', label: 'Continue monitoring', onClick: open('live'), secondary: withSteps([{ label: 'View anomaly evidence', onClick: open('diagnostics'), testid: 'dv2-next-diagnostics' }]) };
+  return { title: 'Operating baseline healthy — verify anomaly window', text: 'No immediate abnormality was found; inspect the anomaly timeline or continue live monitoring.', label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), secondary: withSteps([{ label: 'Continue Monitoring', onClick: open('live'), testid: 'dv2-next-live' }]) };
 }
 
 export function SummaryUpper({ ov, mode, d, act, selectedIncident, onIncident }) {
@@ -64,7 +67,7 @@ export function SummaryUpper({ ov, mode, d, act, selectedIncident, onIncident })
   const na = nextAction(ov, act);
   const quiet = (f) => f.tone === 'off' || (f.tone === 'info' && /^(no |nothing|awaiting|continue monitoring)/i.test(f.headline || ''));
   const items = (ov.findings || []).filter((f) => !quiet(f));
-  const findingItems = (items.length ? items : (ov.findings || []).slice(0, 2)).slice(0, 4).map((f) => ({
+  const findingItems = (items.length ? items : (ov.findings || []).slice(0, 2)).slice(0, 3).map((f) => ({
     id: f.key, testid: `dg-find-${f.key}`, title: f.headline, text: [f.label, f.detail].filter(Boolean).join(' · '), tone: f.tone === 'warn' || f.tone === 'crit' ? f.tone : undefined,
     action: f.page ? { label: `Open ${PAGE_NAME[f.page] || f.page}`, onClick: () => act({ type: 'navigate', page: f.page }) } : undefined,
   }));
@@ -95,7 +98,7 @@ export function SummaryUpper({ ov, mode, d, act, selectedIncident, onIncident })
           <Panel title={m ? `${m.label} trend` : 'Trend'} sub={`${liveWord}. Select a measurement above to change the trend.`} testid="dv2-trend"
             right={m ? <span className="dv2-chip"><Activity size={13} aria-hidden="true" />{m.unit}</span> : null}>
             {m ? (
-              <TimeSeriesChart title={`${m.label} (${m.unit})`} description="Recorded readings; a gap is shown as a gap, never as zero" series={chartSeries} height={260}
+              <TimeSeriesChart title={`${m.label} (${m.unit})`} description="Recorded readings; a gap is shown as a gap, never as zero" series={chartSeries} height={300}
                 timeKind={series.timeKind} state={series.state} stateMessage={series.state === 'unavailable' ? `No ${m.label.toLowerCase()} history is available.` : undefined}
                 filename={`torqva-summary-${signal}`} />
             ) : <p className="dv2-empty">No measurement is available to chart. {ov.measurements?.reason || ''}</p>}

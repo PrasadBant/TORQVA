@@ -1,8 +1,8 @@
 /* Page 7 — Continuous Intelligence styles. Uses the TORQVA soft industrial design tokens (--tq-*). */
 
-.tq-p7 { display: grid; gap: var(--tq-sp-panel, 22px); min-width: 0; }
+.tq-p7 { display: grid; gap: 12px; min-width: 0; }
 .tq-p7 > * { min-width: 0; }
-.tq-p7-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tq-p7-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tq-p7-seg { display: inline-flex; padding: 4px; border-radius: 10px; background: var(--tq-s2); border: 1px solid var(--tq-border); gap: 4px; flex-wrap: wrap; }
 .tq-p7-seg button { border: 0; background: transparent; color: var(--tq-muted); min-height: var(--tq-ctrl-h-sm, 36px); padding: 6px 14px; border-radius: 7px; font: 500 var(--tq-fs-desc, 14px)/1.2 var(--tq-font); cursor: pointer; transition: background .15s var(--tq-ease), color .15s var(--tq-ease); }
 .tq-p7-seg button:hover { color: var(--tq-text); }

@@ -1,6 +1,6 @@
 /* Page 3 — Failure Prediction styles. Consumes TORQVA shared typography, spacing, control & theme tokens (--tq-*). */
 
-.tq-pr3 { display: grid; gap: var(--tq-sp-panel, 22px); min-width: 0; }
+.tq-pr3 { display: grid; gap: 12px; min-width: 0; }
 .tq-pr3 > * { min-width: 0; }
 .tq-pr3-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
@@ -54,8 +54,8 @@
   color: var(--tq-text-2, var(--tq-muted));
 }
 
-/* Primary workspace grid: Forecast chart + Warnings panel */
-.tq-pr3-main { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+/* Primary workspace grid: Forecast chart (left) | Scenario Preview & Warnings (right) */
+.tq-pr3-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .tq-pr3-targets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .tq-pr3-targets > button {
   min-height: var(--tq-ctrl-h-sm, 36px);
@@ -115,7 +115,7 @@
 .tq-pr3-whatif-controls .tq-btn { min-height: var(--tq-ctrl-h, 40px); }
 .tq-pr3-field { display: grid; gap: 6px; font-size: var(--tq-fs-desc, 14px); line-height: var(--tq-lh-desc, 1.55); color: var(--tq-text-2, var(--tq-muted)); }
 .tq-pr3-field strong { color: var(--tq-text); font-weight: 600; }
-.tq-pr3-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.tq-pr3-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .tq-pr3-meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .tq-pr3-cell-info {
   display: flex;

@@ -93,7 +93,11 @@ const char* parse_command(const char* line, ParsedCommand* out) {
     const char* s = line;
     while (*s == ' ') s++;
     if (*s != '{') return "NOT_JSON_OBJECT";
-    if (strlen(s) > 256) return "LINE_TOO_LONG";
+    const size_t slen = strlen(s);
+    if (slen > 256) return "LINE_TOO_LONG";
+    size_t end = slen;
+    while (end > 0 && (s[end - 1] == ' ' || s[end - 1] == '\r' || s[end - 1] == '\n')) end--;
+    if (end < 2 || s[end - 1] != '}') return "NOT_JSON_OBJECT";
 
     double id, ttl, seq;
     char tname[24];

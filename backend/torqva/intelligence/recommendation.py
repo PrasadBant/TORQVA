@@ -627,7 +627,7 @@ class RecommendationEngine:
         online = bool(meas.get("handshake") and meas.get("telemetry_fresh") and vals) if mode == "PHYSICAL" else bool(meas.get("running") and meas.get("sim_t") is not None)
         dev_id = meas.get("device_id") if mode == "PHYSICAL" else "SIMULATOR"
         sess_id = self._session_id(mode)
-        top_inc_id = open_incs[0]["id"] if open_incs else (sim_wb.get("incident_id") if mode == "SIMULATION" else None)
+        top_inc_id = open_incs[0]["id"] if open_incs else None
 
         missing_sigs = [x["signal"] if isinstance(x, dict) else str(x) for x in (sq.get("unavailable") or sq.get("missing_signals") or [])]
         stale_sigs = [x["signal"] if isinstance(x, dict) else str(x) for x in (sq.get("stale") or sq.get("stale_signals") or [])]
@@ -654,6 +654,19 @@ class RecommendationEngine:
         v_min, v_max, v_nom = M.resolve_voltage_bounds(limits=limits, meas=meas, history=hist_rows, ref_summary=ref_sig)
         duty_m = vals.get("duty") or {}
         cmd_st = meas.get("command_status") or {}
+        curr_cond = {
+            "rpm": _r(rpm_val, 0),
+            "setpoint_rpm": _r(cmd_st.get("requested_rpm"), 0) if _fin(cmd_st.get("requested_rpm")) else (
+                _r((vals.get("setpoint") or {}).get("value"), 0) if _fin((vals.get("setpoint") or {}).get("value")) else None
+            ),
+            "duty_pct": _r(duty_val, 1) if _fin(duty_val) else None,
+            "current_a": _r(cur_val, 2),
+            "voltage_v": _r(volt_val, 2),
+            "housing_c": _r(temp_val, 1),
+            "drive_mode": cmd_st.get("control_mode") or (
+                "CLOSED_LOOP" if mode == "SIMULATION" and _fin(rpm_val) and float(rpm_val) > 10 else None
+            ),
+        }
         pwm_saturated = bool(duty_m.get("pwm_saturated") or cmd_st.get("pwm_saturated"))
         max_duty_pct = duty_m.get("max_duty_pct") if _fin(duty_m.get("max_duty_pct")) else (cmd_st.get("max_duty_pct") if _fin(cmd_st.get("max_duty_pct")) else None)
         supply_profile = (vals.get("voltage") or {}).get("supply_profile") or f"{int(round(v_nom))}V"
@@ -707,6 +720,9 @@ class RecommendationEngine:
             expected_benefit: Optional[Dict[str, Any]] = None,
             whatif_scenario: Optional[Dict[str, Any]] = None,
             simulation_action: Optional[Dict[str, Any]] = None,
+            current_condition: Optional[Dict[str, Any]] = None,
+            proposed_condition: Optional[Dict[str, Any]] = None,
+            command_preview: Optional[Dict[str, Any]] = None,
             effort: str = "Low",
             reversibility: str = "Fully reversible",
             disruption: str = "Minimal / passive",
@@ -765,6 +781,9 @@ class RecommendationEngine:
                 "historical_context": hist,
                 "whatif_ref": whatif_scenario,
                 "simulation_action": simulation_action,
+                "current_condition": current_condition if current_condition is not None else dict(curr_cond),
+                "proposed_condition": proposed_condition,
+                "command_preview": command_preview,
                 "effort": effort,
                 "reversibility": reversibility,
                 "disruption": disruption,
@@ -919,6 +938,38 @@ class RecommendationEngine:
         )
         missing_rpm = "rpm" in unavailable_sigs
         missing_any_primary = [s for s in ("rpm", "current", "voltage", "housing", "acceleration") if s in unavailable_sigs]
+        drive_mode_up = str(curr_cond.get("drive_mode") or "").upper()
+        drive_active = bool(
+            (_fin(rpm_val) and float(rpm_val) > 80.0)
+            or (_fin(duty_val) and float(duty_val) > 5.0)
+            or drive_mode_up in ("CLOSED_LOOP", "CLOSED")
+            or (drive_mode_up in ("OPEN_LOOP", "OPEN") and _fin(duty_val) and float(duty_val) > 0.5)
+        )
+        speed_stab_val = (vals.get("speed_stability") or {}).get("value") if (vals.get("speed_stability") or {}).get("source") in (M.MEASURED, M.DERIVED, M.SIMULATED) else None
+        rpm_contrib = next((abs(float(c.get("z_score") or 0)) for c in (anom.get("contributions") or []) if c.get("signal") == "rpm"), 0.0)
+        speed_unstable = bool(
+            (_fin(speed_stab_val) and float(speed_stab_val) >= 0.08)
+            or any("SPEED_INSTAB" in str(a.get("signature", "")) or "HUNT" in str(a.get("signature", "")) for a in active_anoms)
+            or (not missing_rpm and rpm_contrib >= 2.8 and _fin(rpm_stat_z) and abs(float(rpm_stat_z)) >= 2.8 and not has_rpm_drop)
+        )
+        sp_val_raw = curr_cond.get("setpoint_rpm")
+        speed_deficit_safe = bool(
+            _fin(sp_val_raw)
+            and _fin(rpm_val)
+            and not missing_rpm
+            and (float(sp_val_raw) - float(rpm_val)) >= 80.0
+            and not has_volt_issue
+            and not high_curr_low_rpm
+            and not pwm_saturated
+            and not has_curr_high
+            and not has_temp_anom
+            and not has_vib_anom
+        )
+        severe_fault = bool(
+            (mode == "SIMULATION" and any(a.get("severity") == "critical" for a in active_anoms))
+            or (_fin(temp_val) and float(temp_val) >= t_stop - 3.0)
+            or (_fin(cur_val) and float(cur_val) >= i_stop * 0.88)
+        )
 
         # ---------------------------------------------------------------- Category 4: Missing / Stale Sensor Inspection
         if missing_any_primary:
@@ -1229,22 +1280,43 @@ class RecommendationEngine:
                 if calib["calibration_insufficient"]:
                     sup_list.append(f"Treated as conditional/exploratory: {calib['summary_note']}")
 
+                is_stop_sc = sc_obj.get("scenario_type") == "stop_cool"
                 # Orthogonal criteria: evidence_relevance stays independent of forecast calibration;
-                # unknown physical execution feasibility is excluded (None) rather than assumed proven.
+                # urgent critical protection near stop limits (Situation G) elevates STOP clearly.
                 has_issue = bool(active_anoms or warns or open_incs)
-                rel_score = 0.74 if has_issue else 0.42
-                fc_rel = 0.28 if calib["calibration_insufficient"] else (0.58 if mode == "SIMULATION" else 0.45)
-                feas_val = feas_score if mode == "SIMULATION" else None
-
+                if is_stop_sc and severe_fault and drive_active:
+                    rel_score = 0.97
+                    att_imp = 0.94
+                    fc_rel = 0.92
+                    feas_val = 0.96
+                else:
+                    rel_score = 0.74 if has_issue else 0.42
+                    fc_rel = 0.28 if calib["calibration_insufficient"] else (0.58 if mode == "SIMULATION" else 0.45)
+                    feas_val = feas_score if mode == "SIMULATION" else None
+                sc_target_rpm = 0.0 if is_stop_sc else sc_obj.get("hypothetical_operating_change", {}).get("target_rpm")
                 sim_act = None
-                if mode == "SIMULATION" and sim_wb.get("active"):
+                if mode == "SIMULATION":
                     sim_act = {
-                        "action": "STOP" if sc_obj.get("scenario_type") == "stop_cool" else "REDUCE_SPEED",
-                        "target_rpm": 0.0 if sc_obj.get("scenario_type") == "stop_cool" else sc_obj.get("hypothetical_operating_change", {}).get("target_rpm"),
+                        "action": "STOP" if is_stop_sc else "REDUCE_SPEED",
+                        "target_rpm": sc_target_rpm,
                         "requires_deliberate_confirmation": True,
                         "gate_verdict": (sim_wb.get("gate") or {}).get("verdict"),
                         "pending_approval": bool(sim_wb.get("pending_approval")),
                     }
+                cmd_prev = (
+                    {"action": "STOP", "params": {}, "label": "STOP (coast to 0 rpm)"}
+                    if is_stop_sc
+                    else (
+                        {"action": "SET_SPEED", "params": {"rpm": round(float(sc_target_rpm), 0)}, "label": f"SET_SPEED {int(round(float(sc_target_rpm)))} rpm"}
+                        if _fin(sc_target_rpm) and float(sc_target_rpm) > 0
+                        else None
+                    )
+                )
+                prop_cond = (
+                    {**curr_cond, "rpm": 0, "setpoint_rpm": 0, "duty_pct": 0.0, "drive_mode": "IDLE"}
+                    if is_stop_sc
+                    else ({**curr_cond, "rpm": _r(sc_target_rpm, 0), "setpoint_rpm": _r(sc_target_rpm, 0)} if _fin(sc_target_rpm) else None)
+                )
 
                 add_candidate(
                     key=sc_key,
@@ -1284,6 +1356,8 @@ class RecommendationEngine:
                     },
                     whatif_scenario=sc_obj,
                     simulation_action=sim_act,
+                    proposed_condition=prop_cond,
+                    command_preview=cmd_prev,
                     dims={
                         "evidence_relevance": _r(rel_score, 3),
                         "expected_improvement": att_imp,
@@ -1341,7 +1415,7 @@ class RecommendationEngine:
                 applicability_status="SUPPORTED_EVIDENCE_COLLECTION",
                 safety_eligibility="PASSIVE_SAFE",
                 dims={
-                    "evidence_relevance": 0.88 if (has_contradiction or has_recurring) else (0.84 if (not active_anoms or high_curr_low_rpm or calib["calibration_insufficient"]) else 0.72),
+                    "evidence_relevance": (0.72 if mode == "SIMULATION" and not has_contradiction else (0.88 if (has_contradiction or has_recurring) else (0.84 if (not active_anoms or high_curr_low_rpm or calib["calibration_insufficient"]) else 0.72))),
                     "expected_improvement": None,
                     "forecast_reliability": None,
                     "practical_feasibility": 0.94,
@@ -1350,6 +1424,248 @@ class RecommendationEngine:
                 reversibility="Non-intrusive",
                 disruption="None (observation only)",
             )
+
+        # ---------------------------------------------------------------- Category 6b: Supported Motor-Control Options (SET_SPEED / SET_PWM / SET_RAMP / STOP / START)
+        # Always offer situation-adapted Options A/B/C/D when online (covering Situations A-H across running & IDLE states).
+        has_any_issue = bool(
+            active_anoms or warns or open_incs or has_curr_high or has_volt_issue
+            or has_temp_anom or has_vib_anom or pwm_saturated or high_curr_low_rpm or speed_unstable
+        )
+        seen_cand_keys = {c["key"] for c in candidates}
+        if online:
+            exec_elig_ctrl = "SIMULATION_COMMAND_ELIGIBLE" if mode == "SIMULATION" else "PHYSICAL_EXECUTION_NOT_VALIDATED"
+            app_ctrl = "SIMULATION_ONLY_ACTION" if mode == "SIMULATION" else "CONDITIONAL_HYPOTHETICAL"
+            rel_speed = 0.86 if (mode == "SIMULATION" and has_any_issue) else (0.78 if has_any_issue else 0.66)
+            rel_pwm = 0.79 if (speed_unstable or has_volt_issue or pwm_saturated) else (0.75 if has_any_issue else 0.64)
+            rel_ramp = 0.86 if speed_unstable else (0.71 if has_any_issue else 0.62)
+            rel_stop = 0.94 if (severe_fault and drive_active) else (0.78 if has_any_issue else 0.58)
+            rpm_limit_max = float(self._limit_val(limits, "rpm", 3000.0, "max_rpm"))
+
+            if drive_active:
+                sp_val = curr_cond.get("setpoint_rpm")
+                ref_rpm_src = float(rpm_val) if (_fin(rpm_val) and float(rpm_val) >= 450.0) else (float(sp_val) if (_fin(sp_val) and float(sp_val) >= 450.0) else 0.0)
+                if "hypothetical_reduce_demand" not in seen_cand_keys and ref_rpm_src >= 450.0 and not missing_rpm and not speed_deficit_safe:
+                    factor = 0.70 if has_any_issue else 0.85
+                    target_rpm = float(round(max(300.0, ref_rpm_src * factor) / 50.0) * 50.0)
+                    if target_rpm < ref_rpm_src - 20.0:
+                        add_candidate(
+                            key="hypothetical_reduce_demand",
+                            category="hypothetical_adjustment",
+                            title=f"Reduce shaft speed to {int(round(target_rpm))} rpm",
+                            explanation="Lower the target speed so the motor runs smoothly under lower stress, heat, and vibration.",
+                            action_type="reduce_demand_whatif",
+                            rationale="Lower shaft speed reduces centrifugal vibration (~speed²) and electrical/thermal load.",
+                            supporting=[f"Current speed {_r(rpm_val, 0) or '0'} rpm → proposed {int(round(target_rpm))} rpm"],
+                            contradicting=[],
+                            missing=([] if mode == "SIMULATION" else ["Validated physical outcome model for this motor"]),
+                            prerequisites=(["Verify simulator response in Recovery Verification."] if mode == "SIMULATION" else ["Valid Hall speed feedback on GPIO 9 active."]),
+                            limitations=calib["reasons"][:1] or ["Verify actual effect after settling in Recovery Verification."],
+                            verification_criteria=["Shaft speed settles near target and anomaly/load drops cleanly."],
+                            applicability_status=app_ctrl,
+                            safety_eligibility=exec_elig_ctrl,
+                            expected_benefit={"hypothetical_only": True, "calibrated": False, "delta_rpm": round(target_rpm - ref_rpm_src, 1), "units": {"rpm": "rpm"}},
+                            whatif_scenario={"hypothetical_operating_change": {"scenario_type": "reduce_demand", "target_rpm": target_rpm, "horizon_s": 60}, "assumptions": {"initial_rpm": round(ref_rpm_src, 1)}},
+                            simulation_action={"action": "REDUCE_SPEED", "target_rpm": target_rpm, "requires_deliberate_confirmation": True} if mode == "SIMULATION" else None,
+                            proposed_condition={**curr_cond, "rpm": int(round(target_rpm)), "setpoint_rpm": int(round(target_rpm))},
+                            command_preview={"action": "SET_SPEED", "params": {"rpm": target_rpm}, "label": f"SET_SPEED {int(round(target_rpm))} rpm"},
+                            dims={"evidence_relevance": rel_speed, "expected_improvement": 0.62, "forecast_reliability": 0.45 if mode == "SIMULATION" else 0.35, "practical_feasibility": 0.86 if mode == "SIMULATION" else 0.72},
+                            effort="Direct command",
+                            reversibility="Reversible",
+                            disruption="Lower speed output",
+                        )
+
+                # Situation D / F: Offer controlled target speed adjustment ONLY when supply, Hall feedback, load, and PWM ceiling permit
+                if (speed_deficit_safe or healthy_now) and not missing_rpm and not pwm_saturated and not has_volt_issue and not high_curr_low_rpm and "adjust_speed_target" not in seen_cand_keys:
+                    base_sp = float(sp_val) if _fin(sp_val) else (float(rpm_val) if _fin(rpm_val) else 1000.0)
+                    adj_target = float(min(rpm_limit_max, round((base_sp if speed_deficit_safe else min(rpm_limit_max, max(500.0, base_sp))) / 50.0) * 50.0))
+                    if healthy_now and abs(adj_target - base_sp) < 25.0:
+                        adj_target = float(min(rpm_limit_max, base_sp + 100.0 if base_sp + 100.0 <= rpm_limit_max else max(400.0, base_sp - 100.0)))
+                    add_candidate(
+                        key="adjust_speed_target",
+                        category="speed_target_adjustment",
+                        title=f"Adjust target speed to {int(round(adj_target))} rpm",
+                        explanation=(
+                            "Supply voltage, Hall speed feedback, current draw, and PWM headroom are normal. You can set a new target speed safely."
+                            if speed_deficit_safe
+                            else "All monitored motor signals look healthy. Adjust the target speed only if the test run requires a different RPM."
+                        ),
+                        action_type="adjust_speed_target",
+                        rationale="Speed adjustment is safe here because bus voltage, current, temperature, and speed feedback are all within operating limits.",
+                        supporting=[f"Current speed {_r(rpm_val, 0) or '—'} rpm · bus {_r(volt_val, 1) or '—'} V · current {_r(cur_val, 2) or '—'} A"],
+                        contradicting=[],
+                        missing=[],
+                        prerequisites=["Ensure mechanical load can safely track the requested RPM."],
+                        limitations=["Avoid exceeding continuous rated speed or load limits."],
+                        verification_criteria=["Motor tracks requested target speed with stable current and normal vibration."],
+                        applicability_status=app_ctrl,
+                        safety_eligibility=exec_elig_ctrl,
+                        expected_benefit={"hypothetical_only": True, "calibrated": False, "delta_rpm": (round(adj_target - float(rpm_val), 1) if _fin(rpm_val) else None), "units": {"rpm": "rpm"}},
+                        proposed_condition={**curr_cond, "rpm": int(round(adj_target)), "setpoint_rpm": int(round(adj_target))},
+                        command_preview={"action": "SET_SPEED", "params": {"rpm": adj_target}, "label": f"SET_SPEED {int(round(adj_target))} rpm"},
+                        dims={"evidence_relevance": 0.84 if speed_deficit_safe else 0.64, "expected_improvement": 0.48, "forecast_reliability": 0.45, "practical_feasibility": 0.88},
+                        effort="Direct command",
+                        reversibility="Reversible",
+                        disruption="Adapts operating speed",
+                    )
+
+                if "adjust_pwm_duty" not in seen_cand_keys:
+                    if _fin(duty_val) and float(duty_val) >= 22.0:
+                        target_duty = round(max(15.0, min(float(duty_val) * 0.75, float(duty_val) - 10.0)), 1)
+                    else:
+                        target_duty = 25.0
+                    if (not _fin(duty_val)) or abs(target_duty - float(duty_val)) >= 2.0:
+                        add_candidate(
+                            key="adjust_pwm_duty",
+                            category="pwm_adjustment" if "hypothetical_adjustment" in {c.get("category") for c in candidates} else "hypothetical_adjustment",
+                            title=f"Set PWM drive duty to {target_duty:.0f}%",
+                            explanation="Cap motor drive voltage directly using fixed PWM duty so current draw and heat stabilize immediately.",
+                            action_type="adjust_pwm",
+                            rationale="Direct duty limiting stabilizes power draw when speed feedback is noisy, saturated, or thermally stressed.",
+                            supporting=[f"Current PWM duty {_r(duty_val, 1) or '—'}% → proposed {target_duty:.0f}%"],
+                            contradicting=[],
+                            missing=([] if mode == "SIMULATION" else ["Validated physical outcome model for this motor"]),
+                            prerequisites=["SET_PWM switches closed-loop control to steady fixed duty."],
+                            limitations=["Speed changes smoothly according to load under fixed duty."],
+                            verification_criteria=["Current and speed fluctuations steady after applying duty limit."],
+                            applicability_status=app_ctrl,
+                            safety_eligibility=exec_elig_ctrl,
+                            expected_benefit={"hypothetical_only": True, "calibrated": False, "delta_duty_pct": (round(target_duty - float(duty_val), 1) if _fin(duty_val) else None), "units": {"duty": "%"}},
+                            proposed_condition={**curr_cond, "duty_pct": target_duty, "drive_mode": "OPEN_LOOP"},
+                            command_preview={"action": "SET_PWM", "params": {"duty_pct": target_duty}, "label": f"SET_PWM {target_duty:.1f}%"},
+                            dims={"evidence_relevance": rel_pwm, "expected_improvement": 0.56, "forecast_reliability": 0.40, "practical_feasibility": 0.80 if mode == "SIMULATION" else 0.74},
+                            effort="Direct command",
+                            reversibility="Reversible",
+                            disruption="Fixed duty operation",
+                        )
+
+                if "adjust_ramp_rate" not in seen_cand_keys:
+                    ru_val, rd_val = (80.0, 120.0) if speed_unstable else ((100.0, 180.0) if (has_curr_high or has_vib_anom or has_any_issue) else (150.0, 220.0))
+                    add_candidate(
+                        key="adjust_ramp_rate",
+                        category="ramp_adjustment" if "hypothetical_adjustment" in {c.get("category") for c in candidates} else "hypothetical_adjustment",
+                        title=f"Soften speed transitions ({int(ru_val)} / {int(rd_val)})",
+                        explanation="Slow down how fast the controller changes speed so surges, hunting, and vibration spikes settle cleanly.",
+                        action_type="adjust_ramp",
+                        rationale="Gentler acceleration and braking rates damp torque impulses and current peaks without stopping the motor.",
+                        supporting=["Limits abrupt setpoint jumps and speed hunting" if speed_unstable else "Smooth ramp reduces current surges and mechanical shock"],
+                        contradicting=[],
+                        missing=[],
+                        prerequisites=["Drive controller connected."],
+                        limitations=["Takes effect cleanly on speed/duty changes without stopping the shaft."],
+                        verification_criteria=["Speed and current transitions remain smooth with minimal overshoot."],
+                        applicability_status=app_ctrl,
+                        safety_eligibility=exec_elig_ctrl,
+                        expected_benefit={"hypothetical_only": True, "calibrated": False},
+                        proposed_condition={**curr_cond, "ramp_up": ru_val, "ramp_down": rd_val},
+                        command_preview={"action": "SET_RAMP", "params": {"ramp_up": ru_val, "ramp_down": rd_val}, "label": f"SET_RAMP {int(ru_val)}/{int(rd_val)}"},
+                        dims={"evidence_relevance": rel_ramp, "expected_improvement": 0.52 if speed_unstable else 0.45, "forecast_reliability": 0.44, "practical_feasibility": 0.90},
+                        effort="Low (controller setting)",
+                        reversibility="Fully reversible",
+                        disruption="Smoother speed changes",
+                    )
+
+                if "hypothetical_stop_cool" not in seen_cand_keys:
+                    add_candidate(
+                        key="hypothetical_stop_cool",
+                        category="safe_stop" if "hypothetical_reduce_demand" in seen_cand_keys else "hypothetical_adjustment",
+                        title="Stop motor safely for inspection" if not severe_fault else "Stop motor immediately to prevent damage",
+                        explanation="Remove motor drive power immediately so the shaft coasts to zero for safe cooling and inspection.",
+                        action_type="stop_cool_whatif",
+                        rationale="Safe shutdown halts mechanical wear, high current draw, and heat buildup.",
+                        supporting=["Immediate passive-safe stop to 0 rpm" if not severe_fault else "Urgent protection priority due to critical operating warning"],
+                        contradicting=[],
+                        missing=[],
+                        prerequisites=["Confirm halting rotation now is safe for your setup."],
+                        limitations=["Stopping pauses work; verify recovery under normal load after inspection."],
+                        verification_criteria=["Drive enters IDLE and current drops to idle draw."],
+                        applicability_status=app_ctrl,
+                        safety_eligibility=exec_elig_ctrl,
+                        expected_benefit={"hypothetical_only": True, "calibrated": False, "delta_rpm": (-round(float(rpm_val), 1) if _fin(rpm_val) else None), "units": {"rpm": "rpm"}},
+                        whatif_scenario={"hypothetical_operating_change": {"scenario_type": "stop_cool", "target_rpm": 0.0, "horizon_s": 60}, "assumptions": {"initial_rpm": _r(rpm_val, 1)}},
+                        simulation_action={"action": "STOP", "target_rpm": 0.0, "requires_deliberate_confirmation": True} if mode == "SIMULATION" else None,
+                        proposed_condition={**curr_cond, "rpm": 0, "setpoint_rpm": 0, "duty_pct": 0.0, "drive_mode": "IDLE"},
+                        command_preview={"action": "STOP", "params": {}, "label": "STOP (coast to 0 rpm)"},
+                        dims={"evidence_relevance": rel_stop, "expected_improvement": 0.72 if severe_fault else 0.58, "forecast_reliability": 0.50, "practical_feasibility": 0.94},
+                        effort="Direct safe STOP",
+                        reversibility="Requires manual restart",
+                        disruption="Stops motor",
+                    )
+            else:
+                # Motor is IDLE while connected: adapt options to supply status & safe low-duty test / ramp tuning.
+                supply_present = (mode == "SIMULATION") or (not _fin(volt_val)) or float(volt_val) >= 2.0
+                if (not supply_present) and "inspect_electrical_supply" not in seen_cand_keys:
+                    add_candidate(
+                        key="inspect_electrical_supply",
+                        category="electrical_inspection",
+                        title=f"Switch on motor power supply before driving ({_r(volt_val, 2)} V bus)",
+                        explanation="Motor drive is currently IDLE and INA219 reports near-zero bus voltage. Switch on the 12V/20V motor supply before applying motion commands.",
+                        action_type="electrical_inspection",
+                        rationale="Without bus voltage present, motor commands cannot spin the rotor or generate Hall pulses.",
+                        supporting=[f"Bus voltage reads {_r(volt_val, 2)} V while motor is IDLE"],
+                        contradicting=[],
+                        missing=["Active 12V/20V bench power rail"],
+                        prerequisites=["Confirm wiring polarity and shaft clearance before energizing supply."],
+                        limitations=["Manual supply verification required before running motor."],
+                        verification_criteria=["INA219 bus voltage rises into normal supply range."],
+                        applicability_status="SUPPORTED_INSPECTION",
+                        safety_eligibility="PASSIVE_SAFE",
+                        dims={"evidence_relevance": 0.86, "expected_improvement": None, "forecast_reliability": None, "practical_feasibility": 0.94},
+                        effort="Low",
+                        reversibility="Non-intrusive",
+                        disruption="None",
+                    )
+
+                if supply_present and (not has_curr_high) and (not has_temp_anom) and "start_controlled_duty" not in seen_cand_keys:
+                    start_duty = 25.0
+                    add_candidate(
+                        key="start_controlled_duty",
+                        category="hypothetical_adjustment",
+                        title=f"Start controlled low-duty test run ({start_duty:.0f}% PWM)",
+                        explanation=f"Drive is currently IDLE with supply ready ({_r(volt_val, 1) or 'sim'} V). Apply a deliberate low-duty START ({start_duty:.0f}% PWM) to adapt smoothly and verify Hall pulse & load response.",
+                        action_type="start_low_duty",
+                        rationale="A low-duty open-loop start tests rotor spin-up, Hall pulse lock on GPIO 9, and current draw safely before full speed.",
+                        supporting=[f"Drive IDLE · bus voltage {_r(volt_val, 2) or 'ready'} V"],
+                        contradicting=[],
+                        missing=([] if mode == "SIMULATION" else ["Live Hall & load telemetry once rotating"]),
+                        prerequisites=["Ensure rotor area is clear before clicking Apply."],
+                        limitations=["Deliberately starts the motor in open-loop low duty; stop anytime via STOP."],
+                        verification_criteria=["Hall RPM rises cleanly above 0 and current stays within normal draw."],
+                        applicability_status=app_ctrl,
+                        safety_eligibility=exec_elig_ctrl,
+                        expected_benefit={"hypothetical_only": True, "calibrated": False, "delta_duty_pct": start_duty, "units": {"duty": "%"}},
+                        proposed_condition={**curr_cond, "duty_pct": start_duty, "drive_mode": "OPEN_LOOP"},
+                        command_preview={"action": "START", "params": {"duty_pct": start_duty}, "label": f"START {start_duty:.0f}% PWM"},
+                        dims={"evidence_relevance": 0.72 if has_any_issue else 0.64, "expected_improvement": 0.50, "forecast_reliability": 0.45, "practical_feasibility": 0.86},
+                        effort="Direct deliberate START",
+                        reversibility="Reversible via STOP",
+                        disruption="Starts low-duty rotation",
+                    )
+
+                if "adjust_ramp_rate" not in seen_cand_keys:
+                    ru_val, rd_val = (120.0, 200.0)
+                    add_candidate(
+                        key="adjust_ramp_rate",
+                        category="hypothetical_adjustment",
+                        title=f"Pre-configure smooth ramp rates ({int(ru_val)} / {int(rd_val)})",
+                        explanation="Set smooth acceleration and deceleration ramp limits (120 / 200) via SET_RAMP while IDLE so the next drive start adapts gently.",
+                        action_type="adjust_ramp",
+                        rationale="Pre-tuning ramp rates bounds starting inrush current without energizing the motor immediately.",
+                        supporting=["Drive is IDLE; ramp configuration applies cleanly for next motion"],
+                        contradicting=[],
+                        missing=[],
+                        prerequisites=["Device link connected."],
+                        limitations=["Does not rotate the motor on its own."],
+                        verification_criteria=["Ramp values updated cleanly in controller telemetry."],
+                        applicability_status=app_ctrl,
+                        safety_eligibility=exec_elig_ctrl,
+                        expected_benefit={"hypothetical_only": True, "calibrated": False},
+                        proposed_condition={**curr_cond, "ramp_up": ru_val, "ramp_down": rd_val},
+                        command_preview={"action": "SET_RAMP", "params": {"ramp_up": ru_val, "ramp_down": rd_val}, "label": f"SET_RAMP {int(ru_val)}/{int(rd_val)}"},
+                        dims={"evidence_relevance": 0.66, "expected_improvement": 0.40, "forecast_reliability": 0.45, "practical_feasibility": 0.92},
+                        effort="Minimal",
+                        reversibility="Fully reversible",
+                        disruption="None (parameter only)",
+                    )
 
         # ---------------------------------------------------------------- Condition D: Normal Observed Behavior -> Continue Monitoring
         if not active_anoms and not warns and not open_incs and not missing_any_primary:
@@ -1433,8 +1749,8 @@ class RecommendationEngine:
                 "SUPPORTED_EVIDENCE_COLLECTION": 0.03,
                 "SUPPORTED_MAINTENANCE": 0.03,
                 "SIMULATION_ONLY_ACTION": 0.01,
-                "CONDITIONAL_HYPOTHETICAL": -0.04 if calib["calibration_insufficient"] else 0.0,
-                "PHYSICAL_EXECUTION_NOT_VALIDATED": -0.10,
+                "CONDITIONAL_HYPOTHETICAL": 0.04 if (c.get("key") == "hypothetical_stop_cool" and float(dims.get("evidence_relevance") or 0.0) >= 0.93) else (-0.04 if calib["calibration_insufficient"] else 0.0),
+                "PHYSICAL_EXECUTION_NOT_VALIDATED": 0.04 if (c.get("key") == "hypothetical_stop_cool" and float(dims.get("evidence_relevance") or 0.0) >= 0.93) else -0.10,
                 "INSUFFICIENT_SUPPORTING_EVIDENCE": -0.12,
             }.get(c["model_applicability"], 0.0)
 
@@ -1446,14 +1762,14 @@ class RecommendationEngine:
             scored.append((final_score, c))
 
         scored.sort(key=lambda item: (-item[0], item[1]["key"]))
-        # Keep only the top-ranked representative per distinct category to eliminate duplicate category noise
+        # Deduplicate by option key so distinct corrective commands (SET_SPEED, SET_PWM, SET_RAMP, STOP) remain available alongside inspections
         deduped_scored: List[Tuple[float, Dict[str, Any]]] = []
-        seen_cats: set = set()
+        seen_keys: set = set()
         for sc, c in scored:
-            cat = str(c.get("category") or c["key"])
-            if cat in seen_cats:
+            ck = str(c["key"])
+            if ck in seen_keys:
                 continue
-            seen_cats.add(cat)
+            seen_keys.add(ck)
             deduped_scored.append((sc, c))
 
         ranked_out: List[Dict[str, Any]] = []
@@ -1482,19 +1798,18 @@ class RecommendationEngine:
 
     @staticmethod
     def _build_ranking_rationale(c: Dict[str, Any], calib: Dict[str, Any]) -> str:
-        parts = [f"Rank #{c['rank']} ({c['model_applicability'].replace('_', ' ').lower()}, deterministic score {c['ranking_score']:.2f})."]
-        ev_r = (c.get("ranking_breakdown") or {}).get("evidence_relevance", {}).get("score")
-        if ev_r is not None:
-            parts.append(f"Evidence relevance {ev_r:.2f}.")
+        parts = []
+        if c.get("rank") == 1:
+            parts.append("Top choice based on current motor readings and safety checks.")
+        else:
+            parts.append(f"Alternative option (#{c['rank']}) for current motor conditions.")
         eb = c.get("expected_benefit")
         if eb and _fin(eb.get("delta_housing_c")):
-            parts.append(f"Exploratory thermal delta {eb['delta_housing_c']:+.2f} °C ({calib['uncertainty_type']}; attenuated by {calib['benefit_attenuation_factor']:.2f}).")
-        elif eb is None:
-            parts.append("No modeled outcome delta; ranked on evidence relevance, data quality and inspection feasibility.")
+            parts.append(f"Estimated temperature change: {eb['delta_housing_c']:+.1f} °C.")
+        elif eb and _fin(eb.get("delta_rpm")):
+            parts.append(f"Proposed speed change: {eb['delta_rpm']:+.0f} rpm.")
         if c.get("missing_evidence"):
-            parts.append(f"Missing: {c['missing_evidence'][0]}")
-        if c.get("comparable_with"):
-            parts.append(f"Close to: {', '.join(c['comparable_with'])}.")
+            parts.append(f"Still needed: {c['missing_evidence'][0]}")
         return " ".join(parts)
 
     # ------------------------------------------------------------------ Versioning & Deduplication
@@ -1796,6 +2111,10 @@ class RecommendationEngine:
             stale_norm = [x["signal"] if isinstance(x, dict) else str(x) for x in (sq_now.get("stale") or sq_now.get("stale_signals") or [])]
             comp_pct = sq_now.get("coverage_pct", sq_now.get("completeness_pct", 100.0 if online else 0.0))
 
+            vals_digest = meas.get("values") or {}
+            rpm_dig = (vals_digest.get("rpm") or {}).get("value")
+            duty_dig = (vals_digest.get("duty") or {}).get("value")
+            volt_dig = (vals_digest.get("voltage") or {}).get("value")
             digest_obj = {
                 "online": online,
                 "sess": sess_now,
@@ -1806,8 +2125,12 @@ class RecommendationEngine:
                 "stale": stale_norm,
                 "gate": (sim_wb.get("gate") or {}).get("verdict") if mode == "SIMULATION" else None,
                 "calib": calib["level"],
-                "pwm_sat": bool(((meas.get("values") or {}).get("duty") or {}).get("pwm_saturated") or (meas.get("command_status") or {}).get("pwm_saturated")),
-                "vprof": ((meas.get("values") or {}).get("voltage") or {}).get("supply_profile"),
+                "pwm_sat": bool((vals_digest.get("duty") or {}).get("pwm_saturated") or (meas.get("command_status") or {}).get("pwm_saturated")),
+                "vprof": (vals_digest.get("voltage") or {}).get("supply_profile"),
+                "drive": (meas.get("command_status") or {}).get("control_mode"),
+                "rpm_band": round(float(rpm_dig) / 150.0) if _fin(rpm_dig) else None,
+                "duty_band": round(float(duty_dig) / 10.0) if _fin(duty_dig) else None,
+                "volt_on": bool(_fin(volt_dig) and float(volt_dig) >= 2.0),
             }
             digest = _sig_digest(digest_obj)
 
@@ -1862,6 +2185,14 @@ class RecommendationEngine:
                 "device_id": meas.get("device_id") if mode == "PHYSICAL" else "SIMULATOR",
                 "session_id": sess_now,
                 "operating_envelope": operating_envelope_dict(),
+                "control_limits": {
+                    "rpm_min": 300,
+                    "rpm_max": int(round(self._limit_val(self._limits(), "rpm", 3000.0, "max_rpm"))),
+                    "duty_min": 5,
+                    "duty_max": int(round(duty_cap_val)) if (duty_cap_val := (meas.get("command_status") or {}).get("max_duty_pct")) else 95,
+                    "ramp_min": 20,
+                    "ramp_max": 500,
+                },
                 "operating_classification": op_class,
                 "overall": overall,
                 "situation": situation,
@@ -2247,6 +2578,8 @@ class RecommendationEngine:
         execution_provenance: Optional[str] = None,
         idempotency_key: Optional[str] = None,
         command_id: Any = None,
+        command_action: Optional[str] = None,
+        command_params: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Record an actual or planned operator intervention and build ``page6-intervention-contract-v1``.
 
@@ -2331,7 +2664,12 @@ class RecommendationEngine:
             }
             ref_ver = ((anom.get("reference") or {}).get("active_version")) or ("sim-c1" if mode == "SIMULATION" else None)
 
-            sim_t_val = (None if (mode != "SIMULATION" or planned_only) else (float(meas["sim_t"]) if meas.get("sim_t") is not None else None))
+            if mode != "SIMULATION" or planned_only:
+                sim_t_val = None
+            elif _fin(actual_intervention_at) and float(actual_intervention_at) < 1e7:
+                sim_t_val = float(actual_intervention_at)
+            else:
+                sim_t_val = float(meas["sim_t"]) if meas.get("sim_t") is not None else None
 
             handover = {
                 "contract_version": CONTRACT_PAGE6,
@@ -2398,8 +2736,8 @@ class RecommendationEngine:
                 "execution_state": exec_st,
                 "execution_provenance": prov,
                 "command_id": cmd_rec.get("id") if cmd_rec else None,
-                "command_action": cmd_rec.get("action") if cmd_rec else None,
-                "command_params": dict(cmd_rec.get("params") or {}) if cmd_rec else None,
+                "command_action": cmd_rec.get("action") if cmd_rec else (command_action if mode == "SIMULATION" else None),
+                "command_params": dict(cmd_rec.get("params") or {}) if cmd_rec else (copy.deepcopy(command_params) if (mode == "SIMULATION" and command_params) else None),
                 "command_state": str(cmd_rec.get("state")) if cmd_rec else None,
                 "expected_recovery_criteria": handover["suggested_recovery_criteria"],
                 "verification_status": handover["verification_status"],
@@ -2440,6 +2778,140 @@ class RecommendationEngine:
             if idempotency_key:
                 self._idempotency[idempotency_key] = copy.deepcopy(res)
             return res
+
+    def apply_simulation_action(
+        self,
+        mode: str,
+        user: str,
+        *,
+        action: str,
+        params: Optional[Dict[str, Any]] = None,
+        recommendation_id: Optional[str] = None,
+        incident_id: Optional[str] = None,
+        observations: str = "",
+    ) -> Dict[str, Any]:
+        """Execute a supported corrective command inside the isolated simulator ONLY (never touches physical DeviceBridge)."""
+        mode = self._mode(mode)
+        if mode != "SIMULATION":
+            raise RecommendationError(403, "PHYSICAL_SIM_EXEC_FORBIDDEN", "apply_simulation_action is restricted to SIMULATION mode; physical commands must go through POST /api/torqva/device/commands.")
+        act_up = str(action or "").strip().upper()
+        if act_up in ("REDUCE_SPEED", "MAINTAIN_SPEED"):
+            act_up = "SET_SPEED"
+        if act_up not in DEVICE_COMMAND_ACTIONS and act_up != "SET_RAMP":
+            raise RecommendationError(400, "UNSUPPORTED_SIM_ACTION", f"unsupported action '{action}'")
+        p_in = dict(params or {})
+        svc = getattr(self.diag, "service", None)
+        if svc is None or getattr(svc, "orch", None) is None:
+            raise RecommendationError(409, "NO_SIMULATION", "no simulation is currently running")
+
+        meas_before = self.diag.measurements("SIMULATION")
+        vals_b = meas_before.get("values") or {}
+        pre_cond = {
+            "rpm": _r((vals_b.get("rpm") or {}).get("value"), 1),
+            "duty_pct": _r((vals_b.get("duty") or {}).get("value"), 1),
+            "current_a": _r((vals_b.get("current") or {}).get("value"), 3),
+            "voltage_v": _r((vals_b.get("voltage") or {}).get("value"), 2),
+            "housing_c": _r((vals_b.get("housing") or {}).get("value"), 2),
+            "sim_t": meas_before.get("sim_t"),
+        }
+        sim_t_before = float(meas_before.get("sim_t")) if _fin(meas_before.get("sim_t")) else None
+
+        requested_cond: Dict[str, Any] = {"action": act_up, **p_in}
+        cat = "simulation_corrective_action"
+        if act_up == "STOP":
+            svc.apply_controls(setpoint_rpm=0.0)
+            desc = "Stopped simulated drive (STOP command; coast to 0 rpm)"
+            intended = "Remove simulated drive torque to halt abnormal operation cleanly"
+            requested_cond["rpm"] = 0.0
+        elif act_up == "SET_SPEED":
+            rpm_val = p_in.get("rpm", p_in.get("target_rpm"))
+            if not _fin(rpm_val) or float(rpm_val) < 0.0 or float(rpm_val) > 3000.0:
+                raise RecommendationError(422, "BAD_RPM", "SET_SPEED requires rpm in [0, 3000]")
+            rpm_f = float(rpm_val)
+            svc.apply_controls(setpoint_rpm=rpm_f)
+            desc = f"Adjusted simulated speed target to {int(round(rpm_f))} rpm (SET_SPEED)"
+            intended = f"Settle simulated motor speed at {int(round(rpm_f))} rpm and check anomaly/load response"
+            requested_cond["rpm"] = round(rpm_f, 1)
+        elif act_up in ("SET_PWM", "START"):
+            duty_val = p_in.get("duty_pct", 25.0 if act_up == "START" else None)
+            if not _fin(duty_val) or float(duty_val) < 0.0 or float(duty_val) > 100.0:
+                raise RecommendationError(422, "BAD_DUTY", f"{act_up} requires duty_pct in [0, 100]")
+            duty_f = float(duty_val)
+            with svc.lock:
+                if svc.orch is None:
+                    raise RecommendationError(409, "NO_SIMULATION", "simulation stopped")
+                dev = svc.orch.dev
+                sim = dev.sim
+                if duty_f <= 0.0:
+                    sim.stop()
+                    dev._mode = "IDLE"
+                    svc.scenario["setpoint_rpm"] = 0.0
+                else:
+                    eq_rpm = round(min(3000.0, duty_f * sim.p.rpm_per_pct), 1)
+                    sim.set_setpoint(eq_rpm)
+                    dev._mode = "OPEN"
+                    svc.scenario["setpoint_rpm"] = eq_rpm
+            desc = f"{'Started' if act_up == 'START' else 'Adjusted'} simulated PWM duty at {duty_f:.1f}% ({act_up})"
+            intended = f"{'Start low-duty test' if act_up == 'START' else 'Lower simulated PWM drive duty'} to {duty_f:.1f}% and observe electrical/thermal response"
+            requested_cond["duty_pct"] = round(duty_f, 1)
+        else:  # SET_RAMP
+            ru = p_in.get("ramp_up")
+            rd = p_in.get("ramp_down")
+            if not _fin(ru) or float(ru) <= 0 or not _fin(rd) or float(rd) <= 0:
+                raise RecommendationError(422, "BAD_RAMP", "SET_RAMP requires positive ramp_up and ramp_down")
+            with svc.lock:
+                if svc.orch is not None:
+                    svc.scenario["ramp"] = {"ramp_up": float(ru), "ramp_down": float(rd)}
+            desc = f"Configured simulated ramp rates up={float(ru):.0f}, down={float(rd):.0f} (SET_RAMP)"
+            intended = "Damp transient acceleration/deceleration demand swings"
+            requested_cond.update({"ramp_up": float(ru), "ramp_down": float(rd)})
+
+        # Advance simulator briefly so post-command response is actually observed
+        try:
+            svc.step(4)
+        except Exception:  # noqa: BLE001
+            pass
+
+        meas_after = self.diag.measurements("SIMULATION")
+        vals_a = meas_after.get("values") or {}
+        obs_cond = {
+            "rpm": _r((vals_a.get("rpm") or {}).get("value"), 1),
+            "duty_pct": _r((vals_a.get("duty") or {}).get("value"), 1),
+            "current_a": _r((vals_a.get("current") or {}).get("value"), 3),
+            "voltage_v": _r((vals_a.get("voltage") or {}).get("value"), 2),
+            "housing_c": _r((vals_a.get("housing") or {}).get("value"), 2),
+            "sim_t": meas_after.get("sim_t"),
+        }
+
+        rec_out = self.record_intervention(
+            "SIMULATION",
+            user,
+            category=cat,
+            action_description=desc,
+            intended_result=intended,
+            recommendation_id=recommendation_id,
+            incident_id=incident_id,
+            observations=observations or f"Simulated execution: {pre_cond.get('rpm')} rpm -> {obs_cond.get('rpm')} rpm",
+            planned_only=False,
+            actual_intervention_at=sim_t_before,
+            execution_state="EXECUTED",
+            execution_provenance="SIMULATED_EXECUTION",
+            command_action=act_up,
+            command_params=requested_cond,
+        )
+        rec_out["receipt"] = {
+            "command_action": act_up,
+            "params": p_in,
+            "submission_status": "SUBMITTED",
+            "ack_status": "ACKNOWLEDGED",
+            "execution_status": "EXECUTED",
+            "previous_condition": pre_cond,
+            "requested_condition": requested_cond,
+            "observed_condition": obs_cond,
+            "provenance": "SIMULATED_EXECUTION",
+        }
+        rec_out["state"] = self.state("SIMULATION", incident_id=incident_id)
+        return rec_out
 
     def get_handover_contract(self, mode: str, int_id: str) -> Dict[str, Any]:
         mode = self._mode(mode)

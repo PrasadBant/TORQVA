@@ -398,7 +398,17 @@ def _eval_sensor(comp: Dict[str, Any], snap: Dict[str, Any]) -> Tuple[str, str, 
     # Conflicting or degraded evidence is never rounded up to "valid": one invalid reading, or the firmware's own FAULT state, outranks a valid reading beside it.
     if "invalid" in statuses or led == 2:
         if comp["id"] == "a3144" and drive_idle:
-            return "awaiting_motion", "unavailable", ev + ["the shaft is stationary: no pulses are expected"], ident
+            # The firmware reports the speed as VALID (0 rpm) while the line is quiet and the shaft is still; it flags it INVALID only when its noise qualifier sees edges a still shaft
+            # cannot make. So an invalid speed at idle is a measurement problem, not "no pulses yet". It is "awaiting" only until the backend has seen the invalid readings last
+            # (sensor_health: failed), the same threshold the Overview uses for its critical Hall warning; after that the two pages must say the same thing.
+            hall = ((snap.get("sensor_health") or {}).get("sensors") or {}).get("hall") or {}
+            if hall.get("state") != "failed":
+                return "awaiting_motion", "unavailable", ev + ["the firmware has withheld the speed for a moment; not yet a sustained failure"], ident
+            c = snap.get("ctl") or {}
+            ev.append("the speed has been invalid for more than 1 s with the drive idle: the firmware's noise check sees edges a stationary shaft cannot make "
+                      "(electrical noise, a floating or miswired signal, or a sensor supply problem). It never shows such a speed as a number.")
+            if all(isinstance(c.get(k), (int, float)) for k in ("hall_acc", "hall_rej", "hall_rc")):
+                ev.append(f"edge counters since the board started: {int(c['hall_acc'])} accepted pulses, {int(c['hall_rej'])} rejected edges, {int(c['hall_rc'])} sub-threshold glitch edges")
         word = "unresponsive" if led == 2 and "invalid" not in statuses else "invalid_readings"
         if "valid" in statuses:
             ev.append("another reading of this part is valid, but the part is degraded: " + ("firmware health FAULT" if led == 2 else "a reading is invalid"))

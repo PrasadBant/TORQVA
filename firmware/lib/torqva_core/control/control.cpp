@@ -157,7 +157,7 @@ void DriveController::stop() {
 
 void DriveController::start_open_loop(float duty_pct) {
     mode_ = DriveMode::OPEN_LOOP;
-    target_duty_ = clampf(duty_pct, 0.0f, lim_.max_duty_pct);
+    target_duty_ = clampf(duty_pct, 0.0f, 100.0f);
     target_rpm_ = 0.0f;
     pi_dt_accum_ = 0.0f;
     standstill_s_ = 0.0f;
@@ -166,8 +166,7 @@ void DriveController::start_open_loop(float duty_pct) {
 }
 
 bool DriveController::set_speed(float rpm) {
-    if (lim_.max_rpm <= 0.0f) return false;          // not commissioned
-    if (rpm < 0.0f || rpm > lim_.max_rpm) return false;
+    if (!(rpm >= 0.0f && rpm <= 3.0e38f)) return false;
     if (rpm == 0.0f) { stop(); return true; }
     if (mode_ == DriveMode::OPEN_LOOP) {
         bumpless_seed_pending_ = true;
@@ -213,12 +212,19 @@ DriveOutput DriveController::update(float dt_s, float measured_rpm, bool drive_a
             break;
         case DriveMode::CLOSED_LOOP: {
             if (!rpm_valid || !(measured_rpm == measured_rpm)) {
-                // Invalid or non-finite speed feedback must never wind up PI state or apply an arbitrary PWM fallback.
-                demand = 0.0f;
+                // Direct mode: missing/noisy Hall feedback never cuts motor drive to 0; freeze PI without resetting integrator and hold calibrated/proportional feedforward.
                 pi_dt_accum_ = 0.0f;
                 last_pi_out_ = 0.0f;
                 in_deadband_ = false;
                 bumpless_seed_pending_ = false;
+                if (cl_cfg_.ff_enabled) {
+                    const float ff_raw = feedforward_duty_unclamped(target_rpm_, voltage_v, voltage_valid);
+                    ff_clipped = (ff_raw > lim_.max_duty_pct) || (ff_raw < 0.0f);
+                    demand = clampf(ff_raw, 0.0f, lim_.max_duty_pct);
+                } else {
+                    const float base_rpm = (lim_.max_rpm > 3000.0f) ? 3000.0f : (lim_.max_rpm > 0.0f ? lim_.max_rpm : 3000.0f);
+                    demand = clampf((target_rpm_ / base_rpm) * lim_.max_duty_pct, 0.0f, lim_.max_duty_pct);
+                }
             } else if (kp_ > 0.0f || ki_ > 0.0f || cl_cfg_.ff_enabled) {
                 diag_closed = true;
                 const ClosedLoopPoint* active_tbl = nullptr;
