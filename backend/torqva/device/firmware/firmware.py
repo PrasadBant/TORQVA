@@ -342,11 +342,16 @@ DEVICE_STATES = {"AUTHORIZED", "PREPARING", "WIFI", "MANIFEST", "DOWNLOADING", "
 
 class FirmwareManager:
     def __init__(self, bridge: Any, root: Optional[str] = None, public_key: Optional[str] = None, base_url: Optional[str] = None,
-                 max_bytes: Optional[int] = None, clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time):
+                 max_bytes: Optional[int] = None, clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
+                 base_url_provider: Optional[Callable[[], str]] = None, override_check: Optional[Callable[[str], Dict[str, Any]]] = None):
         self.bridge = bridge
         self.store = FirmwareStore(root or os.environ.get("TORQVA_FIRMWARE_DIR") or str(Path(__file__).resolve().parents[3] / "data" / "firmware"))
         self.verifier = SignatureVerifier(public_key if public_key is not None else os.environ.get("TORQVA_OTA_PUBLIC_KEY"))
-        self.base_url = base_url if base_url is not None else os.environ.get("TORQVA_OTA_PUBLIC_BASE_URL", "")
+        # The device-facing address is the gateway address the provisioner resolves NOW (``base_url_provider``: it follows an adapter or address change), unless an operator
+        # set TORQVA_OTA_PUBLIC_BASE_URL on purpose (an external deployment). The board does not take this value: it downloads from the base address stored in its own NVS,
+        # so this is the backend's statement of where the routes are served and is checked against what can work (``override_check``).
+        self._override = (base_url if base_url is not None else os.environ.get("TORQVA_OTA_PUBLIC_BASE_URL", "")).strip()
+        self._base_url_provider, self._override_check = base_url_provider, override_check
         self.max_bytes = int(max_bytes or os.environ.get("TORQVA_OTA_MAX_BYTES") or DEFAULT_MAX_BYTES)
         self.clock, self.wall = clock, wall
         self.lock = threading.RLock()
@@ -375,20 +380,47 @@ class FirmwareManager:
             bridge.ota_listener = self.on_device_frame
 
     # ---- configuration facts
+    @property
+    def base_url(self) -> str:
+        """The address the device-facing routes are served at: the operator's override, else the gateway address resolved now ('' when neither exists)."""
+        if self._override:
+            return self._override
+        return (self._base_url_provider() or "") if self._base_url_provider else ""
+
+    @base_url.setter
+    def base_url(self, value: str) -> None:
+        self._override = (value or "").strip()
+
+    @property
+    def base_url_source(self) -> str:
+        return "override" if self._override else ("gateway" if self._base_url_provider else "none")
+
+    def _url_check(self) -> Dict[str, Any]:
+        """Stale / warning / checked for the address in use. A stale address is only ever judged for an override; the automatic address is this computer's own."""
+        u = self.base_url
+        if not u or self._override_check is None:
+            return {"stale": "", "warning": "", "checked": False}
+        chk = dict(self._override_check(u))
+        if self.base_url_source != "override":
+            chk["stale"] = ""
+        return chk
+
     def base_url_problem(self) -> str:
         u = self.base_url or ""
         if not u:
-            return "no device-facing HTTPS URL configured (TORQVA_OTA_PUBLIC_BASE_URL)"
+            return "no device-facing HTTPS URL: the gateway address could not be determined and TORQVA_OTA_PUBLIC_BASE_URL is not set"
         if not u.startswith("https://"):
             return "the device-facing URL must use https"
         host = re.sub(r"^https://", "", u).split("/", 1)[0].rsplit(":", 1)[0].lower().strip("[]")
         if host in ("localhost", "0.0.0.0", "::1") or host.startswith("127.") or not host:
             return "the device-facing URL must be reachable by the device (not localhost / 127.0.0.1)"
-        return ""
+        return self._url_check().get("stale") or ""
 
     def config(self) -> Dict[str, Any]:
+        chk = self._url_check()
         return {"signature_verification": "AVAILABLE" if self.verifier.available else "UNAVAILABLE", "signature_detail": self.verifier.error,
                 "key_fingerprint": self.verifier.fingerprint, "device_url": self.base_url or None, "device_url_problem": self.base_url_problem(),
+                "device_url_source": self.base_url_source, "device_url_warning": chk.get("warning") or "", "device_url_checked": bool(chk.get("checked")),
                 "max_image_bytes": self.max_bytes, "storage": "UNAVAILABLE" if self.store.load_error else "OK", "storage_detail": self.store.load_error}
 
     # ---- releases
@@ -461,6 +493,12 @@ class FirmwareManager:
                     "name": Path(original_filename).stem[:100] or rec["version"], "original_filename": original_filename[:255], "tags": [], "favorite": False, "archived": False,
                     "status": "APPROVED" if deployable else "NOT DEPLOYABLE"})
         rec["source"] = "uploaded"
+        src = firmware_identity(data).get("src", "")                         # validated above: the image states its own source fingerprint (firmware 3.3.5 and later)
+        if re.fullmatch(r"[0-9a-f]{12}", src) and not (provenance or {}).get("source_hash"):
+            # Covered by the release signature (it signs the SHA-256 of these bytes). The board must report the same fingerprint after the install (flash.py _validate).
+            # An image without it stays unverifiable on this point and is never given a guessed value.
+            rec["source_hash"] = src
+            rec["source_hash_origin"] = "image"
         rec.update({k: v for k, v in (provenance or {}).items() if k not in rec or k == "source"})   # how it came to be: the exact source of a build, never inferred for an upload
         self.store.add(rec, data)
         self.store.append_history({"kind": "release_uploaded", "release": rec["id"], "version": rec["version"], "sha256": rec["sha256"], "by": user, "at": rec["uploaded_at"],
@@ -489,6 +527,9 @@ class FirmwareManager:
         return {"connected": snap.get("connection") == "CONNECTED", "connection": snap.get("connection"), "handshake": bool(snap.get("handshake")),
                 "device_id": snap.get("device_id"), "firmware": snap.get("firmware"), "chip": "ESP32-S3" if snap.get("handshake") else None,
                 "transport": snap.get("transport"),
+                # what the running firmware demonstrably has, from the board's own reports (not from what a release was labelled): the on-device Edge AI model answers in telemetry
+                # (True), absent evidence is None, never False; and a Wi-Fi link is how it is connected now
+                "capabilities": {"edge_ai": True if (snap.get("edge_model") or snap.get("edge") or {}).get("model_loaded") else None, "wifi": (snap.get("transport") or {}).get("kind") == "wifi"},
                 "net_info": snap.get("net_info"), "wifi_state": snap.get("wifi_state"), "runtime": snap.get("runtime"), "reset_reason": snap.get("reset_reason"),
                 "session_active": bool((snap.get("session") or {}).get("active")), "safety_state": snap.get("safety_state"), "drive": snap.get("drive"),
                 # the board's own image identity (cfgx), its live-telemetry state and the two measurements an update gate needs, taken in the same snapshot
@@ -522,6 +563,10 @@ class FirmwareManager:
             why.append(f"OTA NOT CONFIGURED on the device: {o.get('why') or 'no reason given'}")
         elif o is not None and o.get("blk"):
             why.append(f"the device refuses an update now: {o['blk']}")
+        kfp = (o or {}).get("kfp")
+        if kfp and self.verifier.fingerprint and kfp != self.verifier.fingerprint:
+            why.append(f"release key mismatch: the device verifies updates with key {kfp} but this backend signs and verifies with {self.verifier.fingerprint}; the device would reject every "
+                       "release signed here. A one-time USB installation of firmware built with the backend's key is required.")
         if d["safety_state"] == "EMERGENCY_STOP":
             why.append("a safety trip is latched (an update never clears it)")
         if d["connected"] and d["drive"] != "IDLE":
@@ -623,6 +668,7 @@ class FirmwareManager:
                 dep["rebooting_since"] = dep["rebooting_since"] or self.clock()
                 self._event(dep, "WAITING_FOR_RECONNECTION", "the link dropped after the whole image was received, while the device was verifying it")
             elif not f.get("connected") and dep["state"] not in ("WAITING_FOR_RECONNECTION", "SELF_TEST"):
+                dep["link_lost_at"] = dep.get("link_lost_at") or self.wall()            # evidence kept for the outcome text: the link dropped before the image was complete
                 dep["reason"] = "the device link was lost during the update"
                 self._event(dep, dep["state"], dep["reason"])
             return
@@ -677,8 +723,24 @@ class FirmwareManager:
         now = self.clock()
         if dep["state"] in ("REBOOTING", "WAITING_FOR_RECONNECTION", "SELF_TEST", "ROLLBACK") and dep["rebooting_since"] and now - dep["rebooting_since"] > REBOOT_GRACE_S:
             self._finish(dep, "VERIFICATION_PENDING", "the device has not reported the outcome since its restart; check the device")
-        elif dep["state"] in ("REQUESTED", "AUTHORIZED", "PREPARING", "WIFI", "MANIFEST", "DOWNLOADING", "VERIFYING") and now - dep["updated"] > 300:
-            self._finish(dep, "FAILED", f"no progress from the device for 5 minutes (last state {dep['state']})")
+        elif dep["state"] in ("REQUESTED", "AUTHORIZED", "PREPARING", "WIFI", "MANIFEST", "DOWNLOADING", "VERIFYING"):
+            d = self.device()
+            if not d["connected"]:
+                dep["link_lost_at"] = dep.get("link_lost_at") or self.wall()           # seen at a poll: the link is down while the image is still being transferred
+            if now - dep["updated"] > 300:
+                self._finish(dep, "FAILED", self._stalled_reason(dep, d))
+
+    def _stalled_reason(self, dep: Dict[str, Any], d: Dict[str, Any]) -> str:
+        """The recorded facts of a transfer that stopped: no progress for 5 minutes, with what the board itself now reports. Nothing is assumed about the image: the board
+        verifies a whole image before it switches slots, so a transfer that never completed leaves the running firmware as it was; the board's own report says which."""
+        text = f"no progress from the device for 5 minutes (last state {dep['state']})"
+        if dep.get("link_lost_at"):
+            text += "; the device link was lost during the transfer"
+        if d["connected"] and d.get("firmware"):
+            text += (f"; the board is connected again and reports firmware {d['firmware']}" + (" (the previous firmware, so the update did not take effect)" if d["firmware"] == dep.get("from_version") and dep["from_version"] != dep["version"] else ""))
+        elif not d["connected"]:
+            text += "; the board is not connected, so what it runs now is not known: check it in the Hardware Manager"
+        return text
 
     def public_deployment(self, dep: Dict[str, Any]) -> Dict[str, Any]:
         return {k: v for k, v in dep.items() if k not in ("token", "token_expires", "updated", "rebooting_since")}

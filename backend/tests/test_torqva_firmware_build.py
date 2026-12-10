@@ -167,6 +167,9 @@ class Rig:
         if self.mode == "fail":
             return FakeProc(["Compiling .pio/build/x/src/main.cpp.o", f"{cwd}/src/main.cpp:10:5: error: expected ';' before '}}' token", "*** [x] Error 1"], 1)
 
+        if self.mode == "link_fail":
+            return FakeProc(LINK_FAILURE_LOG, 1)
+
         def write():
             out.parent.mkdir(parents=True, exist_ok=True)
             src = compute_src_hash(cwd).encode()
@@ -326,3 +329,92 @@ def test_docker_and_platformio_facts_are_reported_not_assumed(rig):
     assert st["torqva"]["available"] and st["torqva"]["version"] == "6.2.0"
     assert st["experiment"]["available"] is False and "Docker" in st["experiment"]["error"]
     assert st["timeout_s"] == builder_mod.BUILD_TIMEOUT_S
+
+
+# ------------------------------------------------------------------------------------------------ what the Problems panel is told (10 Dec 2026)
+# The real output of a build that failed at the LINK step: the only lines in the "file:line:col:" form were two warnings of a third-party library, so the panel showed
+# those and no error.
+LINK_FAILURE_LOG = [
+    "Compiling .pio\\build\\esp32s3_uart_wireless\\lib5db\\OneWire\\OneWire.cpp.o",
+    ".pio/libdeps/esp32s3_uart_wireless/OneWire/OneWire.cpp:599:22: warning: extra tokens at end of #undef directive",
+    " #  undef noInterrupts() {portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;portENTER_CRITICAL(&mux)",
+    ".pio/libdeps/esp32s3_uart_wireless/OneWire/OneWire.cpp:600:20: warning: extra tokens at end of #undef directive",
+    "c:/users/vishu/.platformio/packages/toolchain-xtensa-esp32s3/bin/../lib/gcc/xtensa-esp32s3-elf/8.4.0/../../../../xtensa-esp32s3-elf/bin/ld.exe: .pio/build/esp32s3_uart_wireless/libFrameworkArduino.a(main.cpp.o):(.literal._Z8loopTaskPv+0x4): undefined reference to `setup()'",
+    "C:/Users/vishu/.platformio/packages/framework-arduinoespressif32/cores/esp32/main.cpp:42: undefined reference to `setup()'",
+    "c:/users/vishu/.platformio/packages/toolchain-xtensa-esp32s3/bin/../lib/gcc/xtensa-esp32s3-elf/8.4.0/../../../../xtensa-esp32s3-elf/bin/ld.exe: C:/Users/vishu/.platformio/packages/framework-arduinoespressif32/cores/esp32/main.cpp:48: undefined reference to `loop()'",
+    "collect2.exe: error: ld returned 1 exit status",
+    "*** [.pio\\build\\esp32s3_uart_wireless\\firmware.elf] Error 1",
+]
+
+
+def test_a_link_failure_is_reported_as_the_error_it_is_and_library_warnings_stay_warnings():
+    d = parse_diagnostics(LINK_FAILURE_LOG, "C:/proj")
+    assert [(x["severity"], x["origin"]) for x in d] == [("error", "framework"), ("error", "framework"), ("error", "project"), ("warning", "library"), ("warning", "library")]
+    assert [x["message"] for x in d[:2]] == ["undefined reference to `setup()'", "undefined reference to `loop()'"]
+    assert d[2]["message"] == "linking failed: ld returned 1 exit status"
+    assert "src/main.cpp is probably incomplete" in d[0]["hint"]
+    assert all(x["origin"] == "library" and x["file"].endswith("OneWire.cpp") for x in d[3:])
+    err = builder_mod.first_error(d)
+    assert err["severity"] == "error" and "setup()" in err["message"]
+
+
+def test_an_error_without_a_column_is_an_error_and_a_flood_of_warnings_never_pushes_it_past_the_cap():
+    flood = [f"/proj/lib/x/y.cpp:{i}:1: warning: unused variable 'v{i}'" for i in range(150)] + ["/proj/src/main.cpp:94: error: unterminated #elif"]
+    d = parse_diagnostics(flood, "/proj")
+    assert len(d) == 100 and d[0] == {"file": "src/main.cpp", "line": 94, "col": 1, "severity": "error", "message": "unterminated #elif", "origin": "project"}
+    assert sum(1 for x in d if x["severity"] != "warning") == 1
+
+
+def test_a_failed_build_names_the_actual_error_not_a_library_warning(rig, monkeypatch):
+    rig.mode = "link_fail"
+    j = build(rig)
+    assert j["state"] == "FAILED" and "BUILD_FAILED" in j["error"] and "undefined reference to `setup()'" in j["error"] and "OneWire" not in j["error"]
+    assert "probably incomplete" in j["error"]
+    assert [x["severity"] for x in j["diagnostics"]][:3] == ["error", "error", "error"] and rig.fm.store.releases == {}
+
+
+def test_the_code_editor_workflow_save_build_sign_verify_with_one_small_oled_change(rig):
+    """Save (complete file, size and hash echoed) -> build workspace holds exactly the saved bytes -> source fingerprint -> build -> signed, verified, deployable release."""
+    import hashlib
+    text = rig.studio.read("src/main.cpp")["text"]
+    edited = text.replace('"TORQVA %s %s"', '"TQ TEST %s %s"')
+    assert edited.count("TQ TEST") == 1 and len(edited.encode()) == len(text.encode()) + 1
+    saved = rig.studio.save("adam", {"src/main.cpp": edited}, rig.studio.state["revision"], {"src/main.cpp": len(edited.encode())})
+    assert saved["changed"] == ["src/main.cpp"] and saved["stored"]["src/main.cpp"]["sha256"] == hashlib.sha256(edited.encode()).hexdigest()
+    j = build(rig)
+    assert j["state"] == "BUILT" and j["snapshot"]["changed"] == ["src/main.cpp"] and j["snapshot"]["revision"] == saved["revision"]
+    ws = rig.calls[0]["cwd"]
+    assert (ws / "src" / "main.cpp").read_bytes() == edited.encode()                                                    # the build workspace holds exactly what was saved
+    assert j["source_hash"] == compute_src_hash(ws)
+    other = {p.relative_to(ws).as_posix() for p in (ws / "src").rglob("*.cpp")} - {"src/main.cpp"}
+    for rel in other:                                                                                                   # every other file is the repository's, untouched
+        assert (ws / rel).read_bytes().replace(b"\r\n", b"\n") == (REPO_FIRMWARE / rel).read_bytes().replace(b"\r\n", b"\n")
+    rel = rig.fm.release(j["release"]["id"])
+    assert rel["deployable"] is True and rel["checks"]["signature"]["status"] == "VERIFIED" and rel["source_hash"] == j["source_hash"]
+    assert "src/new_file.cpp" not in {p.relative_to(ws).as_posix() for p in ws.rglob("*.cpp")}                           # the editor's input placeholder is never a file
+
+
+# ------------------------------------------------------------------------------------------------ the environment follows what the board has
+EDGE_BOARD = {"profile": "", "transport": {"kind": "wifi"}, "capabilities": {"edge_ai": True, "wifi": True}}
+
+
+def test_a_board_that_runs_the_edge_model_is_offered_the_edge_ai_environment_with_the_reason(rig):
+    env, why = rig.builder.choose_environment(EDGE_BOARD, "")
+    assert env == "esp32s3_uart_wireless_edge_ai" and "Edge AI" in why and "Wi-Fi" in why
+    assert rig.builder.choose_environment(EDGE_BOARD, "esp32s3_uart_wireless")[0] == "esp32s3_uart_wireless_edge_ai"       # an installed non-edge record does not outvote the board
+    assert rig.builder.choose_environment(EDGE_BOARD, "esp32s3_uart_wireless_edge_ai")[1] == "the environment the installed firmware was built with"
+    assert rig.builder.choose_environment({"profile": "", "transport": {"kind": "usb"}, "capabilities": {"edge_ai": True, "wifi": False}}, "esp32s3_uart")[0] == "esp32s3_uart_wireless_edge_ai"
+
+
+def test_an_unknown_edge_state_follows_the_installed_record_and_never_drops_the_model(rig):
+    fresh_boot = {"profile": "", "transport": {"kind": "wifi"}, "capabilities": {"edge_ai": None, "wifi": True}}
+    assert rig.builder.choose_environment(fresh_boot, "esp32s3_uart_wireless_edge_ai")[0] == "esp32s3_uart_wireless_edge_ai"
+    assert rig.builder.choose_environment(fresh_boot, "")[0] == "esp32s3_uart_wireless"                                    # nothing shows the model: the plain default
+
+
+def test_the_features_a_build_would_remove_are_named_and_nothing_is_named_for_a_matching_build(rig):
+    assert rig.builder.feature_loss("esp32s3_uart_wireless", EDGE_BOARD) == ["the on-device Edge Neural AI model"]
+    assert rig.builder.feature_loss("esp32s3_uart", EDGE_BOARD) == ["the on-device Edge Neural AI model", "the Wi-Fi link (and with it wireless OTA and gateway rediscovery)"]
+    assert rig.builder.feature_loss("esp32s3_uart_wireless_edge_ai", EDGE_BOARD) == []
+    assert rig.builder.feature_loss("esp32s3_ota_led_v112", EDGE_BOARD)[-1].startswith("all motor-controller firmware")
+    assert rig.builder.feature_loss("esp32s3_uart", {"capabilities": {"edge_ai": None, "wifi": False}}) == []

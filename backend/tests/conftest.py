@@ -11,9 +11,15 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # Hardware isolation for the WHOLE session, set at import time. The autouse fixture below repeats it per test, but module- and session-scoped
 # fixtures (for example a module-wide SimulationService) are created before any function-scoped fixture runs, so without this they would start
 # the USB auto-connector (scan=True), inherit a device port or the unlock flag from the shell, and read the operator's real commissioning record.
+if os.environ.get("PYTEST_XDIST_WORKER"):
+    # N workers each running numpy/torch with one thread per core oversubscribe the CPU several times over (measured: a 33 s fixture took 98 s).
+    for _t in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ.setdefault(_t, "1")
+
 _ISOLATED = tempfile.mkdtemp(prefix="torqva-tests-")
-for _k in ("TORQVA_DEVICE_PORT", "TORQVA_FORCE_UNLOCK"):
+for _k in ("TORQVA_DEVICE_PORT", "TORQVA_FORCE_UNLOCK", "TORQVA_LAN_HOST", "TORQVA_LAN_ADAPTER", "TORQVA_OTA_PUBLIC_BASE_URL"):        # the address choices of the operator's shell never reach a test
     os.environ.pop(_k, None)
+os.environ["TORQVA_LAN_ADAPTER_FILE"] = os.path.join(tempfile.mkdtemp(prefix="torqva-tests-lan-"), "lan_adapter.json")   # never the operator's saved adapter
 os.environ["TORQVA_AUTOCONNECT"] = "0"
 os.environ["TORQVA_DEVICE_CONFIG_FILE"] = os.path.join(_ISOLATED, "device_config.json")
 os.environ["TORQVA_DEVICE_KEYS_FILE"] = os.path.join(_ISOLATED, "device_keys.json")
@@ -107,3 +113,32 @@ def _isolated_device_config_file(tmp_path, monkeypatch):
     monkeypatch.setenv("TORQVA_CALIBRATION_FILE", str(tmp_path / "hardware_calibration.json"))
     monkeypatch.setenv("TORQVA_NETWORKS_FILE", str(tmp_path / "saved_networks.json"))
     monkeypatch.setenv("TORQVA_FIRMWARE_DIR", str(tmp_path / "firmware"))                       # releases, jobs, the source workspace and build folders never land in backend/data
+
+
+# ---- parallel scheduling (pytest-xdist, `--dist loadgroup`) -------------------------------------------------------------------------------
+# Every module is one scheduling group: its module-scoped fixtures (trained models, simulation stacks, benchmark runs) are built once, on one worker,
+# and its tests keep their file order, exactly as in a serial run. A handful of single tests cost far more than the whole rest of the suite split over
+# the workers, so each of those is given a group of its own and runs beside the rest of its module instead of behind it. Nothing is skipped or
+# deselected and no test is changed; only the worker a test runs on differs. Costs are measured serial call/setup seconds on the 12-core dev laptop
+# (11 Dec 2026, under CPU contention from other work, so a quiet machine is faster) and are scheduling hints only: a wrong hint costs time, never a result.
+_OWN_GROUP = {
+    "test_torqva_p8_extended_suites.py::test_reference_ablation_arms_use_identical_scenarios": "ablation",      # 166 s
+    "test_torqva_recovery_engine.py::test_independent_28_scenario_benchmark": "recovery28",                      # 85 s
+}
+_START_FIRST = ("ablation", "test_torqva_p8_extended_suites.py", "recovery28", "test_torqva_eval.py", "test_torqva_recovery_engine.py")
+
+
+@pytest.hookimpl(tryfirst=True)          # before xdist's own hook reads the xdist_group markers
+def pytest_collection_modifyitems(config, items):
+    def group_of(item):
+        mod = item.nodeid.split("::", 1)[0].replace("\\", "/").rsplit("/", 1)[-1]
+        key = f"{mod}::{item.name}"
+        return _OWN_GROUP.get(key, mod)
+    for item in items:
+        if item.get_closest_marker("xdist_group") is None:            # an explicit marker in a test file always wins
+            item.add_marker(pytest.mark.xdist_group(name=group_of(item)))
+    # Longest groups first, so the workers that finish early pick up the many small modules instead of idling behind a heavy one at the end.
+    if not getattr(config.option, "numprocesses", None):            # a serial run keeps the plain collection order
+        return
+    rank = {g: i for i, g in enumerate(_START_FIRST)}
+    items.sort(key=lambda it: rank.get((it.get_closest_marker("xdist_group").kwargs.get("name") if it.get_closest_marker("xdist_group") else ""), len(rank)))

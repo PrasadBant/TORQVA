@@ -29,10 +29,10 @@ from test_torqva_p16_serial import ENTRIES, H, fast, slow, status, wait
 
 
 # ------------------------------------------------------------------------------------------------ synthetic images and keys
-def esp_image(ver="3.1.0", chip=9, hash_appended=True, marker=True, size_hint=4000, prof=None, extra=b""):
+def esp_image(ver="3.1.0", chip=9, hash_appended=True, marker=True, size_hint=4000, prof=None, extra=b"", src=None):
     """A structurally valid ESP application image: header, two segments, checksum byte, optional appended SHA-256, and the TORQVA_FW_ID marker."""
     seg0 = bytes((i * 7) & 0xFF for i in range(size_hint))
-    ident = f"TORQVA_FW_ID:ver={ver};chip=esp32s3;proto=1;" + ("" if prof is None else f"prof={prof};")
+    ident = f"TORQVA_FW_ID:ver={ver};chip=esp32s3;proto=1;" + ("" if prof is None else f"prof={prof};") + ("" if src is None else f"src={src};")
     seg1 = (ident.encode() + b"\0" if marker else b"") + extra + bytes(64)
     hdr = bytearray(24)
     hdr[0], hdr[1], hdr[2], hdr[3] = 0xE9, 2, 2, 0x4F
@@ -312,6 +312,24 @@ def test_mocked_a_b_a_c_b_deployments_are_independent_and_the_last_confirmed_one
     assert max((d for d in fm.deployments.values() if d["state"] == "CONFIRMED"), key=lambda d: d["requested_at"])["version"] == "1.2.0"
     restored = FirmwareManager(bridge, root=str(tmp_path / "fw"), public_key=keys["pub"], base_url="https://ota.bench.lan", clock=lambda: clock[0], wall=lambda: 1700000000 + clock[0])
     assert len(restored.deployments) == 5 and max((d for d in restored.deployments.values() if d["state"] == "CONFIRMED"), key=lambda d: d["requested_at"])["version"] == "1.2.0"
+
+
+def test_an_uploaded_image_that_states_its_source_fingerprint_is_checked_against_the_board_and_one_that_does_not_stays_unverified(tmp_path, keys):
+    fm = FirmwareManager(None, root=str(tmp_path), public_key=keys["pub"], base_url="https://ota.bench.lan")
+    with_src = esp_image("3.3.5", src="a86edc1da0f5")
+    rec = fm.upload(with_src, sign(keys["good"], with_src), "adam")
+    assert rec["source_hash"] == "a86edc1da0f5" and fm.release(rec["id"])["source_hash_origin"] == "image"
+    plain = esp_image("3.3.6")
+    rec2 = fm.upload(plain, sign(keys["good"], plain), "adam")
+    assert fm.release(rec2["id"]).get("source_hash") is None                                  # nothing is guessed for an image that does not carry it
+    for bad in ("A86EDC1DA0F5", "a86edc1da0f", "a86edc1da0f5a", "zzzzzzzzzzzz"):
+        img = esp_image("3.3.7", src=bad)
+        r = fm.upload(img, sign(keys["good"], img), "adam")
+        assert fm.release(r["id"]).get("source_hash") is None, bad                              # only a well-formed 12-hex fingerprint counts
+        fm.store.releases.pop(r["id"], None)
+    prov = esp_image("3.3.8", src="111111111111")
+    r3 = fm.upload(prov, sign(keys["good"], prov), "adam", provenance={"source_hash": "222222222222", "source": "built"})
+    assert fm.release(r3["id"])["source_hash"] == "222222222222"                              # a build's own record is never overridden by the image's claim
 
 
 def test_a_corrupt_release_index_fails_closed(tmp_path, keys):
@@ -810,3 +828,22 @@ def test_a_bench_device_refuses_every_motor_command_but_stop(api):
         assert rec.state.value == "SENT" and rec.reasons == [], (action, rec.reasons)
     rec = b.request_command("STOP", {}, "vera", Role.VIEWER)
     assert rec.state.value == "SENT"
+
+
+def test_a_device_that_trusts_a_different_release_key_is_refused_before_anything_is_sent(api, keys):
+    """The board reports the fingerprint of the key it verifies updates with ('kfp'). A different key than the backend signs with means the board would reject every release,
+    so the deployment is refused up front, and nothing is written to the device."""
+    svc, c = api
+    rid, _ = deployable(c, keys, "3.2.0")
+    fp = svc.firmware.verifier.fingerprint
+    assert fp
+    tr = connect_device(svc, info=ota_info(kfp="0123456789abcdef"))
+    r = deploy(c, rid)
+    assert r.status_code == 409 and "release key mismatch" in r.text and "0123456789abcdef" in r.text and fp in r.text, r.text
+    assert not written(tr, "ota")
+    svc.bridge.disconnect("swap boards")
+    tr2 = connect_device(svc, info=ota_info(kfp=fp))                                          # the same key: no such reason
+    assert "release key mismatch" not in deploy(c, rid).text
+    svc.bridge.disconnect("swap boards")
+    tr3 = connect_device(svc)                                                                 # an older firmware reports no key: not guessed, not blocked for it
+    assert "release key mismatch" not in deploy(c, rid).text

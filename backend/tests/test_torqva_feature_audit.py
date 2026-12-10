@@ -62,6 +62,8 @@ ROLE = {
     ("GET", "/firmware/deployments"): "viewer", ("GET", "/firmware/deployments/{dep_id}"): "viewer", ("GET", "/firmware/history"): "viewer",
     ("GET", "/firmware/studio/{project}/tree"): "viewer", ("GET", "/firmware/studio/{project}/file"): "viewer", ("PUT", "/firmware/studio/{project}/files"): "admin",
     ("POST", "/firmware/studio/{project}/reset"): "admin", ("PUT", "/firmware/studio/{project}/config"): "admin", ("GET", "/firmware/studio/{project}/revisions"): "viewer",
+    ("GET", "/firmware/studio/{project}/revisions/{n}"): "viewer", ("GET", "/firmware/studio/{project}/revisions/{n}/file"): "viewer",
+    ("GET", "/firmware/studio/{project}/revisions/{n}/diff"): "viewer", ("POST", "/firmware/studio/{project}/revisions/{n}/restore"): "admin",
     ("POST", "/firmware/builds"): "admin", ("POST", "/firmware/build-flash"): "admin", ("POST", "/firmware/flash"): "admin", ("POST", "/firmware/restore"): "admin",
     ("GET", "/firmware/jobs"): "viewer", ("GET", "/firmware/jobs/{job_id}"): "viewer", ("GET", "/firmware/jobs/{job_id}/log"): "viewer",
     ("POST", "/firmware/jobs/{job_id}/cancel"): "admin", ("GET", "/firmware/experiment/artifacts/{sha}"): "admin",

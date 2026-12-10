@@ -165,11 +165,11 @@ def test_a_malformed_content_length_is_a_400_not_a_crash():
     assert r.status_code in (400, 413)                                                      # h11 may reject it first; the guard never raises
 
 
-def test_the_main_application_installs_the_guard_inside_cors():
+def test_the_main_application_installs_the_guard_inside_cors(monkeypatch):
     import hashlib as _h
     import json as _j
-    os.environ["TORQVA_TOKENS"] = _j.dumps([{"sha256": _h.sha256(b"main-guard-token").hexdigest(), "user": "t", "role": "admin"}])
-    os.environ["TORQVA_AUTOCONNECT"] = "0"
+    monkeypatch.setenv("TORQVA_TOKENS", _j.dumps([{"sha256": _h.sha256(b"main-guard-token").hexdigest(), "user": "t", "role": "admin"}]))
+    monkeypatch.setenv("TORQVA_AUTOCONNECT", "0")
     import importlib.util
     spec = importlib.util.spec_from_file_location("torqva_main_under_test", Path(__file__).resolve().parents[1] / "main.py")     # this file's own backend, whatever `main` other tests bound
     main = importlib.util.module_from_spec(spec)

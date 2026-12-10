@@ -43,6 +43,7 @@ class Board:
         self.connected, self.session, self.safety = True, True, "OK"
         self.transport = {"kind": "usb", "port": "COM7"}
         self.run, self.cap, self.blk = "ota_0", 1, ""
+        self.last, self.lver, self.pend = "", "", 0                                              # the board's own OTA status: the last result, its version, a pending first-boot self-test
         self.commands, self.disconnects = [], []
         self.autoconnect = AutoConnect()
         self.on_slot = None
@@ -58,13 +59,13 @@ class Board:
 
     @property
     def ota_info(self):
-        return {"cap": self.cap, "why": "", "run": self.run, "psz": 3342336, "pend": 0, "last": "", "lver": "", "blk": self.blk, "busy": 0, "prof": "", "_at": self.clock()}
+        return {"cap": self.cap, "why": "", "run": self.run, "psz": 3342336, "pend": self.pend, "last": self.last, "lver": self.lver, "blk": self.blk, "busy": 0, "prof": "", "_at": self.clock()}
 
     def snapshot(self):
         return {"connection": "CONNECTED" if self.connected else "DISCONNECTED", "handshake": self.connected, "device_id": self.device_id, "firmware": self.fw,
                 "transport": self.transport, "session": {"active": self.connected and self.session}, "safety_state": self.safety, "drive": self.drive, "telemetry_fresh": self.connected,
                 "values": {"rpm": {"value": self.rpm if self.rpm_valid else None, "valid": self.rpm_valid}, "voltage": {"value": self.volt if self.volt_valid else None, "valid": self.volt_valid}},
-                "device_build": {"src": self._src, "ts_unix": self.cfgx_ts} if self._src else None}
+                "device_build": {"src": self._src, "ts_unix": self.cfgx_ts} if self._src else None, "edge_model": getattr(self, "edge_model", None)}
 
     def request_ota(self, rel, ver, tok, rollback=False):
         self.commands.append(("ota", rel, ver, rollback))
@@ -211,6 +212,38 @@ def test_an_ota_update_is_complete_only_after_the_board_confirms_and_its_identit
     assert w.board.commands == [("ota", rec["id"], "3.1.0", False)] and w.notes and w.notes[0][0] == "3.1.0" and w.notes[0][1] == "RIG-1"
     assert [h for h in w.fm.store.history() if h["kind"] == "flash_result"][-1]["result"] == "INSTALLED_VERIFIED"
     w.no_motor_command()
+
+
+def test_an_identity_frame_the_old_image_resent_before_the_restart_is_not_taken_for_the_new_images(w):
+    """Regression (10 Dec 2026, bench OTA 3.3.4 to 3.3.5): a correct install was reported FAILED / IDENTITY_MISMATCH because the OLD image had re-sent its identity after the
+    job started, which looked fresh. Only a frame received on the connection made after the restart counts."""
+    rec = w.release("3.1.0", src="a1b2c3d4e5f6")
+    w.board.src = "0000000000aa"
+    w.board.cfgx_ts = 1000                                                                                          # the old image's frame, held when the job started
+    w.board.transport = {"kind": "wifi", "since": 900.0}
+
+    def restarted():
+        w.board.cfgx_ts = 1005                                                                                      # the old image re-sent its identity during the download (old fingerprint)
+        w.device_frames(rec["id"], "3.1.0", *OTA_STATES)
+        w.board.transport = {"kind": "wifi", "since": 1010.0}                                                       # the link made again after the restart
+    w.hooks = [restarted, lambda: (setattr(w.board, "cfgx_ts", 1010), setattr(w.board, "src", "a1b2c3d4e5f6"))]      # the new image's first frame, later
+    done = w.run(w.flash.start_flash("adam", rec["id"], "ota", "RIG-1")["id"])
+    assert done["state"] == "DONE" and done["result"]["identity"]["source_matches"] is True
+
+
+def test_a_stale_frame_alone_never_proves_the_source_and_a_wrong_new_frame_still_fails(w):
+    rec = w.release("3.1.0", src="a1b2c3d4e5f6")
+    w.board.src = "0000000000aa"
+    w.board.cfgx_ts = 1000
+    w.board.transport = {"kind": "wifi", "since": 900.0}
+
+    def restarted():
+        w.board.cfgx_ts = 1005
+        w.device_frames(rec["id"], "3.1.0", *OTA_STATES)
+        w.board.transport = {"kind": "wifi", "since": 1010.0}
+    w.hooks = [restarted, lambda: (setattr(w.board, "cfgx_ts", 1010), setattr(w.board, "src", "ffffffffffff"))]       # after the restart the board shows another build
+    done = w.run(w.flash.start_flash("adam", rec["id"], "ota", "RIG-1")["id"])
+    assert done["state"] == "FAILED" and "IDENTITY_MISMATCH" in done["error"]
 
 
 def test_a_board_running_a_different_build_than_the_one_installed_is_a_failure_not_a_success(w):
@@ -624,3 +657,19 @@ def test_build_and_flash_is_refused_before_compiling_when_the_board_cannot_take_
     with pytest.raises(FlashError) as e:
         w.flash.start_build_flash("adam", "", "auto", "RIG-9")
     assert "not 'RIG-9'" in e.value.detail and w.builds == []
+
+
+def test_build_and_flash_keeps_the_edge_ai_build_for_a_board_that_runs_the_model(w):
+    w.board.edge_model = {"model_loaded": True, "model_version": "ea-0.1.0"}
+    w.board.transport = {"kind": "wifi", "remote": "192.168.1.9"}
+    w.mode = "fail"
+    done = w.run(w.flash.start_build_flash("adam", "", "auto", "RIG-1")["id"], 120)
+    assert done["env"] == "esp32s3_uart_wireless_edge_ai" and "Edge AI" in done["env_reason"] and "Wi-Fi" in done["env_reason"]
+
+
+def test_choosing_a_build_without_what_the_board_has_is_allowed_but_recorded_with_a_warning(w):
+    w.board.edge_model = {"model_loaded": True}
+    w.mode = "fail"
+    job = w.flash.start_build_flash("adam", "esp32s3_uart_wireless", "auto", "RIG-1")                                   # an explicit choice is the operator's: nothing is blocked
+    done = w.run(job["id"], 120)
+    assert done["env"] == "esp32s3_uart_wireless" and "chosen by the operator" in done["env_reason"] and "WARNING" in done["env_reason"] and "Edge Neural AI" in done["env_reason"]

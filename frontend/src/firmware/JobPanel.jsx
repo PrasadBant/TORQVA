@@ -4,8 +4,13 @@ import React, { useState } from 'react';
 import { Download, XCircle } from 'lucide-react';
 import { api } from '../shared/api.js';
 import { AlertPanel, Disclosure, ErrorBox, MetricList, StepTracker } from '../components/components.jsx';
+import { FwError } from './FwError.jsx';
 import { saveText, usePoll } from '../hardware/hwUtil.js';
-import { JOB_TITLE, dur, isTerminal, jobOutcome, jobSteps, when } from './fwUtil.js';
+import { JOB_TITLE, dur, explainError, isTerminal, jobOutcome, jobSteps, when } from './fwUtil.js';
+
+/** The drive state the board reported at verification, in words; never inferred when the board did not say. */
+export const driveWords = (e) => (e?.drive_state ? `drive ${String(e.drive_state).toLowerCase()}` : e?.drive_idle === true ? 'drive idle' : e?.drive_idle === false ? 'drive NOT idle' : 'drive state not reported');
+const lastStage = (job) => { const st = (job.stages || []).filter((x) => x.state === job.state); return st[st.length - 1] || (job.stages || [])[(job.stages || []).length - 1] || null; };
 
 const CANCELLABLE = new Set(['QUEUED', 'SAVING', 'COMPILING', 'SIGNING']);
 const shapeOk = (j) => !!j && typeof j.id === 'string' && typeof j.state === 'string';
@@ -38,11 +43,16 @@ export function JobPanel({ jobId, admin, onDone, onClose, onJob }) {
         <div className="fw-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress)} aria-label="Transfer progress reported by the board" data-testid="fw-percent">
           <span style={{ width: `${Math.max(0, Math.min(100, job.progress))}%` }} /><em>{Math.round(job.progress)}%</em>
         </div>)}
-      {!terminal && <p className="fw-now" data-testid="fw-now">{job.detail}</p>}
-      {out && <AlertPanel tone={out[0]} title={out[1]} testid="fw-outcome">{out[2]}</AlertPanel>}
+      {!terminal && (
+        <p className="fw-now" data-testid="fw-now"><strong>{String(job.state).replaceAll('_', ' ')}</strong>{lastStage(job)?.at ? <time className="tq-muted"> since {new Date(lastStage(job).at * 1000).toLocaleTimeString()}</time> : null}{job.detail ? `: ${job.detail}` : ''}</p>)}
+      {out && <AlertPanel tone={out[0]} title={out[1]} testid="fw-outcome">{out[2]}{explainError(job.error) && <span className="fw-err-detail tq-small" data-testid="fw-outcome-why"><strong>{explainError(job.error).title}.</strong> {explainError(job.error).text}</span>}</AlertPanel>}
+      {job.result?.reconciled && (
+        <AlertPanel tone="info" title="Settled later from the board's own report" testid="fw-reconciled">
+          This job had ended as {String(job.result.reconciled.from_state || 'unknown').replaceAll('_', ' ').toLowerCase()}. When the board reconnected it reported version {job.result.reconciled.evidence?.version || job.version || '?'} running and confirmed, so the record was corrected{job.result.reconciled.evidence?.at ? ` (${when(job.result.reconciled.evidence.at)})` : ''}.
+        </AlertPanel>)}
       {job.kind !== 'build' && job.state === 'DONE' && job.result?.essential && (
-        <p className="tq-small tq-muted" data-testid="fw-verified">Identity {job.result.identity?.source_matches === false ? 'mismatch' : 'verified'}; authenticated session; drive {job.result.essential.drive_idle ? 'idle' : 'NOT idle'}; live telemetry {job.result.essential.telemetry_fresh ? 'resumed' : 'not yet resumed'}.</p>)}
-      <ErrorBox error={err} />
+        <p className="tq-small tq-muted" data-testid="fw-verified">Identity {job.result.identity?.source_matches === false ? 'mismatch' : 'verified'}; authenticated session; {driveWords(job.result.essential)}; live telemetry {job.result.essential.telemetry_fresh ? 'resumed' : 'not yet resumed'}.</p>)}
+      <FwError error={err} />
       <Disclosure summary="Details" testid="fw-job-details">
         <MetricList label="Job details" items={[
           { key: 'id', label: 'Job', value: job.id }, { key: 'by', label: 'Requested by', value: job.requested_by },

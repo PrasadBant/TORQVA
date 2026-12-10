@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FileUp, Rocket, Upload } from 'lucide-react';
 import { api } from '../shared/api.js';
-import { AlertPanel, Card, CheckList, Disclosure, Empty, ErrorBox, Pill } from '../components/components.jsx';
+import { AlertPanel, Card, CheckList, Disclosure, Empty, Pill } from '../components/components.jsx';
+import { FwError } from './FwError.jsx';
 import { FirmwareRuntimeDiagnostics } from '../device/wirelessWorkspace.jsx';
 import { usePoll } from '../hardware/hwUtil.js';
 import { JobPanel } from './JobPanel.jsx';
@@ -102,7 +103,7 @@ export function UpdateTab({ status, admin, jobId, setJobId, reloadStatus }) {
             <label className="fw-field">Signature file<input type="file" onChange={(e) => { const f = e.target.files?.[0] || null; setSigFile(f); if (file) store(file, f, sigText); }} aria-label="Signature file" /></label>
             <label className="fw-field">…or paste it<input type="text" value={sigText} onChange={(e) => setSigText(e.target.value)} onBlur={() => file && sigText && store(file, sigFile, sigText)} placeholder="base64 signature" aria-label="Signature text" spellCheck={false} /></label>
           </Disclosure>
-          <ErrorBox error={upErr} />
+          <FwError error={upErr} />
           {rel && <p className="tq-small tq-muted" data-testid="fw-rel">Version <strong>{rel.version}</strong> · {kb(rel.size)} · SHA-256 {short(rel.sha256, 16)}{rel.already_exists ? ' · already in the library' : ''}</p>}
         </Card>
 
@@ -131,7 +132,7 @@ export function UpdateTab({ status, admin, jobId, setJobId, reloadStatus }) {
             <Rocket size={15} aria-hidden="true" />{starting ? 'Starting…' : 'Flash Firmware'}
           </button>
           {reasons.length > 0 && <ul className="fw-why" aria-label="Why Flash Firmware is not available" data-testid="fw-why">{reasons.slice(0, 4).map((r) => <li key={r}>{r}</li>)}</ul>}
-          <ErrorBox error={startErr} />
+          <FwError error={startErr} />
           <p className="tq-small tq-muted">{status?.motor_operation}</p>
         </Card>
 

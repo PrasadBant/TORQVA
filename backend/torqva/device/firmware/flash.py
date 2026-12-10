@@ -23,12 +23,14 @@ from typing import Any, Callable, Dict, List, Optional
 from torqva.device.operation_lock import DEVICE_OPERATIONS, OperationBusy
 from torqva.models.schemas import Role
 
-from .builder import Builder, BuildError
-from .firmware import PROFILES, TERMINAL as DEPLOY_TERMINAL, FirmwareError, FirmwareManager, version_compare
+from .builder import ENVIRONMENTS, Builder, BuildError
+from .firmware import PROFILES, TERMINAL as DEPLOY_TERMINAL, FirmwareError, FirmwareManager, firmware_identity, version_compare
 from .jobs import JobBook, TERMINAL_STATES
 
 WAIT_FOR_BOARD_S = 180.0              # how long a flash waits for another board operation (a network switch) to finish before the request expires
 STALE_REQUEST_S = 900.0              # a request older than this is never executed late
+FRESH_OTA_AGE_S = 30.0               # a board report (ota info) older than this at the time it is read is not taken as the restarted image's
+CLOCK_STEP_S = 5.0                   # the wall clock and the monotonic clock may differ by this much over a job before timestamps are no longer trusted
 FRESH_IDENTITY_S = 20.0              # after the version matches: how long to wait for an identity frame (source fingerprint) newer than the install
 RECONNECT_S = 150.0                  # after a USB flash or a slot switch: how long the board has to come back before the result is "verification pending"
 SUPPLY_ABSENT_V = 1.0                # the firmware's own threshold (kSupplyPresentV) for "the motor supply is present"
@@ -56,6 +58,7 @@ class FlashService:
         self._lock = threading.RLock()
         self._threads: Dict[str, threading.Thread] = {}
         self._stopping = threading.Event()
+        self._anchors: Dict[str, tuple] = {}              # job id -> (wall, monotonic) when its flash began: a step of the wall clock shows as drift between the two
 
     # ------------------------------------------------------------------ what can be done now
     def device(self) -> Dict[str, Any]:
@@ -117,7 +120,8 @@ class FlashService:
 
     # ------------------------------------------------------------------ starting jobs
     def _active(self) -> Optional[Dict[str, Any]]:
-        for j in self.jobs.active({"flash", "build_flash", "restore"}):
+        """The one firmware operation that is running, if any. A plain build counts: a flash or a Build & Flash never starts beside it."""
+        for j in self.jobs.active({"flash", "build_flash", "restore", "build"}):
             return j
         return None
 
@@ -163,41 +167,69 @@ class FlashService:
         device_id = device_id or d.get("device_id") or ""
         if not device_id:
             raise FlashError("NO_DEVICE", "no device is connected: connect the board in the Hardware Manager first")
+        if env and env not in ENVIRONMENTS:
+            raise BuildError("BAD_ENVIRONMENT", f"unknown environment {env!r}")           # refused before any job exists
         with self._lock:
             act = self._active()
+            explicit = bool(env)
+            if not explicit:
+                env, why = self.builder.choose_environment(d, self.installed_env())
+            else:
+                why = "chosen by the operator"
+                lost = self.builder.feature_loss(env, d)
+                if lost:
+                    why += "; WARNING: this build does not contain " + ", ".join(lost) + ", which the board has now"          # advisory only: it is recorded, it blocks nothing
             if act is not None:
-                if act["kind"] == "build_flash" and act.get("device_id") == device_id and act.get("method_requested") == method:
+                # The same request again (a double click, a second tab) is the running job; a different environment is a different request and waits its turn.
+                if act["kind"] == "build_flash" and act.get("device_id") == device_id and act.get("method_requested") == method and act.get("env") == env:
                     out = self.jobs.public(act)
                     out["duplicate"] = True
                     return out
                 raise FlashError("BUSY", f"a firmware operation is already running ({act['kind']} {act['id']}); wait for it to finish")
             self._preflight(None, d, device_id, method, False, False)           # a wrong device, a running drive or no session is refused before a minute of compiling
-            if not env:
-                env, why = self.builder.choose_environment(d, self._installed_env())
-            else:
-                why = "chosen by the operator"
             job = self.jobs.create("build_flash", user, device_id=device_id, method_requested=method, method=None, from_version=d.get("firmware"),
-                                   from_source_hash=(d.get("build") or {}).get("src"), env_reason=why)
+                                   from_source_hash=(d.get("build") or {}).get("src"), env_reason=why, env=env)
             self.jobs.stage(job, "SAVING", "saving and snapshotting the source")
-            started = self.builder.start(user, project="torqva", env=env, register=True, kind="build_flash", job=job, run_after=lambda j: self._after_build(job))
-            if started.get("duplicate"):
+            try:
+                started = self.builder.start(user, project="torqva", env=env, register=True, kind="build_flash", job=job, run_after=lambda j: self._after_build(job))
+            except BuildError as e:                                                # the job already exists: it must end, or it would hold the board's queue forever
+                self.jobs.stage(job, "FAILED", e.detail, error=f"{e.code}: {e.detail}")
+                raise
+            if started.get("duplicate") and started.get("id") != job["id"]:
+                self.jobs.stage(job, "CANCELLED", "the same build was already running; this request was not started", error="BUSY")
                 raise FlashError("BUSY", "the same build is already running")
             return self.jobs.public(job)
 
     def _after_build(self, job: Dict[str, Any]) -> None:
+        """The build worker's follow-up. Whatever happens in it, the job ends: an error here never leaves it running."""
+        try:
+            self._after_build_inner(job)
+        except _Ended:
+            return
+        except (FlashError, FirmwareError, BuildError) as e:
+            self._fail(job, e.code, e.detail)
+        except Exception as e:                                                  # noqa: BLE001 - a job must always end
+            self._fail(job, "INTERNAL", f"{type(e).__name__}: {e}")
+
+    def _after_build_inner(self, job: Dict[str, Any]) -> None:
         """Runs after the build worker is done. Only a fully verified, signed image of THIS build proceeds; a failed build never leads to flashing anything older."""
         if job["state"] in TERMINAL_STATES:
             return
         rel = job.get("release")
         if not rel or not rel.get("id"):
             return self.jobs.stage(job, "FAILED", "the build produced no release", error="NO_RELEASE")
-        if not rel.get("deployable"):
+        sg = job.get("signing") or {}
+        signing_ok = sg.get("state") in (None, "READY", "REUSED")
+        if not rel.get("deployable") or not signing_ok:
             checks = rel.get("checks") or {}
             sig = (checks.get("signature") or {}).get("detail", "")
-            sg = job.get("signing") or {}
-            why = sg.get("detail") if sg.get("state") not in (None, "READY", "REUSED") else sig
+            why = sg.get("detail") if not signing_ok else sig
             detail = f"the image was built but cannot be installed: {why or 'a validation check failed'}"
             return self.jobs.stage(job, "FAILED", detail, error=f"NOT_DEPLOYABLE: {detail}")
+        problem = self._release_problem(job, self.fm.release(rel["id"]))
+        if problem:                                                    # the release must be exactly what this job built or reused: nothing else is ever flashed for it
+            detail = f"the release {rel['id']} is not the one this job built: {problem}; nothing was sent to the board"
+            return self.jobs.stage(job, "FAILED", detail, error=f"RELEASE_MISMATCH: {detail}")
         self.jobs.update(job, release_id=rel["id"])
         built_src = self.fm.release(rel["id"])
         cmp = version_compare(built_src["version"], self.device().get("firmware") or "") if self.device().get("firmware") else None
@@ -207,6 +239,30 @@ class FlashService:
         job["restore"] = cmp is not None and cmp < 0
         self.jobs.update(job, flash_started_at=self.wall())
         self._flash(job)
+
+    @staticmethod
+    def _release_problem(job: Dict[str, Any], rec: Dict[str, Any]) -> str:
+        """Why ``rec`` is not the release this Build & Flash job produced or reused ('' when it is): the environment, the source fingerprint, the version, the image bytes and the
+        build configuration (flags and library dependencies) must all be those of the job's snapshot. A release record that carries no flags or dependencies was built without
+        any; the builder's ``build_key``, when both sides have one, must be equal."""
+        why: List[str] = []
+        if rec.get("build_env") != job.get("env"):
+            why.append(f"it was built for environment {rec.get('build_env')!r}, the job asked for {job.get('env')!r}")
+        if job.get("source_hash") and rec.get("source_hash") != job["source_hash"]:
+            why.append(f"its source fingerprint is {rec.get('source_hash')!r}, the job's is {job['source_hash']!r}")
+        if job.get("version") and rec.get("version") != job["version"]:
+            why.append(f"its version is {rec.get('version')!r}, the job's is {job['version']!r}")
+        art = job.get("artifact") or {}
+        if art.get("sha256") and rec.get("sha256") != art["sha256"]:
+            why.append("its image bytes are not the bytes this job produced")
+        snap = job.get("snapshot") or {}
+        for field in ("flags", "deps"):
+            if field in snap and (rec.get(field) or []) != (snap.get(field) or []):
+                why.append(f"its build {field} {rec.get(field) or []!r} differ from the job's {snap.get(field) or []!r}")
+        jk, rk = job.get("build_key"), rec.get("build_key")
+        if jk and rk and jk != rk:
+            why.append("its build key differs from the job's")
+        return "; ".join(why)
 
     def start_restore(self, user: str, release_id: str, device_id: str = "") -> Dict[str, Any]:
         """Restore a previously installed, verified release. Switching to the other bootloader slot is used when that slot still holds exactly this release (a rollback the
@@ -272,7 +328,7 @@ class FlashService:
             return prev["id"] if prev else None
         return None
 
-    def _installed_env(self) -> str:
+    def installed_env(self) -> str:
         d = self.device()
         for r in self.fm.store.releases.values():
             if r["version"] == d.get("firmware") and r.get("build_env"):
@@ -350,6 +406,8 @@ class FlashService:
         self.jobs.update(job, cfgx_ts_before=(self.device().get("build") or {}).get("ts_unix"))
         self.jobs.update(job, version=rec["version"], source_hash=rec.get("source_hash"), env=rec.get("build_env"), artifact={"sha256": rec["sha256"], "size": rec["size"], "version": rec["version"]})
         self.jobs.stage(job, "VERIFYING", "re-checking the stored image, the signature, the profile, the partition and the device")
+        self._anchors[job["id"]] = (self.wall(), self._clock())
+        self._verify_image(job, rec)
         allow = bool(job.get("restore") or job.get("reinstall"))
         m = self.methods(rec, allow_rollback=allow)
         requested = job.get("method_requested") or "auto"
@@ -366,6 +424,26 @@ class FlashService:
             self._ota(job, rec)
         else:
             self._usb(job, rec)
+
+    def _verify_image(self, job: Dict[str, Any], rec: Dict[str, Any]) -> None:
+        """The stored bytes are validated again, now, before anything is sent: the signature with the trusted public key, the chip, the partition size, the image structure and
+        checksum, and the identity the image itself carries (its version, and its source fingerprint when it has one or the job built it). Nothing here needs the board."""
+        data = self.fm.store.read_image(rec)
+        try:
+            fresh, checks = self.fm.validate(data, rec.get("signature") or "", rec["version"])
+        except FirmwareError as e:
+            raise FlashError("NOT_DEPLOYABLE", f"the stored image no longer validates: {e.detail}") from e
+        bad = [f"{name}: {c['detail']}" for name, c in checks.items() if c["status"] != "VERIFIED"]
+        if bad:
+            raise FlashError("NOT_DEPLOYABLE", "the stored image does not pass every check: " + "; ".join(bad))
+        if fresh["sha256"] != rec["sha256"] or fresh["version"] != rec["version"]:
+            raise FlashError("ARTIFACT_CHANGED", "the stored image is not the release it is recorded as")
+        want = rec.get("source_hash") or ""
+        carried = firmware_identity(data).get("src", "")
+        if want and re.fullmatch(r"[0-9a-f]{12}", carried) and carried != want:
+            raise FlashError("SOURCE_MISMATCH", f"the image carries source fingerprint {carried}, not the {want} recorded for the release: it is not flashed")
+        if job["kind"] == "build_flash" and (not want or want.encode("ascii") not in data):
+            raise FlashError("SOURCE_MISMATCH", "the image does not carry the fingerprint of the source this job built: it is not flashed")
 
     # -- over the air
     def _wait_board(self, job: Dict[str, Any]) -> None:
@@ -463,9 +541,13 @@ class FlashService:
             self._history(job, "ROLLED_BACK", dep.get("reason") or "")
             return
         if st == "VERIFICATION_PENDING":
-            self.jobs.stage(job, "VERIFICATION_PENDING", dep.get("reason") or "the board has not reported its result yet",
-                            result={"outcome": "VERIFICATION_PENDING", "reason": dep.get("reason")})
-            self._history(job, "VERIFICATION_PENDING", dep.get("reason") or "")
+            now = self.device()
+            seen = (f"the board is connected and reports firmware {now.get('firmware')}" + (" (not the new version)" if now.get("firmware") != rec["version"] else "")
+                    if now["connected"] and now.get("firmware") else "the board is not connected")
+            reason = f"{dep.get('reason') or 'the board has not reported its result yet'}; {seen}. It is checked again when the board reports."
+            self.jobs.stage(job, "VERIFICATION_PENDING", reason, result={"outcome": "VERIFICATION_PENDING", "reason": dep.get("reason"), "expected": rec["version"], "reported": now.get("firmware"),
+                                                                         "connected": now["connected"]})
+            self._history(job, "VERIFICATION_PENDING", reason)
             return
         raise FlashError(st, dep.get("reason") or "the update failed; the previous firmware remains installed")
 
@@ -577,33 +659,73 @@ class FlashService:
                 break
             self._sleep(1.0)
         else:
-            self.jobs.stage(job, "VERIFICATION_PENDING", f"the board has not yet reconnected and reported version {rec['version']}; check it in the Hardware Manager",
-                            result={"outcome": "VERIFICATION_PENDING", "expected": rec["version"], "reported": d.get("firmware")})
-            self._history(job, "VERIFICATION_PENDING", "no matching report after the restart")
+            seen = (f"it is connected and reports firmware {d.get('firmware')}" if d.get("connected") and d.get("firmware") else "it is not connected")
+            self.jobs.stage(job, "VERIFICATION_PENDING", f"the board has not yet reconnected and reported version {rec['version']} ({seen}); check it in the Hardware Manager",
+                            result={"outcome": "VERIFICATION_PENDING", "expected": rec["version"], "reported": d.get("firmware"), "connected": bool(d.get("connected"))})
+            self._history(job, "VERIFICATION_PENDING", f"no matching report after the restart; {seen}")
             return
+        stepped = self._clock_stepped(job)
         want_src = rec.get("source_hash")
         fresh_end = self._clock() + FRESH_IDENTITY_S
-        while want_src and self._clock() < fresh_end:
-            b = d.get("build") or {}
-            if b.get("src") and b.get("ts_unix") != job.get("cfgx_ts_before"):
+        while want_src and not stepped and self._clock() < fresh_end:
+            if self._identity_is_new(d, job):
                 break
             self._sleep(1.0)
             d = self.device()
+        if job.get("method") in ("usb", "slot") and not self._self_test_cleared(d):
+            # An image written over USB or by a slot switch has no deployment record: the board's own report that its first-boot self-test is cleared is the confirmation.
+            clear_end = self._clock() + FRESH_IDENTITY_S
+            while self._clock() < clear_end and not self._self_test_cleared(d):
+                self._sleep(1.0)
+                d = self.device()
+            if not self._self_test_cleared(d):
+                self.jobs.stage(job, "VERIFICATION_PENDING", f"version {rec['version']} is running but the board still reports its first-boot self-test as pending: it is not confirmed",
+                                result={"outcome": "VERIFICATION_PENDING", "expected": rec["version"], "reported": d.get("firmware"), "connected": bool(d.get("connected")), "self_test_pending": True})
+                self._history(job, "VERIFICATION_PENDING", "the board reports the first-boot self-test as pending")
+                return
         build = d.get("build") or {}
-        fresh = bool(build.get("src")) and build.get("ts_unix") != job.get("cfgx_ts_before")
+        fresh = False if stepped else self._identity_is_new(d, job)
         src_ok = None if not want_src or not fresh else (build["src"] == want_src)
         if src_ok is False:
             raise FlashError("IDENTITY_MISMATCH", f"the board reports version {rec['version']} but source fingerprint {build.get('src')}, not {want_src}: it is not the image that was built")
         telemetry = bool(d.get("telemetry_fresh"))
-        idle = d.get("drive") == "IDLE" or d.get("drive") is None
+        drive = d.get("drive")
+        idle = drive == "IDLE" or drive is None
         if not idle:
             raise FlashError("UNEXPECTED_MOTION_STATE", "the board reports a running drive after the update; stop it from the Overview page and investigate")
-        note = ("" if telemetry else " (live telemetry has not resumed yet)") + (" (the board has not yet reported its source fingerprint)" if want_src and src_ok is None else "")
+        note = ("" if telemetry else " (live telemetry has not resumed yet)") + (" (the board has not yet reported its source fingerprint)" if want_src and src_ok is None and not stepped else "")
+        note += " (the computer's clock was changed during the update, so the freshness of the board's identity frame could not be established)" if want_src and stepped else ""
+        note += " (the board has not yet reported the state of the drive)" if drive is None else ""
         result = {"outcome": "INSTALLED_VERIFIED", "version": rec["version"], "previous": job.get("from_version"), "identity": {"device": job["device_id"], "version_matches": True,
-                  "source_matches": src_ok, "authenticated": True}, "essential": {"telemetry_fresh": telemetry, "drive_idle": idle}, "method": job.get("method")}
+                  "source_matches": src_ok, "authenticated": True}, "essential": {"telemetry_fresh": telemetry, "drive_idle": idle, "drive_state": drive}, "method": job.get("method")}
         self.jobs.stage(job, "DONE", f"version {rec['version']} is running; identity and the authenticated session verified{note}", result=result)
         self._history(job, "INSTALLED_VERIFIED", "")
         self._announce(rec, job)
+
+    def _clock_stepped(self, job: Dict[str, Any]) -> bool:
+        """Has the computer's wall clock been stepped since this job's flash began? The timestamps of the board's frames and of its connection are wall-clock readings; after a step
+        they cannot order a frame against the restart, so freshness is not claimed from them (the result then says so: it is never a failure and never a verified source)."""
+        w0, m0 = self._anchors.setdefault(job["id"], (self.wall(), self._clock()))
+        return abs((self.wall() - w0) - (self._clock() - m0)) > CLOCK_STEP_S
+
+    @staticmethod
+    def _self_test_cleared(d: Dict[str, Any]) -> bool:
+        """The board's own, recent OTA status says no first-boot self-test is pending. A board that reports no recent status has no pending-verification state to clear."""
+        o, age = d.get("ota"), d.get("ota_age_s")
+        if o is None or age is None or age > FRESH_OTA_AGE_S:
+            return True
+        return not o.get("pend")
+
+    @staticmethod
+    def _identity_is_new(d: Dict[str, Any], job: Dict[str, Any]) -> bool:
+        """Is the board's identity frame the NEW image's? A frame that differs from the one held when the job started is not enough: the old image re-sends its identity
+        from time to time while the download is still running (measured 10 Dec 2026, OTA 3.3.4 to 3.3.5: a fresh-looking frame of the old image made a correct install
+        look like a different build). Only a frame received on the connection made after the restart counts: the transport's ``since`` is when it was made."""
+        b = d.get("build") or {}
+        if not b.get("src") or b.get("ts_unix") == job.get("cfgx_ts_before"):
+            return False
+        since = (d.get("transport") or {}).get("since")
+        return not (isinstance(since, (int, float)) and isinstance(b.get("ts_unix"), (int, float)) and b["ts_unix"] < since)
 
     def _announce(self, rec: Dict[str, Any], job: Dict[str, Any]) -> None:
         """Tell the Hardware Manager's registry that the board's firmware changed, so every open page re-reads the inventory, capabilities, pins and calibration status."""
@@ -615,7 +737,8 @@ class FlashService:
 
     # ------------------------------------------------------------------ start-up
     def resume(self) -> List[str]:
-        """After a backend restart: a job whose over-the-air deployment the Firmware Manager restored is followed to its real end; every other unfinished job is INTERRUPTED."""
+        """After a backend restart: a job whose over-the-air deployment the Firmware Manager restored is followed to its real end; every other unfinished job is INTERRUPTED,
+        with a note that says what is and is not known. An interrupted job is reconciled against the board's own report once the board reconnects (``reconcile``)."""
         def reattach(j: Dict[str, Any]) -> bool:
             dep = self.fm.deployments.get(j.get("deployment_id") or "")
             return bool(dep and dep["state"] not in DEPLOY_TERMINAL and j["kind"] in ("flash", "build_flash", "restore"))
@@ -623,7 +746,61 @@ class FlashService:
             if reattach(j):
                 rec = self.fm.release(j["release_id"])
                 self._spawn(j, lambda j=j, rec=rec: self._follow_deployment(j, rec, j["deployment_id"]))
-        return self.jobs.interrupt_orphans(reattach)
+        ended = self.jobs.interrupt_orphans(reattach)
+        for jid in ended:
+            j = self.jobs.get(jid)
+            if j is not None:
+                self.jobs.stage(j, "INTERRUPTED", self._interrupted_note(j), error="INTERRUPTED")
+        return ended
+
+    @staticmethod
+    def _interrupted_note(j: Dict[str, Any]) -> str:
+        stages = [s["state"] for s in j.get("stages") or [] if s["state"] != "INTERRUPTED"]
+        was = stages[-1] if stages else "QUEUED"
+        head = f"the backend restarted while this job was at {was}; its result was not recorded"
+        if j["kind"] in ("build", "build_flash") and not j.get("release_id"):
+            return head + ". The build was not completed" + (" and nothing was sent to the board." if j["kind"] == "build_flash" else ".")
+        if j.get("method") == "usb":
+            return head + ". The USB write may be incomplete: the application slot may be partly written (the board keeps its other slot and its NVS). Check the version the board reports, then flash again if it is not the target."
+        if j.get("deployment_id"):
+            return head + f". The over-the-air deployment {j['deployment_id']} is recorded separately with the board's own reports."
+        return head + ". Nothing is assumed about the board: its own report decides (the Firmware Manager checks it when the board reconnects)."
+
+    def reconcile(self, job_id: Optional[str] = None) -> List[str]:
+        """Settle jobs that ended INTERRUPTED or VERIFICATION_PENDING from what the board itself reports NOW, and only from that: the connected, authenticated board of the job
+        reports the target version, its own OTA status says that version is CONFIRMED with no self-test pending, and (when the source fingerprint is known) an identity frame
+        received on the current connection carries it. The job then becomes DONE with the evidence recorded (``result.reconciled``); anything less leaves it as it was.
+        A reinstall of the version that was already running cannot be told apart from the old image and is never reconciled. Returns the ids that were settled."""
+        d = self.device()
+        if not (d["connected"] and d["handshake"] and d["session_active"]):
+            return []
+        settled: List[str] = []
+        for j in self.jobs.recent(50, {"flash", "build_flash", "restore"}):
+            if (job_id and j["id"] != job_id) or j["state"] not in ("INTERRUPTED", "VERIFICATION_PENDING") or not j.get("release_id") or (j.get("result") or {}).get("reconciled"):
+                continue
+            rec = self.fm.store.releases.get(j["release_id"])
+            if rec is None or d.get("device_id") != j.get("device_id") or d.get("firmware") != rec["version"]:
+                continue
+            want = rec.get("source_hash")
+            if j.get("from_version") == rec["version"] and (not want or not j.get("from_source_hash") or j.get("from_source_hash") == want):
+                continue
+            o, age = d.get("ota") or {}, d.get("ota_age_s")
+            if not (age is not None and age <= FRESH_OTA_AGE_S and o.get("last") == "CONFIRMED" and o.get("lver") == rec["version"] and o.get("pend") == 0):
+                continue
+            fresh = self._identity_is_new(d, j)
+            if want and not (fresh and (d.get("build") or {}).get("src") == want):
+                continue
+            was = j["state"]
+            evidence = {"version": d.get("firmware"), "ota_last": o.get("last"), "ota_lver": o.get("lver"), "ota_pending": o.get("pend"), "source": (d.get("build") or {}).get("src") if want else None,
+                        "identity_frame_after_connect": bool(want and fresh), "at": self.wall()}
+            result = {"outcome": "INSTALLED_VERIFIED", "version": rec["version"], "previous": j.get("from_version"), "method": j.get("method"),
+                      "identity": {"device": j["device_id"], "version_matches": True, "source_matches": True if want else None, "authenticated": True},
+                      "reconciled": {"from_state": was, "evidence": evidence}}
+            self.jobs.stage(j, "DONE", f"reconciled from the board's own report: version {rec['version']} is running and CONFIRMED by the board (this job had ended as {was})", result=result, error=None)
+            self._history(j, "INSTALLED_VERIFIED", f"reconciled later from the board's own report (the job had ended as {was})")
+            self._announce(rec, j)
+            settled.append(j["id"])
+        return settled
 
 
 class _Ended(Exception):

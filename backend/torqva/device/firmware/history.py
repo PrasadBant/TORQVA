@@ -29,7 +29,7 @@ def _attempts(fm: FirmwareManager, jobs: JobBook) -> Dict[str, List[Dict[str, An
             "id": j["id"], "kind": j["kind"], "method": j.get("method"), "result": res if j["state"] != "DONE" else "INSTALLED_VERIFIED", "state": j["state"],
             "at": j.get("finished_at") or j["created_at"], "started_at": j["created_at"], "by": j.get("requested_by"), "device": j.get("device_id"),
             "from_version": j.get("from_version"), "reason": j.get("error") or (j.get("result") or {}).get("reason") or "", "identity": (j.get("result") or {}).get("identity"),
-            "source_hash": j.get("source_hash")})
+            "source_hash": j.get("source_hash"), "reconciled": bool((j.get("result") or {}).get("reconciled"))})
     for dep in fm.deployments.values():
         if dep["id"] in seen_deps:
             continue

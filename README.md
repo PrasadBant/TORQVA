@@ -250,10 +250,10 @@ This starts the same stack plus USB auto-connect and the outbound Wi-Fi device l
 
 ```powershell
 cd backend
-python -m uvicorn main:app --host 127.0.0.1 --port 8000
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
-Set `TORQVA_TOKENS` first. The API fails closed: without tokens, every request returns 401. Interactive API docs are served at `/docs`.
+Set `TORQVA_TOKENS` first. The API fails closed: without tokens, every request returns 401. Interactive API docs are served at `/docs`. Keep `--no-proxy-headers` whenever the HTTPS gateway fronts this backend: the gateway names the board in `X-Forwarded-For`, and uvicorn's default would rewrite the peer address to it, so the backend would refuse the board's link as "not the local gateway" (`PEER_NOT_ALLOWED`).
 </details>
 
 <details>
@@ -284,7 +284,7 @@ Settings are environment variables read by the backend. The common ones:
 | `TORQVA_AUTOCONNECT` | `0` disables USB auto-connect |
 | `TORQVA_DEVICE_PORT` | Pin one serial port, for example `COM7` |
 | `TORQVA_DEVICE_LINK` | `1` accepts the outbound Wi-Fi device link |
-| `TORQVA_OTA_PUBLIC_BASE_URL` · `TORQVA_OTA_PUBLIC_KEY` | HTTPS base URL the board downloads from, and the release public key it trusts |
+| `TORQVA_OTA_PUBLIC_BASE_URL` · `TORQVA_OTA_PUBLIC_KEY` | Optional override of the device-facing HTTPS address (unset locally: the gateway address is resolved automatically; a stale override is reported), and the release public key it trusts |
 | `TORQVA_OTA_SIGNING_KEY` · `TORQVA_OTA_SIGNING_PASSPHRASE_FILE` | Release signing key and passphrase file (keep out of the repository) |
 | `TORQVA_TLS_CERT` · `TORQVA_TLS_KEY` | Certificate and key for the device-facing TLS gateway |
 | `TORQVA_AI_BASE_URL` · `TORQVA_AI_MODEL` · `TORQVA_AI_API_KEY` | Optional AI provider for the Firmware Manager's code assistant. Source is sent only after explicit consent |
@@ -394,7 +394,7 @@ The STOP figures time a Python call inside the backend. They do **not** include 
 There is no production deployment pipeline. The repository supports local and LAN use.
 
 - **Local:** `npm run dev` or `npm run dev:sim`, as above.
-- **LAN with a device on Wi-Fi:** `npm run dev:lan` starts a gateway that forwards only the device routes to the loopback backend, and `scripts/development/start_lan.ps1` with `configure_lan_firewall.ps1` prepare the host. Follow [the Wi-Fi setup guide](docs/hardware/WIFI_SETUP_GUIDE.md).
+- **LAN with a device on Wi-Fi:** `npm run dev:lan` starts a gateway that forwards only the device routes to the loopback backend, and `scripts/development/start_lan.ps1` with `configure_lan_firewall.ps1` prepare the host. The gateway stops with the launcher, however the launcher ends. When this computer has two Wi-Fi adapters on the board's network, choose the one the board dials once with `python -m torqva.device.lan_address set "<adapter name>"` (run from `backend/`); its current address is then used by the gateway and by the backend, with no address written down. Follow [the Wi-Fi setup guide](docs/hardware/WIFI_SETUP_GUIDE.md).
 - **Firmware releases:** build with PlatformIO, sign with `scripts/build/sign_firmware.py`, and deliver by guarded USB flash or signed OTA from the Firmware Manager. See [the wireless architecture](docs/architecture/WIRELESS_ARCHITECTURE.md).
 - **Container:** `docker/torqva-pio` is a toolchain image for isolated experiment builds only. The rig's own firmware builds on the host.
 
