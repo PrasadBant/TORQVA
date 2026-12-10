@@ -9,6 +9,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -210,7 +211,10 @@ def test_same_seed_reproduces_identical_metrics(diag):
 
 
 # ------------------------------------------------------------------------------------------------------------ isolation / safety
-def test_benchmark_never_touches_live_recordings_or_active_models(tmp_path):
+def test_benchmark_never_touches_live_recordings_or_active_models(tmp_path, monkeypatch):
+    scratch = tmp_path / "scratch"                                                  # a private temp root: other test workers' benchmark folders in the shared TEMP are not this test's business
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     live = tmp_path / "live"
     live.mkdir()
     d = DiagnosticsService(Svc(), IncidentRegistry(None), sessions_dir=live)
@@ -220,7 +224,7 @@ def test_benchmark_never_touches_live_recordings_or_active_models(tmp_path):
     run_to_end(eng, suite_ids=["anomaly_vs_thresholds", "forecast_vs_persistence", "learning_integrity"])
     assert sorted(p.name for p in live.iterdir()) == before                              # scenarios were written to a throw-away folder only
     assert d.continuous.active_model("SIMULATION") is None and d.continuous.state("SIMULATION")["models"] == []
-    assert not [p for p in Path(os.environ.get("TEMP", "/tmp")).glob("torqva-bench-*") if p.is_dir() and p.stat().st_mtime > time.time() - 120]    # temp folder removed
+    assert not list(scratch.glob("torqva-bench-*"))                                       # temp folder removed
 
 
 def test_concurrent_start_is_refused_and_cancel_works(diag, monkeypatch):

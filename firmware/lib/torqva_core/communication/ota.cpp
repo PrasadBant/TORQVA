@@ -289,7 +289,12 @@ size_t encode_ota_info(char* buf, size_t n, const OtaInfo& i, uint32_t seq, uint
         if (y <= 0 || (len - 1 + (size_t)y) >= n) return 0;
         len = len - 1 + (size_t)y;
     }
-    return len;                                                           // a build without Wi-Fi configuration frames and without a profile: exactly as before
+    if (i.key_fp && i.key_fp[0]) {                                        // additive: which release key this build trusts, so a backend can check compatibility before it signs or deploys
+        const int z = snprintf(buf + len - 1, n - len + 1, ",\"kfp\":\"%s\"}", i.key_fp);
+        if (z <= 0 || (len - 1 + (size_t)z) >= n) return 0;
+        len = len - 1 + (size_t)z;
+    }
+    return len;                                                           // a build without Wi-Fi configuration frames, a profile or a key: exactly as before
 }
 
 }  // namespace torqva

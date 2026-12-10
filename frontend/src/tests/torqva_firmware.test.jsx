@@ -6,14 +6,18 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { api } from '../shared/api.js';
 import { FirmwarePage } from '../firmware/FirmwareManager.jsx';
 import { jobSteps, jobOutcome, findAll, replaceAll } from '../firmware/fwUtil.js';
+import { identityOf } from '../firmware/fwText.js';
 import TorqvaApp from '../app/TorqvaApp.jsx';
 import { setToken } from '../access/token.js';
 
-// Monaco cannot run in jsdom: the editor surface is a textarea with the same props the real pane receives.
+// Monaco cannot run in jsdom: the editor surface is a textarea that reads and writes the same source store the real pane uses (the store is where text lives, see fwSource.js).
 vi.mock('../firmware/CodePane.jsx', () => ({
-  CodePane: ({ path, value, onChange, readOnly, markers, reveal }) => (
-    <div><textarea aria-label={`source ${path}`} data-testid="code" value={value} readOnly={readOnly} onChange={(e) => onChange(e.target.value)} />
-      <span data-testid="markers">{(markers || []).map((m) => `${m.line}:${m.message}`).join('|')}</span><span data-testid="reveal">{reveal ? `${reveal.line}:${reveal.col}` : ''}</span></div>),
+  CodePane: ({ store, path, readOnly, markers, reveal }) => {
+    React.useSyncExternalStore(store.subscribe, store.getSnapshot);
+    return (
+      <div><textarea aria-label={`source ${path}`} data-testid="code" value={store.textOf(path)} readOnly={readOnly} onChange={(e) => store.edit(path, e.target.value)} />
+        <span data-testid="markers">{(markers || []).map((m) => `${m.line}:${m.message}`).join('|')}</span><span data-testid="reveal">{reveal ? `${reveal.line}:${reveal.col}` : ''}</span></div>);
+  },
 }));
 
 const ok = (j) => ({ ok: true, status: 200, json: async () => j, text: async () => JSON.stringify(j) });
@@ -55,8 +59,8 @@ function server(over = {}) {
     if (path.startsWith('/firmware/jobs/')) return ok(state.job);
     if (path === '/firmware/flash' || path === '/firmware/restore' || path === '/firmware/build-flash' || path === '/firmware/builds') return ok(state.started || { id: 'job1', kind: 'flash', state: 'QUEUED', stages: [] });
     if (path === '/firmware/studio/torqva/tree') return ok(state.tree);
-    if (path === '/firmware/studio/torqva/file') return ok({ path: new URL(raw, 'http://x').searchParams.get('path'), text: state.files[new URL(raw, 'http://x').searchParams.get('path')], editable: !raw.includes('platformio'), origin: 'repository' });
-    if (path === '/firmware/studio/torqva/files') return ok({ revision: 5, changed: Object.keys(body.files) });
+    if (path === '/firmware/studio/torqva/file') { const p = new URL(raw, 'http://x').searchParams.get('path'); return ok({ path: p, text: state.files[p], editable: !raw.includes('platformio'), origin: 'repository', ...identityOf(state.files[p] ?? '') }); }
+    if (path === '/firmware/studio/torqva/files') return ok({ revision: 5, changed: Object.keys(body.files), stored: Object.fromEntries(Object.entries(body.files).filter(([, t]) => typeof t === 'string').map(([p, t]) => [p, identityOf(t)])) });
     if (path === '/firmware/studio/torqva/revisions') return ok({ revisions: [{ revision: 4, at: 1762100000, by: 'adam', what: 'save', paths: ['src/main.cpp'] }] });
     return ok({});
   }));
@@ -241,7 +245,8 @@ describe('Code Editor tab', () => {
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem('torqva.firmware.drafts.v2.torqva')).files['src/main.cpp']).toBe('int answer = 42;\n'), { timeout: 2000 });
     fireEvent.click(screen.getByTestId('fw-save'));
     await waitFor(() => expect(calls.find((c) => c.path === '/firmware/studio/torqva/files')).toBeTruthy());
-    expect(calls.find((c) => c.path === '/firmware/studio/torqva/files').body).toEqual({ files: { 'src/main.cpp': 'int answer = 42;\n' }, expect_revision: 4 });
+    expect(calls.find((c) => c.path === '/firmware/studio/torqva/files').body).toEqual({ files: { 'src/main.cpp': 'int answer = 42;\n' }, expect_revision: 4, expect_bytes: { 'src/main.cpp': 17 }, expect_lines: { 'src/main.cpp': 2 },
+      expect_sha256: { 'src/main.cpp': identityOf('int answer = 42;\n').sha256 }, allow_shrink: [] });
     await waitFor(() => expect(screen.queryByText('1 unsaved')).toBeNull());
     expect(window.localStorage.getItem('torqva.firmware.drafts.v2.torqva')).toBeNull();
   });
@@ -301,6 +306,113 @@ describe('Code Editor tab', () => {
     expect(await screen.findByTestId('fw-build-flash')).toBeDisabled();
     expect(screen.getByTestId('fw-action-why')).toHaveTextContent('passphrase-encrypted');
     expect(screen.getByTestId('fw-build')).not.toBeDisabled();
+  });
+
+  it('a large file edited in one place is saved complete, with the length the editor holds, and the stored length is checked against it', async () => {
+    const big = Array.from({ length: 1174 }, (_, i) => `// line ${i} ${'x'.repeat(40)}`).join('\n') + '\nstatic const char* t = "TORQVA %s";\n';
+    server({ files: { ...FILES, 'src/main.cpp': big } }); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(big));
+    const edited = big.replace('"TORQVA %s"', '"TQ TEST %s"');
+    fireEvent.change(code, { target: { value: edited } });
+    await screen.findByText('1 unsaved');
+    const enc = new TextEncoder();
+    state.handler = ({ path, body }) => (path === '/firmware/studio/torqva/files' ? ok({ revision: 5, changed: ['src/main.cpp'], stored: { 'src/main.cpp': identityOf(body.files['src/main.cpp']) } }) : null);
+    fireEvent.click(screen.getByTestId('fw-save'));
+    await waitFor(() => expect(calls.find((c) => c.path === '/firmware/studio/torqva/files')).toBeTruthy());
+    const sent = calls.find((c) => c.path === '/firmware/studio/torqva/files').body;
+    expect(sent.files['src/main.cpp']).toBe(edited);                                                   // the complete text, not a prefix
+    expect(sent.files['src/main.cpp'].length).toBe(big.length + 1 - 1 + 'TQ TEST'.length - 'TORQVA'.length);
+    expect(sent.expect_bytes['src/main.cpp']).toBe(enc.encode(edited).length);
+    await waitFor(() => expect(screen.queryByText('1 unsaved')).toBeNull());
+  });
+
+  it('when the backend stored fewer bytes than the editor holds, the drafts are kept and the operator is told', async () => {
+    server(); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.change(code, { target: { value: 'int answer = 42;\n' } });
+    await screen.findByText('1 unsaved');
+    state.handler = ({ path }) => (path === '/firmware/studio/torqva/files' ? ok({ revision: 5, changed: ['src/main.cpp'], stored: { 'src/main.cpp': { bytes: 5, lines: 1, sha256: 'x' } } }) : null);
+    fireEvent.click(screen.getByTestId('fw-save'));
+    expect(await screen.findByText(/stored src\/main\.cpp with 5 bytes, not the 17 the editor holds/)).toBeInTheDocument();
+    expect(screen.getByText('1 unsaved')).toBeInTheDocument();
+  });
+
+  it('a save that would cut a large file to under half asks the operator; declining saves nothing, confirming names the file', async () => {
+    server(); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.change(code, { target: { value: 'void setup() {}\n' } });
+    await screen.findByText('1 unsaved');
+    let n = 0;
+    state.handler = ({ path, body }) => {
+      if (path !== '/firmware/studio/torqva/files') return null;
+      n += 1;
+      return body.allow_shrink.includes('src/main.cpp') ? ok({ revision: 5, changed: ['src/main.cpp'], stored: { 'src/main.cpp': identityOf(body.files['src/main.cpp']) } }) : fail(409, { code: 'LARGE_SHRINK', message: 'src/main.cpp would shrink from 60417 to 7293 bytes.' });
+    };
+    const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+    fireEvent.click(screen.getByTestId('fw-save'));
+    expect(await screen.findByText(/would shrink from 60417 to 7293 bytes/)).toBeInTheDocument();
+    expect(n).toBe(1); expect(screen.getByText('1 unsaved')).toBeInTheDocument();
+    ask.mockReturnValueOnce(true);
+    fireEvent.click(screen.getByTestId('fw-save'));
+    await waitFor(() => expect(screen.queryByText('1 unsaved')).toBeNull());
+    expect(n).toBe(3);
+  });
+
+  it('the Problems panel separates errors from warnings and third-party library warnings, and shows the linker error that failed the build', async () => {
+    const job = { id: 'job9', kind: 'build', state: 'FAILED', error: "BUILD_FAILED: PlatformIO exited with code 1: x:42: undefined reference to `setup()'", detail: '', created_at: 1,
+      stages: [{ state: 'COMPILING', at: 1, detail: '' }, { state: 'FAILED', at: 2, detail: '' }],
+      diagnostics: [{ file: '/p/framework/cores/esp32/main.cpp', line: 42, col: 1, severity: 'error', origin: 'framework', message: "undefined reference to `setup()'", hint: 'src/main.cpp is probably incomplete' },
+        { file: '(linker)', line: 0, col: 1, severity: 'error', origin: 'project', message: 'linking failed: ld returned 1 exit status' },
+        { file: '.pio/libdeps/e/OneWire/OneWire.cpp', line: 599, col: 22, severity: 'warning', origin: 'library', message: 'extra tokens at end of #undef directive' },
+        { file: '.pio/libdeps/e/OneWire/OneWire.cpp', line: 600, col: 20, severity: 'warning', origin: 'library', message: 'extra tokens at end of #undef directive' }], logs: [] };
+    server({ job, st: status({ active: [job] }) }); const code = await openEditor();
+    await waitFor(() => expect(code).toHaveValue(FILES['src/main.cpp']));
+    fireEvent.click(screen.getByTestId('fw-bottom-toggle'));
+    expect(await screen.findByTestId('fw-problems-summary')).toHaveTextContent('2 errors, 2 warnings (2 in third-party libraries, not in your code)');
+    const rows = (await screen.findByTestId('fw-problems')).querySelectorAll('li');
+    expect([...rows].map((li) => li.className)).toEqual(['is-err', 'is-err', 'is-warn', 'is-warn']);        // errors first, then warnings
+    expect(rows[0].textContent).toMatch(/Error.*undefined reference to `setup\(\)'/);
+    expect(rows[0]).toHaveTextContent('probably incomplete');
+    expect(rows[2]).toHaveTextContent('Warning'); expect(rows[2]).toHaveTextContent('third-party library');
+    expect(screen.getByText('2 errors')).toBeInTheDocument(); expect(screen.getByText('2 warnings')).toBeInTheDocument();
+  });
+
+  describe('environment follows the connected board', () => {
+    const EDGE = 'esp32s3_uart_wireless_edge_ai'; const PLAIN = 'esp32s3_uart_wireless';
+    const edgeServer = () => {
+      const st = status(); st.infrastructure = { ...st.infrastructure, default_env: PLAIN, recommended_env: EDGE, recommended_why: 'the board runs the on-device Edge AI model',
+        feature_loss: { [PLAIN]: ['the on-device Edge Neural AI model'], esp32s3: ['the on-device Edge Neural AI model', 'the Wi-Fi link (and with it wireless OTA and gateway rediscovery)'] } };
+      server({ st, tree: { ...TREE, environments: { [PLAIN]: { label: 'Plain' }, [EDGE]: { label: 'With Edge AI' }, esp32s3: { label: 'Native USB' } } } });
+    };
+
+    it('selects the Edge AI environment the board needs, says it is recommended, and shows no warning', async () => {
+      edgeServer(); await openEditor();
+      await waitFor(() => expect(screen.getByTestId('fw-env')).toHaveValue(EDGE));
+      expect(screen.getByRole('option', { name: /With Edge AI \(recommended for the connected board\)/ })).toBeInTheDocument();
+      expect(screen.queryByTestId('fw-feature-loss')).toBeNull();
+    });
+
+    it('warns in plain words when the chosen build would remove a feature, labels the confirmation, and one click returns to the recommendation', async () => {
+      edgeServer(); await openEditor();
+      await waitFor(() => expect(screen.getByTestId('fw-env')).toHaveValue(EDGE));
+      fireEvent.change(screen.getByTestId('fw-env'), { target: { value: PLAIN } });
+      const warn = await screen.findByTestId('fw-feature-loss');
+      expect(warn).toHaveTextContent('does not contain the on-device Edge Neural AI model');
+      fireEvent.click(screen.getByTestId('fw-build-flash'));
+      expect(await screen.findByText('Confirm: flash a build WITHOUT the on-device Edge Neural AI model')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('fw-use-recommended'));
+      await waitFor(() => expect(screen.getByTestId('fw-env')).toHaveValue(EDGE));
+      expect(screen.queryByTestId('fw-feature-loss')).toBeNull();
+    });
+
+    it('the operator\'s own choice is kept when the status refreshes, and Build sends the selected environment', async () => {
+      edgeServer(); await openEditor();
+      await waitFor(() => expect(screen.getByTestId('fw-env')).toHaveValue(EDGE));
+      fireEvent.change(screen.getByTestId('fw-env'), { target: { value: 'esp32s3' } });
+      fireEvent.click(screen.getByTestId('fw-build'));
+      await waitFor(() => expect(calls.find((c) => c.path === '/firmware/builds')).toBeTruthy());
+      expect(calls.find((c) => c.path === '/firmware/builds').body).toMatchObject({ project: 'torqva', env: 'esp32s3' });
+    });
   });
 
   it('compiler diagnostics are listed, drawn as markers on their file, and open the file at the line', async () => {

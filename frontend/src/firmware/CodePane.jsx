@@ -1,11 +1,12 @@
-// The Monaco editor of the Code Editor tab, loaded on first use. The installed, version-pinned bundle is used (no CDN). Build diagnostics are drawn as editor markers,
-// and a diagnostic the operator clicks is revealed here (line and column).
-import React, { lazy, Suspense, useEffect, useRef } from 'react';
+// The Monaco editor of the Code Editor tab, loaded on first use. The text and the Monaco models belong to the source store (fwSource.js); this pane shows the model of
+// `path`. Build diagnostics are drawn as editor markers, and a diagnostic the operator clicks is revealed here (line and column).
+import React, { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
 
 const MonacoEditor = lazy(() => import('./MonacoEditorLocal.jsx'));
 const SEVERITY = { error: 8, 'fatal error': 8, warning: 4, note: 2 };      // monaco.MarkerSeverity: Error 8, Warning 4, Info 2
+const OPTIONS = { minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true, tabSize: 2, wordWrap: 'off', renderWhitespace: 'selection' };
 
-export function CodePane({ path, value, language, readOnly, onChange, markers = [], reveal, dark, onSave }) {
+export function CodePane({ store, path, language, readOnly, markers = [], reveal, dark, onSave }) {
   const ed = useRef(null);
   const mon = useRef(null);
   const saveRef = useRef(onSave);
@@ -29,18 +30,13 @@ export function CodePane({ path, value, language, readOnly, onChange, markers = 
     ed.current.setPosition({ lineNumber: r.line, column: r.col || 1 });
     ed.current.focus();
   };
-  useEffect(show, [reveal]);
+  useEffect(show, [reveal, path]);
+  const onMount = useMemo(() => (editor, monaco) => {
+    ed.current = editor; mon.current = monaco;
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current?.());
+  }, []);
   return (
     <Suspense fallback={<div className="fw-pane-wait" role="status">Loading the editor…</div>}>
-      <MonacoEditor
-        height="100%" path={path} value={value} language={language} theme={dark ? 'vs-dark' : 'light'}
-        onChange={(v) => onChange?.(v ?? '')}
-        onMount={(editor, monaco) => {
-          ed.current = editor; mon.current = monaco;
-          editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current?.());
-          apply(); show();
-        }}
-        options={{ readOnly: !!readOnly, minimap: { enabled: false }, fontSize: 13, scrollBeyondLastLine: false, automaticLayout: true, tabSize: 2, wordWrap: 'off', renderWhitespace: 'selection', ariaLabel: `Source of ${path}` }}
-      />
+      <MonacoEditor store={store} path={path} language={language} readOnly={readOnly} dark={dark} options={OPTIONS} onMount={onMount} />
     </Suspense>);
 }

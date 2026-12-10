@@ -3,14 +3,15 @@
 import React, { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { api } from '../shared/api.js';
-import { Card, ConfirmButton, Disclosure, Empty, ErrorBox, MetricList, Pill } from '../components/components.jsx';
+import { Card, ConfirmButton, Disclosure, Empty, MetricList, Pill } from '../components/components.jsx';
 import { usePoll } from '../hardware/hwUtil.js';
-import { RELEASE_STATUS, RESULT_LABEL, dur, kb, short, when } from './fwUtil.js';
+import { FwError } from './FwError.jsx';
+import { RESULT_LABEL, dur, kb, releaseStatus, short, when } from './fwUtil.js';
 
 const shapeOk = (d) => !!d && Array.isArray(d.rows) && !!d.installed;
 
 function Row({ r, admin, busy, onRestore, device }) {
-  const [tone, label] = RELEASE_STATUS[r.status] || ['off', r.status];
+  const [tone, label, why] = releaseStatus(r);
   const last = r.attempts[r.attempts.length - 1];
   const plan = r.restore;
   const canAct = admin && plan.available && !busy;
@@ -19,7 +20,8 @@ function Row({ r, admin, busy, onRestore, device }) {
   return (
     <li className={`fw-hrow is-${tone}`} data-testid={`fw-row-${r.id}`}>
       <div className="fw-hmain">
-        <div className="fw-hver"><strong>{r.version}</strong><Pill tone={tone}>{label}</Pill>{r.recovered && <Pill tone="info">Recovered</Pill>}</div>
+        <div className="fw-hver"><strong>{r.version}</strong><Pill tone={tone} title={why || undefined}>{label}</Pill>{r.recovered && <Pill tone="info">Recovered</Pill>}</div>
+        {why && <p className="tq-small fw-hwhy" data-testid={`fw-why-${r.id}`}>{why}</p>}
         <div className="fw-hmeta">
           <span title="Built or uploaded">{when(r.at)}</span>
           <span>{r.source === 'built' ? `Built here${r.build_env ? ` · ${r.build_env}` : ''}` : 'Uploaded'}</span>
@@ -40,7 +42,7 @@ function Row({ r, admin, busy, onRestore, device }) {
             <table className="fw-att"><thead><tr><th>When</th><th>Method</th><th>Target</th><th>Result</th><th>Verification</th><th>Replaced</th></tr></thead>
               <tbody>{[...r.attempts].reverse().map((a) => (
                 <tr key={a.id}><td>{when(a.at)}</td><td>{a.kind === 'restore' ? 'restore · ' : ''}{a.method ? (a.method === 'usb' ? 'USB' : 'Wi-Fi OTA') : '—'}</td><td>{a.device || '—'}</td>
-                  <td>{RESULT_LABEL[a.result] || a.result}{a.reason ? <small className="fw-reason"> {a.reason}</small> : null}</td>
+                  <td>{RESULT_LABEL[a.result] || a.result}{a.reconciled ? <small className="fw-reason" data-testid={`fw-reconciled-${a.id}`}> settled later from the board's own report</small> : null}{a.reason ? <small className="fw-reason"> {a.reason}</small> : null}</td>
                   <td>{a.identity ? `identity ${a.identity.source_matches === false ? 'mismatch' : 'verified'}, authenticated` : a.result === 'INSTALLED_VERIFIED' ? 'confirmed by the board' : '—'}</td><td>{a.from_version || '—'}</td></tr>))}</tbody></table>)}
         </Disclosure>
       </div>
@@ -69,7 +71,7 @@ export function HistoryTab({ admin, setJobId, goUpdate, status, tick }) {
     <div className="fw-hist" data-testid="fw-history">
       <Card title="Firmware history" id="fw-hist" sub="Every build and upload, and what happened when it was sent to a board"
         right={inst?.connected ? <Pill tone={inst.listed ? 'ok' : 'warn'}>{inst.listed ? `${inst.version} is in the library` : `${inst.version} is not in the library`}</Pill> : <Pill tone="off">no board connected</Pill>}>
-        <ErrorBox error={hist.error || err} />
+        <FwError error={hist.error || err} />
         {!d ? <Empty loading>Reading the history…</Empty> : d.rows.length === 0 ? <Empty>No firmware has been built or uploaded yet. Build in the Code Editor or select a file in Update Firmware.</Empty> : (
           <ul className="fw-hlist" aria-label="Firmware releases">{d.rows.map((r) => <Row key={r.id} r={r} admin={admin} busy={busy || (status?.active || []).length > 0} onRestore={restore} device={status?.device} />)}</ul>)}
       </Card>

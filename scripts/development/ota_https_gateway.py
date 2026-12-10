@@ -16,7 +16,8 @@
         serving it. Only addresses named in the certificate are ever bound (never 0.0.0.0), so the gateway is not exposed on a network TORQVA did not prepare.
 
 Why a gateway: the ESP32 must reach the two download routes over verified TLS, but the rest of the API (operators, commands, commissioning) has no
-reason to be on the LAN. The backend's own TORQVA_OTA_PUBLIC_BASE_URL is then https://<ip>:<port>.
+reason to be on the LAN. The backend's device-facing address is then https://<ip>:<port>: it takes the gateway address from the same resolver as the launcher
+(backend/torqva/device/lan_address.py) unless TORQVA_OTA_PUBLIC_BASE_URL is set on purpose.
 mbedTLS 2.x (ESP-IDF 4.4) matches the host against DNS names only, so the certificate carries the IP both as a DNS name and as an IP address.
 """
 import argparse
@@ -280,7 +281,7 @@ def serve(a) -> int:
                 sys.stderr.write(f"{peer} TLS handshake FAILED: {type(e).__name__}: {str(e)[:120]}" + LF)
                 raise
             self.request.settimeout(None)
-            sys.stderr.write(f"{peer} TLS {self.request.version()} {self.request.cipher()[0]}" + LF)
+            sys.stderr.write(f"{peer} TLS {self.request.version()} {self.request.cipher()[0]} on gateway address {self.request.getsockname()[0]}" + LF)      # which of this computer's addresses the device dialled
             super().setup()
 
         def handle(self):

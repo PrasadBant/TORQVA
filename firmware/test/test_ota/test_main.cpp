@@ -371,6 +371,20 @@ void test_ota_info_reports_capability_partition_and_the_current_blocker() {
     TEST_ASSERT_TRUE(s.find("\"cap\":1,\"why\":\"\",\"run\":\"ota_0\",\"psz\":3342336,\"pend\":0,\"last\":\"ROLLED_BACK\",\"lver\":\"3.1.0\",\"blk\":\"MOTOR_POWER_CONNECTED\",\"busy\":0}") != std::string::npos);
 }
 
+void test_ota_info_reports_the_release_key_fingerprint_only_when_a_key_is_compiled_in() {
+    uint8_t k[32]; DeviceConfig c = OtaRig::cfg(k, true); c.ota_key_fp = "ce5ae449c638dcac";
+    OtaRig plain(k);                                                                            // no key fingerprint configured: the frame is exactly what it was before
+    plain.now = 2000; plain.step(plain.bench()); std::string without = drain(plain.dev);
+    TEST_ASSERT_TRUE(without.find("\"t\":\"ota_info\"") != std::string::npos && without.find("kfp") == std::string::npos);
+    OtaRig keyed(k, c);
+    keyed.now = 2000; keyed.step(keyed.bench()); std::string with = drain(keyed.dev);
+    TEST_ASSERT_TRUE(with.find("\"busy\":0,\"kfp\":\"ce5ae449c638dcac\"}") != std::string::npos);   // additive, after the existing fields, still a well-formed JSON line
+    char buf[400]; OtaInfo oi = {}; oi.key_fp = "0123456789abcdef";
+    TEST_ASSERT_TRUE(encode_ota_info(buf, sizeof(buf), oi, 1, 2) > 0 && std::string(buf).find("\"kfp\":\"0123456789abcdef\"}") != std::string::npos);
+    TEST_ASSERT_EQUAL(0, (int)encode_ota_info(buf, 120, oi, 1, 2));                           // too small a buffer is refused, never truncated
+}
+
+
 
 // ---------------------------------------------------------------------------------------------------- the production configuration
 // Every OtaRig above is built with apply_build_policy(c, false): relaxed_interlocks = true and direct_mode = true, exactly what main.cpp sets for a motor build. An
@@ -519,6 +533,7 @@ void test_the_bench_self_test_needs_motion_unavailable_but_no_sensors() {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_ota_request_parses_strictly_and_canonicalises);
+    RUN_TEST(test_ota_info_reports_the_release_key_fingerprint_only_when_a_key_is_compiled_in);
     RUN_TEST(test_versions_compare_semantically_and_reject_garbage);
     RUN_TEST(test_image_header_requires_the_esp_magic_and_the_esp32s3_chip_id);
     RUN_TEST(test_a_valid_signed_update_is_written_hashed_selected_recorded_and_restarted);

@@ -3,7 +3,8 @@
 Authority: reading (status, source, jobs, history) needs any signed-in role; saving source, building, uploading, flashing and restoring are ADMIN only and audited. The
 Hardware Manager keeps the ports, USB connection, Wi-Fi switching and inventory; these routes use its bridge, its operation lock and its registry and add none.
 The two device-facing routes (/firmware/ota/{release}/manifest and /image) take no bearer token (the device has none): they need the one-time token of the active
-deployment, are valid only for that release, and answer every failure the same way. They are served over HTTPS at the device-facing URL (TORQVA_OTA_PUBLIC_BASE_URL).
+deployment, are valid only for that release, and answer every failure the same way. They are served over HTTPS at the device-facing URL: the gateway address the provisioner
+resolves now, or the operator's explicit TORQVA_OTA_PUBLIC_BASE_URL (an external deployment), which is reported when it is stale or unreachable.
 Nothing here starts, stops or configures the motor, and no signing key or passphrase ever appears in a response.
 """
 from __future__ import annotations
@@ -38,15 +39,25 @@ METHODS = ("auto", "ota", "usb")
 class SaveIn(BaseModel):
     files: Dict[str, Optional[str]] = Field(max_length=200)
     expect_revision: Optional[int] = None
+    expect_bytes: Dict[str, int] = Field(default_factory=dict, max_length=200)      # the sender's own UTF-8 length of each file: a mismatch means the text arrived incomplete
+    expect_lines: Dict[str, int] = Field(default_factory=dict, max_length=200)      # the sender's line count of each (LF-normalised) file
+    expect_sha256: Dict[str, str] = Field(default_factory=dict, max_length=200)     # the sender's SHA-256 (hex) of each (LF-normalised) file
+    allow_shrink: List[str] = Field(default_factory=list, max_length=200)           # files the operator confirmed may become less than half their size
 
 
 class ConfigIn(BaseModel):
     deps: List[str] = Field(default_factory=list, max_length=24)
     flags: List[str] = Field(default_factory=list, max_length=24)
+    expect_revision: Optional[int] = None
 
 
 class ResetIn(BaseModel):
     path: str = Field(max_length=200)
+    expect_revision: Optional[int] = None
+
+
+class RestoreRevisionIn(BaseModel):
+    expect_revision: int
 
 
 class BuildIn(BaseModel):
@@ -85,7 +96,19 @@ def _err(e: Exception) -> HTTPException:
 def build_stack(service) -> None:
     """Create the Firmware Manager's parts once per service: the release library, the two source workspaces, the job book, the build worker and the flash service."""
     if getattr(service, "firmware", None) is None:
-        service.firmware = FirmwareManager(getattr(service, "bridge", None))
+        from torqva.device.lan_address import OverrideCheck
+        from torqva.device.provisioning import ProvisioningError
+        prov = getattr(service, "provisioner", None)
+
+        def gateway_url() -> str:
+            """The address the board's link dials, the same one the provisioner offers (committed switch, selected adapter, default route)."""
+            try:
+                return prov.default_base_url()
+            except ProvisioningError:
+                return ""
+        wifi = getattr(service, "laptop_wifi", None)
+        service.firmware = FirmwareManager(getattr(service, "bridge", None), base_url_provider=gateway_url if prov is not None else None,
+                                           override_check=OverrideCheck(wifi, prov.secrets_dir) if prov is not None and wifi is not None else None)
     fm: FirmwareManager = service.firmware
     root = Path(fm.store.root)
     if getattr(service, "firmware_jobs", None) is None:
@@ -142,7 +165,9 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
         meth = flash.methods(None, d=dev)
         hist = fm.store.releases
         installed = next((x for x in hist.values() if dev.get("firmware") and x["version"] == dev["firmware"]), None)
-        return {"device": dev, "config": fm.config(), "current": fm.current(), "signing": signing_state(), "infrastructure": builder.status(), "methods": meth, "usb": flash.usb_status(dev),
+        rec_env, rec_why = builder.choose_environment(dev, flash.installed_env())
+        recommended = {"recommended_env": rec_env, "recommended_why": rec_why, "feature_loss": {name: lost for name in ENVIRONMENTS if (lost := builder.feature_loss(name, dev))}}
+        return {"device": dev, "config": fm.config(), "current": fm.current(), "signing": signing_state(), "infrastructure": {**builder.status(), **recommended}, "methods": meth, "usb": flash.usb_status(dev),
                 "installed_release": None if installed is None else {"id": installed["id"], "version": installed["version"], "source_hash": installed.get("source_hash"), "build_env": installed.get("build_env")},
                 "active": [jobs.public(j) for j in jobs.active({"flash", "build_flash", "restore", "build"})][:3], "storage_problem": jobs.load_problem,
                 "motor_operation": "Firmware updates never enable motor operation. Physical operation is directly controlled by the operator on Overview."}
@@ -166,7 +191,7 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
     @r.put("/firmware/studio/{project}/files")
     def studio_save(project: str, body: SaveIn, p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
         try:
-            out = studio_of(project).save(p.user, body.files, body.expect_revision)
+            out = studio_of(project).save(p.user, body.files, body.expect_revision, body.expect_bytes, body.allow_shrink, body.expect_lines, body.expect_sha256)
         except StudioError as e:
             raise _err(e)
         audit(p, "firmware_source_saved", project=project, files=sorted(body.files)[:12], revision=out["revision"])
@@ -175,7 +200,7 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
     @r.post("/firmware/studio/{project}/reset")
     def studio_reset(project: str, body: ResetIn, p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
         try:
-            out = studio_of(project).reset(p.user, body.path)
+            out = studio_of(project).reset(p.user, body.path, body.expect_revision)
         except StudioError as e:
             raise _err(e)
         audit(p, "firmware_source_reset", project=project, path=body.path[:120])
@@ -184,7 +209,7 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
     @r.put("/firmware/studio/{project}/config")
     def studio_config(project: str, body: ConfigIn, p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
         try:
-            out = studio_of(project).set_config(p.user, body.deps, body.flags)
+            out = studio_of(project).set_config(p.user, body.deps, body.flags, body.expect_revision)
         except StudioError as e:
             raise _err(e)
         audit(p, "firmware_build_config_saved", project=project, deps=len(body.deps), flags=len(body.flags))
@@ -194,9 +219,42 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
     def studio_revisions(project: str, p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         return {"revisions": studio_of(project).revisions()}
 
+    @r.get("/firmware/studio/{project}/revisions/{n}")
+    def studio_revision(project: str, n: int, p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        try:
+            return studio_of(project).revision(n)
+        except StudioError as e:
+            raise _err(e)
+
+    @r.get("/firmware/studio/{project}/revisions/{n}/file")
+    def studio_revision_file(project: str, n: int, path: str = Query(max_length=200), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        try:
+            return studio_of(project).revision_file(n, path)
+        except StudioError as e:
+            raise _err(e)
+
+    @r.get("/firmware/studio/{project}/revisions/{n}/diff")
+    def studio_revision_diff(project: str, n: int, against: str = Query(default="current", max_length=12), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        try:
+            return studio_of(project).revision_diff(n, against)
+        except StudioError as e:
+            raise _err(e)
+
+    @r.post("/firmware/studio/{project}/revisions/{n}/restore")
+    def studio_revision_restore(project: str, n: int, body: RestoreRevisionIn, p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
+        try:
+            out = studio_of(project).restore(p.user, n, body.expect_revision)
+        except StudioError as e:
+            raise _err(e)
+        audit(p, "firmware_source_restored", project=project, from_revision=n, revision=out["revision"])
+        return out
+
     # ---------------------------------------------------------------- build / build & flash / jobs
     @r.post("/firmware/builds")
     def firmware_build(body: BuildIn, p: Principal = Depends(need(Role.ADMIN))) -> Dict[str, Any]:
+        busy = next(iter(jobs.active({"flash", "build_flash", "restore"})), None)         # a build never starts beside a deployment (the reverse is refused by the flash service)
+        if busy is not None:
+            raise HTTPException(status_code=409, detail={"code": "BUSY", "message": f"a firmware operation is already running ({busy['kind']} {busy['id']}); wait for it to finish"})
         try:
             job = builder.start(p.user, project=body.project, env=body.env, version=body.version, register=body.project == "torqva")
         except BuildError as e:
@@ -269,6 +327,7 @@ def add_firmware_routes(r, service, need: Callable, audit: Callable) -> None:
     # ---------------------------------------------------------------- history and releases
     @r.get("/firmware/history")
     def firmware_history(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        flash.reconcile()                              # an interrupted or pending job the board itself now confirms is settled first (evidence recorded in the job)
         dev = fm.device()
         snap = service.bridge.snapshot() if getattr(service, "bridge", None) is not None else {}
         out = build_history(fm, jobs, flash, dev, snap)

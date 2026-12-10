@@ -12,3 +12,4 @@ python-multipart>=0.0.9  # firmware upload (multipart/form-data)
 pyserial>=3.5  # USB serial bridge (opened only on an explicit admin connect request)
 esptool>=4.8,<5  # Wi-Fi provisioning: in-process NVS read/write over USB (API verified on 4.11-4.14; 5.x changed it)
 esp-idf-nvs-partition-gen>=0.3.0  # Wi-Fi provisioning: builds the NVS image in memory
+pytest-xdist==3.8.0  # parallel backend suite: scripts/development/run_all_checks.py (python -m pytest backend/tests -n 8 --dist loadgroup)

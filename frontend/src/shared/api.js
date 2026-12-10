@@ -56,7 +56,9 @@ async function send(path, { method = 'GET', body } = {}) {
     const j = await res.json().catch(() => ({}));
     const d = j.detail;
     const text = typeof d === 'string' ? d : d && typeof d.message === 'string' ? d.message : d ? JSON.stringify(d) : `HTTP ${res.status}`;
-    throw new ApiError(res.status, VERBATIM.test(path) ? text : plainText(text));
+    const apiErr = new ApiError(res.status, VERBATIM.test(path) ? text : plainText(text));
+    if (d && typeof d === 'object' && typeof d.code === 'string') apiErr.code = d.code;
+    throw apiErr;
   }
   // Prose from the backend is shown in product language (no internal layer ids). Decision summaries are kept exactly as recorded:
   // they carry a SHA-256 digest and are exported as JSON, so their text must match the record byte for byte.
@@ -128,9 +130,13 @@ export const api = {
   fwStudioTree: (project) => req(`/firmware/studio/${project}/tree`),
   fwStudioFile: (project, path) => req(`/firmware/studio/${project}/file?path=${encodeURIComponent(path)}`),
   fwStudioSave: (project, body) => req(`/firmware/studio/${project}/files`, { method: 'PUT', body }),
-  fwStudioReset: (project, path) => req(`/firmware/studio/${project}/reset`, { method: 'POST', body: { path } }),
+  fwStudioReset: (project, path, expectRevision) => req(`/firmware/studio/${project}/reset`, { method: 'POST', body: expectRevision == null ? { path } : { path, expect_revision: expectRevision } }),
   fwStudioConfig: (project, body) => req(`/firmware/studio/${project}/config`, { method: 'PUT', body }),
   fwStudioRevisions: (project) => req(`/firmware/studio/${project}/revisions`),
+  fwStudioRevision: (project, n) => req(`/firmware/studio/${project}/revisions/${n}`),
+  fwStudioRevisionFile: (project, n, path) => req(`/firmware/studio/${project}/revisions/${n}/file?path=${encodeURIComponent(path)}`),
+  fwStudioRevisionDiff: (project, n, against = 'current') => req(`/firmware/studio/${project}/revisions/${n}/diff?against=${encodeURIComponent(against)}`),
+  fwStudioRestore: (project, n, body) => req(`/firmware/studio/${project}/revisions/${n}/restore`, { method: 'POST', body }),
   fwDeployments: () => req('/firmware/deployments'),
   fwAssistantStatus: () => req('/firmware/assistant/status'),
   fwAssistantAnalyze: (body) => req('/firmware/assistant/analyze', { method: 'POST', body }),

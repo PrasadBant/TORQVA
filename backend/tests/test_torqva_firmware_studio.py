@@ -190,3 +190,42 @@ def test_safe_paths():
     for bad in ("", "..", "src/../..", "src//x", "C:\\x.cpp", "src/x\0.cpp", "src/.hidden/x.cpp"):
         with pytest.raises(StudioError):
             safe_rel_path(bad)
+
+
+# ------------------------------------------------------------------------------------------------ a file must never be saved incomplete
+def test_a_large_real_source_file_is_saved_and_read_back_byte_for_byte_with_its_size_and_hash(studio):
+    import hashlib
+    text = studio.read("src/main.cpp")["text"]
+    assert len(text.encode()) > 40_000                                                      # the real board entry point, not a toy
+    edited = text.replace('"TORQVA %s %s"', '"TQ TEST %s %s"')
+    assert edited != text and edited.count("\n") == text.count("\n")
+    out = studio.save("adam", {"src/main.cpp": edited}, studio.state["revision"], {"src/main.cpp": len(edited.encode())})
+    assert studio.read("src/main.cpp")["text"] == edited
+    assert out["stored"]["src/main.cpp"] == {"bytes": len(edited.encode()), "lines": edited.count("\n") + 1, "sha256": hashlib.sha256(edited.encode()).hexdigest()}      # the stored identity gained `lines`
+    assert out["changed"] == ["src/main.cpp"]
+    assert studio.read("src/main.cpp")["origin"] == "workspace"
+
+
+def test_a_file_that_arrives_with_another_length_than_the_sender_holds_is_refused_and_nothing_is_saved(studio):
+    text = studio.read("src/main.cpp")["text"]
+    rev = studio.state["revision"]
+    with pytest.raises(StudioError) as e:
+        studio.save("adam", {"src/main.cpp": text[:9000]}, rev, {"src/main.cpp": len(text.encode())})
+    assert e.value.code == "INCOMPLETE_TRANSFER" and studio.state["revision"] == rev and studio.state["files"] == {}
+
+
+def test_a_save_that_cuts_a_large_file_to_under_half_is_refused_until_the_operator_confirms_it(studio):
+    text = studio.read("src/main.cpp")["text"]
+    cut = text[: len(text) // 8]                                                            # what a cut-off editor buffer looks like: a clean prefix
+    with pytest.raises(StudioError) as e:
+        studio.save("adam", {"src/main.cpp": cut}, studio.state["revision"])
+    assert e.value.code == "LARGE_SHRINK" and e.value.status == 409 and studio.state["files"] == {}
+    studio.save("adam", {"src/main.cpp": cut}, studio.state["revision"], None, ["src/main.cpp"])       # a deliberate large deletion is still possible
+    assert studio.read("src/main.cpp")["text"] == cut
+
+
+def test_ordinary_edits_and_small_files_are_not_held_back_by_the_shrink_check(studio):
+    text = studio.read("src/main.cpp")["text"]
+    studio.save("adam", {"src/main.cpp": text[: int(len(text) * 0.6)]}, studio.state["revision"])      # 40 % smaller is a normal edit
+    studio.save("adam", {"src/tiny.cpp": "// a\n" * 100}, studio.state["revision"])
+    studio.save("adam", {"src/tiny.cpp": "// a\n"}, studio.state["revision"])                          # small files may shrink freely

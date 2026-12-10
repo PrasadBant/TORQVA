@@ -16,7 +16,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 TERMINAL_STATES = {"DONE", "FAILED", "CANCELLED", "INTERRUPTED", "EXPIRED", "ROLLED_BACK", "VERIFICATION_PENDING", "BUILT"}
 MAX_JOBS = 100
-MAX_LOG_LINES = 400                      # kept in the record; the full build output goes to logs/<job>.log
+MAX_LOG_LINES = 400                      # kept in the record (the tail); the full build output goes to logs/<job>.log
+MAX_FULL_LOG_BYTES = 32 * 1024 * 1024    # the whole file is returned up to this size; a larger one is returned as its last MAX_FULL_LOG_BYTES with a marker line on top
 
 
 class JobBook:
@@ -44,7 +45,13 @@ class JobBook:
 
     def _save(self) -> None:
         ordered = sorted(self.jobs.values(), key=lambda j: j.get("created_at", 0))[-MAX_JOBS:]
+        dropped = set(self.jobs) - {j["id"] for j in ordered}
         self.jobs = {j["id"]: j for j in ordered}
+        for gone in dropped:                                           # the output of a job that left the history leaves with it
+            try:
+                (self.logs / f"{gone}.log").unlink()
+            except OSError:
+                pass
         data = json.dumps({"jobs": self.jobs}, indent=1, sort_keys=True, default=str).encode("utf-8")
         tmp = self.path.with_name(f".jobs.{secrets.token_hex(4)}.tmp")
         with open(tmp, "wb") as f:
@@ -105,6 +112,9 @@ class JobBook:
         with self.lock:
             for j in list(self.jobs.values()):
                 if j["state"] not in TERMINAL_STATES and not keep(j):
+                    tail = self.full_log(j["id"]).splitlines()[-MAX_LOG_LINES:]
+                    if tail:
+                        j["logs"] = tail                              # the record on disk lags the output file: keep what the build had printed when the backend stopped
                     self.stage(j, "INTERRUPTED", "the backend restarted while this was running; its result was not recorded", error="INTERRUPTED")
                     out.append(j["id"])
         return out
@@ -115,11 +125,19 @@ class JobBook:
 
     def append_full_log(self, job_id: str, text: str) -> None:
         try:
-            with open(self.logs / f"{job_id}.log", "a", encoding="utf-8", errors="replace") as f:
+            with open(self.logs / f"{job_id}.log", "a", encoding="utf-8", errors="replace", newline="\n") as f:
                 f.write(text)
         except OSError:
             pass
 
     def full_log(self, job_id: str) -> str:
+        """The complete build output (every line, not the record's tail). Only a file above MAX_FULL_LOG_BYTES is cut, from the front, and says so on its first line."""
         p = self.logs / f"{job_id}.log"
-        return p.read_text(encoding="utf-8", errors="replace")[-400_000:] if p.exists() and p.name == f"{job_id}.log" and job_id.isalnum() else ""
+        if not (job_id.isalnum() and p.is_file()):
+            return ""
+        size = p.stat().st_size
+        with open(p, "rb") as f:
+            if size > MAX_FULL_LOG_BYTES:
+                f.seek(size - MAX_FULL_LOG_BYTES)
+                return f"[... the first {size - MAX_FULL_LOG_BYTES} bytes of this log were cut: it is larger than {MAX_FULL_LOG_BYTES} bytes ...]\n" + f.read().decode("utf-8", errors="replace")
+            return f.read().decode("utf-8", errors="replace")

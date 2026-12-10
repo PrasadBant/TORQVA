@@ -51,24 +51,104 @@ RAM_RE = re.compile(r"RAM:\s+\[.*?\]\s+([\d.]+)%\s+\(used\s+(\d+)\s+bytes\s+from
 FLASH_RE = re.compile(r"Flash:\s+\[.*?\]\s+([\d.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)")
 
 
+class _Duplicate(Exception):
+    def __init__(self, job: Dict[str, Any]):
+        super().__init__("duplicate")
+        self.job = job
+
+
 class BuildError(Exception):
     def __init__(self, code: str, detail: str, status: int = 400):
         super().__init__(detail)
         self.code, self.detail, self.status = code, detail, status
 
 
+def compute_build_key(snap: Dict[str, Any], env: str) -> str:
+    """The identity of everything that decides what the compiler produces, and the ONLY key by which a stored release may stand in for a new build.
+
+    ``tools/src_hash.py`` (the fingerprint stamped into the image as ``src=``) covers ``platformio.ini`` plus ``src/`` and ``lib/torqva_core/`` and nothing else, so an edited
+    ``include/`` or other ``lib/`` file would leave it unchanged. The build key therefore covers every file of the snapshot (text documentation excluded) by path and
+    content, which includes the generated ``platformio.ini`` (repository configuration, platform pin, declared ``lib_deps``, the operator's definitions) and the public-key header, plus the
+    environment and the sorted definitions and declared libraries stated again explicitly. The firmware fingerprint is untouched: the two values answer different questions."""
+    h = hashlib.sha256(f"torqva-build-key-1|{env}\n".encode())
+    for rel in sorted(snap["files"]):
+        if not rel.endswith((".md", ".txt")):
+            h.update(rel.encode("utf-8") + b"\0" + hashlib.sha256(snap["files"][rel]).digest())
+    h.update(("\nflags:" + "\n".join(sorted(snap["flags"])) + "\ndeps:" + "\n".join(sorted(snap["deps"]))).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _covered_by_fingerprint(path: str) -> bool:
+    return path.startswith(("src/", "lib/torqva_core/"))
+
+
+# GCC and the preprocessor print some errors without a column (``src/main.cpp:94: error: unterminated #elif``), the linker prints ``file:line: undefined reference to ...``
+# and ``collect2: error: ld returned 1 exit status``. A parser that knew only the ``file:line:col:`` form showed a build that failed at the LINK step as two harmless library
+# warnings (observed 10 Dec 2026: the owner saw only OneWire.cpp warnings next to BUILD_FAILED).
+NOCOL_RE = re.compile(r"^(?P<file>(?:[A-Za-z]:)?[^\s:][^:]*):(?P<line>\d+):\s*(?P<severity>fatal error|error|warning|note):\s*(?P<message>.+)$")
+LINK_RE = re.compile(r"^(?P<file>(?:[A-Za-z]:)?[^\s:][^:]*):(?P<line>\d+):\s*(?P<message>(?:undefined reference to|multiple definition of) .+)$")
+LD_PREFIX_RE = re.compile(r"^.*/ld(?:\.exe)?:\s+(?=[^\s]*:\d+:)")
+COLLECT2_RE = re.compile(r"^collect2(?:\.exe)?:\s*(?:fatal )?error:\s*(?P<message>.+)$")
+ENTRY_POINTS = ("setup()", "loop()")
+
+
+def diagnostic_origin(f: str) -> str:
+    """``project`` (the operator's own sources), ``library`` (a declared dependency under .pio/libdeps) or ``framework`` (the Arduino core, the toolchain): a warning in a third-party
+    library is not an error of the operator's code, and the panel says which one it is looking at."""
+    g = f.replace("\\", "/")
+    if "/.pio/libdeps/" in "/" + g or g.startswith(".pio/libdeps/"):
+        return "library"
+    if "/.platformio/" in g or g.startswith(".pio/") or "/.pio/" in g or "framework-arduino" in g or "toolchain-" in g:
+        return "framework"
+    return "project"
+
+
 def parse_diagnostics(lines: List[str], project_dir: str = "") -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     pd = project_dir.replace("\\", "/").rstrip("/") + "/" if project_dir else ""
+    seen = set()
+
+    def add(f: str, line: int, col: int, severity: str, message: str) -> None:
+        if pd and f.startswith(pd):
+            f = f[len(pd):]
+        f = f.replace("/workspace/", "")
+        key = (f, line, severity, message)
+        if key in seen:
+            return
+        seen.add(key)
+        d: Dict[str, Any] = {"file": f, "line": line, "col": col, "severity": severity, "message": message, "origin": diagnostic_origin(f)}
+        if any(f"`{e}'" in message or f"'{e}'" in message for e in ENTRY_POINTS) and "undefined reference" in message:
+            d["hint"] = "The program has no setup() or loop(): src/main.cpp is probably incomplete (cut off while editing or saving). Compare it with the repository version before building again."
+        out.append(d)
     for ln in lines:
-        m = DIAGNOSTIC_RE.match(ln.strip().replace("\\", "/"))
+        t = ln.strip().replace("\\", "/")
+        m = DIAGNOSTIC_RE.match(t)
         if m:
-            f = m.group("file")
-            if pd and f.startswith(pd):
-                f = f[len(pd):]
-            f = f.replace("/workspace/", "")
-            out.append({"file": f, "line": int(m.group("line")), "col": int(m.group("col")), "severity": m.group("severity"), "message": m.group("message").strip()})
+            add(m.group("file"), int(m.group("line")), int(m.group("col")), m.group("severity"), m.group("message").strip())
+            continue
+        m = NOCOL_RE.match(t)
+        if m:
+            add(m.group("file"), int(m.group("line")), 1, m.group("severity"), m.group("message").strip())
+            continue
+        m = LINK_RE.match(LD_PREFIX_RE.sub("", t))          # the linker prefixes some lines with its own path: ".../ld.exe: C:/.../main.cpp:48: undefined reference to ..."
+        if m:
+            add(m.group("file"), int(m.group("line")), 1, "error", m.group("message").strip())
+            continue
+        m = COLLECT2_RE.match(t)
+        if m:
+            add("(linker)", 0, 1, "error", "linking failed: " + m.group("message").strip())
+    out.sort(key=lambda d: 0 if d["severity"] in ("error", "fatal error") else 1 if d["severity"] == "warning" else 2)       # a flood of warnings never pushes an error past the cap
     return out[:100]
+
+
+def first_error(diags: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The error to name in a failed build: the operator's own code first, then the rest; never a warning."""
+    errs = [d for d in diags if d["severity"] in ("error", "fatal error")]
+    for origin in ("project", "framework", "library"):
+        for d in errs:
+            if d.get("origin") == origin and d["file"] != "(linker)":
+                return d
+    return errs[0] if errs else None
 
 
 def parse_memory(text: str) -> Dict[str, Any]:
@@ -167,23 +247,89 @@ class Builder:
         prof = device.get("profile") or ""
         if prof == "ota_led_bench":
             return "esp32s3_ota_led_v112", "the board reports the OTA LED bench profile"
-        if installed_env in ENVIRONMENTS and ENVIRONMENTS[installed_env]["kind"] == "motor":
-            return installed_env, "the environment the installed firmware was built with"
+        caps = device.get("capabilities") or {}
+        known = ENVIRONMENTS.get(installed_env) if installed_env in ENVIRONMENTS and ENVIRONMENTS[installed_env]["kind"] == "motor" else None
         tr = device.get("transport") or {}
-        if tr.get("kind") == "wifi":
-            return DEFAULT_ENV, "the board is linked over Wi-Fi, so the image must keep the Wi-Fi link"
+        wifi = bool(caps.get("wifi")) or tr.get("kind") == "wifi" or (known is None or known["wifi"])      # unknown: the rig default has the Wi-Fi link
+        edge = caps.get("edge_ai")                                                                          # True only when the board has shown its model; None = not known (a board just restarted)
+        if edge is None:
+            edge = bool(known["edge_ai"]) if known is not None else False
+        if known is not None and known["wifi"] == wifi and known["edge_ai"] == edge:
+            return installed_env, "the environment the installed firmware was built with"
+        uart = known["uart"] if known is not None else ENVIRONMENTS[DEFAULT_ENV]["uart"]
+        for name, e in ENVIRONMENTS.items():
+            if e["kind"] == "motor" and e["wifi"] == wifi and e["edge_ai"] == edge and e["uart"] == uart:
+                if edge and tr.get("kind") == "wifi":
+                    return name, "the board runs the on-device Edge AI model and is linked over Wi-Fi, so the build keeps both"
+                if edge:
+                    return name, "the board runs the on-device Edge AI model, so the build keeps it"
+                if tr.get("kind") == "wifi":
+                    return name, "the board is linked over Wi-Fi, so the image must keep the Wi-Fi link"
+                return name, "the default for this rig"
+        if edge:                                                                                           # no environment has the model without the Wi-Fi link: keep the model
+            for name, e in ENVIRONMENTS.items():
+                if e["kind"] == "motor" and e["edge_ai"] and e["uart"] == uart:
+                    return name, "the board runs the on-device Edge AI model, so the build keeps it (the Edge AI environments also contain the Wi-Fi link)"
         return DEFAULT_ENV, "the default for this rig"
 
-    def next_version(self, device_fw: str, source_hash: str, env: str) -> Tuple[str, Optional[Dict[str, Any]]]:
-        """(version, existing release). The same source in the same environment is reused as the release it already is; otherwise the next patch above everything known."""
+    @staticmethod
+    def feature_loss(env: str, device: Dict[str, Any]) -> List[str]:
+        """What the connected board has now that a build of ``env`` would not contain. Advisory: it is shown to the operator, it blocks nothing."""
+        e = ENVIRONMENTS.get(env)
+        caps = device.get("capabilities") or {}
+        if e is None:
+            return []
+        lost: List[str] = []
+        if caps.get("edge_ai") is True and not e["edge_ai"]:
+            lost.append("the on-device Edge Neural AI model")
+        if (caps.get("wifi") or (device.get("transport") or {}).get("kind") == "wifi") and not e["wifi"]:
+            lost.append("the Wi-Fi link (and with it wireless OTA and gateway rediscovery)")
+        if e["kind"] == "bench" and (device.get("profile") or "") != "ota_led_bench":
+            lost.append("all motor-controller firmware (this is the LED-only bench image)")
+        return lost
+
+    def reusable_release(self, env: str, build_key: str, src_hash: Optional[str], snap: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The stored release that IS this build, or None. Reuse needs the same environment, the same build key (every source file, the generated platformio.ini with its platform
+        pin, declared libraries and definitions) and the artifact still on disk. A release stored before build keys existed has none: it is reused only when this build declares no
+        libraries or definitions, changes nothing outside what the firmware fingerprint covers, and has the same fingerprint."""
+        best: Optional[Dict[str, Any]] = None
         for rel in self.fm.store.releases.values():
-            if rel.get("source_hash") == source_hash and rel.get("build_env") == env:
-                return rel["version"], rel
-        known = [self.fm.releases() and r["version"] for r in self.fm.releases()] + ([device_fw] if device_fw else [])
+            if rel.get("build_env") != env or not self.fm.store.image_path(rel["sha256"]).exists():
+                continue
+            if rel.get("build_key"):
+                ok = rel["build_key"] == build_key
+            else:
+                ok = (src_hash is not None and rel.get("source_hash") == src_hash and not snap["flags"] and not snap["deps"] and all(_covered_by_fingerprint(c) for c in snap["changed"]))
+            if ok and (best is None or (parse_version(rel["version"]) or ()) > (parse_version(best["version"]) or ())):
+                best = rel
+        return best
+
+    def next_free_version(self, device_fw: str) -> str:
+        """The next patch above every release and the version the board runs."""
+        known = [r["version"] for r in self.fm.releases()] + ([device_fw] if device_fw else [])
         vers = [v for v in known if isinstance(v, str) and parse_version(v)] or ["3.3.2"]
         best = max(vers, key=lambda s: parse_version(s) or (0, 0, 0, 0, ""))
         maj, mnr, pat, _, _ = parse_version(best) or (3, 3, 2, 1, "")
-        return f"{maj}.{mnr}.{pat + 1}", None
+        return f"{maj}.{mnr}.{pat + 1}"
+
+    def _duplicate_version(self, version: str) -> BuildError:
+        taken = next((r for r in self.fm.store.releases.values() if r["version"] == version), None)
+        return BuildError("DUPLICATE_VERSION", f"version {version} already exists as an immutable release ({(taken or {}).get('id', '?')}, environment {(taken or {}).get('build_env') or 'unknown'}) "
+                                               f"and this source differs from it: a release is never overwritten. Build the next version ({self.next_free_version(self.fm.device().get('firmware') or '')}) instead.", 409)
+
+    def choose_version(self, env: str, requested: str, build_key: str, src_hash: Optional[str], snap: Dict[str, Any], device_fw: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+        """(version, release to reuse). An explicit version is honoured, or refused with DUPLICATE_VERSION when a different build already holds it; without one, the same build is
+        reused as the release it already is, otherwise the next patch above everything known. A reuse never changes a released version."""
+        existing = self.reusable_release(env, build_key, src_hash, snap)
+        if requested:
+            if existing is not None and existing["version"] == requested:
+                return requested, existing
+            if any(r["version"] == requested for r in self.fm.store.releases.values()):
+                raise self._duplicate_version(requested)
+            return requested, None
+        if existing is not None:
+            return existing["version"], existing
+        return self.next_free_version(device_fw), None
 
     # ------------------------------------------------------------------ the job
     def start(self, user: str, *, project: str = "torqva", env: str = "", version: str = "", register: bool = True, kind: str = "build", extra: Optional[Dict[str, Any]] = None,
@@ -206,13 +352,31 @@ class Builder:
         except StudioError as e:
             raise BuildError(e.code, e.detail, e.status) from e
         key = hashlib.sha256(f"{project}|{env}|{version}|{snap['overlay']}|{snap['revision']}".encode()).hexdigest()[:16]
+        build_key = compute_build_key(snap, env)
         with self._lock:
-            for j in self.jobs.active({"build", "build_flash"}):
-                if j.get("_key") == key:
-                    out = self.jobs.public(j)
-                    out["duplicate"] = True
-                    return out
-            fields = {"project": project, "env": env, "version": version or None, "revision": snap["revision"], "register": register, **(extra or {})}
+            try:
+                for j in self.jobs.active({"build", "build_flash"}):
+                    if j is job:
+                        continue
+                    if j.get("_key") == key:
+                        out = self.jobs.public(j)
+                        out["duplicate"] = True
+                        raise _Duplicate(out)
+                    raise BuildError("BUSY", f"a build is already running (job {j['id']}, {j.get('env')}): only one compile runs at a time; wait for it to finish or cancel it", 409)
+                if project == "torqva" and version:                    # a taken version is refused now, not after minutes of compiling (a release this source would reuse is not "taken")
+                    taken = next((r for r in self.fm.store.releases.values() if r["version"] == version), None)
+                    if taken is not None and (taken.get("build_env") != env or (taken.get("build_key") and taken["build_key"] != build_key)):
+                        raise self._duplicate_version(version)
+            except _Duplicate as d:
+                if job is not None:
+                    self.jobs.stage(job, "FAILED", "the same build is already running", error="BUSY: the same build is already running")
+                return d.job
+            except BuildError as e:
+                if job is not None:
+                    self.jobs.log(job, f"[error] {e.code}: {e.detail}")
+                    self.jobs.stage(job, "FAILED", e.detail, error=f"{e.code}: {e.detail}")
+                raise
+            fields = {"project": project, "env": env, "version": version or None, "revision": snap["revision"], "register": register, "build_key": build_key, **(extra or {})}
             if job is None:
                 job = self.jobs.create(kind, user, **fields)
             else:
@@ -281,27 +445,39 @@ class Builder:
             self.jobs.stage(job, "SAVING", f"taking an immutable snapshot of workspace revision {snap['revision']} ({len(snap['changed'])} changed file(s))")
             proj = self.work_root / env / "project"
             written, removed = Studio.materialise(proj, snap)
+            check = Studio.verify_workspace(proj, snap, self.studio.repo)           # read back from disk: what is there is what will be compiled
+            stored, workspace = snap.get("stored") or {}, check["workspace"]
+            snapshot_rec = {"revision": snap["revision"], "overlay": snap["overlay"], "changed": snap["changed"], "deps": snap["deps"], "flags": snap["flags"],
+                            "files_written": written, "files_removed": removed, "files": stored, "workspace": workspace}
+            self.jobs.update(job, snapshot=snapshot_rec)
+            bad = list(check["problems"]) + [f"{k}: saved as {stored[k]} but the workspace file is {workspace.get(k)}" for k in stored if workspace.get(k) != stored[k]]
+            if bad:
+                raise BuildError("WORKSPACE_MISMATCH", "the build workspace does not hold exactly the saved source, nothing was compiled: " + "; ".join(bad[:6]), 500)
             src_hash = compute_src_hash(proj)
+            build_key = job.get("build_key") or compute_build_key(snap, env)
             dev = self.fm.device()
-            version, existing = self.next_version(dev.get("firmware") or "", src_hash, env)
-            if job.get("version"):                                      # an explicit version: the same source is reused only as that very version
-                if existing is not None and existing["version"] != job["version"]:
-                    existing = None
-                version = job["version"]
-            self.jobs.update(job, source_hash=src_hash, version=version, snapshot={"revision": snap["revision"], "overlay": snap["overlay"], "changed": snap["changed"], "deps": snap["deps"],
-                                                                                  "flags": snap["flags"], "files_written": written, "files_removed": removed})
-            if existing is not None and existing.get("build_env") == env and self.fm.store.image_path(existing["sha256"]).exists():
-                # The identical source in the identical environment was built before: that release IS this build. Nothing is compiled again.
-                self.jobs.log(job, f"[torqva] source {src_hash} was already built as release {existing['version']} ({existing['id']}); reusing it")
+            version, existing = self.choose_version(env, job.get("version") or "", build_key, src_hash, snap, dev.get("firmware") or "")
+            self.jobs.update(job, source_hash=src_hash, version=version, build_key=build_key)
+            if existing is not None:
+                # The identical build (source, environment, definitions, libraries, platformio.ini) was built before: that release IS this build. Nothing is compiled again.
+                self.jobs.log(job, f"[torqva] build {build_key[:12]} (source {src_hash}) was already built as release {existing['version']} ({existing['id']}); reusing it")
                 return self._finish_build(job, self.fm.store.read_image(existing), existing["version"], reused=existing, mem={}, diags=[], t0=t0, snap=snap)
             self._check_cancel(job)
             self.jobs.stage(job, "COMPILING", f"PlatformIO {pio['version']} · {env} · version {version}")
             flags = " ".join([f'-DTORQVA_FW_VERSION=\\"{version}\\"'] + snap["flags"])
             cmd = [sys.executable, "-m", "platformio", "run", "-e", env, "-d", str(proj), "-j", str(max(1, (os.cpu_count() or 2) // 2))]
             bin_path = proj / ".pio" / "build" / env / "firmware.bin"
-            if bin_path.exists():
-                bin_path.unlink()                               # a stale image from an earlier build must never be mistaken for this one
-            lines = self._stream(job, cmd, build_environment(extra={"PLATFORMIO_BUILD_FLAGS": flags}), cwd=proj)
+            try:
+                if bin_path.exists():
+                    bin_path.unlink()                           # a stale image from an earlier build must never be mistaken for this one
+            except OSError as e:
+                raise BuildError("STALE_IMAGE", f"the previous firmware.bin could not be removed ({e}); it would be indistinguishable from a new one: close what holds it and build again", 500) from e
+            try:
+                lines = self._stream(job, cmd, build_environment(extra={"PLATFORMIO_BUILD_FLAGS": flags}), cwd=proj)
+            except BuildError as e:
+                if e.code in ("CANCELLED", "BUILD_TIMEOUT"):
+                    self._discard_objects(job, proj / ".pio" / "build" / env)
+                raise
             diags = parse_diagnostics(lines, str(proj))
             mem = parse_memory("\n".join(lines))
             self.jobs.update(job, diagnostics=diags, memory=mem)
@@ -309,6 +485,22 @@ class Builder:
                 raise BuildError("BUILD_FAILED", f"PlatformIO did not produce a new firmware.bin ({sum(1 for d in diags if d['severity'] in ('error', 'fatal error'))} compiler error(s))")
             data = bin_path.read_bytes()
         return self._finish_build(job, data, version, reused=None, mem=mem, diags=diags, t0=t0, snap=snap)
+
+    def _discard_objects(self, job: Dict[str, Any], build_dir: Path) -> None:
+        """A build that was killed can leave a half-written object file that the build system's records still call up to date. Its object folder is removed so the next build
+        recompiles from the sources; downloaded libraries (.pio/libdeps) and the PlatformIO package cache are kept."""
+        for attempt in range(5):
+            try:
+                shutil.rmtree(build_dir)
+                break
+            except FileNotFoundError:
+                break
+            except OSError:
+                time.sleep(0.5 * (attempt + 1))                 # the killed compiler may still hold a file for a moment on Windows
+        if build_dir.exists():
+            self.jobs.log(job, f"[torqva] warning: {build_dir} could not be removed after the build was stopped; the next build may need a clean (delete the folder)")
+        else:
+            self.jobs.log(job, "[torqva] the stopped build's object files were removed so the next build starts from a consistent state")
 
     def _stream(self, job: Dict[str, Any], cmd: List[str], env: Dict[str, str], cwd: Path) -> List[str]:
         """Run the build process, keep its output, enforce the timeout from a watchdog (a silent, hung build also ends) and honour cancellation."""
@@ -321,6 +513,9 @@ class Builder:
         proc = self._popen(cmd, **kw)
         with self._lock:
             self._procs[job["id"]] = proc
+            cancelled_early = job["id"] in self._cancel
+        if cancelled_early:                                          # a cancel that arrived before the process was registered had nothing to kill
+            kill_tree(proc)
         timed_out = threading.Event()
 
         def watchdog() -> None:
@@ -345,9 +540,11 @@ class Builder:
             raise BuildError("BUILD_TIMEOUT", f"the build exceeded {BUILD_TIMEOUT_S} s and was stopped")
         self._check_cancel(job)
         if proc.returncode != 0:
-            errs = [d for d in parse_diagnostics(lines, str(cwd)) if d["severity"] in ("error", "fatal error")]
-            self.jobs.update(job, diagnostics=parse_diagnostics(lines, str(cwd)), memory=parse_memory("\n".join(lines)))
-            raise BuildError("BUILD_FAILED", f"PlatformIO exited with code {proc.returncode}" + (f": {errs[0]['file']}:{errs[0]['line']}: {errs[0]['message']}" if errs else ""))
+            diags = parse_diagnostics(lines, str(cwd))
+            err = first_error(diags)
+            self.jobs.update(job, diagnostics=diags, memory=parse_memory("\n".join(lines)))
+            raise BuildError("BUILD_FAILED", f"PlatformIO exited with code {proc.returncode}" + (f": {err['file']}:{err['line']}: {err['message']}" + (f" ({err['hint']})" if err.get("hint") else "") if err
+                                                                                                    else " (no compiler error line was recognised; the Output panel has the complete log)"))
         return lines
 
     @staticmethod
@@ -359,7 +556,7 @@ class Builder:
                 job["detail"] = f"{text}"
                 return
         if line.startswith("Compiling "):
-            job["compiled_files"] = job.get("compiled_files", 0) + 1
+            job["compiled_files"] = job.get("compiled_files", 0) + 1       # a count of what PlatformIO printed, never a percentage: it does not know the total
             job["detail"] = f"compiling ({job['compiled_files']} files so far)"
 
     def _finish_build(self, job: Dict[str, Any], data: bytes, version: str, *, reused: Optional[Dict[str, Any]], mem: Dict[str, Any], diags: List[Dict[str, Any]],
@@ -390,7 +587,7 @@ class Builder:
         self.jobs.stage(job, "VERIFYING", "validating the image and storing it as an immutable release")
         prov = {"source_hash": job["source_hash"], "build_env": job["env"], "workspace_revision": snap["revision"], "built_at": self.wall(), "built_by": job["requested_by"],
                 "project": job["project"], "overlay": snap["overlay"], "changed_files": snap["changed"][:40], "build_seconds": job.get("built_in_s"),
-                "signing": sign_state["state"], "flags": snap["flags"], "deps": snap["deps"], "source": "built"}
+                "signing": sign_state["state"], "flags": snap["flags"], "deps": snap["deps"], "build_key": job.get("build_key"), "source": "built"}
         try:
             rel = self.fm.upload(data, sig, job["requested_by"], version, f"Built from workspace revision {snap['revision']} ({job['env']})", "", f"torqva-{version}-{job['env']}.bin", provenance=prov)
         except FirmwareError as e:

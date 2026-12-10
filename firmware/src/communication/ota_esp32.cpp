@@ -288,7 +288,27 @@ void ota_task(void*) {
 
 }  // namespace
 
+// The fingerprint of the compiled-in release public key, computed the way the backend does (first 16 hex of SHA-256 over the DER SubjectPublicKeyInfo), so a backend can compare
+// what the board trusts with what it signs with and refuse a deployment that could never verify. Empty when no key is compiled in or it cannot be parsed.
+static char g_key_fp[17] = "";
+static void compute_key_fingerprint() {
+#if TORQVA_OTA_HAVE_KEY
+    mbedtls_pk_context pk; mbedtls_pk_init(&pk);
+    if (mbedtls_pk_parse_public_key(&pk, (const unsigned char*)TORQVA_OTA_PUBKEY_PEM, strlen(TORQVA_OTA_PUBKEY_PEM) + 1) == 0) {
+        unsigned char der[176];
+        const int n = mbedtls_pk_write_pubkey_der(&pk, der, sizeof(der));        // written at the END of the buffer
+        if (n > 0 && (size_t)n <= sizeof(der)) {
+            uint8_t h[32]; torqva::sha256(der + sizeof(der) - n, (size_t)n, h);
+            for (int k = 0; k < 8; k++) snprintf(g_key_fp + 2 * k, 3, "%02x", h[k]);
+        }
+    }
+    mbedtls_pk_free(&pk);
+#endif
+}
+
 void ota_platform_capability(DeviceConfig& cfg) {
+    compute_key_fingerprint();
+    cfg.ota_key_fp = g_key_fp[0] ? g_key_fp : nullptr;
     const esp_partition_t* run = esp_ota_get_running_partition();
     const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
     const esp_partition_t* otad = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr);
@@ -383,6 +403,19 @@ bool ota_update_wifi_config(const String& ssid, const String& pass, const String
     if (base.length() > 0) g_base = base;
     g_act_ssid = g_ssid; g_act_pass = g_pass; g_act_base = g_base;
     g_trial.finish();
+    return true;
+}
+
+bool ota_net_rebase_host(const String& new_base) {
+    if (!base_url_ok(new_base)) return false;
+    CfgLock lock;
+    if (g_trial.active() || g_ssid.length() == 0) return false;             // a staged network change owns the configuration
+    Preferences p;
+    if (!p.begin(kNs, false)) return false;
+    const bool ok = p.putString("base", new_base) > 0;
+    p.end();
+    if (!ok) return false;
+    g_base = new_base; g_act_base = g_base;
     return true;
 }
 
