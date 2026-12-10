@@ -5,6 +5,8 @@ are in test_torqva_firmware_studio.py and test_torqva_firmware_build.py.)
 import hashlib
 import io
 import json
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -246,8 +248,32 @@ def test_unified_provision_wireless_builds_nvs_tls_and_signing_keys(tmp_path):
 
     # Refuses --flash without --motor-power-disconnected
     rc = subprocess.run(
-        [sys.executable, str(tool_path), "--secrets-dir", str(sec_dir), "--ip", "192.168.1.50", "--flash"],
+        [sys.executable, str(tool_path), "--secrets-dir", str(sec_dir), "--ip", "192.168.1.50", "--flash", "--firmware-header", str(tmp_path / "ota_pubkey.h")],
         capture_output=True,
         text=True,
     )
     assert rc.returncode == 2 and "motor-power-disconnected" in (rc.stderr + rc.stdout)
+
+
+def test_exporting_the_firmware_key_header_never_silently_replaces_a_different_key(tmp_path):
+    """The header is the key the next firmware build trusts: replacing it with another one is an identity change and needs an explicit flag."""
+    from torqva.device import pki
+    header = tmp_path / "ota_pubkey.h"
+    first = pki.ensure_signing_keys(tmp_path / "a", header)
+    text = header.read_text(encoding="utf-8")
+    assert pki.ensure_signing_keys(tmp_path / "a", header)["fingerprint"] == first["fingerprint"] and header.read_text(encoding="utf-8") == text      # same key: rewritten freely
+    with pytest.raises(ValueError, match="different release public key"):
+        pki.ensure_signing_keys(tmp_path / "b", header)                                                                                          # another key pair: refused
+    assert header.read_text(encoding="utf-8") == text
+    second = pki.ensure_signing_keys(tmp_path / "b", header, replace_header=True)
+    assert second["fingerprint"] != first["fingerprint"] and header.read_text(encoding="utf-8") != text
+
+
+def test_the_provisioning_script_does_not_write_the_repository_firmware_header_when_given_another_path(tmp_path):
+    repo_header = Path(__file__).resolve().parents[2] / "firmware" / "src" / "ota_pubkey.h"
+    before = (repo_header.stat().st_mtime_ns, repo_header.read_bytes()) if repo_header.exists() else None
+    tool = Path(__file__).resolve().parents[2] / "scripts" / "setup" / "provision_wireless.py"
+    out = tmp_path / "h.h"
+    rc = subprocess.run([sys.executable, str(tool), "--secrets-dir", str(tmp_path / "s"), "--ip", "192.168.1.50", "--firmware-header", str(out)], capture_output=True, text=True, timeout=120)
+    assert rc.returncode == 0 and out.exists() and "TORQVA_OTA_PUBKEY_PEM" in out.read_text(encoding="utf-8"), rc.stderr
+    assert (repo_header.stat().st_mtime_ns, repo_header.read_bytes()) == before if before else not repo_header.exists()

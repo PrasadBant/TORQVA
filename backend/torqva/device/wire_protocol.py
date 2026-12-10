@@ -373,7 +373,8 @@ def parse_frame(line: "bytes | str") -> Dict[str, Any]:
             raise FrameError("BAD_FIELD", "cap")
         return {"t": t, "seq": _uint(o, "seq"), "ts": _uint(o, "ts"), "cap": cap, "why": _str(o, "why", 32), "run": _str(o, "run", 8), "psz": _uint(o, "psz"), "pend": pend, "last": _str(o, "last", 16),
                 "lver": _str(o, "lver", 23), "blk": _str(o, "blk", 32), "busy": busy, "prof": _str(o, "prof", 24) if "prof" in o else "",
-                "wm": _uint(o, "wm", 9) if "wm" in o else 0}   # prof: additive (LED bench firmware only)
+                "wm": _uint(o, "wm", 9) if "wm" in o else 0,   # prof: additive (LED bench firmware only)
+                "kfp": _hex(o, "kfp", 16) if "kfp" in o else ""}   # kfp: additive, the fingerprint of the release key the build verifies updates with
     raise FrameError("UNKNOWN_TYPE", str(t)[:16])
 
 

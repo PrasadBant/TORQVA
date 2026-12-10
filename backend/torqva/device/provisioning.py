@@ -585,7 +585,7 @@ class WifiProvisioner:
     """Owns USB provisioning jobs. Every collaborator is injectable so the flow is testable without hardware."""
 
     def __init__(self, bridge: Any, *, secrets_dir: Path, gateway_port: int = 8443, flash_factory: Callable[[str], Any] = EsptoolFlash,
-                 lan_ip: Callable[[], str] = detect_lan_ip, lock: Any = DEVICE_OPERATIONS, history: Optional[JobHistory] = None,
+                 lan_ip: Callable[[], str] = detect_lan_ip, lan_info: Optional[Callable[[], Dict[str, Any]]] = None, lock: Any = DEVICE_OPERATIONS, history: Optional[JobHistory] = None,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep, wall: Callable[[], float] = time.time,
                  phase_timeout_s: float = 60.0, job_timeout_s: float = 240.0, wireless_timeout_s: float = 285.0, stall_s: float = 120.0, run_async: bool = True):
         self.bridge = bridge
@@ -593,6 +593,7 @@ class WifiProvisioner:
         self.gateway_port = gateway_port
         self.flash_factory = flash_factory
         self.lan_ip = lan_ip
+        self.lan_info = lan_info                  # how the address was chosen (lan_address.py): shown in the status so a fallback is never silent
         self.lock = lock
         self.history = history or JobHistory(None, wall=wall)
         self.clock, self.sleep, self.wall = clock, sleep, wall
@@ -691,6 +692,7 @@ class WifiProvisioner:
         return {
             "esptool": esptool_ok, "trust_anchor": ca is not None, "trust_anchor_detail": ca_detail,
             "default_backend_url": f"https://{ip}:{self.gateway_port}" if ip else "",
+            "lan_address": self.lan_info() if self.lan_info else None,
             "gateway_cert_ok": gw_ok, "gateway_cert_detail": gw_detail,
             "busy_operation": busy, "recovery_required": quarantine,
             "available": esptool_ok and ca is not None and busy is None and quarantine is None,

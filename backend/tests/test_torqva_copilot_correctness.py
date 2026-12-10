@@ -22,6 +22,8 @@ from torqva.intelligence import copilot_support as S            # noqa: E402
 
 PINMAP = (ROOT / "firmware" / "lib" / "torqva_core" / "drivers" / "pinmap.h").read_text(encoding="utf-8")
 GOLD = ROOT / "docs" / "eval" / "copilot"
+sys.path.insert(0, str(ROOT / "scripts" / "development"))
+import copilot_gold as G                                                    # noqa: E402  (frozen gold sets plus version-aware successors)
 DOCS = "docs"                                                    # fixture documents live under this folder name inside a temporary directory (not repository paths)
 
 
@@ -267,10 +269,9 @@ def test_an_explicit_abstention_is_accepted():
 
 # ------------------------------------------------------------------------------------------------ the whole Copilot, deterministic (no model), on the dev questions
 def run_dev(include=("measurements", "findings", "documents")):
-    gold = json.loads((GOLD / "gold_dev.json").read_text(encoding="utf-8"))
     cp = C.Copilot(Disconnected(), ROOT)                                                  # the gold questions assume a fresh service: nothing connected, no scenario
     out = []
-    for it in gold["items"]:
+    for it in G.effective_items("dev"):
         ev = list(cp.chat(mode=it["mode"], page="overview", question=it["q"], include=list(include), use_model=False))
         f = [e for e in ev if e["type"] == "final"][-1]
         out.append((it, f))
@@ -315,7 +316,7 @@ def test_the_gold_sets_are_internally_valid_and_the_heldout_set_stays_frozen():
     for name in ("gold_dev", "gold_heldout"):
         g = json.loads((GOLD / f"{name}.json").read_text(encoding="utf-8"))
         assert g["count"] == len(g["items"])
-        for it in g["items"]:
+        for it in G.effective_items(name.replace("gold_", "")):                 # successors applied: a version-dependent fact is checked against the CURRENT source
             assert it["id"] not in seen
             seen.add(it["id"])
             if it.get("truth"):
@@ -328,3 +329,17 @@ def test_the_gold_sets_are_internally_valid_and_the_heldout_set_stays_frozen():
     h = json.loads((GOLD / "gold_heldout.json").read_text(encoding="utf-8"))
     assert h["frozen"] == "2026-12-04"
     assert hashlib.sha256(json.dumps(h["items"], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest() == h["items_sha256"], "the held-out items changed after they were frozen"
+
+
+def test_a_successor_replaces_a_version_dependent_expectation_without_touching_the_frozen_files():
+    import hashlib
+    ver = G.source_fw_version()
+    assert ver and re.fullmatch(r"\d+\.\d+\.\d+", ver)
+    for name, item_id in (("dev", "f01"), ("heldout", "hf3")):
+        stored = next(i for i in G.raw(name)["items"] if i["id"] == item_id)
+        assert stored["must"] == ["3\\.3\\.2"]                                  # the frozen original is unchanged: it records what was true on 4 Dec
+        eff = next(i for i in G.effective_items(name) if i["id"] == item_id)
+        assert eff["must"] == [re.escape(ver)] and eff["gold_era"] == ver and eff["superseded"]["must"] == stored["must"]
+    h = G.raw("heldout")
+    assert hashlib.sha256(json.dumps(h["items"], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest() == h["items_sha256"]
+    assert {i["id"] for n in ("dev", "heldout") for i in G.effective_items(n) if "superseded" in i} == {"f01", "hf3"}      # nothing else is quietly rewritten

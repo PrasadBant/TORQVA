@@ -40,23 +40,36 @@ const simOnly = process.argv.includes('--sim');
 const lanMode = process.argv.includes('--lan');
 const children = [];
 
-const detectedLanHost = () => {
-  const candidates = [];
-  for (const [name, addresses] of Object.entries(os.networkInterfaces())) {
-    if (/vmware|virtual|wsl|hyper-v|loopback|vpn/i.test(name)) continue;
-    for (const a of addresses || []) if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) candidates.push(a.address);
+// LAN mode: the address the board dials comes from the SAME resolver the backend uses for its default URL (backend/torqva/device/lan_address.py), so the gateway and the
+// backend cannot name different addresses. Order: TORQVA_LAN_HOST, then the CURRENT address of the selected Wi-Fi adapter (TORQVA_LAN_ADAPTER or the saved choice:
+// `python -m torqva.device.lan_address set "Wi-Fi 3"`), then the default route. A selected adapter that is absent is reported, never skipped silently.
+// --ensure-cert adds the address to the gateway certificate (same CA and key) only when the certificate does not name it yet.
+let lanHost = '';
+let lanSource = '';
+if (lanMode) {
+  const r = spawnSync(python, ['-m', 'torqva.device.lan_address', 'resolve', '--json', '--ensure-cert'], { cwd: backendDir, env: process.env, encoding: 'utf8', timeout: 90000 });
+  if (r.stderr) process.stderr.write(r.stderr);
+  let res = {};
+  try { res = JSON.parse((r.stdout || '').trim().split('\n').pop()); } catch { /* reported below */ }
+  lanHost = res.ip || '';
+  if (net.isIP(lanHost) !== 4 || lanHost.startsWith('127.')) {
+    console.error('LAN mode could not determine this PC\'s address for the board. Select its Wi-Fi adapter once with: python -m torqva.device.lan_address set "<adapter name>"' +
+      ' (run it from backend/), or set TORQVA_LAN_HOST to the address.' + (res.note ? ` ${res.note}` : ''));
+    process.exit(2);
   }
-  return candidates[0] || '';
-};
-const lanHost = process.env.TORQVA_LAN_HOST || (lanMode ? detectedLanHost() : '');
-if (lanMode && (net.isIP(lanHost) !== 4 || lanHost.startsWith('127.'))) {
-  console.error('LAN mode needs TORQVA_LAN_HOST set to this PC\'s reachable Wi-Fi/Ethernet IPv4 address.');
-  process.exit(2);
+  lanSource = res.source === 'adapter' ? `Wi-Fi adapter '${res.adapter}'` : res.source === 'TORQVA_LAN_HOST' ? 'TORQVA_LAN_HOST' : 'default route';
+  if (res.note) console.warn(`TORQVA LAN: ${res.note}`);
 }
 
 let stopping = false;
+// Every child (backend, frontend, gateway) runs through scripts/development/process_guard.py. The guard watches this process; when it
+// ends however it ends, even killed outright with no signal handler, the guard ends its child's whole process
+// tree. Without it a killed launcher left uvicorn's server (a child of its --reload parent) and the gateway running and holding ports 8000 and 8443.
+// On Windows Node puts a non-detached child in a job object that is killed the instant this process dies, which would kill the guard before it could clean up (and
+// descendants silently break away from that job, so they would survive). Detached keeps the guard outside that job; it then outlives a killed launcher and ends its child.
+const guard = path.join(here, 'process_guard.py');
 const run = (cmd, args, opts, label) => {
-  const c = spawn(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'], ...opts });
+  const c = spawn(python, [guard, '--', cmd, ...args], { ...opts, stdio: ['ignore', 'inherit', 'inherit'], detached: process.platform === 'win32' });
   c.on('error', (e) => { console.error(`[${label}] failed to start: ${e.message}`); if (label === 'frontend') shutdown(1); });
   c.on('exit', (code, signal) => {
     if (stopping) return;
@@ -108,10 +121,11 @@ if (simOnly) {
     TORQVA_AUTOCONNECT: process.env.TORQVA_AUTOCONNECT || '0',
     TORQVA_CORS_ORIGINS: cors,
     TORQVA_FRONTEND_PUBLIC_URL: isLoopback(frontendBind) ? 'http://localhost:5173/' : lanOrigin,
-    TORQVA_OTA_PUBLIC_BASE_URL: process.env.TORQVA_OTA_PUBLIC_BASE_URL || `https://${lanHost}:8443`,
+    // TORQVA_OTA_PUBLIC_BASE_URL is deliberately NOT set here. The backend takes the device-facing address from the same resolver as the gateway on every request, so it follows
+    // an adapter or address change; a value in the environment is an intentional override (an external deployment) and is reported when it is stale or unreachable.
     TORQVA_OTA_PUBLIC_KEY: releasePub,
   };
-  console.log(`TORQVA LAN: app ${lanOrigin}, API http://${lanHost}:8000, authenticated ESP32 gateway https://${lanHost}:8443`);
+  console.log(`TORQVA LAN: app ${lanOrigin}, API http://${lanHost}:8000, authenticated ESP32 gateway https://${lanHost}:8443 (address from ${lanSource})`);
   run(python, [path.join(repoDir, 'scripts', 'development', 'ota_https_gateway.py'), 'serve', '--ip', lanHost, '--port', '8443', '--cert', cert, '--key', key, '--backend', 'http://127.0.0.1:8000', '--follow-cert'], { cwd: repoDir, env: process.env }, 'gateway');
 } else {
   // Physical mode accepts the authenticated device Wi-Fi link as well as USB recovery.
@@ -123,7 +137,10 @@ if (reachableFromNetwork) {
   console.warn(`TORQVA: listening on ${backendBind} (API :8000) and ${frontendBind} (app :5173): other machines can reach them. Sign in with your TORQVA_DEV_TOKEN; it is not handed to the page.`);
 }
 backendEnv = { ...backendEnv, ...(usingPublicToken ? { TORQVA_ALLOW_PUBLIC_DEV_TOKEN: '1' } : {}) };
-run(python, ['-m', 'uvicorn', 'main:app', '--host', backendBind, '--port', '8000', '--reload'], { cwd: backendDir, env: backendEnv }, 'backend');
+// --no-proxy-headers: the backend must see the real socket peer. The TLS gateway relays the board with an X-Forwarded-For header it builds itself; uvicorn's default would
+// trust the loopback peer and rewrite the client address to the board's, so the device-link route (device_routes.py, link_peer_allowed) would refuse the board as "not the
+// local gateway". The route reads that header itself, and only from a loopback peer.
+run(python, ['-m', 'uvicorn', 'main:app', '--host', backendBind, '--port', '8000', '--reload', '--no-proxy-headers'], { cwd: backendDir, env: backendEnv }, 'backend');
 // The page receives the development token only when the dev server itself is loopback-only.
 const frontendEnv = { ...process.env };
 delete frontendEnv.VITE_TORQVA_DEV_TOKEN;

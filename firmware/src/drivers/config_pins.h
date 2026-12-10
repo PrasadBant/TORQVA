@@ -4,7 +4,7 @@
 
 #define TORQVA_WIRING_ID   "W2-V12-CH343-UNVERIFIED"
 #ifndef TORQVA_FW_VERSION                 // a build profile may set it; otherwise production integrated build version
-#define TORQVA_FW_VERSION  "3.3.2"
+#define TORQVA_FW_VERSION  "3.3.5"
 #endif
 
 // Sensor scaling. INA219 library calibrates for a 0.1 ohm shunt; after the shunt swap set this to 0.05.

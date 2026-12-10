@@ -93,6 +93,10 @@ using namespace torqva;
 // the binary, never from what an uploader types. Kept by setup() below so the linker cannot drop it.
 #if TORQVA_OTA_LED_BENCH
 extern "C" const char TORQVA_FW_ID[] __attribute__((used)) = "TORQVA_FW_ID:ver=" TORQVA_FW_VERSION ";chip=esp32s3;proto=1;prof=ota_led_bench;";
+#elif defined(TORQVA_SRC_HASH)
+// src= is the same source fingerprint the board reports in its identity frame (tools/src_hash.py). Carried in the image so an image uploaded by hand can be checked
+// against what the board reports after the update, without trusting the uploader.
+extern "C" const char TORQVA_FW_ID[] __attribute__((used)) = "TORQVA_FW_ID:ver=" TORQVA_FW_VERSION ";chip=esp32s3;proto=1;src=" TORQVA_SRC_HASH ";";
 #else
 extern "C" const char TORQVA_FW_ID[] __attribute__((used)) = "TORQVA_FW_ID:ver=" TORQVA_FW_VERSION ";chip=esp32s3;proto=1;";
 #endif

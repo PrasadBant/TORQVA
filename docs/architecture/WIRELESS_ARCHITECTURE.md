@@ -13,7 +13,7 @@ The Firmware Manager (`#/firmware`) has three tabs: **Update Firmware** (select 
 1. Set up a device key and OTA signing keys using [TORQVA_OTA_FIRMWARE_MANAGER.md](../hardware/TORQVA_OTA_FIRMWARE_MANAGER.md). Never use development keys in deployment.
 2. Build `esp32s3_wireless` (`pio run -e esp32s3_wireless`) and install the base OTA-capable image + NVS credentials over USB once with motor power disconnected.
 3. Install PlatformIO Core for the backend's Python (`pip install platformio`) so the Code Editor can build the rig's firmware on the host. Docker and `torqva-pio:latest` (`docker build -t torqva-pio:latest docker/torqva-pio`) are needed only for isolated Experiment builds.
-4. Run TORQVA backend (`TORQVA_DEVICE_LINK=1`, `TORQVA_OTA_PUBLIC_BASE_URL`, `TORQVA_OTA_PUBLIC_KEY`) + HTTPS gateway + frontend.
+4. Run TORQVA backend (`TORQVA_DEVICE_LINK=1`, `TORQVA_OTA_PUBLIC_KEY`; `TORQVA_OTA_PUBLIC_BASE_URL` only as an external-deployment override) + HTTPS gateway + frontend.
 5. Disconnect the USB data cable and operate, build, install firmware, inspect wireless logs, configure Wi-Fi, restart, and restore a previous firmware from `#/device` and `#/firmware`.
 
 USB recovery (`esptool.py` / `pio run -t upload`) remains available whenever Wi-Fi NVS configuration is lost or both OTA slots fail.
@@ -21,3 +21,8 @@ USB recovery (`esptool.py` / `pio run -t upload`) remains available whenever Wi-
 ## Current verification status
 
 Software compilation (including isolated Docker `.ino` builds), backend (`794` tests), frontend (`285` tests + production bundle), native firmware (`166` tests), and hardware target builds (`esp32s3_wireless`, `esp32s3_uart`, `fitl`) all pass. Physical verification on the connected `COM7` CH343 board (with motor power disconnected) awaits explicit user confirmation before flashing.
+
+## Gateway address changes
+
+See `docs/hardware/WIFI_SETUP_GUIDE.md` ("When the laptop's address changes"). Software only until a firmware that contains `gateway_discovery` has been installed on a board by an authorised OTA and a lease change has been exercised on the bench: NOT VERIFIED on hardware. An image built from 3.3.5 on also carries `src=<source fingerprint>` in its `TORQVA_FW_ID` string, so a release uploaded by hand is checked against the fingerprint the board reports after the update (older images stay unverifiable on that point and are never given a guessed value).
+

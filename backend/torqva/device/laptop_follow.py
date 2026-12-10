@@ -78,9 +78,11 @@ class FollowPlan:
 class LaptopFollower:
     def __init__(self, wifi: LaptopWifi, secrets_dir: Path, gateway_port: int = 8443, *, tls_check: Callable[[str, int, Path], Tuple[bool, str]] = tls_probe,
                  add_host: Callable[[Path, str], List[str]] = pki.add_gateway_host, clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], None] = time.sleep, on_commit: Optional[Callable[[str], None]] = None):
+                 sleep: Callable[[float], None] = time.sleep, on_commit: Optional[Callable[[str], None]] = None,
+                 preferred_adapter: Callable[[], str] = lambda: ""):
         self.wifi, self.secrets_dir, self.port, self.tls_check = wifi, Path(secrets_dir), gateway_port, tls_check
         self.add_host, self.clock, self.sleep, self.on_commit = add_host, clock, sleep, on_commit
+        self.preferred_adapter = preferred_adapter          # the operator's saved choice (lan_address.py): only breaks a tie, never overrides a request or a filter
 
     # ------------------------------------------------------------------ read-only assessment (also behind the "Check" button)
     def assess(self, snap: Dict[str, Any], target_ssid: str, adapter_hint: str = "") -> FollowPlan:
@@ -109,6 +111,10 @@ class LaptopFollower:
             cands = [a for a in adapters if a["name"] == adapter_hint]
             if not cands:
                 raise ProvisioningError("ADAPTER_UNKNOWN", f"this computer has no Wi-Fi adapter named {adapter_hint!r}", 409)
+        if len(cands) > 1 and not adapter_hint:                                   # several adapters qualify: the saved choice decides, but only among those that qualify
+            chosen = [a for a in cands if a["name"] == self.preferred_adapter()]
+            if len(chosen) == 1:
+                cands = chosen
         if not cands:
             return FollowPlan(False, "No Wi-Fi adapter of this computer carries an address the HTTPS gateway certificate names, so the board does not reach this computer "
                                      "over Wi-Fi from here (for example it is wired). This computer is left alone: make sure it can reach the board's new network.")

@@ -116,6 +116,7 @@ struct OtaInfo {
     const char* block;                      // why an update would be refused right now ("" = eligible)
     bool busy;
     const char* profile;                    // "" production; "ota_led_bench" for the LED bench profile (then sent as "prof"; production frames are unchanged)
+    const char* key_fp;                     // fingerprint (first 16 hex of SHA-256 over the DER public key) of the release key this build verifies signatures with; sent as "kfp" when non-empty
     uint8_t wifi_mac;                       // highest Wi-Fi configuration MAC version this build verifies (0 = it takes no Wi-Fi configuration frames); sent as "wm" when non-zero
 };
 size_t encode_ota_info(char* buf, size_t n, const OtaInfo& i, uint32_t seq, uint32_t ts_ms);

@@ -53,8 +53,11 @@ def ensure_tls_certs(secrets_dir: Path, lan_ip: str) -> dict:
     return pki.ensure_tls_certs(secrets_dir, lan_ip)
 
 
-def ensure_signing_keys(secrets_dir: Path, export_header: bool = True) -> dict:
-    return pki.ensure_signing_keys(secrets_dir, REPO / "firmware" / "src" / "ota_pubkey.h" if export_header else None)
+FIRMWARE_HEADER = REPO / "firmware" / "src" / "ota_pubkey.h"
+
+
+def ensure_signing_keys(secrets_dir: Path, export_header: bool = True, header: Optional[Path] = None, replace_header: bool = False) -> dict:
+    return pki.ensure_signing_keys(secrets_dir, (header or FIRMWARE_HEADER) if export_header else None, replace_header)
 
 
 def build_nvs_image(
@@ -98,6 +101,8 @@ def main() -> int:
     ap.add_argument("--ssid", default="", help="Wi-Fi SSID (prompted interactively if omitted)")
     ap.add_argument("--rotate-key", action="store_true", help="replace the device authentication key (an identity change: the board and the backend must both take the new key)")
     ap.add_argument("--erase-damaged-nvs", action="store_true", help="if the board's NVS cannot be read, rebuild it from scratch (unreadable saved settings are lost)")
+    ap.add_argument("--firmware-header", default=str(FIRMWARE_HEADER), help="where the release PUBLIC key is exported for the firmware build (default: firmware/src/ota_pubkey.h)")
+    ap.add_argument("--replace-firmware-key", action="store_true", help="allow --firmware-header to be overwritten with a DIFFERENT key (a board built from it trusts the new key)")
     ap.add_argument("--inspect-only", action="store_true", help="connect to --port and print the chip; writes nothing")
     ap.add_argument("--flash", action="store_true", help="read-merge-write-verify the board's NVS over --port (requires --motor-power-disconnected)")
     ap.add_argument("--motor-power-disconnected", action="store_true", help="Explicit confirmation that motor supply is disconnected")
@@ -124,7 +129,11 @@ def main() -> int:
         return 0
 
     tls = ensure_tls_certs(secrets_dir, a.ip)
-    sig = ensure_signing_keys(secrets_dir, export_header=True)
+    try:
+        sig = ensure_signing_keys(secrets_dir, export_header=True, header=Path(a.firmware_header), replace_header=a.replace_firmware_key)
+    except ValueError as exc:
+        print(f"refusing: {exc}", file=sys.stderr)
+        return 2
     base_url = f"https://{a.ip}:{a.https_port}"
     print(f"Configured LAN HTTPS URL : {base_url}")
     print(f"Signing public key fp   : {sig['fingerprint']} ({sig['pub']})")

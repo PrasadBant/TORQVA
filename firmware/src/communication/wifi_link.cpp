@@ -27,6 +27,7 @@
 #include "ota_esp32.h"
 #include "usb_out.h"
 #include "communication/link_classify.h"
+#include "communication/gateway_discovery.h"
 #include "../drivers/config_pins.h"                 // TORQVA_FW_VERSION: one definition (a stale local fallback advertised 1.1.2 over mDNS on builds that do not set it)
 
 #ifndef TORQVA_DEVICE_ID
@@ -87,6 +88,8 @@ volatile int g_close_rssi = 0;
 volatile uint32_t g_tele_drop = 0, g_prio_drop = 0, g_rx_drop = 0;
 volatile uint8_t g_wifi_reason = 0;           // last station disconnect reason (wifi_err_reason_t: 2 auth expired, 8 assoc leave, 15 4-way timeout, 200 beacon timeout, 201 no AP...)
 volatile uint32_t g_wifi_drops = 0;
+torqva::gwd::Tracker g_gwd;                    // gateway rediscovery decisions (gateway_discovery.h)
+String g_trial_host;                           // a rediscovered gateway address under test ('' = none); the saved base URL in NVS is NOT changed until it authenticates
 uint32_t g_frames = 0, g_send_sum_ms = 0, g_send_hist[5] = {0, 0, 0, 0, 0};   // per link: < 20, < 100, < 300, < 1000, >= 1000 ms
 uint32_t g_rx_max_ms = 0, g_link_t0 = 0;
 UBaseType_t g_pq_hw = 0, g_tq_hw = 0;
@@ -286,7 +289,7 @@ bool wifi_up() {
     }
     int32_t ch = 0, rssi = 0; uint8_t bssid[6] = {0};
     if (!find_network(ssid, &ch, bssid, &rssi)) {
-        g_wifi_reason = 201; g_wifi_drops++; g_absent_scans++;  // reported exactly like the driver's own NO_AP_FOUND (201), but no connect was attempted
+        g_wifi_reason = 201; g_absent_scans++;  // reported like the driver's own NO_AP_FOUND (201), but no connect was attempted; counted as an absent scan only, NOT as a disconnect (nothing was connected)
         g_connecting = false;
         return false;
     }
@@ -302,11 +305,33 @@ bool wifi_up() {
     return ok;
 }
 
+// The saved gateway stopped answering while Wi-Fi is fine (typically a new DHCP address for the laptop). Ask mDNS for the gateway's name; the answer is only a
+// hint that must be on this station's own subnet, and it is used for an ordinary TLS + authenticated link attempt (see gateway_discovery.h).
+void rediscover_gateway() {
+    g_gwd.queried(millis());
+    String ssid, pass, base, ca;
+    char cur[24];
+    if (!ota_net_config(&ssid, &pass, &base, &ca) || !torqva::gwd::base_host(base.c_str(), cur, sizeof(cur))) return;
+    start_mdns();
+    const IPAddress a = MDNS.queryHost(torqva::gwd::kHostName, 2500);
+    if (a == IPAddress((uint32_t)0)) { wifi_log("INFO", "gateway rediscovery: no mDNS answer"); return; }
+    const IPAddress l = WiFi.localIP(), m = WiFi.subnetMask();
+    auto be = [](const IPAddress& x) { return ((uint32_t)x[0] << 24) | ((uint32_t)x[1] << 16) | ((uint32_t)x[2] << 8) | (uint32_t)x[3]; };
+    if (!torqva::gwd::candidate_ok(be(l), be(m), be(a), cur)) { wifi_log("INFO", "gateway rediscovery: the answer is not usable (other subnet, this board or the address already tried)"); return; }
+    g_trial_host = a.toString();
+    wifi_log("INFO", "gateway rediscovery: trying the address the gateway announced");
+}
+
 // The WebSocket address follows the current configuration (a staged or reverted network can carry another backend address).
 void refresh_uri() {
     String ssid, pass, base, ca;
     if (!ota_net_config(&ssid, &pass, &base, &ca)) return;
-    String host = base; if (host.endsWith("/")) host.remove(host.length() - 1);
+    String host = base;
+    if (g_trial_host.length() > 0) {                                               // a rediscovered address under test: same scheme, port and CA, another host
+        char swapped[96];
+        if (torqva::gwd::swap_host(base.c_str(), g_trial_host.c_str(), swapped, sizeof(swapped))) host = swapped;
+    }
+    if (host.endsWith("/")) host.remove(host.length() - 1);
     host = host.substring(8);                                                      // base is https://<host>[:port], checked by ota_platform_capability
     g_uri = "wss://" + host + "/api/torqva/device/link";
     const int colon = host.lastIndexOf(':');
@@ -334,6 +359,22 @@ void note_hw() {
     if (t > g_tq_hw) g_tq_hw = t;
 }
 
+// The link on a rediscovered address has been up for kStableMs: persist the new host ONLY if the backend's device authentication succeeded on it (a session exists).
+// Checked at most once a second. TLS already verified the certificate against the provisioned CA for this address; nothing here relaxes that.
+void commit_rediscovered_gateway(uint32_t connected_at) {
+    static uint32_t last_check = 0;
+    if (millis() - last_check < 1000) return;
+    last_check = millis();
+    bool authed = false;
+    if (xSemaphoreTake(g_mu, pdMS_TO_TICKS(50)) == pdTRUE) { authed = g_dev->secure_session(); xSemaphoreGive(g_mu); }
+    if (!torqva::gwd::Tracker::commit_due(true, authed, millis() - connected_at)) return;
+    String ssid, pass, base, ca;
+    char fresh[96];
+    const bool ok = ota_net_config(&ssid, &pass, &base, &ca) && torqva::gwd::swap_host(base.c_str(), g_trial_host.c_str(), fresh, sizeof(fresh)) && ota_net_rebase_host(String(fresh));
+    g_trial_host = "";                                                               // the trial is over either way; refresh_uri() now follows the saved base
+    wifi_log(ok ? "INFO" : "WARN", ok ? "gateway rediscovery: the new gateway address was authenticated and saved" : "gateway rediscovery: the new address worked but could not be saved");
+}
+
 void link_task(void*) {
     uint32_t backoff = kBackoffMinMs;
     static char item[kLine];
@@ -344,6 +385,7 @@ void link_task(void*) {
         ota_wifi_trial_tick(millis());
         refresh_uri();
         if (wifi_up()) {
+            if (g_trial_host.length() == 0 && g_gwd.should_query(millis())) { rediscover_gateway(); refresh_uri(); }
             esp_websocket_client_config_t c = {};
             c.uri = g_uri.c_str();
             c.cert_pem = g_ca;                        // server certificate verified against the provisioned CA; ESP-TLS checks the host name
@@ -361,7 +403,12 @@ void link_task(void*) {
                 if (esp_websocket_client_start(h) == ESP_OK) {
                     const uint32_t t0 = millis();
                     while (!g_up && !g_closed && millis() - t0 < kWsConnectWaitMs) delay(20);
+                    if (!g_up) {
+                        if (g_trial_host.length() > 0) { g_trial_host = ""; wifi_log("WARN", "gateway rediscovery: the announced address did not link; the saved address is kept"); }
+                        else g_gwd.on_attempt_failed(WiFi.status() == WL_CONNECTED);
+                    }
                     if (g_up) {
+                        if (g_trial_host.length() == 0) g_gwd.on_link_up();
                         connected_at = g_link_t0 = millis();
                         phase(PH_LINK);
                         g_link_fd = -1;
@@ -378,6 +425,7 @@ void link_task(void*) {
                         size_t n = 0;                                  // a message built but not yet written (kept while the socket has no room)
                         while (g_up && !g_closed && !g_reconnect_req && esp_websocket_client_is_connected(h)) {
                             ota_wifi_trial_tick(millis());
+                            if (g_trial_host.length() > 0 && millis() - connected_at >= torqva::gwd::kStableMs) commit_rediscovered_gateway(connected_at);
                             // 1. Inbound first: commands, heartbeats and the handshake from the backend.
                             while (xQueueReceive(g_rq, &rx, 0) == pdTRUE) {
                                 const uint32_t r0 = millis();

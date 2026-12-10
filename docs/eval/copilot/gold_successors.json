@@ -1,0 +1,20 @@
+{
+ "about": "Version-aware successors for gold items whose expected answer is a value that changes when the source changes. The frozen gold files are never edited: an item listed here keeps its original text, hash and history in gold_dev.json / gold_heldout.json, and the evaluation applies the successor INSTEAD of the original (scripts/development/copilot_gold.py). A successor with derive=source_fw_version reads the version from the named source file at evaluation time, so a later version bump does not need another successor.",
+ "created": "2026-12-10",
+ "successors": [
+  {
+   "id": "f01",
+   "set": "dev",
+   "supersedes": {"must": ["3\\.3\\.2"], "truth_re": "TORQVA_FW_VERSION\\s+\"3\\.3\\.2\"", "valid_for_source_version": "3.3.2"},
+   "derive": "source_fw_version",
+   "reason": "firmware source moved from 3.3.2 to 3.3.4 (bench OTA, 10 Dec 2026); the question asks for the version in the source tree"
+  },
+  {
+   "id": "hf3",
+   "set": "heldout",
+   "supersedes": {"must": ["3\\.3\\.2"], "truth_re": "TORQVA_FW_VERSION\\s+\"3\\.3\\.2\"", "valid_for_source_version": "3.3.2"},
+   "derive": "source_fw_version",
+   "reason": "same fact as f01 in the frozen held-out set; the held-out file stays byte-identical and its items_sha256 still verifies"
+  }
+ ]
+}

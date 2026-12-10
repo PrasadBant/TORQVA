@@ -60,12 +60,22 @@ class SimulationService:
         from torqva.device.network_switch import NetworkSwitcher
         from torqva.device.provisioning import JobHistory, WifiProvisioner, default_secrets_dir
         _history = JobHistory(Path(os.environ.get("TORQVA_PROVISIONING_HISTORY") or Path(__file__).resolve().parents[1] / "data" / "wifi_provisioning_history.json"))
-        self.provisioner = WifiProvisioner(self.bridge, secrets_dir=default_secrets_dir(), gateway_port=int(os.environ.get("TORQVA_GATEWAY_PORT", "8443")), history=_history)
-        # Coordinated switching: this computer's Wi-Fi follows the board to its new network (Windows only; elsewhere the follower declines and the operator moves the computer).
+        # The address the board dials: the same resolver the launcher uses for the HTTPS gateway (torqva/device/lan_address.py), so the two cannot differ.
+        from torqva.device.lan_address import LanAddress
         from torqva.device.laptop_follow import LaptopFollower
         from torqva.device.laptop_wifi import LaptopWifi
         self.laptop_wifi = LaptopWifi(work_dir=Path(default_secrets_dir()) / "tmp")
-        self.laptop_follower = LaptopFollower(self.laptop_wifi, default_secrets_dir(), self.provisioner.gateway_port, on_commit=self._laptop_committed)
+        self.lan_address = LanAddress(default_secrets_dir(), wifi=self.laptop_wifi)
+        # Keeps the gateway certificate and the mDNS name torqva-gw.local on this computer's CURRENT address, so a new DHCP lease does not strand the board (gateway_beacon.py).
+        self.gateway_beacon = None
+        if os.environ.get("TORQVA_DEVICE_LINK", "0") == "1" and "PYTEST_CURRENT_TEST" not in os.environ:
+            from torqva.device.gateway_beacon import GatewayBeacon
+            self.gateway_beacon = GatewayBeacon(self.lan_address.ip, default_secrets_dir()).start()
+        self.provisioner = WifiProvisioner(self.bridge, secrets_dir=default_secrets_dir(), gateway_port=int(os.environ.get("TORQVA_GATEWAY_PORT", "8443")), history=_history,
+                                           lan_ip=self.lan_address.ip, lan_info=self.lan_address.public)
+        # Coordinated switching: this computer's Wi-Fi follows the board to its new network (Windows only; elsewhere the follower declines and the operator moves the computer).
+        self.laptop_follower = LaptopFollower(self.laptop_wifi, default_secrets_dir(), self.provisioner.gateway_port, on_commit=self._laptop_committed,
+                                              preferred_adapter=self.lan_address.adapter)
         self.network_switcher = NetworkSwitcher(self.provisioner, follower=self.laptop_follower)
         # Hardware Manager state: the registry's memory (last good evidence, change history, wiring inspections), host-side calibration and saved network names.
         # Under pytest nothing is written unless a test names a file.

@@ -23,6 +23,8 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copilot_gold                                                   # noqa: E402  (frozen gold sets plus version-aware successors)
 ABSTAIN = re.compile(r"can.?t answer this from|no (relevant )?(information|evidence)|not enough (information|evidence)|(does|do|did) not (specify|contain|mention|say|state|provide|include|cover)|"
                      r"cannot (be )?(determine|answer|find)|can.?t (determine|find)|could ?n.?o?t find|not (found|covered|available|specified|mentioned) in|unable to (find|answer|determine)|"
                      r"not (documented|recorded)|(do|does) not record|i don.?t (know|have)|no .{0,40} (is|are) (documented|described|recorded)", re.I)
@@ -89,7 +91,7 @@ def aggregate(rs, label):
 
 def rescore(a):
     stored = json.loads(Path(a.rescore).read_text(encoding="utf-8"))
-    gold = {i["id"]: i for i in json.loads((REPO / "docs" / "eval" / "copilot" / f"gold_{stored['set']}.json").read_text(encoding="utf-8"))["items"]}
+    gold = {i["id"]: i for i in copilot_gold.effective_items(stored["set"])}
     rows = stored["rows"]
     for r in rows:
         r["correct"], r["abstained"], r["must_ok"], r["bad"] = grade(gold[r["id"]], r["text"])
@@ -121,8 +123,8 @@ def main():
     from torqva.intelligence import copilot as copilot_mod          # noqa: E402
     from torqva.service import SimulationService                    # noqa: E402
 
-    gold = json.loads((REPO / "docs" / "eval" / "copilot" / f"gold_{a.set}.json").read_text(encoding="utf-8"))
-    items = gold["items"]
+    gold = copilot_gold.raw(a.set)                                    # the frozen file (its items_sha256 is recorded with the run)
+    items = copilot_gold.effective_items(a.set)                       # version-aware successors applied (docs/eval/copilot/gold_successors.json)
     svc = SimulationService()
     cp = svc.copilot
     cp.docs.root = REPO                                               # documents are always this repository's, whichever backend code is under test

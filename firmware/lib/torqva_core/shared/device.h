@@ -58,6 +58,7 @@ struct DeviceConfig {
     // ota_why says why not. Zero-initialised = not capable: every "ota" request is refused with OTA_NOT_CONFIGURED.
     bool ota_capable;
     const char* ota_why;
+    const char* ota_key_fp;       // 16 hex characters: the fingerprint of the release public key compiled into this build, reported as "kfp" in ota_info (null/empty = not reported)
     // OTA LED bench profile (platformio env:esp32s3_ota_led_*): a board with NO motor hardware and motor control compiled out. Its update eligibility
     // replaces the measured-standstill checks (Hall speed, motor supply) with "motion is impossible in this build", and it reports profile
     // "ota_led_bench" in ota_info. Zero-initialised = false = the production checks. Never set together with control_enabled (refused: BENCH_PROFILE_INVALID).
