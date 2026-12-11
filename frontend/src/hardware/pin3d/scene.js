@@ -1,21 +1,27 @@
 // Scene model of the 3D hardware twin. PURE: no Three.js, no DOM. It turns what the backend already reports into the things the 3D view draws and the side panel
 // explains, and it is the single place where the two other pin views and the 3D view agree on what a selection means.
 //
-//   pins       GET /hardware/pins          every signal, its GPIO, direction, class, bus, verification (parsed from firmware pinmap.h by hardware_registry.py)
-//   inventory  useInventory(stream).data   per-component state, evidence, measurements (hardware_registry.py descriptor + states)
+//   pins         GET /hardware/pins          every signal, its GPIO, direction, class, bus, verification (parsed from firmware pinmap.h by hardware_registry.py)
+//   pins.wiring  (same payload)              power, ground, passives and the motor-power path as DOCUMENTED intent (docs, with source quotes), not verified on the rig
+//   inventory    useInventory(stream).data   per-component state, evidence, measurements (hardware_registry.py descriptor + states)
 //
 // No GPIO number, signal name or component name is written in the frontend. What IS written here is presentation: which side of the controller a registry group sits on,
-// the spacing of the bench, and a one-line plain-language description per component id. A component the registry adds later lands in the bay of its registry group and
-// gets its registry text.
+// and a one-line plain-language description per component id. A component the registry adds later lands in the bay (and on the breadboard) of its registry group and
+// gets its registry text. The breadboard workspace (boards, holes, jumpers, passives, cables, nets, layout) is breadboard.js.
 //
-// What the data does not say, the model does not draw: the development board is NOT_VERIFIED (so pads are in logical GPIO order, never a header drawing), and power,
-// ground and motor-power wiring are not recorded by the firmware (so none is drawn and the panel says so).
+// What the data does not say, the model does not draw: the development board is NOT_VERIFIED (so pads are in logical GPIO order, never a header drawing). The firmware
+// records no power, ground or motor-power connection; what the documentation states about them is drawn as a second, distinct source ("documented intent, not verified
+// on the rig") and nothing else.
 import { stateMeta } from '../hwUtil.js';
+import { ILLUSTRATIVE_TEXT, holeStrip, isHoleOn, normaliseWiring, parseHole, planWorkspace, resolveNet, stripIdOf, netOfHole } from './breadboard.js';
 
 export const PAD_PITCH = 2.54;
 const INTERNAL_RESERVED = /flash|psram|not present|outside/i;   // module-internal or non-existent GPIOs: not pads a person could wire to
 
-/** Which wires a filter shows. `power` is deliberately empty: the firmware records no power or ground connection. */
+/**
+ * Which connections a filter shows. Firmware signal wires never show under `power` or `documented`: the firmware records no power or ground connection. `power` shows the
+ * documented power / ground jumpers and motor-power cables; `documented` shows those plus the documented passives.
+ */
 export const FILTERS = [
   { key: 'all', label: 'All connections' },
   { key: 'power', label: 'Power and ground' },
@@ -23,14 +29,16 @@ export const FILTERS = [
   { key: 'buses', label: 'Communication buses' },
   { key: 'motor', label: 'Motor and driver' },
   { key: 'peripherals', label: 'Peripherals' },
+  { key: 'documented', label: 'Documented power & passives' },
   { key: 'selected', label: 'Selected only' },
 ];
 const BUS_CLASSES = new Set(['i2c', 'spi', 'i2s', 'onewire']);
+const MOTOR_SIDE_GROUPS = new Set(['Motor and drive', 'Motor power']);
 
 /** One plain sentence per component id for a first-time user. A registry component without an entry falls back to the registry's own description. */
 export const BEGINNER = {
   esp32: 'The controller. It reads the sensors, drives the motor driver and talks to this computer over USB or Wi-Fi.',
-  motor: 'The RS-775 DC motor. The rig turns it; its power wiring is not recorded by the firmware, so no wire is drawn for it.',
+  motor: 'The RS-775 DC motor. The rig turns it; the firmware records none of its power wiring, so any motor-power cable shown is documented intent, not verified.',
   bts7960: 'The motor driver. It switches the motor supply on and off very quickly (PWM) to set the motor speed.',
   a3144: 'The Hall sensor. It pulses once per magnet passing, which the controller turns into shaft speed (RPM).',
   ina219: "Measures the motor's electrical voltage and current.",
@@ -55,9 +63,6 @@ const GROUP_SIDE = { Controller: 'centre', Sensors: 'back' };
 /** Used only when the inventory does not describe a component (it has not loaded, or the registry omitted it): where its id has always been benched. */
 const FALLBACK_GROUP = { esp32: 'Controller', motor: 'Motor and drive', bts7960: 'Motor and drive', a3144: 'Sensors', ina219: 'Sensors', ds18b20: 'Sensors', adxl345: 'Sensors', inmp441: 'Sensors', rc522: 'Peripherals', sh1106: 'Peripherals', leds: 'Peripherals', buzzer: 'Peripherals' };
 const GROUP_LABEL = { Sensors: 'Measurement sensors', 'Motor and drive': 'Motor and driver' };
-
-/** Bench dimensions in millimetres: the controller is drawn larger than the modules for readability (the panel says the models are not to scale). */
-export const BENCH = { espScale: 2.0, itemGap: 12, plateMargin: 6, plateGap: 10, corridorMin: 22, trackPitch: 2.1, maxBayWidth: 240 };
 
 const uniq = (a) => [...new Set(a)];
 const sentence = (t) => String(t || '').split(/(?<=\.)\s/)[0];
@@ -132,65 +137,41 @@ export function buildSceneModel(pins, inventory = null) {
   }));
   const unwired = rows.filter((r) => r.gpio == null).map((r) => ({ component: r.component, signal: r.signal, pinName: r.pin_name }));
 
-  return {
+  // ---- documented wiring (a second source, never mixed with the firmware's): parts the docs name that the registry does not report (the 24 V PSU) are kept apart
+  // from `components` (they have no state, no pins and are not inventory parts)
+  const wiring = normaliseWiring(pins?.wiring);
+  const documented = wiring.status !== 'absent';
+  const documentedParts = wiring.componentsExtra.filter((x) => x && x.id && !byId[x.id]).map((x) => ({
+    id: x.id, name: x.name || x.id, short: x.short || x.name || x.id, group: x.group || 'Motor power', kind: x.kind || null, item: null, rows: [], side: 'motor', documented: true,
+    state: null, stateLabel: 'Documented part: the firmware does not report it', tone: 'off', glyph: '–', verification: 'documented_not_verified',
+    beginner: sentence(x.detail) || x.name || x.id, protocol: null, bus: null, address: null, electrical: null, wired: false, source: x.source || null,
+  }));
+  const model = {
     board: { module: pins?.board?.module || 'ESP32-S3', devBoard: pins?.board?.development_board || { status: 'NOT_VERIFIED', text: '' } },
     pads, components, byId, bays, wires, unwired, notFitted, classes: pins?.classes || {}, source: pins?.source?.path || null, findings: pins?.findings || [],
-    powerGround: { recorded: false, text: 'Power, ground and motor-power wiring are not recorded by the firmware, so none is drawn. Only the signal wires from the firmware pin table are shown.' },
+    wiring, documentedParts, documentedById: Object.fromEntries(documentedParts.map((p) => [p.id, p])),
+    powerGround: {
+      recorded: false, documented,
+      text: documented
+        ? 'The firmware records no power or ground connection. The power, ground, passive and motor-power wiring drawn here is documented intent (docs), not verified on the rig; only the signal wires come from the firmware pin table.'
+        : 'Power, ground and motor-power wiring are not recorded by the firmware, so none is drawn. Only the signal wires from the firmware pin table are shown.',
+    },
+    illustrativeText: wiring.breadboard?.text ? `${ILLUSTRATIVE_TEXT} ${wiring.breadboard.text}` : ILLUSTRATIVE_TEXT,
     counts: { pads: pads.length, wires: wires.length, components: components.length, verifiedWires: wires.filter((w) => w.verified).length },
   };
+  // ---- the breadboard workspace: boards, placements, jumpers, passives, cables, nets, strips (breadboard.js)
+  Object.assign(model, planWorkspace(model));
+  return model;
 }
 
 export const isController = (model, id) => { const c = model?.byId?.[id]; return !!c && (c.kind === 'controller' || c.group === 'Controller'); };
+/** A registry component or a documented-only part (the PSU), by id. */
+export const partById = (model, id) => model?.byId?.[id] || model?.documentedById?.[id] || null;
 
 /**
- * Where everything stands on the bench, in millimetres (x right, z towards the viewer). `sizes` is the footprint { w, d } of each built part by id, with the controller
- * already at its drawn size. Pure geometry: the controller in the middle, the sensor bay behind it, the other bays in front, each bay a tidy row (wrapping if it grows too wide),
- * and a wiring corridor between the controller and each row that is wide enough for that side's wires.
- */
-export function layoutBench(model, sizes) {
-  const sz = (id) => sizes[id] || { w: 24, d: 18 };
-  const ctl = model.components.find((c) => c.side === 'centre');
-  const esp = ctl ? sz(ctl.id) : { w: 70 * BENCH.espScale, d: 28 * BENCH.espScale };
-  const pos = {}; const plates = [];
-  if (ctl) { pos[ctl.id] = [0, 0]; plates.push({ key: ctl.bay, label: ctl.short, cx: 0, cz: 0, w: esp.w + 2 * BENCH.plateMargin, d: esp.d + 2 * BENCH.plateMargin, side: 'centre', ids: [ctl.id] }); }
-  const out = { pos, plates, corridor: {}, rowZ: {} };
-  ['back', 'front'].forEach((side) => {
-    const bays = model.bays.filter((b) => b.side === side);
-    if (!bays.length) return;
-    // each bay: items flow left to right and wrap into lines before the bay gets too wide
-    const laid = bays.map((b) => {
-      const lines = [[]];
-      let w = 0;
-      b.ids.forEach((id) => { const s = sz(id); const line = lines[lines.length - 1]; if (line.length && w + BENCH.itemGap + s.w > BENCH.maxBayWidth) { lines.push([]); w = 0; } lines[lines.length - 1].push(id); w += (lines[lines.length - 1].length > 1 ? BENCH.itemGap : 0) + s.w; });
-      const dims = lines.map((l) => ({ ids: l, w: l.reduce((a, id) => a + sz(id).w, 0) + (l.length - 1) * BENCH.itemGap, d: Math.max(...l.map((id) => sz(id).d)) }));
-      return { b, dims, w: Math.max(...dims.map((l) => l.w)), d: dims.reduce((a, l) => a + l.d, 0) + (dims.length - 1) * BENCH.itemGap };
-    });
-    const rowD = Math.max(...laid.map((l) => l.d)) + 2 * BENCH.plateMargin;
-    const rowW = laid.reduce((a, l) => a + l.w + 2 * BENCH.plateMargin, 0) + (laid.length - 1) * BENCH.plateGap;
-    const tracks = model.pads.filter((p) => p.users.length && (side === 'back' ? p.row === 0 : p.row === 1)).length;
-    const corridor = Math.max(BENCH.corridorMin, 10 + tracks * BENCH.trackPitch);
-    const sgn = side === 'back' ? -1 : 1;
-    const zc = sgn * (esp.d / 2 + corridor + rowD / 2);
-    let x = -rowW / 2;
-    laid.forEach((l) => {
-      const pw = l.w + 2 * BENCH.plateMargin;
-      const cx = x + pw / 2;
-      let z0 = zc - l.d / 2;                                           // lines run front to back inside the bay
-      l.dims.forEach((line) => { let lx = cx - line.w / 2; line.ids.forEach((id) => { pos[id] = [lx + sz(id).w / 2, z0 + line.d / 2]; lx += sz(id).w + BENCH.itemGap; }); z0 += line.d + BENCH.itemGap; });
-      plates.push({ key: l.b.key, label: l.b.label, cx, cz: zc, w: pw, d: rowD, side, ids: l.b.ids });
-      x += pw + BENCH.plateGap;
-    });
-    out.corridor[side] = { near: sgn * (esp.d / 2), far: sgn * (esp.d / 2 + corridor), tracks };
-    out.rowZ[side] = { z: zc, d: rowD };
-  });
-  const xs = plates.flatMap((p) => [p.cx - p.w / 2, p.cx + p.w / 2]); const zs = plates.flatMap((p) => [p.cz - p.d / 2, p.cz + p.d / 2]);
-  out.bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-  return out;
-}
-
-/**
- * Does this wire draw in this mode? Overview draws none. Inspect draws what the selection touches: a part's wires, a pin's wires, or the one wire (a controller selection
- * lights its pads and partner parts instead, because "every wire" is Full wiring). Full wiring draws every wire the filter allows.
+ * Does this firmware wire draw in this mode? Overview draws none. Inspect draws what the selection touches: a part's wires, a pin's wires, or the one wire (a controller
+ * selection lights its pads and partner parts instead, because "every wire" is Full wiring). Full wiring draws every wire the filter allows. A wire is drawn as its
+ * signal jumper (model.jumpers, `jumper.wire`) on the breadboard workspace.
  */
 export function wireShown(model, wire, mode, filter, sel) {
   if (mode === 'full') return wireVisible(model, wire, filter, sel);
@@ -208,10 +189,11 @@ export function modeAfterSelection(mode, hasSelection) {
   return mode;
 }
 
-/** Does this wire show under the filter? (`sel` is the shared selection.) */
+/** Does this firmware wire show under the filter? (`sel` is the shared selection.) Never under `power` or `documented`: the firmware records no power connection. */
 export function wireVisible(model, wire, filter, sel) {
   switch (filter) {
     case 'power': return false;
+    case 'documented': return false;
     case 'sensors': return wire.group === 'Sensors';
     case 'buses': return BUS_CLASSES.has(wire.cls);
     case 'motor': return wire.group === 'Motor and drive';
@@ -221,61 +203,224 @@ export function wireVisible(model, wire, filter, sel) {
   }
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------ jumpers, passives, cables
+const groupsTouched = (model, item) => {
+  const ids = item.type === 'cable' ? [item.from?.component, item.to?.component] : item.type === 'passive' ? (item.ends || []).map((e) => e?.component) : [item.component];
+  const boardRole = item.board ? (model.boards || []).find((b) => b.id === item.board)?.role : null;
+  return { groups: new Set(ids.filter(Boolean).map((id) => partById(model, id)?.group).filter(Boolean)), boardRole };
+};
+
 /**
- * What a selection highlights, shared with the Wiring diagram and the table so the three views agree. The shape is the one PinMapping already keeps:
- *   { gpio[, component] }            a pin: that pad, every wire on it, and the components wired to it (the wiring diagram and the GPIO grid also name the first component)
- *   { component }                    a component: all of its wires and the pads they reach
- *   { component, signal, gpio }      one wire: the wire, its pad and its component
+ * Does a jumper, passive or cable show under the filter (Full wiring)? Signal jumpers follow their firmware wire exactly. Documented items (power / ground jumpers,
+ * passives, cables) show under `all`, `documented` and the group they serve; `power` shows the power / ground jumpers and the motor-power cables, never a passive and
+ * never a signal jumper.
  */
-export function resolveSelection(model, sel) {
-  const empty = { any: false, kind: null, components: new Set(), wires: new Set(), pads: new Set() };
-  if (!sel) return empty;
-  const out = { any: true, kind: null, components: new Set(), wires: new Set(), pads: new Set() };
-  if (sel.signal) {
-    const w = model.wires.find((x) => x.pinName === sel.signal);
-    if (!w) return { ...empty, any: false };
-    out.kind = 'wire'; out.wires.add(w.id); out.pads.add(w.gpio); out.components.add(w.component);
-  } else if (sel.gpio != null) {
-    out.kind = 'pin'; out.pads.add(sel.gpio);
-    model.wires.filter((w) => w.gpio === sel.gpio).forEach((w) => { out.wires.add(w.id); out.components.add(w.component); });
-  } else if (sel.component && model.byId[sel.component]) {
-    out.kind = 'component'; out.components.add(sel.component);
-    // The controller owns no signal rows of its own: everything wired to it is related to it.
-    const isController = model.byId[sel.component].kind === 'controller' || model.byId[sel.component].group === 'Controller';
-    model.wires.filter((w) => isController || w.component === sel.component).forEach((w) => { out.wires.add(w.id); out.pads.add(w.gpio); if (isController) out.components.add(w.component); });
-  } else return { ...empty, any: false };
-  if (!out.components.size && !out.wires.size && !out.pads.size) return { ...empty, any: false };
-  return out;
+export function itemVisible(model, item, filter, sel) {
+  if (!item) return false;
+  if (item.type === 'jumper' && item.kind === 'signal') { const w = model.wires.find((x) => x.id === item.wire); return w ? wireVisible(model, w, filter, sel) : false; }
+  const t = item.type;
+  switch (filter) {
+    case 'all': return true;
+    case 'power': return t === 'jumper' || t === 'cable';
+    case 'documented': return t === 'jumper' || t === 'cable' || t === 'passive';
+    case 'sensors': case 'peripherals': {
+      const { groups, boardRole } = groupsTouched(model, item);
+      return boardRole === filter || groups.has(filter === 'sensors' ? 'Sensors' : 'Peripherals');
+    }
+    case 'motor': { if (t === 'cable') return true; const { groups } = groupsTouched(model, item); return [...groups].some((g) => MOTOR_SIDE_GROUPS.has(g)); }
+    case 'buses': return t === 'passive' && (item.endNets || []).some((n) => BUS_CLASSES.has(model.nets?.[n]?.cls));
+    case 'selected': { const r = resolveSelection(model, sel); return (t === 'jumper' ? r.jumpers : t === 'passive' ? r.passives : r.cables).has(item.id); }
+    default: return true;
+  }
 }
 
-/** Search a component, a GPIO number or a signal name. Results carry the selection to apply (the 3D view focuses it, the other views highlight it). */
+/**
+ * Does a jumper / passive / cable (item.type 'jumper' | 'passive' | 'cable') draw in this mode? Like wires: Overview draws none (passives are documented intent, not
+ * parts the firmware knows), Inspect draws what the selection's complete path touches, Full wiring draws what the filter allows.
+ */
+export function itemShown(model, item, mode, filter, sel) {
+  if (!item) return false;
+  if (item.type === 'jumper' && item.kind === 'signal') { const w = model.wires.find((x) => x.id === item.wire); return w ? wireShown(model, w, mode, filter, sel) : false; }
+  if (mode === 'full') return itemVisible(model, item, filter, sel);
+  if (mode !== 'inspect') return false;
+  const r = resolveSelection(model, sel);
+  if (!r.any) return false;
+  if (r.kind === 'component' && isController(model, sel.component)) return false;
+  return (item.type === 'jumper' ? r.jumpers : item.type === 'passive' ? r.passives : r.cables).has(item.id);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ selection
+const newSets = (any = false) => ({ any, kind: null, components: new Set(), wires: new Set(), pads: new Set(), holes: new Set(), jumpers: new Set(), passives: new Set(), cables: new Set(), nets: new Set() });
+const passiveById = (model, id) => (model.passives || []).find((p) => p.id === id) || null;
+const cableById = (model, id) => (model.cables || []).find((c) => c.id === id) || null;
+const boardById = (model, id) => (model.boards || []).find((b) => b.id === id) || null;
+
+/** Light a net's complete path. `parts`: also add the parts on it (a net or hole selection), not for a wire/part selection whose parts are already decided. */
+function addNet(out, model, netId, parts) {
+  const r = resolveNet(model, netId);
+  if (!r) return;
+  out.nets.add(netId);
+  r.holes.forEach((h) => out.holes.add(h)); r.jumpers.forEach((j) => out.jumpers.add(j)); r.wires.forEach((w) => out.wires.add(w)); r.pads.forEach((p) => out.pads.add(p));
+  r.cables.forEach((c) => out.cables.add(c));
+  r.passives.forEach((id) => { out.passives.add(id); (passiveById(model, id)?.holes || []).forEach((h) => out.holes.add(h)); });
+  if (parts) r.components.forEach((c) => out.components.add(c));
+}
+
+/** A part's own path: its signal nets, the strips of every header pin, its rail jumpers and the feed of those rails, its passives and cables. */
+function addPart(out, model, id) {
+  model.wires.filter((w) => w.component === id).forEach((w) => addNet(out, model, `sig:${w.id}`, false));
+  const pl = model.placements?.[id]; const b = pl && boardById(model, pl.board);
+  if (pl && b) pl.pins.forEach((p) => { holeStrip(b, p.holeId).forEach((h) => out.holes.add(h)); if (p.net) out.nets.add(p.net); });
+  (model.jumpers || []).forEach((j) => {
+    if (j.kind === 'signal' || j.component !== id || !j.from?.hole) return;
+    out.jumpers.add(j.id); out.holes.add(j.from.hole); out.holes.add(j.to.hole);
+    const feed = (model.jumpers || []).find((f) => f.board === j.board && f.net === j.net && f.from?.component && f.to?.hole && stripIdOf(f.to.hole) === stripIdOf(j.from.hole));
+    if (feed) { out.jumpers.add(feed.id); out.holes.add(feed.to.hole); }
+  });
+  (model.passives || []).forEach((p) => { if ((p.ends || []).some((e) => e?.component === id)) { out.passives.add(p.id); (p.holes || []).forEach((h) => out.holes.add(h)); (p.endNets || []).forEach((n) => n && out.nets.add(n)); } });
+  (model.cables || []).forEach((c) => { if (c.from?.component === id || c.to?.component === id) { out.cables.add(c.id); if (c.net) out.nets.add(c.net); } });
+}
+
+/**
+ * What a selection highlights, shared with the Wiring diagram and the table so the three views agree. The shapes PinMapping keeps (other views ignore unknown keys):
+ *   { gpio[, component] }            a pin: that pad, every wire on it, the components wired to it, and each wire's jumper and breadboard strip
+ *   { component }                    a component: all of its wires and the pads they reach, its strips, rail jumpers, passives and cables
+ *   { component, signal, gpio }      one wire: the wire, its pad, its component, its jumper, strip holes and the module pin (the complete path)
+ *   { hole }                         a breadboard hole: its strip, and the complete path of the net on it (an empty strip is "no connection")
+ *   { net } | { passive } | { cable } a net's complete path; a passive with its holes and end parts; a motor-power cable with its end parts
+ * Always returns every set (components, wires, pads, holes, jumpers, passives, cables, nets), possibly empty.
+ */
+export function resolveSelection(model, sel) {
+  const empty = newSets(false);
+  if (!sel || !model) return empty;
+  const out = newSets(true);
+  if (sel.signal) {
+    const w = model.wires.find((x) => x.pinName === sel.signal);
+    if (!w) return empty;
+    out.kind = 'wire'; out.wires.add(w.id); out.pads.add(w.gpio); out.components.add(w.component);
+    addNet(out, model, `sig:${w.id}`, false);
+  } else if (sel.gpio != null) {
+    out.kind = 'pin'; out.pads.add(sel.gpio);
+    model.wires.filter((w) => w.gpio === sel.gpio).forEach((w) => { out.wires.add(w.id); out.components.add(w.component); addNet(out, model, `sig:${w.id}`, false); });
+  } else if (sel.hole) {
+    const p = parseHole(sel.hole); const b = p && boardById(model, p.board);
+    if (!b || !isHoleOn(b, sel.hole)) return empty;
+    out.kind = 'hole';
+    holeStrip(b, sel.hole).forEach((h) => { out.holes.add(h); (model.holeUse?.[h] || []).forEach((o) => { if (o.type === 'pin') out.components.add(o.component); }); });
+    const net = netOfHole(model, sel.hole);
+    if (net) addNet(out, model, net, true);
+  } else if (sel.net) {
+    if (!model.nets?.[sel.net]) return empty;
+    out.kind = 'net'; addNet(out, model, sel.net, true);
+  } else if (sel.passive) {
+    const p = passiveById(model, sel.passive);
+    if (!p) return empty;
+    out.kind = 'passive'; out.passives.add(p.id);
+    (p.holes || []).forEach((h) => out.holes.add(h));
+    (p.ends || []).forEach((e) => { if (e?.component && partById(model, e.component)) out.components.add(e.component); });
+    (p.endNets || []).forEach((n) => n && out.nets.add(n));
+  } else if (sel.cable) {
+    const c = cableById(model, sel.cable);
+    if (!c) return empty;
+    out.kind = 'cable'; out.cables.add(c.id);
+    [c.from?.component, c.to?.component].forEach((id) => { if (id && partById(model, id)) out.components.add(id); });
+    if (c.net) out.nets.add(c.net);
+  } else if (sel.component && partById(model, sel.component)) {
+    out.kind = 'component'; out.components.add(sel.component);
+    if (isController(model, sel.component)) {
+      // The controller owns no signal rows of its own: everything wired to it is related to it, and it feeds the documented rails.
+      model.wires.forEach((w) => { out.wires.add(w.id); out.pads.add(w.gpio); out.components.add(w.component); addNet(out, model, `sig:${w.id}`, false); });
+      (model.jumpers || []).forEach((j) => { if (j.from?.component === sel.component) { out.jumpers.add(j.id); if (j.to?.hole) out.holes.add(j.to.hole); out.nets.add(j.net); } });
+      (model.cables || []).forEach((c) => { if (c.from?.component === sel.component || c.to?.component === sel.component) { out.cables.add(c.id); if (c.net) out.nets.add(c.net); } });
+    } else {
+      model.wires.filter((w) => w.component === sel.component).forEach((w) => { out.wires.add(w.id); out.pads.add(w.gpio); });
+      addPart(out, model, sel.component);
+    }
+  } else return empty;
+  const sizes = [out.components, out.wires, out.pads, out.holes, out.jumpers, out.passives, out.cables, out.nets].reduce((a, s) => a + s.size, 0);
+  return sizes ? out : empty;
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ search
+const compact = (s) => String(s || '').toLowerCase().replace(/Ω|ω|ohms?/g, '').replace(/\s+/g, '');
+
+/** Search a component, a GPIO number, a signal, a documented net ("3.3 V", "GND", "24 V"), a passive ("4.7k", "pull-up"), a cable or a hole ("12e"). */
 export function searchModel(model, query, limit = 8) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return [];
   const out = [];
   const num = /^(?:gpio|io)?\s*(\d{1,2})$/.exec(q);
   if (num) { const g = Number(num[1]); const p = model.pads.find((x) => x.gpio === g); if (p) out.push({ key: `pad-${g}`, kind: 'pin', label: `GPIO ${g}`, detail: p.users.length ? p.users.map((u) => `${model.byId[u.component]?.short || u.component} ${u.signal}`).join(', ') : p.state === 'reserved' ? `reserved: ${p.reason}` : 'unassigned', sel: { gpio: g, component: p.users[0]?.component } }); }
+  const hole = /^(?:hole\s*)?(\d{1,2})\s*([a-j])$/.exec(q);
+  if (hole) {
+    (model.boards || []).forEach((b) => {
+      const id = `${b.id}:${Number(hole[1])}${hole[2]}`;
+      if (!isHoleOn(b, id)) return;
+      const n = netOfHole(model, id);
+      out.push({ key: `h-${id}`, kind: 'hole', label: `Hole ${Number(hole[1])}${hole[2]}`, detail: `${b.label} · ${n ? model.nets[n].label : 'no connection'} · illustrative`, sel: { hole: id } });
+    });
+  }
   model.components.forEach((c) => {
     if (`${c.name} ${c.short} ${c.id}`.toLowerCase().includes(q)) out.push({ key: `c-${c.id}`, kind: 'component', label: c.short, detail: c.name, sel: { component: c.id } });
+  });
+  (model.documentedParts || []).forEach((c) => {
+    if (`${c.name} ${c.short} ${c.id}`.toLowerCase().includes(q)) out.push({ key: `c-${c.id}`, kind: 'component', label: c.short, detail: `${c.name} (documented)`, sel: { component: c.id } });
   });
   model.wires.forEach((w) => {
     if (`${w.signal} ${w.pinName}`.toLowerCase().includes(q)) out.push({ key: `w-${w.id}`, kind: 'signal', label: `${w.signal}`, detail: `${model.byId[w.component]?.short || w.component} · GPIO ${w.gpio}`, sel: { gpio: w.gpio, component: w.component, signal: w.pinName } });
   });
+  const cq = compact(q);
+  Object.values(model.nets || {}).filter((n) => n.documented).forEach((n) => {
+    if (`${n.id} ${n.label} ${n.voltage || ''} ${n.kind}`.toLowerCase().includes(q) || compact(`${n.id} ${n.label} ${n.voltage || ''}`).includes(cq)) out.push({ key: `n-${n.id}`, kind: 'net', label: n.label, detail: 'documented net · not verified on the rig', sel: { net: n.id } });
+  });
+  (model.passives || []).forEach((p) => {
+    if (compact(`${p.label} ${p.value} ${p.kind} ${p.id}`).includes(cq)) out.push({ key: `p-${p.id}`, kind: 'passive', label: p.label || p.id, detail: `${p.value || p.kind} · documented`, sel: { passive: p.id } });
+  });
+  (model.cables || []).forEach((c) => {
+    const name = (e) => `${partById(model, e?.component)?.short || e?.component || '?'} ${e?.terminal || ''}`.trim();
+    const label = `${name(c.from)} → ${name(c.to)}`;
+    if (`${label} ${c.id} cable`.toLowerCase().includes(q)) out.push({ key: `cable-${c.id}`, kind: 'cable', label, detail: 'motor-power cable · documented', sel: { cable: c.id } });
+  });
   return out.slice(0, limit);
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------ the panel
 /** Everything the side panel states about a selection, as plain data (the panel formats it). */
 export function describeSelection(model, sel) {
   const r = resolveSelection(model, sel);
   if (!r.any) return null;
+  const jumperOf = (wireId) => (model.jumpers || []).find((j) => j.kind === 'signal' && j.wire === wireId) || null;
   if (r.kind === 'component') {
-    const c = model.byId[sel.component];
-    return { kind: 'component', component: c, wires: model.wires.filter((w) => r.wires.has(w.id)) };
+    const c = partById(model, sel.component);
+    return {
+      kind: 'component', component: c, wires: model.wires.filter((w) => r.wires.has(w.id)), placement: model.placements?.[c.id] || null,
+      nets: [...r.nets].map((id) => model.nets?.[id]).filter(Boolean), passives: (model.passives || []).filter((p) => r.passives.has(p.id)), cables: (model.cables || []).filter((x) => r.cables.has(x.id)),
+      unknowns: (model.wiring?.unknowns || []).filter((u) => u.component === c.id),
+    };
   }
   if (r.kind === 'wire') {
     const w = model.wires.find((x) => x.id === sel.signal);
-    return { kind: 'wire', wire: w, component: model.byId[w.component], pad: model.pads.find((p) => p.gpio === w.gpio) };
+    const jumper = jumperOf(w.id); const pl = model.placements?.[w.component]; const pin = pl?.pins.find((p) => p.terminal === w.pinName) || null;
+    return {
+      kind: 'wire', wire: w, component: model.byId[w.component], pad: model.pads.find((p) => p.gpio === w.gpio), jumper, net: model.nets?.[`sig:${w.id}`] || null,
+      modulePin: pin ? { component: w.component, terminal: pin.terminal, hole: pin.holeId, board: pl.board } : null, holes: [...r.holes], passives: (model.passives || []).filter((p) => r.passives.has(p.id)), illustrative: !!pin,
+    };
   }
+  if (r.kind === 'hole') {
+    const p = parseHole(sel.hole); const b = boardById(model, p.board); const strip = holeStrip(b, sel.hole);
+    const netId = netOfHole(model, sel.hole);
+    const occupants = strip.flatMap((h) => (model.holeUse?.[h] || []).map((o) => ({ hole: h, ...o })));
+    const pinOcc = occupants.find((o) => o.type === 'pin') || null;
+    const pin = pinOcc ? model.placements?.[pinOcc.component]?.pins.find((x) => x.terminal === pinOcc.terminal) || null : null;
+    return {
+      kind: 'hole', hole: sel.hole, board: b, strip, stripId: stripIdOf(sel.hole), net: netId ? model.nets[netId] : null, occupants,
+      pin: pinOcc ? { component: pinOcc.component, terminal: pinOcc.terminal, kind: pinOcc.kind, unknown: pin?.unknown || null } : null,
+      path: netId ? resolveNet(model, netId) : null, illustrative: true, text: model.illustrativeText,
+    };
+  }
+  if (r.kind === 'net') return { kind: 'net', net: model.nets[sel.net], path: resolveNet(model, sel.net) };
+  if (r.kind === 'passive') { const p = passiveById(model, sel.passive); return { kind: 'passive', passive: p, source: p.source || null, ends: (p.ends || []).map((e, i) => ({ ...e, net: p.endNets?.[i] || null, part: e?.component ? partById(model, e.component) : null })) }; }
+  if (r.kind === 'cable') { const c = cableById(model, sel.cable); return { kind: 'cable', cable: c, source: c.source || null, from: partById(model, c.from?.component), to: partById(model, c.to?.component), note: model.wiring?.motorPower?.note || null }; }
   const pad = model.pads.find((p) => p.gpio === sel.gpio);
-  return { kind: 'pin', pad, wires: model.wires.filter((w) => r.wires.has(w.id)), components: [...r.components].map((id) => model.byId[id]) };
+  return { kind: 'pin', pad, wires: model.wires.filter((w) => r.wires.has(w.id)), components: [...r.components].map((id) => model.byId[id]), jumpers: (model.jumpers || []).filter((j) => r.jumpers.has(j.id)) };
 }

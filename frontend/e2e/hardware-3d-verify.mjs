@@ -1,6 +1,7 @@
 // Real-browser verification of the 3D Pin Mapping view against the isolated review backend: real mouse picking, search, filters, camera limits, theme switch,
 // the three viewing modes (Overview / Inspect / Full wiring), the no-scroll stage, tab switch (renderer released), remount leaks, WebGL context loss -> fallback, hidden-page behaviour, and performance (load time, frame time, FPS, heap, GPU).
 //   BASE_URL=http://127.0.0.1:5181 node e2e/hardware-3d-verify.mjs <out.json> [width] [height]
+//   WIRING_FIXTURE=<pins json with a "wiring" key>: when the backend serves no documented wiring yet, the page is given that file's wiring block (the result records it).
 // Nothing here talks to a serial port or the motor: the page is read-only and the backend is the simulation review environment.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -18,6 +19,12 @@ page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' 
 page.on('pageerror', (e) => logs.push(`pageerror: ${e.message}`));
 await page.addInitScript((tok) => { if (tok) sessionStorage.setItem('torqva.token', tok); localStorage.setItem('torqva.mode', 'PHYSICAL'); localStorage.setItem('torqva.theme', 'light'); localStorage.setItem('torqva.navgroups', '[]'); }, process.env.TOKEN || '');
 
+// The documented wiring (power, passives, motor-power cables) comes from the backend's pins response; a fixture fills it in when the backend has none.
+let wiringInjected = false;
+if (process.env.WIRING_FIXTURE) {
+  const w = JSON.parse(fs.readFileSync(process.env.WIRING_FIXTURE, 'utf8')).wiring;
+  await page.route('**/hardware/pins*', async (route) => { const r = await route.fetch(); const j = await r.json(); if (!j.wiring && w) { j.wiring = w; wiringInjected = true; } await route.fulfill({ response: r, json: j }); });
+}
 if (process.env.CPU_THROTTLE) { const cdp = await page.context().newCDPSession(page); await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.CPU_THROTTLE) }); }
 const R = { cpuThrottle: Number(process.env.CPU_THROTTLE || 1), viewport: `${width}x${height}`, deviceScaleFactor: dpr, checks: [], perf: {} };
 const check = (name, ok, detail = '') => { R.checks.push({ name, ok: !!ok, detail: String(detail) }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`); };
@@ -33,6 +40,10 @@ const loadMs = Date.now() - t0;
 await settle(1200);
 R.perf.timeToReadyMs = loadMs;
 R.perf.engineBuild = await eng((_, e) => e.perf());
+R.perf.stats = await eng((_, e) => ({ buildMs: e.stats.buildMs, warmMs: e.stats.warmMs, drawCalls: e.stats.drawCalls, triangles: e.stats.triangles, init: e.stats.init }));
+const doc = await eng((_, e) => ({ status: e.model.wiring?.status, pjumpers: e.pjumpers.size, passives: e.passives.size, cables: e.cables.size, boards: e.boards.size }));
+R.documentedWiring = { ...doc, injectedFromFixture: wiringInjected };
+const hasDoc = doc.status === 'documented_not_verified';
 check('3D view reaches ready', true, `${loadMs} ms from navigation (includes the lazy chunk, /hardware/pins, registry and first frame)`);
 check('the default mode is Overview', (await page.getAttribute('[data-testid="pin3d"]', 'data-mode')) === 'overview', '');
 const visWires = () => eng((_, e) => [...e.wires.values()].filter((x) => x.group?.visible ?? x.line?.visible ?? x.visible).length);
@@ -119,7 +130,11 @@ await page.locator('[data-testid="pin3d-mode-full"]').click(); await settle(300)
 const counts = {};
 for (const f of ['all', 'power', 'sensors', 'buses', 'motor', 'peripherals', 'selected']) { await page.selectOption('[data-testid="pin3d-filter"]', f); await settle(250); counts[f] = (await page.locator('[data-testid="pin3d-count"]').innerText()).trim(); }
 R.perf.filterCounts = counts;
-check('filters change the wire count (power shows none recorded)', counts.power === 'none recorded' && counts.all !== counts.buses && /^26 of 26/.test(counts.all), JSON.stringify(counts));
+// D2: the firmware records no power connection, so the power filter shows NO firmware wire; with documented wiring it shows the documented power jumpers and cables.
+check('filters change the wire count (power: no firmware wire; documented power jumpers only when documented)', /^0 of 26 wires/.test(counts.power) && (hasDoc ? /power jumpers/.test(counts.power) : !/power jumpers/.test(counts.power)) && counts.all !== counts.buses && /^26 of 26/.test(counts.all), JSON.stringify(counts));
+await page.selectOption('[data-testid="pin3d-filter"]', 'power'); await settle(300);
+const powerVis = await eng((_, e) => ({ wires: [...e.wires.values()].filter((x) => x.group.visible).length, pj: [...e.pjumpers.values()].filter((x) => x.group.visible).length, cables: [...e.cables.values()].filter((x) => x.group.visible).length }));
+check('the power filter draws the documented power jumpers and cables and no signal wire', powerVis.wires === 0 && (hasDoc ? powerVis.pj === doc.pjumpers && powerVis.cables === doc.cables : powerVis.pj === 0), JSON.stringify(powerVis));
 await page.selectOption('[data-testid="pin3d-filter"]', 'all');
 check('Full wiring shows all 26 configured connections', (await visWires()) === 26, `${await visWires()} visible`);
 await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
@@ -139,7 +154,89 @@ await eng((_, e) => e.h.onSelect({ component: 'esp32' })); await settle(500);
 check('Inspect on the controller draws no wires (it relates to all of them) and offers Show all wiring', (await visWires()) === 0 && await page.locator('[data-testid="pin3d-show-all-wiring"]').count() === 1, '');
 await page.locator('[data-testid="pin3d-show-all-wiring"]').click(); await settle(400);
 check('Show all wiring switches to Full wiring', (await page.getAttribute('[data-testid="pin3d"]', 'data-mode')) === 'full' && (await visWires()) === 26, '');
+// with a selection in Full wiring the unrelated wiring is faded: its materials must really blend (transparent), or the low opacity is ignored and it draws solid
+await eng((_, e) => e.h.onSelect({ component: 'ina219' })); await page.locator('[data-testid="pin3d-mode-full"]').click(); await settle(500);
+const fade = await eng((_, e) => { const out = []; const look = (map, kind, key) => map.forEach((x, id) => { if (x.group.visible && !e.resolved[key].has(id)) out.push({ kind, id, transparent: x.mat.transparent, opacity: x.mat.opacity }); }); look(e.wires, 'wire', 'wires'); look(e.pjumpers, 'jumper', 'jumpers'); look(e.cables, 'cable', 'cables'); return out; });
+check('faded (unrelated) wires, jumpers and cables are drawn see-through (transparent, low opacity)', fade.length > 0 && fade.every((f) => f.transparent && f.opacity < 0.5), `${fade.length} faded items; ${JSON.stringify(fade.find((f) => !f.transparent || f.opacity >= 0.5) || fade[0])}`);
 await page.locator('[data-testid="pin3d-clear"]').click(); await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
+
+// ------------------------------------------------------------------------------------------------ breadboard: holes, nets, passives, cables, hover, live chips
+const clear = async () => { await page.evaluate(() => document.querySelector('[data-testid="pin3d-clear"]')?.click()); await settle(300); };
+const projectExpr = (expr) => page.evaluate(`(() => { const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; const v = (${expr}); if (!v) return null; v.project(e.camera); return { x: v.x * 0.5 + 0.5, y: -v.y * 0.5 + 0.5 }; })()`);
+// a free hole in the strip of the INA219's VCC pin (on the sensor board): frame it, then click it with the mouse
+const holeInfo = await eng((_, e) => { const pl = e.model.placements.ina219; const pin = pl.pins.find((p) => p.kind === 'power') || pl.pins[0]; const m = /^(.*):(\d+)([a-j])$/.exec(pin.holeId); const rows = pl.row === 'f' ? 'ghij' : 'dcba'; const used = new Set(Object.keys(e.model.holeUse)); const id = [...rows].map((r) => `${m[1]}:${m[2]}${r}`).find((h) => !used.has(h)) || pin.holeId; return { id, pin: pin.holeId, terminal: pin.terminal }; });
+await eng((id, e) => e.focus({ hole: id }), holeInfo.id); await settle(1300);
+const holePt = await projectExpr(`e.holeWorld(${JSON.stringify(holeInfo.id)})`);
+await clickAt(await toPage(holePt));
+const holeTxt = await page.locator('[data-testid="pin3d-hole"]').count() ? await page.locator('[data-testid="pin3d-hole"]').innerText() : '';
+check('clicking a breadboard hole selects that hole; the panel shows its strip and net, labelled illustrative', holeTxt.length > 0 && /illustrative/i.test(holeTxt), `${holeInfo.id}: ${holeTxt.replace(/\s+/g, ' ').slice(0, 160)}`);
+const holeLit = await eng((id, e) => { const sel = e.sel; const bs = e.boards.get(id.split(':')[0]); const i = bs.built.layout.index.get(id); const c = new e._c.constructor(); bs.built.holeMesh.getColorAt(i, c); return { sel, socket: bs.built.socketColor.getHexString(), hole: c.getHexString(), mode: e.mode }; }, holeInfo.id);
+check('the selected hole is tinted (instance colour), not the socket colour', holeLit.hole !== holeLit.socket, JSON.stringify(holeLit));
+await clear();
+// a net: the 3.3 V rail (documented only)
+if (hasDoc) {
+  await eng((_, e) => e.h.onSelect({ net: 'v3v3' })); await settle(900);
+  const netVis = await eng((_, e) => ({ mode: e.mode, pj: [...e.pjumpers.values()].filter((x) => x.group.visible).map((x) => x.j.id), wires: [...e.wires.values()].filter((x) => x.group.visible).length, holes: e.resolved.holes.size }));
+  const netTxt = await page.locator('[data-testid="pin3d-net"]').count() ? await page.locator('[data-testid="pin3d-net"]').innerText() : '';
+  check('selecting the 3.3 V net inspects its documented power jumpers only, and the panel says it is documented, not recorded by the firmware', netVis.mode === 'inspect' && netVis.pj.length > 0 && netVis.pj.every((id) => /v3v3|rail/.test(id)) && netVis.wires === 0 && /not|documented/i.test(netTxt), `${JSON.stringify(netVis)} | ${netTxt.replace(/\s+/g, ' ').slice(0, 120)}`);
+  await clear();
+  // a passive and a cable, picked with the mouse in Full wiring / documented
+  await page.locator('[data-testid="pin3d-mode-full"]').click(); await page.selectOption('[data-testid="pin3d-filter"]', 'documented'); await settle(400);
+  await eng((_, e) => e.focus({ passive: 'c-ina219-decoupling' })); await settle(1300);
+  // a point of the capacitor that is not hidden behind the jumper housings standing next to it: sample its vertices, keep one whose first hit is the capacitor
+  const pasPt = await eng((_, e) => {
+    const ps = e.passives.get('c-ina219-decoupling'); const pts = []; const v = new e._v.constructor();
+    ps.group.traverse((o) => { if (o.isMesh) { const pos = o.geometry.attributes.position; for (let i = 0; i < pos.count; i += 3) { v.fromBufferAttribute(pos, i); o.localToWorld(v); pts.push(v.clone()); } } });
+    for (const q of pts) { const n = q.clone().project(e.camera); e.ndc.set(n.x, n.y); e.ray.setFromCamera(e.ndc, e.camera); const h = e.ray.intersectObjects(e.pickTargets(), true).find((x) => x.object.material !== e.hitMat || x.object.userData.proxy); if (h?.object.userData.passive === 'c-ina219-decoupling') return { x: n.x * 0.5 + 0.5, y: -n.y * 0.5 + 0.5, sampled: pts.length }; }
+    const n = ps.mid.clone().project(e.camera); return { x: n.x * 0.5 + 0.5, y: -n.y * 0.5 + 0.5, sampled: pts.length, fallback: true };
+  });
+  await clickAt(await toPage(pasPt));
+  const pasTxt = await page.locator('[data-testid="pin3d-passive"]').count() ? await page.locator('[data-testid="pin3d-passive"]').innerText() : '';
+  check('clicking a seated passive (INA219 decoupling capacitor) selects it; the panel names its value and source', /nF|µF|uF|Ω/.test(pasTxt), `${pasPt.fallback ? 'no unoccluded point found; ' : ''}${pasTxt.replace(/\s+/g, ' ').slice(0, 140)}`);
+  await clear(); await page.selectOption('[data-testid="pin3d-filter"]', 'power'); await settle(300);
+  await eng((_, e) => e.fit(true, 'iso')); await settle(600);
+  const cabPt = await eng((_, e) => { const vw = e.vw, vh = e.vh; let best = null; e.cables.forEach((c, id) => { const v = c.mid.clone().project(e.camera); const p = { id, x: v.x * 0.5 + 0.5, y: -v.y * 0.5 + 0.5 }; const others = [...e.cables.values()].filter((o) => o !== c).map((o) => { const u = o.mid.clone().project(e.camera); return Math.hypot((u.x * 0.5 + 0.5 - p.x) * vw, (-u.y * 0.5 + 0.5 - p.y) * vh); }); p.gap = Math.min(...others); if (!best || p.gap > best.gap) best = p; }); return best; });
+  await clickAt(await toPage(cabPt));
+  const cabTxt = await page.locator('[data-testid="pin3d-cable"]').count() ? await page.locator('[data-testid="pin3d-cable"]').innerText() : '';
+  check('clicking a heavy motor-power cable selects it; the panel says it never passes through a breadboard', /breadboard/i.test(cabTxt), `${cabPt?.id}: ${cabTxt.replace(/\s+/g, ' ').slice(0, 140)}`);
+  await clear(); await page.selectOption('[data-testid="pin3d-filter"]', 'all'); await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(400);
+} else check('documented wiring checks (net, passive, cable) — NOT RUN: the backend served no documented wiring and no WIRING_FIXTURE was given', true, 'skipped');
+await page.locator('[data-testid="pin3d-reset"]').click(); await settle(1200);
+// hover: the engine reports { kind, sel, label, x, y } in stage pixels, once per animation frame at most
+await eng((_, e) => { const o = e.h.onHover; window.__hov = []; e.h.onHover = (p) => { window.__hov.push(p && { kind: p.kind, sel: p.sel, label: p.label, x: p.x, y: p.y }); o?.(p); }; });
+const inaPt = await toPage(await projectExpr(`(() => { const b = new e.ray.ray.origin.constructor(); const g = e.parts.get('ina219').group; const box = new (e.sceneBox.constructor)().setFromObject(g); box.getCenter(b); b.y = box.max.y; return b; })()`));
+await page.mouse.move(inaPt.x - 40, inaPt.y - 160); await settle(150);
+for (let i = 0; i <= 10; i++) await page.mouse.move(inaPt.x - 40 + i * 4, inaPt.y - 160 + i * 16);
+await settle(400);
+const hov = await page.evaluate(() => window.__hov);
+const lastHov = hov.filter(Boolean).pop();
+check('hovering a part reports { kind, sel, label, x, y } with stage coordinates', !!lastHov && lastHov.kind === 'component' && lastHov.sel?.component === 'ina219' && Number.isFinite(lastHov.x) && Number.isFinite(lastHov.y) && /INA219/.test(lastHov.label), JSON.stringify(lastHov));
+// (hover reports only on a change of target or a move of more than 8 px; picking itself runs at most once per animation frame — that part is not measured here)
+check('hover reports only on a change (not on every pointer move)', hov.length < 11, `${hov.length} reports for 11 moves`);
+await page.mouse.move(5, 5); await settle(200);
+// live chips: set on the engine directly (what the page's Live values toggle drives); no rebuild, one frame, textContent only
+const chip = await page.evaluate(async () => {
+  const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; const b0 = e.stats.builds; const f0 = e.stats.frames;
+  e.setLiveChips({ ina219: { text: '<b>0.42 A</b>', tone: 'ok', stale: false, title: 'INA219 current' }, ds18b20: { text: '24.1 °C', tone: 'warn', stale: true } });
+  await new Promise((r) => setTimeout(r, 400));
+  const els = [...document.querySelectorAll('.pin3d-live')].map((x) => ({ id: x.dataset.id, text: x.textContent, cls: x.className, tone: x.dataset.tone, stale: x.dataset.stale, title: x.title, html: x.innerHTML, shown: x.style.display !== 'none' }));
+  const r = { builds: e.stats.builds - b0, frames: e.stats.frames - f0, els };
+  e.setLiveChips(null); await new Promise((r2) => setTimeout(r2, 200));
+  r.after = document.querySelectorAll('.pin3d-live').length;
+  return r;
+});
+const inaChip = chip.els.find((x) => x.id === 'ina219'); const dsChip = chip.els.find((x) => x.id === 'ds18b20');
+check('live chips show above their parts with tone / stale classes and data-tone / data-stale / title, text set as text (no HTML)', !!inaChip && inaChip.text === '<b>0.42 A</b>' && !/<b>/.test(inaChip.html.replace(/&lt;b&gt;/g, '')) && /is-ok/.test(inaChip.cls) && inaChip.tone === 'ok' && inaChip.stale === 'false' && inaChip.title === 'INA219 current' && !!dsChip && dsChip.tone === 'warn' && dsChip.stale === 'true' && /is-warn/.test(dsChip.cls) && /is-stale/.test(dsChip.cls) && inaChip.shown, JSON.stringify(chip.els));
+check('updating live chips does not rebuild the scene and draws at most a couple of frames; clearing removes them', chip.builds === 0 && chip.frames <= 2 && chip.after === 0, `builds ${chip.builds}, frames ${chip.frames}, left ${chip.after}`);
+// draw calls in Overview and in Full wiring (idle frames)
+const dc = async () => { await settle(400); await eng((_, e) => e.invalidate()); await settle(300); return eng((_, e) => ({ drawCalls: e.stats.drawCalls, triangles: e.stats.triangles })); };
+R.perf.drawOverview = await dc();
+await page.locator('[data-testid="pin3d-mode-full"]').click(); R.perf.drawFull = await dc();
+await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
+check('draw calls stay under 250 in Overview and in Full wiring', R.perf.drawOverview.drawCalls < 250 && R.perf.drawFull.drawCalls < 250, `overview ${JSON.stringify(R.perf.drawOverview)}, full ${JSON.stringify(R.perf.drawFull)}`);
+const rebuild = await eng((_, e) => { const t = []; for (let i = 0; i < 5; i++) { e.setModel(e.model, {}); t.push(e.stats.buildMs); } return t; }); await settle(900);
+R.perf.rebuildMs = rebuild;
+check('setModel (a full rebuild) takes under 150 ms (median of 5 warm rebuilds)', [...rebuild].sort((a, b) => a - b)[2] < 150, `ms: ${rebuild.join(', ')}`);
 
 // ------------------------------------------------------------------------------------------------ camera
 const cam = (fn) => eng(fn);
@@ -167,7 +264,12 @@ check('panning cannot lose the model (target is clamped)', Math.abs(tgt.x) < 400
 await page.locator('[data-testid="pin3d-reset"]').click(); await settle(1200);
 const dReset = await cam((_, e) => +e.camera.position.distanceTo(e.controls.target).toFixed(1));
 check('Reset View returns to the framed overview (the same distance as the first view)', Math.abs(dReset - dDefault) < 1, `distance ${dReset}, first view ${dDefault}`);
-check('the bench has the controller bay and one bay per registry group', await eng((_, e) => e.layout.plates.length === 4 && e.layout.plates[0].key === 'Controller'), '');
+// D3: the BENCH plates were replaced by the breadboard workspace (layoutWorkspace): a controller zone, a motor-power zone and one breadboard per board in the model.
+const ws = await eng((_, e) => ({ zones: e.layout.zones.map((z) => z.key), boards: Object.keys(e.layout.boards).length, modelBoards: e.model.boards.length, seated: [...e.parts.values()].filter((p) => p.seated).length, placements: Object.keys(e.model.placements).length, seatErr: Math.max(0, ...[...e.parts.values()].filter((p) => p.seated).map((p) => p.seatErr)) }));
+check('the workspace has the controller zone, the motor-power zone and one breadboard per model board', ws.zones[0] === 'controller' && ws.zones.includes('motor_power') && ws.boards === ws.modelBoards && ws.boards >= 1, JSON.stringify(ws));
+check('every breadboard module is seated with its header pins in its placement holes', ws.seated === ws.placements && ws.seatErr < 1e-3, `${ws.seated}/${ws.placements} seated, max error ${ws.seatErr} mm`);
+const cableClear = await eng((_, e) => { let worst = Infinity; const pts = []; e.cables.forEach((c) => { const pos = c.mesh.geometry.attributes.position; for (let i = 0; i < pos.count; i += 7) { const x = pos.getX(i), z = pos.getZ(i); if (Math.hypot(x - c.a.x, z - c.a.z) > 20 && Math.hypot(x - c.b.x, z - c.b.z) > 20) pts.push([x, pos.getY(i), z]); } }); let inside = 0; pts.forEach(([x, y, z]) => Object.values(e.layout.boards).forEach((r) => { if (Math.abs(x - r.cx) < r.w / 2 && Math.abs(z - r.cz) < r.d / 2) { inside += 1; worst = Math.min(worst, y); } })); return { cables: e.cables.size, samplesOverBoards: inside, lowestOverBoard: worst === Infinity ? null : +worst.toFixed(1) }; });
+check('motor-power cables never touch a breadboard (away from its terminal — the INA219 screw terminal sits on a board — a cable over a board is at least 15 mm above it)', cableClear.lowestOverBoard == null || cableClear.lowestOverBoard > -1.6 + 8.5 + 15, JSON.stringify(cableClear));
 await page.locator('[data-testid="pin3d-labels"]').check(); await settle(600);
 const nLabels = await page.locator('.pin3d-label:visible').count();
 check('"Pin labels" shows labels without piling them up', nLabels >= 8, `${nLabels} visible labels`);
@@ -202,9 +304,15 @@ R.perf.devicePixelRatio = await page.evaluate(() => window.devicePixelRatio);
 R.perf.heapMB = await page.evaluate(() => +(performance.memory.usedJSHeapSize / 1048576).toFixed(1));
 // Orbit damping is per frame, so it takes longer at a low frame rate: wait (up to 10 s) for a half-second with no frames, then measure a 2 s window.
 for (let i = 0; i < 20; i++) { const f0 = await eng((_, e) => e.perf().frames); await settle(500); if ((await eng((_, e) => e.perf().frames)) === f0) break; }
-const idle = await page.evaluate(async () => { const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; const a = e.perf().frames; await new Promise((r) => setTimeout(r, 2000)); return e.perf().frames - a; });
-R.perf.idleFramesIn2s = idle;
-check('an idle scene renders (almost) nothing: frames are drawn on demand', idle <= 3, `${idle} frames in 2 s while idle`);
+const idleRun = await page.evaluate(async () => {
+  const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; const a = e.perf().frames;
+  const why = []; const orig = e.invalidate; e.invalidate = function inv() { if (why.length < 3) why.push(new Error().stack.split('\n').slice(2, 5).map((s) => s.trim()).join(' < ')); return orig.call(this); };
+  await new Promise((r) => setTimeout(r, 2000)); e.invalidate = orig;
+  return { frames: e.perf().frames - a, moving: !!e.moving, tween: !!e.tween, why };
+});
+const idle = idleRun.frames;
+R.perf.idleFramesIn2s = idle; R.perf.idleCause = idleRun;
+check('an idle scene renders (almost) nothing: frames are drawn on demand', idle <= 3, `${idle} frames in 2 s while idle${idle > 3 ? ` ${JSON.stringify(idleRun)}` : ''}`);
 const hidden = await page.evaluate(async () => { const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); const a = e.perf().frames; e.invalidate(); await new Promise((r) => setTimeout(r, 500)); const d = e.perf().frames - a; Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); return d; });
 check('nothing is drawn while the page is hidden', hidden === 0, `${hidden} frames while hidden`);
 

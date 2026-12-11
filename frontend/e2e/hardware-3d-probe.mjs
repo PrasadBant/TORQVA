@@ -15,13 +15,17 @@ const logs = [];
 page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) logs.push(`${m.type()}: ${m.text().slice(0, 300)}`); });
 page.on('pageerror', (e) => logs.push(`pageerror: ${e.message}`));
 await page.addInitScript(([t]) => { localStorage.setItem('torqva.mode', 'PHYSICAL'); localStorage.setItem('torqva.theme', t); localStorage.setItem('torqva.navgroups', '[]'); }, [theme]);
+if (process.env.WIRING_FIXTURE) {          // the backend serves no documented wiring yet: give the page a fixture's wiring block (stated in the output)
+  const w = JSON.parse(fs.readFileSync(process.env.WIRING_FIXTURE, 'utf8')).wiring;
+  await page.route('**/hardware/pins*', async (route) => { const r = await route.fetch(); const j = await r.json(); if (!j.wiring && w) { j.wiring = w; console.log('documented wiring injected from WIRING_FIXTURE'); } await route.fulfill({ response: r, json: j }); });
+}
 await page.goto(`${base}/#/device/configuration/pins`);
 try { await page.waitForSelector('[data-testid="pin3d"][data-status="ready"]', { timeout: 40000 }); } catch (e) {
   await page.screenshot({ path: `${out}.fail.png` }); console.log('NOT READY', logs.slice(0, 10).join(' | '));
   console.log(await page.evaluate(() => document.querySelector('[data-testid="pin3d-fallback"]')?.innerText.slice(0, 700))); await browser.close(); process.exit(1);
 }
 await page.waitForTimeout(1800);
-const perf = await page.evaluate(() => document.querySelector('[data-testid="pin3d-canvas"]').__pin3d?.perf());
+const perf = await page.evaluate(() => { const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; return e && { ...e.perf(), documented: e.model.wiring?.status, boards: e.boards.size, powerJumpers: e.pjumpers.size, passives: e.passives.size, cables: e.cables.size }; });
 console.log(JSON.stringify(perf));
 await page.waitForTimeout(900);
 await page.screenshot({ path: out });

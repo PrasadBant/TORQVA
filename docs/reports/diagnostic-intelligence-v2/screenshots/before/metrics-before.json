@@ -1,0 +1,247 @@
+{
+ "metrics": [
+  {
+   "label": "before",
+   "route": "workflow",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2308,
+   "h1": "Diagnostic Workflow",
+   "tracker": false
+  },
+  {
+   "label": "before",
+   "route": "diagnostics",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2331,
+   "h1": "Anomaly Detection",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "predictions",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3804,
+   "h1": "Failure Prediction",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "tests",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2934,
+   "h1": "Diagnostic Investigation",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "interventions",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3349,
+   "h1": "Action Recommendations",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "recovery",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2889,
+   "h1": "Recovery Verification",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "learning",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3167,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "before",
+   "route": "evaluation",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 1759,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  },
+  {
+   "label": "before",
+   "route": "workflow",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2357,
+   "h1": "Diagnostic Workflow",
+   "tracker": false
+  },
+  {
+   "label": "before",
+   "route": "diagnostics",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2353,
+   "h1": "Anomaly Detection",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "predictions",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3753,
+   "h1": "Failure Prediction",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "tests",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2934,
+   "h1": "Diagnostic Investigation",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "interventions",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3349,
+   "h1": "Action Recommendations",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "recovery",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2889,
+   "h1": "Recovery Verification",
+   "tracker": true
+  },
+  {
+   "label": "before",
+   "route": "learning",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3167,
+   "h1": "Continuous Intelligence",
+   "tracker": false
+  },
+  {
+   "label": "before",
+   "route": "evaluation",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 1759,
+   "h1": "Performance Evaluation",
+   "tracker": false
+  }
+ ],
+ "errors": [],
+ "nonGetRequests": [
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/start"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  },
+  {
+   "method": "POST",
+   "url": "http://127.0.0.1:5181/api/torqva/simulation/step"
+  }
+ ]
+}

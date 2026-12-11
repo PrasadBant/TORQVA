@@ -1,6 +1,6 @@
 /* Hardware Manager. Only the shared --tq-* tokens are used, so the light and dark themes follow without a second set of rules.
    State is never colour alone: every chip carries a glyph and a word, every wire a line style and a text tag, every reserved pin a hatch and the word RESERVED. */
-.hw-page { display: grid; gap: 16px; min-width: 0; }
+.hw-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }   /* one column that never grows past its container (a max-content child scrolls instead) */
 .hw-page > *, .hw-col > * { min-width: 0; }
 .hw-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .hw-col { display: grid; gap: 16px; min-width: 0; align-content: start; }
@@ -175,37 +175,61 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 .hw-pinhead > .tq-tabs .tq-tab { min-height: 30px; padding: 4px 12px; font-size: 13px; border-radius: 7px; border-bottom: 0; }
 .hw-pinhead > .tq-tabs .tq-tab[aria-selected="true"] { background: var(--tq-s1); box-shadow: 0 1px 2px rgb(0 0 0 / 14%); }
 .hw-pinnote { margin: 0; line-height: 1.4; }
-.hw-pinnote.is-clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hw-pinnote.is-clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; contain: inline-size; }   /* a one-line note must not set the page's minimum width (390 px phones) */
+.hw-pinhead > .tq-tabs { max-width: 100%; overflow-x: auto; }
 .hw-pinnoterow { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .hw-pinnoterow .hw-pinnote { flex: 1 1 auto; min-width: 0; }
 .hw-pinmore { flex: none; border: 0; background: none; color: var(--tq-accent); font: inherit; cursor: pointer; padding: 0; }
 
-.pin3d { position: relative; min-height: 400px; min-width: 0; }
-.pin3d.is-full { height: 100vh !important; padding: 10px; background: var(--tq-bg, var(--tq-s1)); }
+/* Pin Mapping states outside the 3D stage: no table yet (compact, non-blocking), offline from the saved table, the indicator in the 2D header */
+.pin-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 16px; border: 1px dashed var(--tq-border-strong); border-radius: 12px; background: var(--tq-s2); }
+.pin-wait p { margin: 0; }
+.hw-pinwork .pin-offline { display: block; margin: 0; padding: 6px 12px; font-size: 12.5px; line-height: 1.5; }
+.hw-pinwork .pin-offline strong { display: inline; margin: 0 4px 0 0; }
+.hw-pinwork .pin-offline .tq-btn { min-height: 24px; padding: 1px 10px; font-size: 12.5px; margin-left: 4px; vertical-align: baseline; }
+.pin-fallback-conn { margin-bottom: 8px; }
+.pin3d-conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.pin3d-conn > i { font-style: normal; font-size: 11px; line-height: 1; }
+
+.pin3d { position: relative; min-height: 400px; min-width: 0; container-type: inline-size; container-name: pin3d; }
+.pin3d.is-full { height: 100vh !important; padding: 8px; background: var(--tq-bg, var(--tq-s1)); }
 .pin3d-stage { position: absolute; inset: 0; border: 1px solid var(--tq-border); border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--tq-s1) 92%, white 8%), var(--tq-s2)); }
-.pin3d.is-full .pin3d-stage { inset: 10px; }
+.pin3d.is-full .pin3d-stage { inset: 8px; }
 [data-theme="dark"] .pin3d-stage { background: radial-gradient(ellipse at 50% 40%, #2c323d, #171b21); }
 .pin3d-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
 .pin3d-canvas:active { cursor: grabbing; }
 .pin3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
-.pin3d-bar, .pin3d-cam, .pin3d-legend, .pin3d-panel { backdrop-filter: blur(8px); background: color-mix(in srgb, var(--tq-s1) 88%, transparent); border: 1px solid var(--tq-border); box-shadow: 0 4px 16px rgb(0 0 0 / 16%); }
-.pin3d-bar { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 8px; border-radius: 12px; }
+.pin3d .tq-num, .pin3d-live, .pin3d-count { font-variant-numeric: tabular-nums; }
+.pin3d button:focus-visible, .pin3d select:focus-visible, .pin3d input[type="checkbox"]:focus-visible { outline: 2px solid var(--tq-accent); outline-offset: 2px; }
+
+/* glass surfaces floating over the stage */
+.pin3d-bar, .pin3d-cam, .pin3d-legend, .pin3d-panel, .pin3d-hover { -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); background: color-mix(in srgb, var(--tq-s1) 84%, transparent); border: 1px solid color-mix(in srgb, var(--tq-border-strong) 70%, transparent); box-shadow: 0 1px 0 rgb(255 255 255 / 6%) inset, 0 8px 24px rgb(0 0 0 / 14%); }
+[data-theme="dark"] .pin3d-bar, [data-theme="dark"] .pin3d-cam, [data-theme="dark"] .pin3d-legend, [data-theme="dark"] .pin3d-panel, [data-theme="dark"] .pin3d-hover { background: color-mix(in srgb, var(--tq-s1) 90%, transparent); box-shadow: 0 8px 28px rgb(0 0 0 / 42%); }
+.pin3d-bar { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; min-width: 0; }
+.pin3d-bar-end { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
 .pin3d-seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--tq-border); border-radius: 9px; background: var(--tq-s2); }
-.pin3d-seg button { border: 0; background: transparent; color: var(--tq-text-2); font: inherit; font-size: 12.5px; padding: 4px 11px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.pin3d-seg button { border: 0; background: transparent; color: var(--tq-text-2); font: inherit; font-size: 12.5px; padding: 4px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; min-height: 28px; }
+.pin3d-seg button:hover:not(.is-on) { color: var(--tq-text); background: color-mix(in srgb, var(--tq-s1) 70%, transparent); }
 .pin3d-seg button.is-on { background: var(--tq-accent); color: #fff; font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 22%); }
-.tq-theme-dark .pin3d-seg button.is-on { background: var(--tq-accent-solid); }   /* dark --tq-accent is a light blue: white text on it was 2.3:1 */
-.pin3d-search { position: relative; display: flex; align-items: center; gap: 6px; flex: 1 1 200px; min-width: 150px; max-width: 320px; padding: 0 10px; border: 1px solid var(--tq-border-strong); border-radius: 9px; background: var(--tq-s1); }
-.pin3d-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 5px 0; font: inherit; font-size: 13px; color: var(--tq-text); outline: none; }
+.tq-theme-dark .pin3d-seg button.is-on, [data-theme="dark"] .pin3d-seg button.is-on { background: var(--tq-accent-solid); }   /* dark --tq-accent is a light blue: white text on it was 2.3:1 */
+.pin3d-search { position: relative; display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 160px; max-width: 360px; padding: 0 10px; border: 1px solid var(--tq-border-strong); border-radius: 9px; background: var(--tq-s1); color: var(--tq-muted); }
+.pin3d-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 6px 0; font: inherit; font-size: 13px; color: var(--tq-text); outline: none; }
+.pin3d-search input, .pin3d-search input:focus, .pin3d-search input:focus-visible { outline: none; box-shadow: none; border: 0; border-radius: 0; min-height: 0; }
+.pin3d-search input::placeholder { color: var(--tq-muted); opacity: 1; }
 .pin3d-search:focus-within { outline: 2px solid var(--tq-accent); outline-offset: 1px; }
-.pin3d-results { position: absolute; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; background: var(--tq-s1); border: 1px solid var(--tq-border-strong); border-radius: 10px; box-shadow: 0 10px 28px rgb(0 0 0 / 22%); max-height: 260px; overflow: auto; z-index: 6; }
-.pin3d-results button { width: 100%; text-align: left; border: 0; background: transparent; color: var(--tq-text); font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
-.pin3d-results button:hover, .pin3d-results button:focus-visible { background: var(--tq-s2); }
-.pin3d-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--tq-text-2); }
-.pin3d-filter select { font-size: 13px; padding: 3px 8px; }
-.pin3d-all { font-size: 12.5px; }
+.pin3d-results { position: absolute; left: 0; right: 0; min-width: 260px; top: calc(100% + 6px); margin: 0; padding: 4px; list-style: none; background: var(--tq-s1); border: 1px solid var(--tq-border-strong); border-radius: 10px; box-shadow: 0 12px 32px rgb(0 0 0 / 24%); max-height: 300px; overflow: auto; z-index: 7; }
+.pin3d-results li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--tq-text); font-size: 13px; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
+.pin3d-results li.is-active { background: color-mix(in srgb, var(--tq-accent) 14%, var(--tq-s1)); box-shadow: inset 2px 0 0 var(--tq-accent); }
+.pin3d-results li .tq-muted { flex: 1 1 auto; min-width: 0; }
+.pin3d-kind { margin-left: auto; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--tq-muted); }
+.pin3d-filter { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--tq-text-2); }
+.pin3d-filter select { font-size: 13px; padding: 3px 8px; min-height: 28px; max-width: 220px; }
+.pin3d-all { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; white-space: nowrap; color: var(--tq-text-2); cursor: pointer; }
 .pin3d-count { white-space: nowrap; }
-.pin3d-about { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--tq-border-strong); background: var(--tq-s1); color: var(--tq-text-2); font: inherit; font-size: 12.5px; padding: 3px 10px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
-.pin3d-about.is-on, .pin3d-about:hover { color: var(--tq-text); border-color: var(--tq-accent); }
+.pin3d-about, .pin3d-toggle { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--tq-border-strong); background: var(--tq-s1); color: var(--tq-text-2); font: inherit; font-size: 12.5px; min-height: 28px; padding: 3px 10px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+.pin3d-about.is-on, .pin3d-about:hover, .pin3d-toggle:hover { color: var(--tq-text); border-color: var(--tq-accent); }
+.pin3d-toggle.is-on { color: var(--tq-text); border-color: var(--tq-accent); background: color-mix(in srgb, var(--tq-accent) 12%, var(--tq-s1)); }
+.pin3d-toggle.is-on svg { color: var(--tq-accent); }
 
 .pin3d-label { position: absolute; left: 0; top: 0; padding: 3px 9px; border-radius: 7px; border: 1px solid var(--tq-border-strong); background: color-mix(in srgb, var(--tq-s1) 95%, transparent); color: var(--tq-text); font-size: 12px; font-weight: 600; line-height: 1.3; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 18%); will-change: transform; }
 .pin3d-label.is-component { font-size: 13px; font-weight: 650; padding: 3px 10px 3px 9px; display: inline-flex; align-items: center; gap: 6px; }
@@ -221,34 +245,99 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 .pin3d-label.is-sel { border-color: var(--tq-accent); }
 .pin3d-label.is-wire { border-style: dashed; }
 
-.pin3d-cam { position: absolute; left: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 3px; padding: 3px; border-radius: 10px; }
+/* live chips the engine places above the sensors (class "pin3d-live"; tone in data-tone, stale in data-stale) */
+.pin3d-live { position: absolute; left: 0; top: 0; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--tq-border-strong); background: color-mix(in srgb, var(--tq-s1) 94%, transparent); color: var(--tq-text); font-size: 11.5px; font-weight: 650; line-height: 1.35; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 16%); will-change: transform; }
+.pin3d-live[data-tone="ok"] { border-color: color-mix(in srgb, var(--tq-ok, #077A54) 55%, var(--tq-border-strong)); }
+.pin3d-live[data-tone="warn"], .pin3d-live[data-stale="true"] { border-color: color-mix(in srgb, var(--tq-warn, #AC4F09) 60%, var(--tq-border-strong)); border-style: dashed; }
+.pin3d-live[data-tone="crit"] { border-color: var(--tq-crit, #C7291D); }
+
+.pin3d-cam { position: absolute; left: 8px; bottom: 8px; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; }
 .pin3d-cam .tq-btn { min-height: 28px; padding: 3px 8px; }
-.pin3d-sep { width: 1px; align-self: stretch; background: var(--tq-border); margin: 2px 2px; }
-.pin3d-legend { position: absolute; right: 10px; bottom: 10px; z-index: 3; max-width: 52%; margin: 0; padding: 5px 10px; list-style: none; display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 11.5px; color: var(--tq-text-2); border-radius: 10px; }
-.pin3d-legend.is-shifted { right: calc(clamp(256px, 25%, 320px) + 18px); max-width: 44%; }
-.pin3d-legend li { display: inline-flex; align-items: center; gap: 5px; }
-.pin3d-legend i { width: 16px; height: 4px; border-radius: 2px; }
+.pin3d-sep { width: 1px; align-self: stretch; background: var(--tq-border); margin: 2px; }
+.pin3d-legend { position: absolute; right: 8px; bottom: 8px; z-index: 3; max-width: min(56%, 640px); margin: 0; padding: 6px 12px; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--tq-text-2); border-radius: 10px; }
+.pin3d-legend.is-shifted { right: calc(clamp(272px, 27%, 340px) + 16px); max-width: 40%; }
+.pin3d-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.pin3d-legend i { width: 18px; height: 4px; border-radius: 2px; flex: none; }
 .pin3d-legend i.is-dash { background: repeating-linear-gradient(90deg, var(--tq-text-2) 0 4px, transparent 4px 7px); }
-.pin3d-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; margin: 0; padding: 4px 12px; border-radius: 999px; color: var(--tq-text-2); background: color-mix(in srgb, var(--tq-s1) 80%, transparent); pointer-events: none; white-space: nowrap; }
-.pin3d-note { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); max-width: 80%; z-index: 3; }
+.pin3d-legend i.is-v33 { background: repeating-linear-gradient(90deg, #d6342c 0 5px, transparent 5px 7px); height: 4px; }
+.pin3d-legend i.is-gnd { background: repeating-linear-gradient(90deg, #1b1d21 0 5px, transparent 5px 7px); box-shadow: 0 0 0 1px rgb(255 255 255 / 0%); }
+[data-theme="dark"] .pin3d-legend i.is-gnd { background: repeating-linear-gradient(90deg, #0b0c0e 0 5px, transparent 5px 7px); box-shadow: 0 0 0 1px #6b7686; }
+.pin3d-legend i.is-v24 { height: 7px; border-radius: 4px; background: linear-gradient(#d6342c 0 50%, #1b1d21 50% 100%); }
+.pin3d-legend i.is-passive { width: 18px; height: 7px; border-radius: 3px; background: linear-gradient(90deg, #d9c49a 0 3px, #8a4b20 3px 5px, #d9c49a 5px 7px, #1b1d21 7px 9px, #d9c49a 9px 11px, #c8971e 11px 13px, #d9c49a 13px); }
+.pin3d-legend .pin3d-legend-note { color: var(--tq-muted); font-style: italic; }
+.pin3d-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; margin: 0; padding: 4px 12px; border-radius: 999px; color: var(--tq-text-2); background: color-mix(in srgb, var(--tq-s1) 84%, transparent); pointer-events: none; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
+.pin3d-note { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); max-width: min(80%, 640px); z-index: 3; }
 .pin3d-loading { position: absolute; inset: 0; pointer-events: none; display: grid; place-items: center; color: var(--tq-muted); margin: 0; z-index: 2; }
 
-.pin3d-panel { position: absolute; right: 8px; top: 8px; bottom: 8px; z-index: 5; width: clamp(256px, 25%, 320px); overflow: auto; border-radius: 12px; padding: 12px 14px; }
-.pin3d-bar ~ .pin3d-panel { top: 64px; }
-.pin3d-panel h3 { margin: 0 0 2px; font-size: 15.5px; padding-right: 64px; }
-.pin3d-panel h4 { margin: 10px 0 4px; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--tq-muted); }
+/* hover card: follows the pointer, never takes it, absent on touch screens */
+.pin3d-hover { position: absolute; left: 0; top: 0; z-index: 6; pointer-events: none; display: grid; gap: 2px; max-width: 260px; padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--tq-text); line-height: 1.35; }
+.pin3d-hover strong { font-size: 12.5px; }
+.pin3d-hover span { color: var(--tq-text-2); }
+.pin3d-hover span.tq-muted { color: var(--tq-muted); }
+@media (hover: none) { .pin3d-hover { display: none; } }
+
+/* details panel: docked right on a wide stage, a bottom sheet on a narrow one */
+.pin3d-panel { position: absolute; right: 8px; top: 8px; bottom: 8px; z-index: 5; width: clamp(272px, 27%, 340px); overflow: auto; overscroll-behavior: contain; border-radius: 12px; padding: 12px 16px 16px; }
+.pin3d-bar ~ .pin3d-panel { top: calc(var(--pin3d-bar-h, 48px) + 16px); }
+.pin3d-panel h3 { margin: 0 0 2px; font-size: 15.5px; line-height: 1.3; padding-right: 72px; }
+.pin3d-panel h4 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin: 8px 0 0; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--tq-muted); }
+.pin3d-panel h4 .tq-pill { text-transform: none; letter-spacing: 0; }
 .pin3d-clear { position: absolute; right: 8px; top: 8px; }
-.pin3d-panel-body { display: grid; gap: 5px; align-content: start; }
+.pin3d-panel-body { display: grid; gap: 8px; align-content: start; }
 .pin3d-panel-body > * { margin: 0; }
-.pin3d-state { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.pin3d-pins, .pin3d-reads { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
-.pin3d-more { margin-top: 2px; }
-.pin3d-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pin3d-panel .tq-kv { margin: 0; font-size: 13px; }
+.pin3d-panel .tq-kv dt, .pin3d-panel .tq-kv dd { padding-top: 4px; padding-bottom: 4px; }
+.pin3d-panel .tq-kv { display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr); column-gap: 12px; }
+.pin3d-panel .tq-kv dt { grid-column: 1; color: var(--tq-muted); }
+.pin3d-panel .tq-kv dd { grid-column: 2; margin: 0; text-align: left; overflow-wrap: anywhere; }
+.pin3d-state { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pin3d-pins, .pin3d-reads { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.pin3d-reads li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px 8px; }
+.pin3d-reads li .tq-num { text-align: right; }
+.pin3d-reads li .tq-pill { justify-self: end; font-size: 11px; }
+.pin3d-reads .pin3d-read-w { grid-column: 1 / -1; }
+.pin3d-readsof { display: grid; gap: 4px; }
+.pin3d-more { margin-top: 0; }
+.pin3d-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pin3d-swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; }
-@media (max-width: 900px) {
-  .pin3d-panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 46%; }
-  .pin3d-bar ~ .pin3d-panel { top: auto; }
-  .pin3d-cam { bottom: auto; top: auto; }
+.pin3d-path { margin: 0; padding: 0 0 0 20px; display: grid; gap: 4px; font-size: 13px; }
+.pin3d-path li::marker { color: var(--tq-muted); font-variant-numeric: tabular-nums; }
+.pin3d-strip { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.pin3d-holebtn { min-width: 40px; min-height: 28px; padding: 2px 8px; border: 1px solid var(--tq-border-strong); border-radius: 6px; background: var(--tq-s2); color: var(--tq-text); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.pin3d-holebtn.is-on { border-color: var(--tq-accent); background: color-mix(in srgb, var(--tq-accent) 14%, var(--tq-s1)); font-weight: 650; }
+.pin3d-source { display: grid; gap: 4px; }
+.pin3d-source p { margin: 0; overflow-wrap: anywhere; }
+.pin3d-source blockquote { margin: 0; padding: 6px 10px; border-left: 3px solid var(--tq-border-strong); background: var(--tq-s2); border-radius: 0 6px 6px 0; color: var(--tq-text-2); }
+
+@container pin3d (max-width: 1240px) {
+  .pin3d-btxt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pin3d-about { padding: 3px 8px; }
+}
+@container pin3d (max-width: 759px) {
+  /* bottom sheet: never taller than what the toolbar leaves free, so the toolbar stays usable */
+  .pin3d-panel, .pin3d-bar ~ .pin3d-panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: min(45vh, 50%, calc(100% - var(--pin3d-bar-h, 48px) - 24px)); border-radius: 14px 14px 12px 12px; }
+  .pin3d-stage:has(.pin3d-panel) .pin3d-cam, .pin3d-legend.is-shifted, .pin3d-stage:has(.pin3d-panel) .pin3d-hint, .pin3d-stage:has(.pin3d-panel) .pin3d-note { display: none; }
+  .pin3d-legend { left: 8px; right: 8px; bottom: 52px; max-width: none; }
+  /* two rows: modes, filter and count; then search beside the toggles and the indicator */
+  .pin3d-bar { gap: 6px 8px; }
+  .pin3d-seg { order: 1; } .pin3d-filter { order: 2; } .pin3d-count { order: 3; } .pin3d-search { order: 4; flex: 1 1 160px; max-width: none; } .pin3d-bar-end { order: 5; }
+  .pin3d-filter-word { display: none; }                 /* the select keeps its own aria-label */
+  .pin3d-filter select { max-width: 190px; }
+  .pin3d-note { top: auto; bottom: 56px; max-width: calc(100% - 16px); }
+}
+@container pin3d (max-width: 520px) {
+  .pin3d-seg button { padding: 4px 8px; }
+  .pin3d-search { flex-basis: 100%; }
+  .pin3d-count-x { display: none; }                      /* the full count stays in its title */
+  .pin3d-filter { flex: 1 1 100%; } .pin3d-filter select { max-width: none; width: 100%; }
+  .pin3d-btxt2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pin3d-bar-end { margin-left: 0; flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; }
+  .pin3d-conn { flex: 1 1 0; min-width: 0; font-size: 11.5px; }
+  .pin3d-cam .tq-btn { padding: 3px 6px; }
+  .pin3d-legend { max-height: 64px; overflow: auto; font-size: 11px; gap: 2px 10px; padding: 4px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin3d *, .pin3d *::before, .pin3d *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 
 @media (max-height: 860px) {

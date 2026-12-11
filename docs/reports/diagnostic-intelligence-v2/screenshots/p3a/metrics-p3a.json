@@ -1,0 +1,28 @@
+{
+ "metrics": [
+  {
+   "label": "p3a",
+   "route": "predictions",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3334,
+   "h1": "Failure Prediction",
+   "tracker": false
+  },
+  {
+   "label": "p3a",
+   "route": "predictions",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 3334,
+   "h1": "Failure Prediction",
+   "tracker": false
+  }
+ ],
+ "errors": [],
+ "nonGetRequests": []
+}

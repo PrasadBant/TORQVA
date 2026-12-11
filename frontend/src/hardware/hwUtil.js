@@ -118,5 +118,25 @@ export const SHAPE = {
   ports: (d) => !!d && arr(d.ports),
 };
 
+/**
+ * A last-good copy of a read, kept in this browser so the page can still draw when the backend stops answering. Stored as { saved_at (ms epoch), data }.
+ * `readCached` returns null when there is none, it cannot be parsed, or its data fails the shape check (a copy of the wrong shape is removed, never drawn).
+ */
+export const PINS_CACHE_KEY = 'torqva.pins.cache.v1';
+export function readCached(key, valid = null) {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (!c || !Number.isFinite(c.saved_at) || (valid && !valid(c.data))) { localStorage.removeItem(key); return null; }
+    return c;
+  } catch { try { localStorage.removeItem(key); } catch { /* storage unavailable */ } return null; }
+}
+export function writeCached(key, data, now = Date.now()) {
+  const c = { saved_at: now, data };
+  try { localStorage.setItem(key, JSON.stringify(c)); } catch { /* storage full or unavailable: the live data still shows */ }
+  return c;
+}
+
 export const when = (unix) => (Number.isFinite(unix) && unix > 0 ? new Date(unix * 1000).toLocaleString() : '—');
 export const hhmmss = (unix) => (Number.isFinite(unix) && unix > 0 ? new Date(unix * 1000).toLocaleTimeString() : '—');
