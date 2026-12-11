@@ -1,0 +1,28 @@
+{
+ "metrics": [
+  {
+   "label": "p4a",
+   "route": "tests",
+   "theme": "light",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2536,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  },
+  {
+   "label": "p4a",
+   "route": "tests",
+   "theme": "dark",
+   "w": 1440,
+   "h": 900,
+   "overflowX": 0,
+   "height": 2536,
+   "h1": "Root Cause Analysis",
+   "tracker": false
+  }
+ ],
+ "errors": [],
+ "nonGetRequests": []
+}

@@ -7,7 +7,7 @@ TORQVA/
     src/access/                 Sign-in and token handling
     src/control/                Direct Manual Control dashboard
     src/hardware/               Hardware Manager: Connections, Hardware, Configuration, Diagnostics
-      pin3d/                    3D Digital Twin of the pin mapping (lazy chunk): scene.js model and bench layout, parts.js models, engine.js renderer, Pin3D.jsx workspace (Overview / Inspect / Full wiring)
+      pin3d/                    live 3D wiring workspace of the pin mapping (lazy chunk): scene.js selection model, breadboard.js breadboard/net/layout model (pure), parts.js models, engine.js renderer, live.js indicator and live chips, Pin3D.jsx workspace (Overview / Inspect / Full wiring)
     src/firmware/               Firmware Manager: Update Firmware, Code Editor (Monaco), History
     src/device/                 Wi-Fi provisioning and the device-side wireless workspace
     src/telemetry/              Live stream, sensor readings and ACK presentation

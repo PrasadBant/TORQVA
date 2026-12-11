@@ -1,11 +1,12 @@
 // Pin Mapping: three views of ONE dataset (the backend parses the firmware's pinmap.h). Selecting a pin, a signal or a component in any view highlights it in all
 // three. Read-only: a pin changes by changing firmware. "Configured" (what the source says) and "physically verified" (an inspection someone recorded) stay apart.
-import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { api } from '../shared/api.js';
 import { Disclosure, Empty, ErrorBox, Pill, DataTable, Tabs, TabPanel } from '../components/components.jsx';
-import { VERIFY_LABEL, SHAPE, saveText, usePoll, useInventory } from './hwUtil.js';
+import { VERIFY_LABEL, SHAPE, PINS_CACHE_KEY, readCached, writeCached, saveText, usePoll, useInventory } from './hwUtil.js';
 import { CLASS_STYLE } from './pinStyle.js';
+import { connectionIndicator } from './pin3d/live.js';
 
 // The 3D view is a separate chunk: it is fetched only when it is shown, on a browser that has WebGL 2 (the 2D views need none of it).
 const Pin3D = lazy(() => import('./pin3d/Pin3D.jsx'));
@@ -158,14 +159,27 @@ function PinTable({ data, sel, onSel }) {
 
 /* ------------------------------------------------------------------ Page */
 /** What stands in for the 3D view when WebGL 2 is missing or the renderer fails: the same data as the logical GPIO view and the wiring diagram, plus the reason. */
-function Fallback3D({ reason, data, sel, onSel, onRetry }) {
+function Fallback3D({ reason, data, sel, onSel, onRetry, conn }) {
   return (
     <div data-testid="pin3d-fallback">
+      {conn && <div className="pin-fallback-conn"><ConnBadge conn={conn} /></div>}
       <p className="tq-callout warn tq-small" role="status"><strong>3D view unavailable.</strong> {reason} The GPIO view and the wiring diagram below show the same pin assignments; the Pin Table has every detail.
         {onRetry && <> <button type="button" className="tq-btn tq-small" onClick={onRetry} data-testid="pin3d-retry">Retry 3D view</button></>}</p>
       <BoardPinout data={data} sel={sel} onSel={onSel} />
       <WiringDiagram data={data} sel={sel} onSel={onSel} />
     </div>);
+}
+
+/** The connection indicator (live.js decides the state): a tone, a glyph and words, never colour alone; announced politely when it changes. */
+function ConnBadge({ conn }) {
+  return <span className={`tq-pill tq-${conn.tone} pin3d-conn`} role="status" aria-live="polite" title={conn.title} data-testid="pin-conn" data-state={conn.key}><i aria-hidden="true">{conn.glyph}</i>{conn.text}</span>;
+}
+
+/** The relative time in the indicator moves on by itself while the backend is away. */
+function useMinuteClock(on) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { if (!on) return undefined; setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, [on]);
+  return now;
 }
 
 export function PinMapping({ stream }) {
@@ -176,29 +190,60 @@ export function PinMapping({ stream }) {
   const [err, setErr] = useState(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [tries, setTries] = useState(0);                       // bumping it remounts the 3D view with a fresh renderer (after a lost context, say)
-  const d = pins.data;
-  if (!d) return pins.error ? <ErrorBox error={pins.error} /> : <Empty loading>Reading the pin table…</Empty>;
-  const exportAs = async (fmt) => { setErr(null); try { saveText(`torqva_pins.${fmt}`, await api.hwPinsExport(fmt), fmt === 'json' ? 'application/json' : fmt === 'md' ? 'text/markdown' : 'text/csv'); } catch (e) { setErr(e); } };
+  // The last good pin table, kept in this browser: the workspace draws from it while the backend is not answering (a copy of the wrong shape is dropped, never drawn).
+  // Every good read replaces it, so a backend that comes back updates the page by itself, without a reload.
+  const [cache, setCache] = useState(() => readCached(PINS_CACHE_KEY, SHAPE.pins));
+  useEffect(() => { if (pins.data) setCache(writeCached(PINS_CACHE_KEY, pins.data)); }, [pins.data]);
+  const d = pins.data || cache?.data || null;
+  const down = !!pins.error || !!stream?.unreachable;
+  const now = useMinuteClock(down);
+  const conn = useMemo(() => connectionIndicator({ snap: stream?.snap, pinsError: pins.error, unreachable: stream?.unreachable, cache, now }),
+    [stream?.snap, pins.error, stream?.unreachable, cache, now]);
   const tabs = [{ key: '3d', label: '3D Digital Twin' }, { key: 'diagram', label: 'Wiring Diagram' }, { key: 'table', label: 'Pin Table' }];
+  if (!d) {
+    // No pin table yet and none saved: the workspace shell stays, with a compact notice; the read keeps retrying by itself.
+    return (
+      <div className="hw-page hw-pinpage" data-testid="hw-pins">
+        <section className="hw-pinwork" data-testid="hw-pin-card" aria-label="Pin mapping">
+          <header className="hw-pinhead">
+            <div><h3>Pin mapping</h3><p className="tq-small tq-muted">Source: firmware <code>pinmap.h</code> · read-only</p></div>
+            <ConnBadge conn={conn} />
+          </header>
+          <div className="pin-wait" data-testid="pin-waiting">
+            {pins.error
+              ? <><p className="tq-small" role="status"><strong>Waiting for the backend to send the pin table · retrying</strong><span className="tq-muted"> ({String(pins.error.message || pins.error)})</span></p>
+                <button type="button" className="tq-btn tq-small" onClick={() => pins.reload()} data-testid="pin-retry">Retry now</button></>
+              : <Empty loading>Reading the pin table…</Empty>}
+          </div>
+        </section>
+      </div>);
+  }
+  const exportAs = async (fmt) => { setErr(null); try { saveText(`torqva_pins.${fmt}`, await api.hwPinsExport(fmt), fmt === 'json' ? 'application/json' : fmt === 'md' ? 'text/markdown' : 'text/csv'); } catch (e) { setErr(e); } };
   const bad = d.findings.filter((f) => f.level !== 'info');
-  const fallback = (reason) => <Fallback3D reason={reason} data={d} sel={sel} onSel={setSel} onRetry={() => setTries((t) => t + 1)} />;
+  const fallback = (reason) => <Fallback3D reason={reason} data={d} sel={sel} onSel={setSel} onRetry={() => setTries((t) => t + 1)} conn={conn} />;
   return (
     <div className="hw-page hw-pinpage" data-testid="hw-pins">
       <section className="hw-pinwork" data-testid="hw-pin-card" aria-label="Pin mapping">
         <header className="hw-pinhead">
           <div><h3>Pin mapping</h3><p className="tq-small tq-muted">Source: <code title={d.source.path}>{d.source.path.split('/').pop()}</code> · read-only</p></div>
+          {view !== '3d' && <ConnBadge conn={conn} />}
           <Tabs label="Pin views" idBase="tq-pins" value={view} onChange={setView} tabs={tabs} />
-          <span className="hw-exports"><button type="button" className="tq-btn tq-small" onClick={() => exportAs('csv')}><Download size={13} aria-hidden="true" /> CSV</button>
-            <button type="button" className="tq-btn tq-small" onClick={() => exportAs('md')}>Markdown</button><button type="button" className="tq-btn tq-small" onClick={() => exportAs('json')}>JSON</button></span>
+          <span className="hw-exports"><button type="button" className="tq-btn tq-small" onClick={() => exportAs('csv')} disabled={!pins.data}><Download size={13} aria-hidden="true" /> CSV</button>
+            <button type="button" className="tq-btn tq-small" onClick={() => exportAs('md')} disabled={!pins.data}>Markdown</button><button type="button" className="tq-btn tq-small" onClick={() => exportAs('json')} disabled={!pins.data}>JSON</button></span>
         </header>
+        {pins.error && (
+          <p className="tq-callout warn tq-small pin-offline" role="note" data-testid="pin-offline">
+            <strong>{cache && !pins.data ? 'Showing the saved pin table.' : 'Showing the last pin table received.'}</strong> The pin table could not be read from the backend ({String(pins.error.message || pins.error)}); the page retries every 15 s and updates by itself.
+            {' '}<button type="button" className="tq-btn tq-small" onClick={() => pins.reload()} data-testid="pin-retry">Retry now</button>
+          </p>)}
         <div className="hw-pinnoterow">
           <p className={`tq-small tq-muted hw-pinnote${view === '3d' && !noteOpen ? ' is-clip' : ''}`} role="note" data-testid="pin-notice" title={view === '3d' && !noteOpen ? `${d.notice} A pin changes by changing firmware (Firmware Manager); this page cannot change one.` : undefined}>{d.notice} A pin changes by changing firmware (Firmware Manager); this page cannot change one.</p>
           {view === '3d' && <button type="button" className="hw-pinmore tq-small" onClick={() => setNoteOpen((v) => !v)} aria-expanded={noteOpen}>{noteOpen ? 'Less' : 'More'}</button>}
         </div>
         {d.sync?.firmware_matches_source === false && <p className="tq-callout warn tq-small" role="alert">The device runs firmware {d.sync.running_firmware}; this table is from source {d.sync.source_firmware}.</p>}
-        <ErrorBox error={err || pins.error} />
+        <ErrorBox error={err} />
         <TabPanel tab={view} idBase="tq-pins">
-          {view === '3d' && <Suspense fallback={<Empty loading>Loading the 3D view…</Empty>}><Pin3D key={tries} data={d} inventory={inventory} snap={stream?.snap} sel={sel} onSel={setSel} fallback={fallback} /></Suspense>}
+          {view === '3d' && <Suspense fallback={<Empty loading>Loading the 3D view…</Empty>}><Pin3D key={tries} data={d} inventory={inventory} snap={stream?.snap} sel={sel} onSel={setSel} fallback={fallback} conn={conn} /></Suspense>}
           {view === 'diagram' && <WiringDiagram data={d} sel={sel} onSel={setSel} />}
           {view === 'table' && <><PinTable data={d} sel={sel} onSel={setSel} /><Disclosure summary="GPIO grid (logical order, no header drawing)" meta={`${d.gpios.filter((g) => g.state === 'assigned').length} assigned`} testid="pin-grid-disclosure"><BoardPinout data={d} sel={sel} onSel={setSel} /></Disclosure></>}
         </TabPanel>

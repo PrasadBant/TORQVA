@@ -1,18 +1,18 @@
 # TORQVA — Complete Project Overview
 
-> **Last updated:** 5 Dec 2026 (Diagnostic Intelligence V2 and its final corrections) · Working branch `cleanup/no-legacy` (head `96b2748` plus uncommitted work; nothing staged) · GitHub `PrasadBant/TORQVA`
+> **Last updated:** 11 Dec 2026 (state checked against the repository on this date) · Working branch `cleanup/no-legacy`, head `9b3fcad`, in sync with `origin/cleanup/no-legacy` and 36 commits ahead of `main` · GitHub `PrasadBant/TORQVA` · Uncommitted: the Pin Mapping live 3D wiring workspace (22 files; see "Pin Mapping wiring workspace" below) and the Diagnostic Intelligence V2 screenshot folders
 >
 > This single file captures everything about the project: what it is, how it works, the full tech stack, hardware, firmware, backend, frontend, AI pipeline, test suite, API surface, and development status. Use it as the canonical briefing document.
 
 ---
 
-## Status at a glance (5 Dec 2026)
+## Status at a glance (11 Dec 2026)
 
 | Area | State | Evidence |
 |---|---|---|
 | **Wi-Fi device link** | **Bench-verified on RIG-1** with firmware **3.2.6**, with motor power disconnected and no motor commands sent | [WIFI_LINK_RELIABILITY_RESULTS_20261127.md](../reports/WIFI_LINK_RELIABILITY_RESULTS_20261127.md) |
 | **Wi-Fi provisioning & network switching** | Implemented: USB provisioning, staged switch with verified rollback, scan, history, recovery. Exercised on RIG-1 on 27 Nov. The formal acceptance procedure has no recorded pass. | [WIFI_PROVISIONING_ACCEPTANCE.md](../hardware/WIFI_PROVISIONING_ACCEPTANCE.md) |
-| **Diagnostic Intelligence V2** (eight diagnostic pages) | Implemented and **software-verified** in Simulation and against a mocked device. No serial port, flashing, OTA or motor was involved. Physical behaviour is **NOT VERIFIED**. | the Diagnostic Intelligence V2 acceptance report and correction addendum (in the `diagnostic-intelligence-v2` report folder; untracked until committed) |
+| **Diagnostic Intelligence V2** (eight diagnostic pages) | Implemented and **software-verified** in Simulation and against a mocked device. No serial port, flashing, OTA or motor was involved. Physical behaviour is **NOT VERIFIED**. | the Diagnostic Intelligence V2 acceptance report and correction addendum (in the `diagnostic-intelligence-v2` report folder; code committed in `ac53c5e`, screenshots still untracked) |
 | **STOP priority (software)** | A STOP no longer waits behind a motion command that is waiting for a session renewal. In process: 1,394 ms → 0.11 ms (one waiting command) and 4,367 ms → 0.10 ms (three queued); no motion line reaches the wire after the STOP. A write already in progress is still waited for (single writer). **Physical STOP latency is NOT VERIFIED.** | [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md) (STOP priority), the addendum above |
 | **Target reached** | One shared definition: within max(2 % of target, 1.5 × the firmware deadband) and sustained over fresh readings (±20 rpm at 1,000 rpm). It is the firmware's design accuracy, not a bench measurement; the Hall scatter on the rig is **NOT VERIFIED**. Pages 5 and 6 show requested, measured and deviation. | the shared `targetReached.js` module |
 | **Accessibility contrast** | Text and status colours meet 4.5:1 in both themes on all 19 routes (computed against the composited background); focus rings preserved. | the `dv2-a11y.mjs` audit script |
@@ -20,6 +20,9 @@
 | **Physical speed-control investigation** | In progress, **not solved**. Controller and Hall instrumentation (`ctl`, `cfgx` frames), a 3000 RPM speed ceiling at every layer and a latched overspeed trip in direct mode are implemented and compiled (image `ee80f834…`, source fingerprint `4a0896e26258`). Flashing and physical re-measurement are pending; absolute RPM accuracy is unverified (no independent tachometer yet). | [MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md](../reports/physical_validation/MOTOR_CALIBRATION_AND_20V_PROFILE_REPORT.md) |
 | **Powered motor testing** | Limits and link-loss behaviour are defined by the source; the image on RIG-1 has not been read back (**NOT VERIFIED**). The earlier claim that a disabled link-loss stop blocks powered testing is superseded | [OPERATING_LIMITS.md](OPERATING_LIMITS.md) |
 | **Image on RIG-1** | The board's own configuration frame recorded in every physical session through 5 Dec 2026 14:45 UTC reports firmware `3.3.2`, build `Dec  2 2026 13:54:00`, source hash `dfe7219220a7`, over USB. That hash matches no commit in Git (the image was built from an uncommitted working tree on 2 Dec), and the firmware commits of 3 to 5 Dec change the source, so those changes have **not** been flashed. A live read-back was not made (**NOT VERIFIED** now). Evidence: the RPM_LOSS 5 Dec analysis in the physical-validation reports | |
+| **Firmware version** | Source is **3.3.5** (`TORQVA_FW_VERSION` in `firmware/src/drivers/config_pins.h`, committed in `1a5194a`, 10 Dec). RIG-1 last reported **3.3.4** after its Wi-Fi OTA update. Whether 3.3.5 is on the board is **NOT VERIFIED**. | [WIFI_OUTAGE_ANALYSIS_2026-12-10.md](../reports/WIFI_OUTAGE_ANALYSIS_2026-12-10.md) |
+| **Wi-Fi drops (10 Dec)** | Three hotspot losses were the phone switching its hotspot off, not the board. An earlier gap (21:11–21:17) ended in a power-on reset with no panic or watchdog report; its cause is **NOT VERIFIED** (the coredump was not read). A 20:58 drop is unexplained. A 3.3.5 change counts an absent network scan only as an absent scan. | [WIFI_OUTAGE_ANALYSIS_2026-12-10.md](../reports/WIFI_OUTAGE_ANALYSIS_2026-12-10.md) |
+| **Pin Mapping wiring workspace** (uncommitted, 11 Dec) | The 3D view of Hardware Manager → Configuration → Pin Mapping is now a live breadboard wiring workspace. It has Overview, Inspect and Full wiring modes, and every part, GPIO pad, jumper, hole, passive and cable can be selected. Its sources are kept apart: **signal jumpers** come only from `pinmap.h`; **power, ground, passives and 24 V cables** come from the documented intent (`hardware_registry.documented_wiring()`, with quotes checked against the docs). Breadboard positions are illustrative. Live values are the components' own readings. The last pin table is cached, so the workspace no longer shows a full-page error when the backend is unreachable. **Software-verified only**; behaviour with the motor running is NOT VERIFIED. | [HARDWARE_MANAGER.md](HARDWARE_MANAGER.md) (Configuration) |
 | **Hardware E-stop** | Not part of the architecture. No E-stop input is configured (`ESTOP_INPUT = UNCONFIGURED`); the firmware protections and STOP are the stop paths | §2 below |
 
 ### Wi-Fi link (firmware 3.2.6, measured 27 Nov)
@@ -647,7 +650,7 @@ Hardware & Device
   ├── Hardware Manager  (#/device/<tab>[/<section>])
   │     ├── Connections      (default: USB, Wi-Fi, saved networks, staged switch)
   │     ├── Hardware         (inventory from the capability registry)
-  │     ├── Configuration    (Pin Mapping · Sensor Calibration · Motor Configuration · Peripherals · backup/restore)
+  │     ├── Configuration    (Pin Mapping: live 3D breadboard wiring workspace, wiring diagram, pin table · Sensor Calibration · Motor Configuration · Peripherals · backup/restore)
   │     └── Diagnostics      (Run Hardware Check, communication health, recovery, logs)
   └── Firmware Manager  (#/firmware)  (build, sign, flash and OTA only)
 ```
@@ -924,8 +927,8 @@ The Digital Twin is read-only: **no rendering control issues a motor command.**
 
 | Suite | Result | Run command |
 |---|---|---|
-| **Backend pytest** | **1,910 passed, 1 skipped (POSIX file permissions), 1 failed.** The failure is the real-tree repository-integrity test: four `source_doc_paths` errors for the untracked `docs/eval/copilot/*` files. On a temporary index that includes them, the check reports 0 errors and `test_repo_integrity.py` passes (53). Run 5 Dec, after rebuilding `fitl` and `edge_host`. | `cd backend; python -m pytest -q` |
-| **Frontend Vitest** | **731 passed**; the production build is OK. Browser end-to-end: 71/0 (Simulation) and 44/0 (mocked device). Run 5 Dec. | `cd frontend; npx vitest run` |
+| **Backend pytest** | **2,176 passed, 1 skipped (POSIX file permissions), 1 failed in 304 s** with 10 xdist workers. Run 11 Dec at `9b3fcad`, before the Pin Mapping workspace change. The failure is `test_torqva_firmware.py::test_a_bench_release_deploys_to_a_bench_device_through_the_normal_checks`, which is flaky: it failed 1 of 3 runs of its file alone. A full run that includes the uncommitted Pin Mapping change was stopped when the machine ran out of memory, so it is **NOT COMPLETED**. The targeted registry, route and wiring-doc tests pass. The test time sums to about 1,740 s, so the 120 s goal is not reachable on 12 cores without cutting tests. | `python scripts/development/run_all_checks.py` (xdist) or `python -m pytest backend/tests -q` |
+| **Frontend Vitest** | **888 / 888 passed** in 71 files, in 40 s; the production build is OK (Pin3D chunk 160 kB, 53 kB gzip). Run 11 Dec with the Pin Mapping change. 3D workspace browser verify script: 55 / 55 against the review backend. | `cd frontend; npx vitest run` |
 | **Firmware host tests** | **302 / 302** passed. Run 5 Dec. | `cd firmware; python -m platformio test -e native` |
 
 > [!IMPORTANT]
@@ -938,11 +941,11 @@ The Digital Twin is read-only: **no rendering control issues a motor command.**
 
 The previously intermittent test in `torqva_app.test.jsx` (*every page in both modes renders its own heading*) was **permanently resolved** by scoping navigation button queries within `within(screen.getByRole('navigation', { name: /TORQVA sections/i }))`. This completely eliminated DOM collisions with action buttons inside rendered views without relying on retries or timeouts.
 
-### Backend test files (107)
+### Backend test files (118)
 
 See `backend/tests/` (one file per area: API, device link and serial, direct control, wire protocol, firmware build, Wi-Fi provisioning and switching, recording, the intelligence pages, Edge AI, Copilot, repository integrity). The direct-control and STOP-priority tests are in `test_torqva_direct_control_link.py` (27 tests).
 
-### Frontend test files (63)
+### Frontend test files (71)
 
 See `frontend/src/tests/`. The Diagnostic Intelligence V2 tests are the `dv2_*` files (action plan, target reached, recovery assessments, and the page and block tests).
 
@@ -952,6 +955,7 @@ See `frontend/src/tests/`. The Diagnostic Intelligence V2 tests are the `dv2_*` 
 - `torqva_feature_audit` (backend) — no C1–C6 labels visible in any page or backend prose
 - `test_direct_operator_control.py` — Hall sensor never throttles motor; duty and RPM controls are independent
 - `test_torqva_p19_pins.py` — every required GPIO is assigned; none uses a reserved ESP32-S3 N16R8 pin
+- `test_torqva_hardware_wiring_docs.py`: every documented power, ground, passive and cable entry quotes its doc verbatim, and none comes from the historical `HARDWARE_WIRING.md` table. No entry carries a GPIO, and the A3144 supply stays unconnected. `torqva_pin3d_breadboard.test.js`: one jumper per firmware wire, motor power never on a breadboard, and an empty strip means no connection
 - `test_torqva_direct_control_link.py`: a STOP is never queued behind a motion command waiting for a session renewal; a superseded motion command never reaches the wire after the STOP; the single writer and sequence monotonicity hold
 - `dv2_target_reached.test.js`: 1,036 rpm is not "reached" at a 1,000 rpm target; one reading in the band is not enough
 - `test_torqva_p21_legacy_retired.py` — legacy sketch text (`MOTOR_ON`, `MOTOR_OFF`, old TCP endpoints) is rejected; cannot enter physical mode via old protocol
@@ -1029,7 +1033,14 @@ python -m platformio run -e esp32s3_uart -t upload --upload-port COM10
 
 | Commit | Date | Description |
 |---|---|---|
-| (uncommitted) | 5 Dec | Diagnostic Intelligence V2 (eight pages) and its corrections: STOP priority, one definition of "target reached", contrast tokens, keyboard-reachable scroll regions |
+| (uncommitted) | 11 Dec | Pin Mapping live 3D breadboard wiring workspace: documented wiring in the hardware registry, breadboard model, renderer, live values, offline pin-table cache |
+| `9b3fcad` | 11 Dec | Firmware Code Editor: source integrity, revisions, build/flash correctness, UI and test acceleration |
+| `1a5194a` | 10 Dec | Wi-Fi reliability: gateway beacon and rediscovery, OTA address resolution, launcher gateway; firmware 3.3.5 source |
+| `d893acc` | 6 Dec | Guided diagnostic workflow, compact UI polish, passive recovery monitoring, and firmware/direct-control hardening |
+| `7ed8a7c` | 5 Dec | Docs: rewrite the README and bring PROJECT_OVERVIEW up to date |
+| `ac53c5e` | 5 Dec | Diagnostic Intelligence V2: eight redesigned diagnostic pages, shared target-reached rule, contrast fixes |
+| `36da9c5` | 5 Dec | STOP priority: a STOP no longer waits behind motion commands waiting for a session renewal (in process: 1,394 ms to 0.11 ms) |
+| `dca5125` | 5 Dec | Backend, firmware and docs: access hardening, request guard, Copilot correctness, sensor hold, evaluation reports |
 | `96b2748` | 4 Dec | Evidence: Firmware Manager V2 screenshots |
 | `1cf45cf` | 4 Dec | Evidence: Hardware Manager V3 and simplified 3D screenshots and measurements |
 | `5f9e4bb` | 4 Dec | Hardware Manager V2/V3: connections, inventory, pin mapping, calibration, diagnostics; simplified 3D pin twin |
@@ -1075,7 +1086,7 @@ Earlier commits (before 25 Nov):
 | `8c62741` | fix(control): prevent motor stall on Hall sensor reading and auto-clear transient trips |
 | `3a6451a` | fix(safety): debounce sensor invalid trips against EMI and auto-reset cleared trips on motion command |
 
-**Branch:** work since 3 Dec is on `cleanup/no-legacy` (branched from `main`). Run `git log --oneline` for the exact head; the table lists the milestones, not every commit.
+**Branch:** work since 3 Dec is on `cleanup/no-legacy` (branched from `main`); on 11 Dec it matched `origin/cleanup/no-legacy` at `9b3fcad`. Run `git log --oneline` for the exact head; the table lists the milestones, not every commit.
 **Remote branches:** `origin/main` and `origin/torqva/phase-0-audit`. GitHub still lists `torqva/phase-0-audit` as the default branch, so the repository's front page doesn't show `main` until the default is switched.
 
 ---
@@ -1103,7 +1114,7 @@ Earlier commits (before 25 Nov):
 | Wi-Fi provisioning & network switching | ✅ Implemented and exercised on RIG-1. No recorded pass of the formal acceptance procedure. |
 | Digital Twin V3 | ✅ Committed `b35b911` |
 | Hardware Manager V2/V3 and Firmware Manager V2 | ✅ Implemented and verified in software (committed 4 Dec); not run on a board |
-| Diagnostic Intelligence V2 (eight pages) | ✅ Implemented; software-verified (Simulation and mocked device); uncommitted. Physical behaviour NOT VERIFIED |
+| Diagnostic Intelligence V2 (eight pages) | ✅ Implemented and committed (`ac53c5e`); software-verified (Simulation and mocked device). Physical behaviour NOT VERIFIED |
 | Final diagnostic corrections (STOP priority, target band, contrast) | ✅ Implemented; software-verified; physical STOP timing NOT VERIFIED |
 | **Hardware integration (physical motor operation)** | Powered runs are recorded in `docs/reports/physical_validation/`. The limits of the deployed image are NOT VERIFIED (not read back); see [OPERATING_LIMITS.md](OPERATING_LIMITS.md). |
 
@@ -1115,7 +1126,11 @@ Earlier commits (before 25 Nov):
 |---|---|
 | Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. The firmware's own protections (current, voltage, temperature, overspeed, RPM loss, heartbeat) stay active; the values and the link-loss behaviour are in [OPERATING_LIMITS.md](OPERATING_LIMITS.md) (source-defined; NOT VERIFIED for the image on RIG-1). |
 | OTA signing keys | `firmware/src/ota_pubkey.h` and `TORQVA_OTA_PUBLIC_KEY` don't match the key RIG-1 trusts. The 3.2.x releases were built from an isolated copy. |
-| Wi-Fi hardware coverage | Not run: power-rail cold boots, and a physical hotspot power-off on 3.2.6. One scan in six failed for an uncaptured reason. The IDF 4.4.7 driver fault is avoided, not fixed. |
+| Wi-Fi hardware coverage | Not run: power-rail cold boots, and a physical hotspot power-off on 3.2.6. One scan in six failed for an uncaptured reason. The IDF 4.4.7 driver fault is avoided, not fixed. The 10 Dec drops are open (see the status table); 3.3.5 on the board is NOT VERIFIED. |
+| Firmware 3.3.5 deployment | Source at 3.3.5; the board last reported 3.3.4. Not flashed or read back, so NOT VERIFIED. |
+| ESP32-S3 compile of `src/main.cpp` | The hardware layer was last recorded as not confirmed to compile (the full toolchain download was still running in an earlier session). Not re-verified on 11 Dec. |
+| Pin Mapping wiring workspace | Uncommitted. Open items:<br>• The full backend run with the change is not completed (the machine ran out of memory).<br>• The first 3D scene build takes 206–286 ms, over the 150 ms target (rebuild median 135 ms).<br>• The after-fix screenshots of the motor-zone order are not taken.<br>• The legend partly covers the scene in some views.<br>• Selecting a hole or net does not zoom the camera.<br>• Behaviour while the motor runs is NOT VERIFIED.<br>• Gaps in the docs are drawn as unconnected: the A3144 supply, the BTS7960 → motor cables, the order of the shunt and the driver, and the peripheral supplies. |
+| Repository: untracked evidence | 264 screenshot files under `docs/reports/diagnostic-intelligence-v2/screenshots/` are not committed. The stash on `torqva/phase-0-audit` is local only. |
 | Digital Twin performance | Axis-section orbit runs at 53–57 fps against 72–75 fps in V2 (Intel UHD). Startup is still about 375 ms slower than the original twin. |
 | Physical C1 anomaly detection | Blocked: needs vibration RMS + harmonics from firmware (not currently measured) |
 | Wiring verification | `pinmap.h` lists GPIO map; a human must verify physical connections match |
@@ -1145,7 +1160,7 @@ TORQVA/
 │   ├── torqva/                      sub-packages (see §5)
 │   │   ├── api/ device/ access/ safety/ control/ telemetry/ analysis/
 │   │   └── intelligence/ edge_ai/ incident_pipeline/ simulation/ research/ models/ shared/
-│   ├── tests/                       107 test files
+│   ├── tests/                       118 test files
 │   └── data/firmware/               OTA images and release registry
 ├── frontend/
 │   ├── package.json                 dev, dev:lan, dev:sim, dev:ui, build, test
@@ -1155,11 +1170,13 @@ TORQVA/
 │       ├── pages/physical/          physical pages (overview, diagnostics, evaluation, learning, recovery, twin)
 │       ├── pages/simulation/        simulation research pages
 │       ├── pages/workflow/          Diagnostic Workflow (both modes)
-│       ├── device/                  Hardware Manager, Firmware Manager, Wi-Fi provisioning, wireless workspace
+│       ├── device/                  Wi-Fi provisioning, RFID manager, wireless workspace
+│       ├── firmware/                Firmware Manager (Update Firmware, Code Editor, History)
+│       ├── hardware/                Hardware Manager tabs; pin3d/ = live 3D breadboard wiring workspace (scene, breadboard, parts, engine, live, Pin3D)
 │       ├── telemetry/ safety/ control/ access/ components/
 │       ├── shared/                  api.js, charts, recording, windows, twin (2D)
 │       │   └── twin3d/              engine, assembly, look, viewport, overlay, quality, support (Three.js)
-│       └── tests/                   63 test files
+│       └── tests/                   71 test files
 ├── firmware/
 │   ├── platformio.ini               native, fitl, esp32s3, esp32s3_uart, *_wireless, OTA LED bench profiles
 │   ├── src/                         main.cpp, communication/ (Wi-Fi link, OTA), drivers/, ota_pubkey.h

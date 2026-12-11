@@ -15,6 +15,7 @@ Nothing here drives hardware, probes a bus or opens a port.
 """
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import io
@@ -231,6 +232,158 @@ RESERVED_REASONS = [
 ]
 
 
+# --------------------------------------------------------------------------------------------------------------------------------------------------
+# 2b. Documented wiring (a second source, never the firmware): power, ground, passive parts and the motor-power path as the project docs write them down
+# --------------------------------------------------------------------------------------------------------------------------------------------------
+# The firmware records no power or ground connection; GPIO signal connections come only from pinmap.h (section 1). What follows is the INTENDED wiring as
+# written in docs/architecture/PROJECT_OVERVIEW.md section 2 and docs/hardware/TORQVA_WIRING.md. Every entry carries the doc path, the section heading and a
+# verbatim quote (backend/tests/test_torqva_hardware_wiring_docs.py checks each quote against the doc). Nothing here is verified on the rig. Where the docs
+# are silent or contradict each other, nothing is connected and the gap is listed under ``unknowns``. No GPIO number appears here (signals stay pinmap-only).
+# Terminal names use U+2212 for minus ("VIN−", "−"); the quotes keep the docs' own bytes (the INA219 table writes "VIN-" with an ASCII hyphen).
+_OVERVIEW = "docs/architecture/PROJECT_OVERVIEW.md"
+_EARLY_WIRING = "docs/hardware/TORQVA_WIRING.md"
+_S_INA = "INA219 — Power Monitor"
+_S_ADXL = "ADXL345 — Accelerometer"
+_S_DS = "DS18B20 — Temperature"
+_S_HALL = "A3144 Hall Sensor — Speed"
+_S_BTS = "BTS7960 Motor Driver"
+_S_I2C = "I²C Bus Architecture"
+_S_PWR = "Power Architecture"
+_S_GPIO = "Authoritative GPIO Map (`pinmap.h`)"
+
+
+def _doc(section: str, quote: str, path: str = _OVERVIEW) -> Dict[str, str]:
+    return {"path": path, "section": section, "quote": quote}
+
+
+_WIRING: Dict[str, Any] = {
+    "status": "documented_not_verified",
+    "text": ("Power, ground, passive parts and the motor-power path as the project documentation writes them down: documented intent, NOT VERIFIED on the rig. "
+             "The firmware records no power or ground connection; GPIO signal connections come only from the firmware pin table."),
+    "sources": [_OVERVIEW, _EARLY_WIRING],
+    "nets": [
+        {"id": "v3v3", "label": "3.3 V logic", "kind": "power", "voltage": "3.3 V",
+         "origin": {"component": "esp32", "terminal": "3V3", "source": _doc(_S_PWR, "ESP32-S3 USB 3.3V reg")},
+         "members": [
+             {"component": "ina219", "terminal": "VCC", "source": _doc(_S_INA, "| `VCC` | 3.3 V logic supply |")},
+             {"component": "adxl345", "terminal": "VCC", "source": _doc(_S_ADXL, "| `VCC` | 3.3 V |")},
+             {"component": "adxl345", "terminal": "CS", "source": _doc(_S_ADXL, "| `CS` | Tied HIGH (selects I²C mode) |"),
+              "note": "The doc says tied HIGH; HIGH is taken as the module's own 3.3 V supply (an inference, the rail is not named)."},
+             {"component": "ds18b20", "terminal": "VCC", "source": _doc(_S_DS, "| `VCC` | 3.3 V |")},
+         ],
+         "source": _doc(_S_PWR, "ESP32-S3 USB 3.3V reg")},
+        {"id": "gnd", "label": "Common ground", "kind": "ground", "voltage": "0 V",
+         "origin": {"component": "esp32", "terminal": "GND", "source": _doc(_S_PWR, "ESP32 GND (star)")},
+         "members": [
+             {"component": "ina219", "terminal": "GND", "source": _doc(_S_INA, "| `GND` | Common ground |")},
+             {"component": "adxl345", "terminal": "GND", "source": _doc(_S_ADXL, "| `GND` | Common ground |")},
+             {"component": "adxl345", "terminal": "SDO", "source": _doc(_S_ADXL, "| `SDO / ALT` | Tied to GND → address `0x53` |")},
+             {"component": "ds18b20", "terminal": "GND", "source": _doc(_S_DS, "| `GND` | Common ground |")},
+             {"component": "a3144", "terminal": "GND", "source": _doc(_S_HALL, "| `GND` Pin 2 | Common ground |")},
+             {"component": "psu", "terminal": "−", "source": _doc(_S_PWR, "PSU GND ─────────────────── ESP32 GND (star)")},
+             {"component": "motor", "terminal": "−", "source": _doc(_S_PWR, "Motor − terminal → PSU GND (common)")},
+             {"component": "bts7960", "terminal": "B−", "source": _doc(_S_BTS, "Star-grounded to PSU negative; common with ESP32 GND"),
+              "note": "The doc says the BTS7960 motor supply is star-grounded to the PSU negative; B− is the module's power-input ground terminal (a naming mapping)."},
+         ],
+         "source": _doc(_S_PWR, "PSU GND ─────────────────── ESP32 GND (star)")},
+        {"id": "v24", "label": "24 V motor supply", "kind": "motor_power", "voltage": "24 V",
+         "origin": {"component": "psu", "terminal": "+", "source": _doc(_S_PWR, "24 V DC bench PSU")},
+         "members": [
+             {"component": "ina219", "terminal": "VIN+", "source": _doc(_S_INA, "| `VIN+` | 24 V power supply")},
+             {"component": "bts7960", "terminal": "B+", "source": _doc(_S_PWR, "BTS7960 motor supply (through bulk cap ≥470µF)"),
+              "note": "The doc says 'motor supply' and 'power input'; B+ is the module's power-input terminal (a naming mapping)."},
+         ],
+         "source": _doc(_S_BTS, "| Motor supply | 24 V bus |")},
+    ],
+    "passives": [
+        {"id": "r-ds18b20-pullup", "kind": "resistor", "value": "4.7 kΩ", "label": "DS18B20 DATA pull-up (4.7 kΩ to 3.3 V)",
+         "ends": [{"component": "ds18b20", "terminal": "DQ", "pin_name": "TEMP_DATA"}, {"net": "v3v3"}], "placement": "breadboard",
+         "source": _doc(_S_DS, "4.7 kΩ pull-up to 3.3 V"), "requirement": "documented"},
+        {"id": "r-bts7960-ren-pulldown", "kind": "resistor", "value": "10 kΩ", "label": "BTS7960 R_EN pull-down (10 kΩ to GND, safe default-off)",
+         "ends": [{"component": "bts7960", "terminal": "R_EN", "pin_name": "R_EN"}, {"net": "gnd"}], "placement": "driver",
+         "source": _doc(_S_BTS, "pull-down 10 kΩ to GND for safe default-off"), "requirement": "documented"},
+        {"id": "rc-a3144-filter", "kind": "rc", "value": "1 kΩ + 1 nF", "label": "A3144 output RC filter (listed as W1 in the docs)",
+         "ends": [{"component": "a3144", "terminal": "OUT", "pin_name": "HALL_INPUT"}], "placement": "breadboard",
+         "note": "The doc gives the values and says 'on output line'; the topology (where the resistor and the capacitor's other end connect) is not documented.",
+         "source": _doc(_S_HALL, "1 kΩ + 1 nF on output line to suppress EMI"), "requirement": "documented"},
+        {"id": "c-bts7960-bulk", "kind": "capacitor", "value": "≥ 470 µF / 35 V", "label": "BTS7960 bulk capacitor (≥ 470 µF / 35 V at the power input)",
+         "ends": [{"component": "bts7960", "terminal": "B+"}], "placement": "motor_power",
+         "note": "The doc places it at the BTS7960 power input; its second (negative) connection is not written down.",
+         "source": _doc(_S_BTS, "| Bulk capacitor | ≥ 470 µF / 35 V | At BTS7960 power input"), "requirement": "documented"},
+        {"id": "c-ina219-decoupling", "kind": "capacitor", "value": "100 nF", "label": "INA219 decoupling capacitor (100 nF)",
+         "ends": [{"component": "ina219", "terminal": "VCC"}, {"component": "ina219", "terminal": "GND"}], "placement": "breadboard",
+         "note": "Stated in the I²C section as 'each sensor'; its placement on the module or the breadboard is not documented.",
+         "source": _doc(_S_I2C, "Each sensor has 100 nF decoupling cap."), "requirement": "documented"},
+        {"id": "c-adxl345-decoupling", "kind": "capacitor", "value": "100 nF", "label": "ADXL345 decoupling capacitor (100 nF)",
+         "ends": [{"component": "adxl345", "terminal": "VCC"}, {"component": "adxl345", "terminal": "GND"}], "placement": "breadboard",
+         "note": "Stated in the I²C section as 'each sensor'; its placement on the module or the breadboard is not documented.",
+         "source": _doc(_S_I2C, "Each sensor has 100 nF decoupling cap."), "requirement": "documented"},
+    ],
+    "motor_power": {
+        "members": ["psu", "ina219", "bts7960", "motor"],
+        "cables": [
+            {"id": "cab-psu-ina219", "from": {"component": "psu", "terminal": "+"}, "to": {"component": "ina219", "terminal": "VIN+"}, "net": "v24",
+             "source": _doc(_S_INA, "| `VIN+` | 24 V power supply")},
+            {"id": "cab-ina219-motor", "from": {"component": "ina219", "terminal": "VIN−"}, "to": {"component": "motor", "terminal": "+"}, "net": None,
+             "source": _doc(_S_PWR, "INA219 VIN- → Motor + terminal")},
+            {"id": "cab-motor-psu", "from": {"component": "motor", "terminal": "−"}, "to": {"component": "psu", "terminal": "−"}, "net": "gnd",
+             "source": _doc(_S_PWR, "Motor − terminal → PSU GND (common)")},
+            {"id": "cab-psu-bts7960", "from": {"component": "psu", "terminal": "+"}, "to": {"component": "bts7960", "terminal": "B+"}, "net": "v24",
+             "source": _doc(_S_PWR, "BTS7960 motor supply (through bulk cap ≥470µF)")},
+            {"id": "cab-bts7960-psu", "from": {"component": "bts7960", "terminal": "B−"}, "to": {"component": "psu", "terminal": "−"}, "net": "gnd",
+             "source": _doc(_S_BTS, "Star-grounded to PSU negative")},
+            {"id": "cab-psu-esp32-gnd", "from": {"component": "psu", "terminal": "−"}, "to": {"component": "esp32", "terminal": "GND"}, "net": "gnd",
+             "source": _doc(_S_PWR, "PSU GND ─────────────────── ESP32 GND (star)")},
+        ],
+        "note": ("The docs list INA219 VIN− → motor + (and motor − → PSU GND) and, separately, the BTS7960 motor supply from the 24 V bus; they do not say how "
+                 "the BTS7960 outputs reach the motor or in which order the INA219 shunt and the BTS7960 sit in the 24 V path. Which order the rig uses is NOT VERIFIED."),
+    },
+    "unknowns": [
+        {"component": "a3144", "terminal": "VCC",
+         "text": ("Needs 4.5–24 V (A3144 datasheet); 3.3 V is below the minimum. The rail the rig uses is NOT VERIFIED (the Power Architecture's "
+                  "'Sensor 3.3V rail (all)' does not settle it), so the pin is drawn unconnected. No decoupling capacitor is drawn for it either."),
+         "source": _doc(_S_HALL, "The rail the rig uses is NOT VERIFIED")},
+        {"component": "bts7960", "terminal": "M+",
+         "text": "No doc gives the connection from the BTS7960 outputs to the motor; the docs instead list INA219 VIN− → motor +. Not drawn.",
+         "source": _doc(_S_PWR, "INA219 VIN- → Motor + terminal")},
+        {"component": "bts7960", "terminal": "M−",
+         "text": "No doc gives the connection from the BTS7960 outputs to the motor; the docs instead list motor − → PSU GND. Not drawn.",
+         "source": _doc(_S_PWR, "Motor − terminal → PSU GND (common)")},
+        {"component": "ina219", "terminal": None,
+         "text": "The order of the INA219 shunt and the BTS7960 in the 24 V path is NOT VERIFIED: the docs show VIN− going straight to the motor and the driver on its own branch.",
+         "source": _doc(_S_INA, "Motor positive terminal (high-side, in-line)")},
+        {"component": "ds18b20", "terminal": None,
+         "text": "The I²C section says each sensor has a 100 nF decoupling capacitor; whether that covers the 1-Wire DS18B20 is not stated, so none is drawn for it.",
+         "source": _doc(_S_I2C, "Each sensor has 100 nF decoupling cap.")},
+        {"component": "inmp441", "terminal": None,
+         "text": "Supply and ground wiring are not documented. The registry catalog describes it as a 3.3 V device, but no doc names the rail that feeds it.",
+         "source": _doc(_S_GPIO, "INMP441 microphone")},
+        {"component": "rc522", "terminal": None, "text": "Supply and ground wiring are not documented; the docs give only its SPI signals.",
+         "source": _doc(_S_GPIO, "RC522 RFID reader")},
+        {"component": "sh1106", "terminal": None, "text": "Supply and ground wiring are not documented; the docs give only its software I²C signals.",
+         "source": _doc(_S_I2C, "SH1106 OLED (software I²C, separate)")},
+        {"component": "leds", "terminal": None, "text": "The LEDs' series resistors and ground return are not documented; the docs give only their GPIO outputs.",
+         "source": _doc(_S_GPIO, "Motor status LED")},
+        {"component": "buzzer", "terminal": None, "text": "The buzzer's supply, driver and ground return are not documented; the docs give only its GPIO output.",
+         "source": _doc(_S_GPIO, "Audible fault beep")},
+    ],
+    "breadboard": {"documented": False,
+                   "text": ("Breadboard for bench tests only; final build soldered (TORQVA_WIRING.md, an early wiring plan the repository labels a historical draft). "
+                            "Breadboard positions, hole numbers, rail assignment and jumper routes are illustrative."),
+                   "source": _doc("3. Power & wiring rules", "**Breadboard for bench tests only**; final build soldered.", _EARLY_WIRING)},
+    "components_extra": [
+        {"id": "psu", "name": "24 V DC bench power supply", "short": "24 V PSU", "kind": "supply", "group": "Motor power",
+         "detail": "The motor supply. Documented in the Power Architecture; the firmware cannot detect it, so it is not an inventory component.",
+         "source": _doc(_S_PWR, "24 V DC bench PSU")},
+    ],
+}
+
+
+def documented_wiring() -> Dict[str, Any]:
+    """The documented (not verified) power, ground, passive and motor-power wiring. A fresh copy each call, so a caller may annotate it freely."""
+    return copy.deepcopy(_WIRING)
+
+
 def reserved_reason(g: int) -> Optional[str]:
     if g in (0, 45):
         return "boot / flash-voltage strapping"
@@ -258,7 +411,8 @@ def _addr(comp: Dict[str, Any], facts: Dict[str, Any]) -> Optional[str]:
 
 
 def pin_table() -> Dict[str, Any]:
-    """Every catalog signal with its GPIO from the source, plus the analysis (reserved, strapping, duplicates, shared buses, unassigned)."""
+    """Every catalog signal with its GPIO from the source, plus the analysis (reserved, strapping, duplicates, shared buses, unassigned), plus ``wiring``: the
+    documented power, ground, passive and motor-power wiring (a second source, documented intent, not verified; see ``documented_wiring``)."""
     src = pin_source()
     facts = firmware_source_facts()
     rows: List[Dict[str, Any]] = []
@@ -336,7 +490,8 @@ def pin_table() -> Dict[str, Any]:
                 not_fitted.append({"name": n, "gpio": p["gpio"], "note": "defined as UNCONFIGURED in the firmware: this hardware is not fitted and nothing is driven or read"})
     return {"source": {"path": src["path"], "available": src["available"]}, "rows": rows, "findings": findings, "free_gpios": free, "gpios": gpios,
             "not_fitted": not_fitted, "reserved_reasons": RESERVED_REASONS, "classes": SIGNAL_CLASSES, "board": BOARD,
-            "errors": sum(1 for f in findings if f["level"] == "error"), "warnings": sum(1 for f in findings if f["level"] == "warning")}
+            "errors": sum(1 for f in findings if f["level"] == "error"), "warnings": sum(1 for f in findings if f["level"] == "warning"),
+            "wiring": documented_wiring()}
 
 
 # --------------------------------------------------------------------------------------------------------------------------------------------------

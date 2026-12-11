@@ -2,7 +2,8 @@
 // everything derives from the pins payload, unverified wiring is never reported as verified, nothing is invented for what the firmware does not record, and one
 // selection means the same thing to the 3D view, the wiring diagram and the table.
 import { describe, expect, it } from 'vitest';
-import { BENCH, FILTERS, MODES, buildSceneModel, describeSelection, layoutBench, modeAfterSelection, resolveSelection, searchModel, wireShown, wireVisible } from '../hardware/pin3d/scene.js';
+import { FILTERS, MODES, buildSceneModel, describeSelection, itemShown, modeAfterSelection, resolveSelection, searchModel, wireShown, wireVisible } from '../hardware/pin3d/scene.js';
+import { WORKSPACE, layoutWorkspace } from '../hardware/pin3d/breadboard.js';
 import { composeInventory } from '../hardware/hwUtil.js';
 import pins from './fixtures/hw_pins.json';
 import descriptor from './fixtures/hw_descriptor.json';
@@ -57,11 +58,40 @@ describe('scene model from the registry data', () => {
     expect(m2.wires.filter((w) => w.verified)).toHaveLength(1);
   });
 
-  it('does not invent power, ground or motor-power wiring', () => {
+  // Changed (AGENTS.md rule 4, contract D2): the old test "does not invent power, ground or motor-power wiring" pinned "nothing is drawn for power". The design changed
+  // deliberately: documented power wiring is now a second source, drawn separately. What stays true is pinned unchanged: the firmware records none, and no firmware
+  // signal wire ever shows under the power filter.
+  it('never turns a firmware signal wire into a power connection, and keeps the firmware and the documented power sources apart', () => {
     const m = build();
     expect(m.powerGround.recorded).toBe(false);
     expect(m.wires.every((w) => ['pwm', 'pulse', 'i2c', 'onewire', 'i2s', 'spi', 'out', 'indicator', 'gpio'].some((c) => String(w.cls).includes(c)) || w.cls)).toBe(true);
-    FILTERS.filter((f) => f.key === 'power').forEach(() => m.wires.forEach((w) => expect(wireVisible(m, w, 'power', null)).toBe(false)));
+    FILTERS.filter((f) => f.key === 'power' || f.key === 'documented').forEach((f) => m.wires.forEach((w) => expect(wireVisible(m, w, f.key, null)).toBe(false)));
+    m.jumpers.filter((j) => j.kind === 'signal').forEach((j) => ['power', 'documented'].forEach((f) => expect(itemShown(m, j, 'full', f, null)).toBe(false)));
+    m.jumpers.filter((j) => j.kind !== 'signal').forEach((j) => { expect(j.documented).toBe(true); expect(j.verified).toBe(false); expect(j.wire).toBeUndefined(); });
+  });
+
+  it('states both facts: the firmware records no power wiring, and what is drawn for it is documented intent, not verified on the rig', () => {
+    const m = build();
+    expect(pins.wiring?.status).toBe('documented_not_verified');
+    expect(m.powerGround).toMatchObject({ recorded: false, documented: true });
+    expect(m.powerGround.text).toMatch(/firmware records no power or ground connection/);
+    expect(m.powerGround.text).toMatch(/documented intent \(docs\), not verified on the rig/);
+    const { wiring, ...bare } = pins;
+    const m0 = buildSceneModel(bare, inventory);
+    expect(m0.powerGround).toMatchObject({ recorded: false, documented: false });
+    expect(m0.powerGround.text).toMatch(/not recorded by the firmware, so none is drawn/);
+    expect(m0.jumpers.filter((j) => j.kind !== 'signal')).toEqual([]);
+  });
+
+  it('the power filter shows the documented power / ground jumpers and the motor-power cables, never a passive and never a firmware wire', () => {
+    const m = build();
+    const power = m.jumpers.filter((j) => j.kind === 'power' || j.kind === 'ground');
+    expect(power.length).toBeGreaterThan(0);
+    expect(m.cables.length).toBeGreaterThan(0);
+    power.forEach((j) => expect(itemShown(m, j, 'full', 'power', null)).toBe(true));
+    m.cables.forEach((c) => expect(itemShown(m, c, 'full', 'power', null)).toBe(true));
+    m.passives.forEach((p) => { expect(itemShown(m, p, 'full', 'power', null)).toBe(false); expect(itemShown(m, p, 'full', 'documented', null)).toBe(true); });
+    [...power, ...m.cables, ...m.passives].forEach((x) => expect(itemShown(m, x, 'overview', 'all', { component: 'ina219' })).toBe(false));
   });
 
   it('keeps a registry component with no pins (the motor) as a part with no wires', () => {
@@ -90,8 +120,10 @@ describe('scene model from the registry data', () => {
     expect(c.side).toBe('back');
     expect(m.bays.find((b) => b.key === 'Sensors').ids).toContain('newsensor');
     expect(c.beginner).toBe('A sensor that does not exist yet.');
-    const lay = layoutBench(m, Object.fromEntries(m.components.map((x) => [x.id, { w: 30, d: 20 }])));
+    const lay = layoutWorkspace(m, Object.fromEntries(m.components.map((x) => [x.id, { w: 30, d: 20 }])));
     expect(lay.pos.newsensor.every(Number.isFinite)).toBe(true);
+    expect(m.placements.newsensor.board).toBe('bb-sensors');                 // it stands on the sensor breadboard, with no header pin (it has no rows)
+    expect(m.placements.newsensor.pins).toEqual([]);
   });
 
   it('uses the same bays without the inventory (it has not loaded yet), so the bench does not jump when it arrives', () => {
@@ -101,28 +133,56 @@ describe('scene model from the registry data', () => {
   });
 });
 
-describe('the bench layout', () => {
+// Rewritten (contract D3, No-Legacy): the bench-plate layout (layoutBench, BENCH plates) was replaced by the breadboard workspace (layoutWorkspace). The properties the
+// old tests pinned are kept for the new layout: every part has a finite place, the controller is in the middle, sensors behind, the rest in front, nothing overlaps,
+// a jumper corridor between the controller and each side, and the same input gives the same layout.
+describe('the workspace layout', () => {
   const m = build();
-  const sizes = { esp32: { w: 112, d: 45 }, motor: { w: 92, d: 44 }, bts7960: { w: 50, d: 50 }, a3144: { w: 32, d: 13 }, ina219: { w: 26, d: 23 }, ds18b20: { w: 82, d: 8 }, adxl345: { w: 21, d: 16 }, inmp441: { w: 15, d: 15 }, rc522: { w: 40, d: 60 }, sh1106: { w: 36, d: 34 }, leds: { w: 53, d: 18 }, buzzer: { w: 12, d: 12 } };
-  const lay = layoutBench(m, sizes);
-  const rect = (id) => ({ x0: lay.pos[id][0] - sizes[id].w / 2, x1: lay.pos[id][0] + sizes[id].w / 2, z0: lay.pos[id][1] - sizes[id].d / 2, z1: lay.pos[id][1] + sizes[id].d / 2 });
-  it('gives every part a finite place and puts the controller in the middle', () => {
-    m.components.forEach((c) => expect(lay.pos[c.id].every(Number.isFinite)).toBe(true));
+  const sizes = { esp32: { w: 112, d: 45 }, motor: { w: 92, d: 44 }, bts7960: { w: 50, d: 50 }, psu: { w: 60, d: 40 }, a3144: { w: 32, d: 13 }, ina219: { w: 26, d: 23 }, ds18b20: { w: 82, d: 8 }, adxl345: { w: 21, d: 16 }, inmp441: { w: 15, d: 15 }, rc522: { w: 40, d: 60 }, sh1106: { w: 36, d: 34 }, leds: { w: 53, d: 18 }, buzzer: { w: 12, d: 12 } };
+  const lay = layoutWorkspace(m, sizes);
+  const rectOf = (r) => ({ x0: r.cx - r.w / 2, x1: r.cx + r.w / 2, z0: r.cz - r.d / 2, z1: r.cz + r.d / 2 });
+  const part = (id) => ({ x0: lay.pos[id][0] - sizes[id].w / 2, x1: lay.pos[id][0] + sizes[id].w / 2, z0: lay.pos[id][1] - sizes[id].d / 2, z1: lay.pos[id][1] + sizes[id].d / 2 });
+  const overlap = (p, q) => p.x0 < q.x1 && p.x1 > q.x0 && p.z0 < q.z1 && p.z1 > q.z0;
+  const zone = (key) => lay.zones.find((z) => z.key === key);
+  it('gives every part a finite place and puts the controller in the middle on its own plate', () => {
+    [...m.components, ...m.documentedParts].forEach((c) => expect(lay.pos[c.id].every(Number.isFinite), c.id).toBe(true));
     expect(lay.pos.esp32).toEqual([0, 0]);
+    expect(zone('controller')).toMatchObject({ cx: 0, cz: 0, ids: ['esp32'] });
   });
-  it('never lets two parts overlap, keeps the sensors behind and the rest in front, and leaves room for the wires between', () => {
-    const ids = m.components.map((c) => c.id);
-    ids.forEach((a, i) => ids.slice(i + 1).forEach((b) => { const p = rect(a), q = rect(b); expect(p.x0 < q.x1 && p.x1 > q.x0 && p.z0 < q.z1 && p.z1 > q.z0, `${a} overlaps ${b}`).toBe(false); }));
-    m.components.filter((c) => c.side === 'back').forEach((c) => expect(rect(c.id).z1).toBeLessThan(-sizes.esp32.d / 2));
-    m.components.filter((c) => c.side === 'front').forEach((c) => expect(rect(c.id).z0).toBeGreaterThan(sizes.esp32.d / 2));
-    expect(lay.corridor.front.far - lay.corridor.front.near).toBeGreaterThanOrEqual(BENCH.corridorMin);
-    expect(lay.corridor.front.tracks).toBe(m.pads.filter((p) => p.row === 1 && p.users.length).length);
+  it('puts the sensor breadboard behind the controller and the peripheral breadboard in front, with a jumper corridor between', () => {
+    const back = rectOf(lay.boards['bb-sensors']); const front = rectOf(lay.boards['bb-peripherals']);
+    expect(back.z1).toBeLessThan(-sizes.esp32.d / 2 - WORKSPACE.corridorMin + 1e-9);
+    expect(front.z0).toBeGreaterThan(sizes.esp32.d / 2 + WORKSPACE.corridorMin - 1e-9);
+    m.components.filter((c) => c.side === 'back').forEach((c) => expect(lay.pos[c.id][1]).toBeLessThan(-sizes.esp32.d / 2));
+    m.components.filter((c) => c.side === 'front' && c.group === 'Peripherals').forEach((c) => expect(lay.pos[c.id][1]).toBeGreaterThan(sizes.esp32.d / 2));
+    expect(lay.corridor.front.far - lay.corridor.front.near).toBeGreaterThanOrEqual(WORKSPACE.corridorMin);
+    expect(lay.corridor.front.tracks).toBe(m.jumpers.filter((j) => j.board === 'bb-peripherals' && (j.from.gpio != null || j.from.component)).length);
   });
-  it('is one plate per registry group plus the controller, each plate holding its parts', () => {
-    expect(lay.plates.map((p) => p.key).sort()).toEqual(['Controller', 'Motor and drive', 'Peripherals', 'Sensors']);
-    lay.plates.filter((p) => p.side !== 'centre').forEach((p) => p.ids.forEach((id) => { const r = rect(id); expect(r.x0).toBeGreaterThanOrEqual(p.cx - p.w / 2); expect(r.x1).toBeLessThanOrEqual(p.cx + p.w / 2); }));
+  it('stands every breadboard module on its board, and keeps the motor, driver and PSU in their own Motor power zone, never on a breadboard', () => {
+    m.boards.forEach((b) => b.ids.forEach((id) => { const r = rectOf(lay.boards[b.id]); const [x, z] = lay.pos[id]; expect(x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1, id).toBe(true); }));
+    const mz = zone('motor_power');
+    expect([...mz.ids].sort()).toEqual(['bts7960', 'motor', 'psu']);
+    mz.ids.forEach((id) => {
+      const p = part(id); const r = rectOf(mz);
+      expect(p.x0 >= r.x0 - 1e-9 && p.x1 <= r.x1 + 1e-9 && p.z0 >= r.z0 - 1e-9 && p.z1 <= r.z1 + 1e-9, `${id} inside the zone`).toBe(true);
+      Object.values(lay.boards).forEach((b) => expect(overlap(p, rectOf(b)), `${id} on a board`).toBe(false));
+    });
+    mz.ids.forEach((a, i) => mz.ids.slice(i + 1).forEach((b) => expect(overlap(part(a), part(b)), `${a} overlaps ${b}`).toBe(false)));
+    Object.values(lay.anchors).forEach(([x, z]) => { const r = rectOf(mz); expect(x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1).toBe(true); });
   });
-  it('is stable: the same input gives the same bench', () => { expect(layoutBench(m, sizes)).toEqual(lay); });
+  it('gives every breadboard module its own slot of columns: slots never overlap and stay on the board (module bodies are drawn within their slot)', () => {
+    m.boards.forEach((b) => {
+      const slots = b.ids.map((id) => m.placements[id].slot).sort((p, q) => p.col0 - q.col0);
+      slots.forEach((s, i) => { expect(s.col0).toBeGreaterThanOrEqual(1); expect(s.col1).toBeLessThanOrEqual(b.cols); if (i) expect(s.col0).toBeGreaterThan(slots[i - 1].col1); });
+      b.ids.forEach((id) => { const pl = m.placements[id]; if (pl.pins.length) { expect(pl.col).toBeGreaterThanOrEqual(pl.slot.col0); expect(pl.col + pl.pins.length - 1).toBeLessThanOrEqual(pl.slot.col1); } });
+    });
+  });
+  it('never lets a board, the controller plate or the motor zone overlap another', () => {
+    const rects = [...lay.zones.map(rectOf), ...Object.values(lay.boards).map(rectOf)];
+    rects.forEach((p, i) => rects.slice(i + 1).forEach((q) => expect(overlap(p, q)).toBe(false)));
+    rects.forEach((r) => { expect(r.x0).toBeGreaterThanOrEqual(lay.bounds.minX); expect(r.x1).toBeLessThanOrEqual(lay.bounds.maxX); expect(r.z0).toBeGreaterThanOrEqual(lay.bounds.minZ); expect(r.z1).toBeLessThanOrEqual(lay.bounds.maxZ); });
+  });
+  it('is stable: the same input gives the same workspace', () => { expect(layoutWorkspace(m, sizes)).toEqual(lay); });
 });
 
 describe('viewing modes', () => {

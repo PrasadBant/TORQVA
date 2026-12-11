@@ -809,6 +809,7 @@ def test_a_bench_release_deploys_to_a_bench_device_through_the_normal_checks(api
     tr = connect_device(svc, info=ota_info(prof="ota_led_bench"))
     st = c.get("/api/torqva/firmware/status", headers=H("v")).json()
     assert st["device"]["profile"] == "ota_led_bench" and "bench" in st["device"]["profile_label"]
+    tr.feed(fast(nseq(), rpm=0.0, duty=0.0, v=0.0, i=0.01))  # fresh telemetry right before the deploy (the device's frame counter only increases)
     r = deploy(c, bench)
     assert r.status_code == 200, r.text
     q = written(tr, "ota")
