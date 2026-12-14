@@ -749,6 +749,7 @@ export function PhysicalOverview({ stream, go, role }) {
   const { snap, commands, events } = stream;
   const [alarmMuted, setAlarmMuted] = useState(false);
   const live = isLive(snap);
+  if (!snap && stream.error) return <><PageHead title="Overview" /><AlertPanel tone="warn" icon={Unplug} title="DEVICE STATE UNAVAILABLE" testid="phys-ov-error"><p>The device state could not be read ({stream.error.message || 'request failed'}). It is retried automatically; readings are not shown until it succeeds.</p></AlertPanel></>;
   if (!snap) return <><PageHead title="Overview" /><Empty loading>Loading device state…</Empty></>;
   const vals = snap.values || {};
   const rpm = live ? readingOf(vals.rpm) : null;   // an invalid reading is unknown, never 0
@@ -800,6 +801,16 @@ export function PhysicalOverview({ stream, go, role }) {
 export function PhysicalLive({ stream, go }) {
   const { snap } = stream;
   const live = isLive(snap);
+  // The status request itself failed and nothing was ever received: the connection state is unknown, so it is not called "disconnected".
+  if (!snap && stream.error) return (
+    <>
+      <PageHead title="Live Monitor" sub="Measured readings; gaps are shown, never filled in." right={<Pill tone="warn">STATE UNAVAILABLE</Pill>} />
+      <AlertPanel tone="warn" icon={Unplug} title="DEVICE STATE UNAVAILABLE" testid="phys-live-unavailable"
+        action={stream.refresh ? <button type="button" className="tq-btn tq-primary" onClick={() => stream.refresh()} data-testid="phys-live-retry">Retry</button> : null}>
+        <p>The device state could not be read ({stream.error.message || 'request failed'}). Readings are not shown until it succeeds; the connection state is not known.</p>
+      </AlertPanel>
+    </>
+  );
   return (
     <>
       <PageHead title="Live Monitor" sub="Measured readings; gaps are shown, never filled in."

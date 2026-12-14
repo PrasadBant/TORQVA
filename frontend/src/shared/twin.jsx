@@ -20,7 +20,7 @@
 // Reading = { key, label, unit, digits, value: number | null, status: 'ok' | 'stale' | 'invalid' | 'unavailable', prov, note, observed, trend }
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Box, Crosshair, Maximize2, X, ChevronRight, Info, AlertTriangle, Brain, Cpu, Layers } from 'lucide-react';
-import { Card, Empty, Pill, ProvBadge, PageHead, SourceTag, LinkButton, Disclosure, fmt, title } from '../components/components.jsx';
+import { AlertPanel, Card, Empty, Pill, ProvBadge, PageHead, SourceTag, LinkButton, Disclosure, fmt, title } from '../components/components.jsx';
 import { MotorModel } from './twinModel.jsx';
 import { COMPONENT, KIND_LABEL, STRUCTURE_IDS, SPIN_SCALE, PINS } from './twinParts.js';
 import { AskCopilot } from './copilot/Copilot.jsx';
@@ -117,7 +117,7 @@ function Kpis({ model, onSelect, selected }) {
         return (
           <button type="button" key={`${pid}-${key}`} className={`tq-tw-kpi${selected === pid ? ' is-sel' : ''}${ok ? '' : ' is-na'}`} onClick={() => onSelect(selected === pid ? null : pid)}
             data-testid={`twin-kpi-${key}`} aria-pressed={selected === pid}>
-            <span className="tq-tw-kpi-label">{r.label}</span>
+            <span className="tq-tw-kpi-label" title={r.label} style={{ whiteSpace: 'normal', overflow: 'visible', textOverflow: 'clip', overflowWrap: 'anywhere' }}>{r.label}</span>
             <span className="tq-tw-kpi-value tq-num">{ok ? fmt(r.value, r.digits) : STATUS_TEXT[r.status]}{ok && r.unit && <small>{r.unit}</small>}</span>
             <span className="tq-tw-kpi-meta">{ok ? <><ProvBadge kind={r.prov} /><span className={`tq-tw-tag tq-tw-tag-${r.status}`}>{statusText(r, srcOf(model))}</span></> : <span className="tq-tw-kpi-why">{r.status === 'invalid' ? 'sensor fault' : 'no reading'}</span>}</span>
           </button>
@@ -505,6 +505,19 @@ function Stage({ model, items, selected, setSelected }) {
         {model.motion.spinning && (view === '3d' && reducedMotion() ? ' The shaft animation is off because your system asks for reduced motion.' : ` The shaft animation turns at 1/${SPIN_SCALE} of the reported speed so it stays readable; it is presentation only.`)}
       </p>
     </section>
+  );
+}
+
+/** Shown instead of the endless "Loading" when the status request itself failed. Says the state is unavailable; it never implies a device or run state. */
+export function TwinUnavailable({ error, onRetry }) {
+  return (
+    <>
+      <PageHead title="Digital Twin" sub="Where each sensor sits and what it reports now." />
+      <AlertPanel tone="warn" title="STATE UNAVAILABLE" testid="twin-unavailable"
+        action={onRetry ? <button type="button" className="tq-btn tq-primary" onClick={onRetry} data-testid="twin-retry">Retry</button> : null}>
+        <p>The current state could not be read ({error?.message || 'request failed'}). Nothing is known about the connection or the readings until the request succeeds.</p>
+      </AlertPanel>
+    </>
   );
 }
 

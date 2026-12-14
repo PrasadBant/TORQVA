@@ -1,8 +1,9 @@
 // Digital Twin, simulation mode: maps the simulator API (/status and /telemetry, already polled by TorqvaApp) onto the shared twin workspace.
 // Nothing is generated here: every value is the simulator's own, tagged SIMULATED. The only number computed in the browser is power = V x I of the same
 // simulated window, tagged DERIVED and used for display only. The page sends no command; scenarios are started in Scenario Studio.
-import React from 'react';
-import { DigitalTwin } from '../../shared/twin.jsx';
+import React, { useEffect, useState } from 'react';
+import { DigitalTwin, TwinUnavailable } from '../../shared/twin.jsx';
+import { api } from '../../shared/api.js';
 import { fmt, stateTone, title } from '../../components/components.jsx';
 import { simHardware } from '../../shared/twinHardware.js';
 import { physTwin } from '../../shared/twinPhysMap.js';
@@ -146,7 +147,24 @@ function noData(label, detail) {
     motion: { spinning: false, rpm: null, note: 'The shaft is still because there is no data.' }, parts: [], findings: [], facts: [], kpis: [], alerts: [], hypotheses: [], links: {} };
 }
 
+/** While no simulator state has arrived, probe the status route so an API failure (HTTP 500) is reported instead of "Loading" forever. Read-only GET. */
+function useStatusProbe(waiting) {
+  const [err, setErr] = useState(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!waiting) { setErr(null); return undefined; }
+    let live = true;
+    api.status().then(() => { if (live) setErr(null); }).catch((e) => { if (live) setErr(e); });
+    const t = setInterval(() => setN((x) => x + 1), 5000);        // re-check while waiting
+    return () => { live = false; clearInterval(t); };
+  }, [waiting, n]);
+  return [err, () => { setErr(null); setN((x) => x + 1); }];
+}
+
 export function SimTwinPage({ d, running, stale, go }) {
+  const waiting = !d?.status && !stale;
+  const [probeErr, retry] = useStatusProbe(waiting);
+  if (waiting && probeErr) return <TwinUnavailable error={probeErr} onRetry={retry} />;
   const model = simTwin(d, { running, stale });
   return <DigitalTwin model={model} go={go} replay={{ mode: 'SIMULATION', map: (snap) => physTwin(snap) }}
     aside={<p className="tq-muted tq-tw-aside">Read-only. Runs are controlled in <button type="button" className="tq-linkbtn" onClick={() => go('scenario')}>Scenario Studio</button>.</p>} />;

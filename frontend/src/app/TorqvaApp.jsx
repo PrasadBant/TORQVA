@@ -493,7 +493,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const modeCtx = physicalMode
     ? {
       tone: !devConnected ? 'off' : (physLive && snap?.telemetry_fresh) ? 'ok' : 'warn', title: 'Physical Mode',
-      text: devConnected ? `Connected${snap?.port ? ` to ${snap.port}` : ''}${snap?.transport_label ? ` (${snap.transport_label})` : ''}` : 'Hardware disconnected'
+      text: devConnected ? `Connected${snap?.port ? ` to ${snap.port}` : ''}${snap?.transport_label ? ` (${snap.transport_label})` : ''}` : 'No device'
     }
     : { tone: 'sim', title: 'Simulation Mode', text: 'Environment: software simulator (no hardware)' };
   const devCtx = physicalMode
