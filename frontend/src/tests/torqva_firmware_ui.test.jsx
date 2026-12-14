@@ -209,6 +209,12 @@ describe('Code Editor layout', () => {
     fireEvent.change(screen.getByTestId('fw-env'), { target: { value: 'esp32s3_uart_wireless' } });
     expect(screen.getByTestId('fw-env-note')).toHaveTextContent('The board runs Native USB');
   });
+  it('with no board connected the environment is the rig default and never claims to be recommended for a connected board', async () => {
+    server({ st: status({ device: { ...DEVICE, connected: false, handshake: false }, infrastructure: { ...status().infrastructure, recommended_env: 'esp32s3' } }) }); await openEditor();
+    await waitFor(() => expect(screen.getByTestId('fw-env')).toHaveValue('esp32s3'));
+    expect(screen.queryByTestId('fw-env-note')).toBeNull();
+    expect(screen.getByTestId('fw-env').textContent).not.toMatch(/connected board/);
+  });
 });
 
 describe('status line states', () => {

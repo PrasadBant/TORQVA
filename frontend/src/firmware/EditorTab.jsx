@@ -118,6 +118,7 @@ export function EditorTab({ status, admin, jobId, setJobId, reloadStatus, dark }
   // The environment follows what the connected board has (the backend's recommendation: the Edge AI build for a board that runs the model, the Wi-Fi build for a Wi-Fi link) until the operator picks one.
   const envPicked = useRef(false);
   const recommended = project === 'torqva' ? status?.infrastructure?.recommended_env : '';
+  const boardLinked = !!(status?.device?.connected && status?.device?.handshake);   // without a board the recommendation is only the rig default, not what a board runs
   useEffect(() => {
     if (project !== 'torqva' || !tree?.environments) return;
     const want = (!envPicked.current && recommended && tree.environments[recommended]) ? recommended : status?.infrastructure?.default_env;
@@ -356,9 +357,9 @@ export function EditorTab({ status, admin, jobId, setJobId, reloadStatus, dark }
             <div className="fw-envbox">
               <label className="fw-inline">Environment
                 <select value={env} onChange={(e) => { envPicked.current = true; setEnv(e.target.value); }} data-testid="fw-env" aria-label="PlatformIO environment">
-                  {Object.entries(envs).map(([k, v]) => <option key={k} value={k}>{v.label || k}{k === recommended ? ' (recommended for the connected board)' : ''}</option>)}
+                  {Object.entries(envs).map(([k, v]) => <option key={k} value={k}>{v.label || k}{k === recommended ? (boardLinked ? ' (recommended for the connected board)' : ' (rig default)') : ''}</option>)}
                 </select></label>
-              {recommended && tree?.environments?.[recommended] && (env === recommended
+              {recommended && boardLinked && tree?.environments?.[recommended] && (env === recommended
                 ? <span className="fw-envnote is-ok tq-small" data-testid="fw-env-note"><Check size={12} aria-hidden="true" />Recommended for the connected board</span>
                 : <span className="fw-envnote is-warn tq-small" data-testid="fw-env-note"><AlertTriangle size={12} aria-hidden="true" />The board runs {envLabel(recommended)}</span>)}
             </div>)}

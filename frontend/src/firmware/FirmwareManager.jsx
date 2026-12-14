@@ -70,7 +70,7 @@ export function FirmwareManager({ role, stream, dark = false }) {
       <Tabs label="Firmware Manager sections" idBase="tq-fw" value={tab} onChange={setTab} tabs={TABS} />
       <TabPanel tab={tab} idBase="tq-fw">
         <HwBoundary resetKey={tab}>
-          {!s ? <p className="tq-muted" role="status">Reading the firmware status…</p> : (
+          {!s ? <p className="tq-muted" role="status">{status.error ? 'The firmware status could not be read; trying again every few seconds.' : 'Reading the firmware status…'}</p> : (
             <>
               {tab === 'update' && <UpdateTab {...common} />}
               {seenEditor && <div hidden={tab !== 'editor'}><EditorTab {...common} dark={dark} /></div>}
