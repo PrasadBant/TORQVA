@@ -1,0 +1,452 @@
+{
+  "cpuThrottle": 1,
+  "viewport": "1440x900",
+  "deviceScaleFactor": 1,
+  "checks": [
+    {
+      "name": "3D view reaches ready",
+      "ok": true,
+      "detail": "2211 ms from navigation (includes the lazy chunk, /hardware/pins, registry and first frame)"
+    },
+    {
+      "name": "the default mode is Overview",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the whole 3D stage is on screen without scrolling",
+      "ok": true,
+      "detail": "{\"top\":337,\"bottom\":890,\"inner\":900}"
+    },
+    {
+      "name": "Overview draws every configured wire (it replaces the old Full wiring view)",
+      "ok": true,
+      "detail": "26 wires visible"
+    },
+    {
+      "name": "clicking a component in 3D selects it and the panel names it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the selected component is outlined and the other parts are dimmed (selected full, unrelated 0.5)",
+      "ok": true,
+      "detail": "ina219 1, rc522 0.5"
+    },
+    {
+      "name": "selecting a part updates the panel within 100 ms (in-page timing, 6 samples)",
+      "ok": true,
+      "detail": "samples ms: 16.5, 11.3, 9.4, 8.6, 9, 9.2"
+    },
+    {
+      "name": "clicking a wire selects it and the panel states its GPIO, class and verification",
+      "ok": true,
+      "detail": "OUT → GPIO 9 A3144 Hall speed sensor ESP32-S3 GPIO 9 → A3144 OUT A digital line between the controller and A3144. Signal HALL_INPUT Type Dig"
+    },
+    {
+      "name": "clicking a pin on the board selects that GPIO and lists what is wired to it",
+      "ok": true,
+      "detail": "GPIO 1 State Assigned in the firmware Header position Not verified: this model shows pads in logical order because the development board is "
+    },
+    {
+      "name": "the selection made in 3D is highlighted in the Pin Table",
+      "ok": true,
+      "detail": "5 highlighted rows"
+    },
+    {
+      "name": "leaving the 3D tab releases the renderer (no canvas, no animation loop left behind)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the selection survives a trip through the other views",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search \"rc5\" offers the RC522",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "choosing a result selects and focuses it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search \"GPIO 18\" selects that GPIO",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search with no match offers nothing and changes nothing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "filters change the wire count (power: no firmware wire; documented power jumpers only when documented)",
+      "ok": true,
+      "detail": "{\"all\":\"26 of 26 wires · 9 power jumpers · 6 passives · 6 cables\",\"power\":\"0 of 26 wires · 9 power jumpers · 6 cables\",\"sensors\":\"9 of 26 wires · 9 power jumpers · 4 passives · 2 cables\",\"buses\":\"15 of 26 wires · 1 passives\",\"motor\":\"4 of 26 wires · 2 passives · 6 cables\",\"peripherals\":\"13 of 26 wires\",\"selected\":\"0 of 26 wires\"}"
+    },
+    {
+      "name": "the power filter draws the documented power jumpers and cables and no signal wire",
+      "ok": true,
+      "detail": "{\"wires\":0,\"pj\":9,\"cables\":6}"
+    },
+    {
+      "name": "Overview shows all 26 configured connections",
+      "ok": true,
+      "detail": "26 visible"
+    },
+    {
+      "name": "Overview still draws every wire after the filters are cycled",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Inspect on a sensor shows only its wires (SDA and SCL) and dims the unrelated parts",
+      "ok": true,
+      "detail": "2 visible; rc522 opacity 0.5"
+    },
+    {
+      "name": "Overview after an Inspect returns the camera to the whole bench (the automatic framing is undone)",
+      "ok": true,
+      "detail": "distance 591.6, first view 591.6"
+    },
+    {
+      "name": "Clear after an Inspect also returns to the bench view",
+      "ok": true,
+      "detail": "distance 591.6"
+    },
+    {
+      "name": "Inspect on the controller draws no wires (it relates to all of them) and offers Show all wiring",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Show all wiring returns to Overview (every wire drawn)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "faded (unrelated) wires, jumpers and cables are drawn see-through (transparent, low opacity)",
+      "ok": true,
+      "detail": "33 faded items; {\"kind\":\"wire\",\"id\":\"R_EN\",\"transparent\":true,\"opacity\":0.16}"
+    },
+    {
+      "name": "clicking a breadboard hole selects that hole; the panel shows its strip and net, labelled illustrative",
+      "ok": true,
+      "detail": "bb-sensors:18g: Hole 18g ILLUSTRATIVE Documented intent, not verified Board Sensor breadboard (830 points) Column / row column 18, row g Connected to the 5 holes f–j of column "
+    },
+    {
+      "name": "the selected hole is tinted (instance colour), not the socket colour",
+      "ok": true,
+      "detail": "{\"sel\":{\"hole\":\"bb-sensors:18g\"},\"socket\":\"25272c\",\"hole\":\"1d4ed8\",\"mode\":\"inspect\"}"
+    },
+    {
+      "name": "selecting the 3.3 V net inspects its documented power jumpers only, and the panel says it is documented, not recorded by the firmware",
+      "ok": true,
+      "detail": "{\"mode\":\"inspect\",\"pj\":[\"j:rail:ina219:VCC\",\"j:rail:ds18b20:VCC\",\"j:rail:adxl345:VCC\",\"j:pwr:v3v3:bb-sensors:bottom+\"],\"wires\":0,\"holes\":68} | 3.3 V logic Documented intent, not verified ILLUSTRATIVE Kind Power Voltage 3.3 V From ESP32-S3 3V3 Path 4 jumpers · 65 "
+    },
+    {
+      "name": "clicking a seated passive (INA219 decoupling capacitor) selects it; the panel names its value and source",
+      "ok": true,
+      "detail": "100 nF capacitor INA219 decoupling capacitor (100 nF) Documented intent, not verified ILLUSTRATIVE Value 100 nF Purpose INA219 decoupling ca"
+    },
+    {
+      "name": "clicking a heavy motor-power cable selects it; the panel says it never passes through a breadboard",
+      "ok": true,
+      "detail": "cab-motor-psu: RS-775 − → 24 V PSU − Documented intent, not verified From RS-775 − To 24 V PSU − Net Common ground Motor power: drawn off the breadboards a"
+    },
+    {
+      "name": "hovering a part reports { kind, sel, label, x, y } with stage coordinates",
+      "ok": true,
+      "detail": "{\"kind\":\"component\",\"sel\":{\"component\":\"ina219\"},\"label\":\"INA219\",\"x\":587,\"y\":242}"
+    },
+    {
+      "name": "hover reports only on a change (not on every pointer move)",
+      "ok": true,
+      "detail": "1 reports for 11 moves"
+    },
+    {
+      "name": "live chips show above their parts with tone / stale classes and data-tone / data-stale / title, text set as text (no HTML)",
+      "ok": true,
+      "detail": "[{\"id\":\"ina219\",\"text\":\"<b>0.42 A</b>\",\"cls\":\"pin3d-live is-ok\",\"tone\":\"ok\",\"stale\":\"false\",\"title\":\"INA219 current\",\"html\":\"&lt;b&gt;0.42 A&lt;/b&gt;\",\"shown\":true},{\"id\":\"ds18b20\",\"text\":\"24.1 °C\",\"cls\":\"pin3d-live is-warn is-stale\",\"tone\":\"warn\",\"stale\":\"true\",\"title\":\"\",\"html\":\"24.1 °C\",\"shown\":true}]"
+    },
+    {
+      "name": "updating live chips does not rebuild the scene and draws at most a couple of frames; clearing removes them",
+      "ok": true,
+      "detail": "builds 0, frames 1, left 0"
+    },
+    {
+      "name": "draw calls stay under 250 in Overview and in Realistic 3D (full assembly)",
+      "ok": true,
+      "detail": "overview {\"drawCalls\":234,\"triangles\":155334}, full {\"drawCalls\":234,\"triangles\":155334}"
+    },
+    {
+      "name": "setModel (a full rebuild) takes under 150 ms (median of 5 warm rebuilds)",
+      "ok": true,
+      "detail": "ms: 147.1, 138.2, 131, 128.1, 129"
+    },
+    {
+      "name": "setModel with every part cached takes under 100 ms (median of 5)",
+      "ok": true,
+      "detail": "ms: 52.9, 44.9, 45.8, 43.9, 44.1"
+    },
+    {
+      "name": "Top, Front and Iso presets move the camera",
+      "ok": true,
+      "detail": "iso polar 62°"
+    },
+    {
+      "name": "zoom is limited at both ends (40 – 1500)",
+      "ok": true,
+      "detail": "far 1500, near 40"
+    },
+    {
+      "name": "orbit cannot go under the bench or flip over the top",
+      "ok": true,
+      "detail": "polar range reached 2° – 86°"
+    },
+    {
+      "name": "panning cannot lose the model (target is clamped)",
+      "ok": true,
+      "detail": "{\"x\":-21,\"z\":4}"
+    },
+    {
+      "name": "Reset View returns to the framed overview (the same distance as the first view)",
+      "ok": true,
+      "detail": "distance 591.6, first view 591.6"
+    },
+    {
+      "name": "the workspace has the controller zone, the motor-power zone and one breadboard per model board",
+      "ok": true,
+      "detail": "{\"zones\":[\"controller\",\"motor_power\"],\"boards\":2,\"modelBoards\":2,\"seated\":9,\"placements\":9,\"seatErr\":7.105427357601002e-15}"
+    },
+    {
+      "name": "every breadboard module is seated with its header pins in its placement holes",
+      "ok": true,
+      "detail": "9/9 seated, max error 7.105427357601002e-15 mm"
+    },
+    {
+      "name": "motor-power cables never touch a breadboard (away from its terminal — the INA219 screw terminal sits on a board — a cable over a board is at least 15 mm above it)",
+      "ok": true,
+      "detail": "{\"cables\":6,\"samplesOverBoards\":153,\"lowestOverBoard\":48.1}"
+    },
+    {
+      "name": "\"Pin labels\" shows labels without piling them up",
+      "ok": true,
+      "detail": "17 visible labels"
+    },
+    {
+      "name": "full screen toggles the workspace",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "switching to the dark theme re-lights the scene",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "an idle scene renders (almost) nothing: frames are drawn on demand",
+      "ok": true,
+      "detail": "0 frames in 2 s while idle"
+    },
+    {
+      "name": "nothing is drawn while the page is hidden",
+      "ok": true,
+      "detail": "0 frames while hidden"
+    },
+    {
+      "name": "six remounts leave one canvas and the same GPU object counts",
+      "ok": true,
+      "detail": "{\"canvases\":1,\"geometries\":191,\"textures\":22,\"programs\":29,\"labels\":13}"
+    },
+    {
+      "name": "no \"too many WebGL contexts\" warning after the remounts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "a lost WebGL context swaps in the wiring diagram and pin table with an explanation",
+      "ok": true,
+      "detail": "○ No device · source configuration only 3D view unavailable. The graphics context was lost (the browser or dri"
+    },
+    {
+      "name": "\"Retry 3D view\" brings the renderer back after a lost context (one canvas, frames drawn)",
+      "ok": true,
+      "detail": "{\"canvases\":1,\"frames\":39}"
+    },
+    {
+      "name": "no console errors or warnings during the whole run (shader precision notes excluded)",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "perf": {
+    "timeToReadyMs": 2211,
+    "engineBuild": {
+      "init": {
+        "startedAtMs": 1592,
+        "rendererMs": 7,
+        "environmentMs": 21.1,
+        "totalMs": 37.4
+      },
+      "warmMs": 344.6,
+      "frames": 20,
+      "lastMs": 2.3,
+      "emaMs": 12.66,
+      "maxMs": 200.3,
+      "builds": 1,
+      "buildMs": 241.2,
+      "pixelRatio": 1,
+      "calls": 234,
+      "drawCalls": 234,
+      "triangles": 155334,
+      "geometries": 297,
+      "textures": 30,
+      "programs": 26,
+      "projection": "perspective",
+      "quality": "auto",
+      "qualityLevel": "balanced",
+      "mode": "overview"
+    },
+    "stats": {
+      "buildMs": 241.2,
+      "warmMs": 344.6,
+      "drawCalls": 234,
+      "triangles": 155334,
+      "init": {
+        "startedAtMs": 1592,
+        "rendererMs": 7,
+        "environmentMs": 21.1,
+        "totalMs": 37.4
+      }
+    },
+    "stage": {
+      "top": 337,
+      "bottom": 890,
+      "inner": 900
+    },
+    "gpu": {
+      "renderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x00009A68) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+    },
+    "selectLatencyMs": [
+      16.5,
+      11.3,
+      9.4,
+      8.6,
+      9,
+      9.2
+    ],
+    "filterCounts": {
+      "all": "26 of 26 wires · 9 power jumpers · 6 passives · 6 cables",
+      "power": "0 of 26 wires · 9 power jumpers · 6 cables",
+      "sensors": "9 of 26 wires · 9 power jumpers · 4 passives · 2 cables",
+      "buses": "15 of 26 wires · 1 passives",
+      "motor": "4 of 26 wires · 2 passives · 6 cables",
+      "peripherals": "13 of 26 wires",
+      "selected": "0 of 26 wires"
+    },
+    "drawOverview": {
+      "drawCalls": 234,
+      "triangles": 155334
+    },
+    "drawFull": {
+      "drawCalls": 234,
+      "triangles": 155334
+    },
+    "rebuildMs": [
+      147.1,
+      138.2,
+      131,
+      128.1,
+      129
+    ],
+    "cachedRebuildMs": [
+      52.9,
+      44.9,
+      45.8,
+      43.9,
+      44.1
+    ],
+    "orbit": {
+      "frames": 417,
+      "fpsMean": 104.3,
+      "frameMsP50": 7,
+      "frameMsP95": 14,
+      "frameMsMax": 27.8,
+      "renderMsEma": 3.05,
+      "pixelRatioAfterRelease": 1,
+      "lowestPixelRatioDuringOrbit": 1,
+      "calls": 234,
+      "triangles": 155334,
+      "geometries": 297,
+      "textures": 30
+    },
+    "devicePixelRatio": 1,
+    "heapMB": 55.4,
+    "idleFramesIn2s": 0,
+    "idleCause": {
+      "frames": 0,
+      "moving": false,
+      "tween": false,
+      "why": []
+    },
+    "remount": [
+      {
+        "canvases": 1,
+        "geometries": 191,
+        "textures": 22,
+        "programs": 29,
+        "labels": 13
+      },
+      {
+        "canvases": 1,
+        "geometries": 191,
+        "textures": 22,
+        "programs": 29,
+        "labels": 13
+      },
+      {
+        "canvases": 1,
+        "geometries": 191,
+        "textures": 22,
+        "programs": 29,
+        "labels": 13
+      },
+      {
+        "canvases": 1,
+        "geometries": 191,
+        "textures": 22,
+        "programs": 29,
+        "labels": 13
+      },
+      {
+        "canvases": 1,
+        "geometries": 191,
+        "textures": 22,
+        "programs": 29,
+        "labels": 13
+      },
+      {
+        "canvases": 1,
+        "geometries": 191,
+        "textures": 22,
+        "programs": 29,
+        "labels": 13
+      }
+    ]
+  },
+  "documentedWiring": {
+    "status": "documented_not_verified",
+    "pjumpers": 9,
+    "passives": 6,
+    "cables": 6,
+    "boards": 2,
+    "injectedFromFixture": false
+  },
+  "consoleIssues": []
+}

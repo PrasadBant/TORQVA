@@ -1,5 +1,6 @@
 // Screenshots of the 3D Pin Mapping workspace in a set of camera / selection states, against the isolated review backend.
 //   BASE_URL=http://127.0.0.1:5181 node e2e/hardware-3d-shots.mjs <outdir> [theme] [width] [height]
+// Updated for the five-mode studio: the old 'Full wiring' view is now Overview; Beginner, Realistic, Engineering, the Guide tab and the legend have shots of their own.
 // States are driven through the same handlers the mouse uses (the engine's onSelect, its camera methods) so every shot is a state a person can reach.
 //   WIRING_FIXTURE=<pins json with a "wiring" key>: when the backend serves no documented wiring yet, the page is given that file's wiring block (logged).
 import { chromium } from 'playwright-core';
@@ -12,7 +13,7 @@ const outDir = path.resolve(process.argv[2] || path.join(process.env.TEMP || '.'
 const theme = process.argv[3] || 'light';
 const width = Number(process.argv[4] || 1440), height = Number(process.argv[5] || 900);
 evidenceDir(outDir);
-const browser = await chromium.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--force_high_performance_gpu', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: [...(process.env.IGPU ? [] : ['--force_high_performance_gpu']), '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width, height } });
 const logs = [];
 page.on('console', (m) => { if (m.type() === 'error' || (m.type() === 'warning' && !/X4122|THREE.WebGLProgram/.test(m.text()))) logs.push(`${m.type()}: ${m.text().slice(0, 240)}`); });
@@ -43,7 +44,7 @@ await E(`e.h.onSelect({ hole: ${JSON.stringify(hole)} });`); await page.waitForT
 await clear();
 const hasDoc = await E("return e.model.wiring?.status === 'documented_not_verified';");
 if (hasDoc) { await E("e.h.onSelect({ net: 'v3v3' });"); await page.waitForTimeout(900); await shot('04-net-3v3'); await clear(); }
-await mode('full'); await shot('05-full-wiring');
+await mode('overview'); await shot('05-overview-all-wiring');
 if (hasDoc) {
   await filter('power'); await page.waitForTimeout(300);
   // the camera move a person makes by orbiting and zooming onto the motor-power zone
@@ -51,8 +52,16 @@ if (hasDoc) {
   await shot('06-motor-power-zone');
   await filter('all');
 }
-await E("e.view('top');"); await shot('07-top-full');
-await mode('overview'); await E("e.view('iso');"); await shot('08-isometric');
+await E("e.view('top');"); await shot('07-top-view');
+await E("e.view('iso');"); await shot('08-isometric');
+// the studio's other modes and its explorer (the five-mode design: Overview, Beginner, Realistic 3D, Inspect, Engineering)
+await mode('beginner'); await page.waitForTimeout(900); await shot('10-beginner-plan');
+await mode('realistic'); await E("e.view('iso');"); await shot('11-realistic');
+await mode('engineering'); await shot('12-engineering-table');
+await E("e.h.onSelect({ component: 'ina219' });"); await page.waitForTimeout(900); await shot('13-engineering-selection'); await clear();
+await mode('overview'); await page.locator('[data-testid="pin3d-side-guide"]').click(); await shot('14-guide-tab');
+await page.locator('[data-testid="pin3d-side-parts"]').click();
+await page.locator('[data-testid="pin3d-legend-toggle"]').click(); await shot('15-legend-open');
 await page.locator('[data-testid="pin3d-full"]').click(); await page.waitForTimeout(1500);
 const isFull = await page.evaluate(() => !!document.fullscreenElement);
 await page.screenshot({ path: evidenceFile(path.join(outDir, `09-fullscreen_${theme}_${width}x${height}.png`)) });

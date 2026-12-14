@@ -1,7 +1,11 @@
 // Real-browser verification of the 3D Pin Mapping view against the isolated review backend: real mouse picking, search, filters, camera limits, theme switch,
-// the three viewing modes (Overview / Inspect / Full wiring), the no-scroll stage, tab switch (renderer released), remount leaks, WebGL context loss -> fallback, hidden-page behaviour, and performance (load time, frame time, FPS, heap, GPU).
+// the viewing modes (Overview / Inspect; the studio's other three have their own script), the no-scroll stage, tab switch (renderer released), remount leaks, WebGL context loss -> fallback, hidden-page behaviour, and performance (load time, frame time, FPS, heap, GPU).
 //   BASE_URL=http://127.0.0.1:5181 node e2e/hardware-3d-verify.mjs <out.json> [width] [height]
 //   WIRING_FIXTURE=<pins json with a "wiring" key>: when the backend serves no documented wiring yet, the page is given that file's wiring block (the result records it).
+// CHANGED for the five-mode wiring studio (Overview, Beginner, Realistic 3D, Inspect, Engineering; see e2e/pin3d-studio-verify.mjs for the modes themselves). Under the
+// No-Legacy policy the checks that pinned the retired three-mode design were rewritten, not loosened: the old 'Full wiring' mode IS the new Overview (it draws every wire),
+// so "Overview draws no wiring" is gone by design and every use of pin3d-mode-full now uses pin3d-mode-overview; "Show all wiring" returns to Overview. The draw-call
+// budget (< 250) is still measured twice: in Overview and in Realistic 3D (the full assembly). Every other threshold is unchanged.
 // Nothing here talks to a serial port or the motor: the page is read-only and the backend is the simulation review environment.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -50,7 +54,7 @@ const visWires = () => eng((_, e) => [...e.wires.values()].filter((x) => x.group
 const noScroll = await page.evaluate(() => { window.scrollTo(0, 0); const r = document.querySelector('.pin3d').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), inner: window.innerHeight }; });
 R.perf.stage = noScroll;
 check('the whole 3D stage is on screen without scrolling', noScroll.bottom <= noScroll.inner + 1 && noScroll.top < noScroll.inner * 0.5, JSON.stringify(noScroll));
-check('Overview draws no wiring at all', (await visWires()) === 0, `${await visWires()} wires visible`);
+check('Overview draws every configured wire (it replaces the old Full wiring view)', (await visWires()) === 26, `${await visWires()} wires visible`);
 const dDefault = await eng((_, e) => +e.camera.position.distanceTo(e.controls.target).toFixed(1));
 const gpu = await eng((_, e) => { const gl = e.renderer.getContext(); const x = gl.getExtension('WEBGL_debug_renderer_info'); return { renderer: x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : 'n/a', webgl: gl.getParameter(gl.VERSION) }; });
 R.perf.gpu = gpu;
@@ -89,8 +93,8 @@ const lat = latency.filter((x) => x != null).sort((a, b) => a - b);
 check('selecting a part updates the panel within 100 ms (in-page timing, 6 samples)', lat.length === 6 && lat[lat.length - 1] < 100, `samples ms: ${R.perf.selectLatencyMs.join(', ')}`);
 await page.evaluate(() => document.querySelector('[data-testid="pin3d-clear"]')?.click()); await settle(300);
 
-await page.locator('[data-testid="pin3d-mode-full"]').click(); await settle(500);
-// Full wiring draws shared buses on top of each other, so a wire's midpoint can lie under a neighbour: pick the wire whose midpoint is farthest from every other wire's.
+await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(500);
+// Overview draws shared buses on top of each other, so a wire's midpoint can lie under a neighbour: pick the wire whose midpoint is farthest from every other wire's.
 const wirePt = await screenOf((_, e) => { const all = [...e.wires.values()].map((x) => { const v = x.mid.clone().project(e.camera); return { id: x.w.id, x: v.x * 0.5 + 0.5, y: -v.y * 0.5 + 0.5 }; }); const gap = (a) => Math.min(...all.filter((o) => o !== a).map((o) => Math.hypot((o.x - a.x) * e.vw, (o.y - a.y) * e.vh))); return all.map((a) => ({ ...a, gap: gap(a) })).sort((p, q) => q.gap - p.gap)[0]; });
 await page.evaluate(() => document.querySelector('[data-testid="pin3d-clear"]')?.click()); await settle(300);
 await clickAt(await toPage(wirePt));
@@ -126,7 +130,7 @@ check('search "GPIO 18" selects that GPIO', /GPIO 18\b/.test(await page.locator(
 await page.fill('[data-testid="pin3d-search"]', 'zzzz'); await settle(300);
 check('search with no match offers nothing and changes nothing', await page.locator('[data-testid="pin3d-results"]').count() === 0, '');
 await page.fill('[data-testid="pin3d-search"]', '');
-await page.locator('[data-testid="pin3d-mode-full"]').click(); await settle(300);
+await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
 const counts = {};
 for (const f of ['all', 'power', 'sensors', 'buses', 'motor', 'peripherals', 'selected']) { await page.selectOption('[data-testid="pin3d-filter"]', f); await settle(250); counts[f] = (await page.locator('[data-testid="pin3d-count"]').innerText()).trim(); }
 R.perf.filterCounts = counts;
@@ -136,15 +140,15 @@ await page.selectOption('[data-testid="pin3d-filter"]', 'power'); await settle(3
 const powerVis = await eng((_, e) => ({ wires: [...e.wires.values()].filter((x) => x.group.visible).length, pj: [...e.pjumpers.values()].filter((x) => x.group.visible).length, cables: [...e.cables.values()].filter((x) => x.group.visible).length }));
 check('the power filter draws the documented power jumpers and cables and no signal wire', powerVis.wires === 0 && (hasDoc ? powerVis.pj === doc.pjumpers && powerVis.cables === doc.cables : powerVis.pj === 0), JSON.stringify(powerVis));
 await page.selectOption('[data-testid="pin3d-filter"]', 'all');
-check('Full wiring shows all 26 configured connections', (await visWires()) === 26, `${await visWires()} visible`);
+check('Overview shows all 26 configured connections', (await visWires()) === 26, `${await visWires()} visible`);
 await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
-check('back in Overview no wiring is drawn', (await visWires()) === 0, '');
+check('Overview still draws every wire after the filters are cycled', (await visWires()) === 26, '');
 await page.evaluate(() => document.querySelector('[data-testid="pin3d-clear"]')?.click());
 await eng((_, e) => e.h.onSelect({ component: 'ina219' })); await settle(500);
 check('Inspect on a sensor shows only its wires (SDA and SCL) and dims the unrelated parts', (await visWires()) === 2 && (await page.getAttribute('[data-testid="pin3d"]', 'data-mode')) === 'inspect' && (await opac('ina219')) === 1 && (await opac('rc522')) < 0.6, `${await visWires()} visible; rc522 opacity ${await opac('rc522')}`);
 await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(1300);
 const dAfter = await eng((_, e) => +e.camera.position.distanceTo(e.controls.target).toFixed(1));
-check('Overview after an Inspect returns the camera to the whole bench (the automatic framing is undone)', Math.abs(dAfter - dDefault) < 1 && (await visWires()) === 0 && (await opac('rc522')) === 1, `distance ${dAfter}, first view ${dDefault}`);
+check('Overview after an Inspect returns the camera to the whole bench (the automatic framing is undone)', Math.abs(dAfter - dDefault) < 1 && (await visWires()) === 26 && (await opac('rc522')) === 1, `distance ${dAfter}, first view ${dDefault}`);
 await eng((_, e) => e.h.onSelect({ component: 'ina219' })); await settle(1200);
 await page.locator('[data-testid="pin3d-clear"]').click(); await settle(1300);
 const dClear = await eng((_, e) => +e.camera.position.distanceTo(e.controls.target).toFixed(1));
@@ -153,9 +157,9 @@ await eng((_, e) => e.h.onSelect({ component: 'ina219' })); await settle(900);
 await eng((_, e) => e.h.onSelect({ component: 'esp32' })); await settle(500);
 check('Inspect on the controller draws no wires (it relates to all of them) and offers Show all wiring', (await visWires()) === 0 && await page.locator('[data-testid="pin3d-show-all-wiring"]').count() === 1, '');
 await page.locator('[data-testid="pin3d-show-all-wiring"]').click(); await settle(400);
-check('Show all wiring switches to Full wiring', (await page.getAttribute('[data-testid="pin3d"]', 'data-mode')) === 'full' && (await visWires()) === 26, '');
-// with a selection in Full wiring the unrelated wiring is faded: its materials must really blend (transparent), or the low opacity is ignored and it draws solid
-await eng((_, e) => e.h.onSelect({ component: 'ina219' })); await page.locator('[data-testid="pin3d-mode-full"]').click(); await settle(500);
+check('Show all wiring returns to Overview (every wire drawn)', (await page.getAttribute('[data-testid="pin3d"]', 'data-mode')) === 'overview' && (await visWires()) === 26, '');
+// with a selection in Overview the unrelated wiring is faded: its materials must really blend (transparent), or the low opacity is ignored and it draws solid
+await eng((_, e) => e.h.onSelect({ component: 'ina219' })); await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(500);
 const fade = await eng((_, e) => { const out = []; const look = (map, kind, key) => map.forEach((x, id) => { if (x.group.visible && !e.resolved[key].has(id)) out.push({ kind, id, transparent: x.mat.transparent, opacity: x.mat.opacity }); }); look(e.wires, 'wire', 'wires'); look(e.pjumpers, 'jumper', 'jumpers'); look(e.cables, 'cable', 'cables'); return out; });
 check('faded (unrelated) wires, jumpers and cables are drawn see-through (transparent, low opacity)', fade.length > 0 && fade.every((f) => f.transparent && f.opacity < 0.5), `${fade.length} faded items; ${JSON.stringify(fade.find((f) => !f.transparent || f.opacity >= 0.5) || fade[0])}`);
 await page.locator('[data-testid="pin3d-clear"]').click(); await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
@@ -165,6 +169,8 @@ const clear = async () => { await page.evaluate(() => document.querySelector('[d
 const projectExpr = (expr) => page.evaluate(`(() => { const e = document.querySelector('[data-testid="pin3d-canvas"]').__pin3d; const v = (${expr}); if (!v) return null; v.project(e.camera); return { x: v.x * 0.5 + 0.5, y: -v.y * 0.5 + 0.5 }; })()`);
 // a free hole in the strip of the INA219's VCC pin (on the sensor board): frame it, then click it with the mouse
 const holeInfo = await eng((_, e) => { const pl = e.model.placements.ina219; const pin = pl.pins.find((p) => p.kind === 'power') || pl.pins[0]; const m = /^(.*):(\d+)([a-j])$/.exec(pin.holeId); const rows = pl.row === 'f' ? 'ghij' : 'dcba'; const used = new Set(Object.keys(e.model.holeUse)); const id = [...rows].map((r) => `${m[1]}:${m[2]}${r}`).find((h) => !used.has(h)) || pin.holeId; return { id, pin: pin.holeId, terminal: pin.terminal }; });
+// Overview now draws every wire, and a wire can lie over a hole: pick holes in Inspect with nothing selected (it draws no wiring), as the old Overview did.
+await page.locator('[data-testid="pin3d-mode-inspect"]').click(); await settle(400);
 await eng((id, e) => e.focus({ hole: id }), holeInfo.id); await settle(1300);
 const holePt = await projectExpr(`e.holeWorld(${JSON.stringify(holeInfo.id)})`);
 await clickAt(await toPage(holePt));
@@ -172,7 +178,7 @@ const holeTxt = await page.locator('[data-testid="pin3d-hole"]').count() ? await
 check('clicking a breadboard hole selects that hole; the panel shows its strip and net, labelled illustrative', holeTxt.length > 0 && /illustrative/i.test(holeTxt), `${holeInfo.id}: ${holeTxt.replace(/\s+/g, ' ').slice(0, 160)}`);
 const holeLit = await eng((id, e) => { const sel = e.sel; const bs = e.boards.get(id.split(':')[0]); const i = bs.built.layout.index.get(id); const c = new e._c.constructor(); bs.built.holeMesh.getColorAt(i, c); return { sel, socket: bs.built.socketColor.getHexString(), hole: c.getHexString(), mode: e.mode }; }, holeInfo.id);
 check('the selected hole is tinted (instance colour), not the socket colour', holeLit.hole !== holeLit.socket, JSON.stringify(holeLit));
-await clear();
+await clear(); await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
 // a net: the 3.3 V rail (documented only)
 if (hasDoc) {
   await eng((_, e) => e.h.onSelect({ net: 'v3v3' })); await settle(900);
@@ -180,8 +186,8 @@ if (hasDoc) {
   const netTxt = await page.locator('[data-testid="pin3d-net"]').count() ? await page.locator('[data-testid="pin3d-net"]').innerText() : '';
   check('selecting the 3.3 V net inspects its documented power jumpers only, and the panel says it is documented, not recorded by the firmware', netVis.mode === 'inspect' && netVis.pj.length > 0 && netVis.pj.every((id) => /v3v3|rail/.test(id)) && netVis.wires === 0 && /not|documented/i.test(netTxt), `${JSON.stringify(netVis)} | ${netTxt.replace(/\s+/g, ' ').slice(0, 120)}`);
   await clear();
-  // a passive and a cable, picked with the mouse in Full wiring / documented
-  await page.locator('[data-testid="pin3d-mode-full"]').click(); await page.selectOption('[data-testid="pin3d-filter"]', 'documented'); await settle(400);
+  // a passive and a cable, picked with the mouse in Overview / documented
+  await page.locator('[data-testid="pin3d-mode-overview"]').click(); await page.selectOption('[data-testid="pin3d-filter"]', 'documented'); await settle(400);
   await eng((_, e) => e.focus({ passive: 'c-ina219-decoupling' })); await settle(1300);
   // a point of the capacitor that is not hidden behind the jumper housings standing next to it: sample its vertices, keep one whose first hit is the capacitor
   const pasPt = await eng((_, e) => {
@@ -228,15 +234,20 @@ const chip = await page.evaluate(async () => {
 const inaChip = chip.els.find((x) => x.id === 'ina219'); const dsChip = chip.els.find((x) => x.id === 'ds18b20');
 check('live chips show above their parts with tone / stale classes and data-tone / data-stale / title, text set as text (no HTML)', !!inaChip && inaChip.text === '<b>0.42 A</b>' && !/<b>/.test(inaChip.html.replace(/&lt;b&gt;/g, '')) && /is-ok/.test(inaChip.cls) && inaChip.tone === 'ok' && inaChip.stale === 'false' && inaChip.title === 'INA219 current' && !!dsChip && dsChip.tone === 'warn' && dsChip.stale === 'true' && /is-warn/.test(dsChip.cls) && /is-stale/.test(dsChip.cls) && inaChip.shown, JSON.stringify(chip.els));
 check('updating live chips does not rebuild the scene and draws at most a couple of frames; clearing removes them', chip.builds === 0 && chip.frames <= 2 && chip.after === 0, `builds ${chip.builds}, frames ${chip.frames}, left ${chip.after}`);
-// draw calls in Overview and in Full wiring (idle frames)
+// draw calls in Overview and in Realistic 3D, both with every wire drawn (idle frames)
 const dc = async () => { await settle(400); await eng((_, e) => e.invalidate()); await settle(300); return eng((_, e) => ({ drawCalls: e.stats.drawCalls, triangles: e.stats.triangles })); };
 R.perf.drawOverview = await dc();
-await page.locator('[data-testid="pin3d-mode-full"]').click(); R.perf.drawFull = await dc();
+await page.locator('[data-testid="pin3d-mode-realistic"]').click(); R.perf.drawFull = await dc();
 await page.locator('[data-testid="pin3d-mode-overview"]').click(); await settle(300);
-check('draw calls stay under 250 in Overview and in Full wiring', R.perf.drawOverview.drawCalls < 250 && R.perf.drawFull.drawCalls < 250, `overview ${JSON.stringify(R.perf.drawOverview)}, full ${JSON.stringify(R.perf.drawFull)}`);
-const rebuild = await eng((_, e) => { const t = []; for (let i = 0; i < 5; i++) { e.setModel(e.model, {}); t.push(e.stats.buildMs); } return t; }); await settle(900);
+check('draw calls stay under 250 in Overview and in Realistic 3D (full assembly)', R.perf.drawOverview.drawCalls < 250 && R.perf.drawFull.drawCalls < 250, `overview ${JSON.stringify(R.perf.drawOverview)}, full ${JSON.stringify(R.perf.drawFull)}`);
+// V2: the engine caches built parts between rebuilds. The full-rebuild check empties that cache first (evictParts) so it still times what it always timed: every part
+// built from scratch. The cached rebuild (pin data changed, parts unchanged) is measured and checked separately.
+const rebuild = await eng((_, e) => { const t = []; for (let i = 0; i < 5; i++) { e.evictParts(null); e.setModel(e.model, {}); t.push(e.stats.buildMs); } return t; }); await settle(900);
 R.perf.rebuildMs = rebuild;
 check('setModel (a full rebuild) takes under 150 ms (median of 5 warm rebuilds)', [...rebuild].sort((a, b) => a - b)[2] < 150, `ms: ${rebuild.join(', ')}`);
+const reuse = await eng((_, e) => { const t = []; for (let i = 0; i < 5; i++) { e.setModel(e.model, {}); t.push(e.stats.buildMs); } return t; }); await settle(900);
+R.perf.cachedRebuildMs = reuse;
+check('setModel with every part cached takes under 100 ms (median of 5)', [...reuse].sort((a, b) => a - b)[2] < 100, `ms: ${reuse.join(', ')}`);
 
 // ------------------------------------------------------------------------------------------------ camera
 const cam = (fn) => eng(fn);

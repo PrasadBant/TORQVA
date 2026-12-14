@@ -1,0 +1,1925 @@
+{
+  "viewport": "1440x900",
+  "checks": [
+    {
+      "name": "mode overview renders (data-mode, engine mode, draw calls > 0)",
+      "ok": true,
+      "detail": "{\"mode\":\"overview\",\"calls\":234,\"triangles\":155334,\"frames\":20}"
+    },
+    {
+      "name": "mode beginner renders (data-mode, engine mode, draw calls > 0)",
+      "ok": true,
+      "detail": "{\"mode\":\"beginner\",\"calls\":234,\"triangles\":155334,\"frames\":69}"
+    },
+    {
+      "name": "mode realistic renders (data-mode, engine mode, draw calls > 0)",
+      "ok": true,
+      "detail": "{\"mode\":\"realistic\",\"calls\":234,\"triangles\":155334,\"frames\":125}"
+    },
+    {
+      "name": "mode inspect renders (data-mode, engine mode, draw calls > 0)",
+      "ok": true,
+      "detail": "{\"mode\":\"inspect\",\"calls\":166,\"triangles\":86384,\"frames\":127}"
+    },
+    {
+      "name": "mode engineering renders (data-mode, engine mode, draw calls > 0)",
+      "ok": true,
+      "detail": "{\"mode\":\"engineering\",\"calls\":234,\"triangles\":155334,\"frames\":171}"
+    },
+    {
+      "name": "Beginner uses an orthographic projection and a top-down view",
+      "ok": true,
+      "detail": "{\"projection\":\"orthographic\",\"polar\":3}"
+    },
+    {
+      "name": "the Beginner plan labels the parts large (labels visible)",
+      "ok": true,
+      "detail": "17 labels"
+    },
+    {
+      "name": "leaving Beginner restores perspective",
+      "ok": true,
+      "detail": "perspective -> orthographic -> perspective"
+    },
+    {
+      "name": "a projection chosen by the person is kept when Beginner is left",
+      "ok": true,
+      "detail": "orthographic"
+    },
+    {
+      "name": "the projection toggle returns to perspective",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Realistic hides every part label until hover or selection",
+      "ok": true,
+      "detail": "0 visible labels"
+    },
+    {
+      "name": "Realistic shows a label or the hover card when a part is hovered",
+      "ok": true,
+      "detail": "hover card/labels: 2"
+    },
+    {
+      "name": "a selection in Realistic shows its labels (Inspect opens)",
+      "ok": true,
+      "detail": "15 labels, mode inspect"
+    },
+    {
+      "name": "Engineering lists one row per model connection",
+      "ok": true,
+      "detail": "50 rows, model has 50"
+    },
+    {
+      "name": "a row click selects the connection (the details panel opens)",
+      "ok": true,
+      "detail": "resolved wire"
+    },
+    {
+      "name": "Engineering keeps its mode after a selection is cleared",
+      "ok": true,
+      "detail": "engineering"
+    },
+    {
+      "name": "choosing a part in the explorer focuses it and opens Inspect",
+      "ok": true,
+      "detail": "{\"mode\":\"inspect\",\"wires\":2,\"calls\":191,\"sel\":{\"component\":\"ina219\"}}"
+    },
+    {
+      "name": "Inspect fades what the part does not touch (fewer wires drawn, unrelated parts see-through)",
+      "ok": true,
+      "detail": "wires 26 -> 2; draw calls 234 -> 191; rc522 opacity 0.5"
+    },
+    {
+      "name": "selecting a wire lights its GPIO pad (resolved.pads) and its wire only",
+      "ok": true,
+      "detail": "26 wires traced"
+    },
+    {
+      "name": "selecting a wire lights its breadboard hole end as well, for every wire that is seated on a breadboard",
+      "ok": true,
+      "detail": "22 of 26 wires reach a hole; the rest go to a module directly (sig:R_EN, sig:L_EN, sig:RPWM, sig:LPWM)"
+    },
+    {
+      "name": "an INA219 SDA/SCL wire shows both ends in Inspect (pad + breadboard hole; the pin panel names the GPIO)",
+      "ok": true,
+      "detail": "{\"pads\":[7],\"holes\":[\"bb-sensors:20f\",\"bb-sensors:20g\",\"bb-sensors:20h\",\"bb-sensors:20i\"],\"n\":5,\"mode\":\"inspect\"}"
+    },
+    {
+      "name": "search \"7\" (a GPIO number) gives results and choosing one selects it",
+      "ok": true,
+      "detail": "10 results, selected true"
+    },
+    {
+      "name": "search \"gpio 7\" (a GPIO) gives results and choosing one selects it",
+      "ok": true,
+      "detail": "1 results, selected true"
+    },
+    {
+      "name": "search \"sda\" (a signal) gives results and choosing one selects it",
+      "ok": true,
+      "detail": "4 results, selected true"
+    },
+    {
+      "name": "search \"ina219\" (a part) gives results and choosing one selects it",
+      "ok": true,
+      "detail": "5 results, selected true"
+    },
+    {
+      "name": "search \"spi\" (a protocol) gives results and choosing one selects it",
+      "ok": true,
+      "detail": "5 results, selected true"
+    },
+    {
+      "name": "guide Next and Previous move between steps",
+      "ok": true,
+      "detail": "safety -> intro:a3144 -> safety"
+    },
+    {
+      "name": "moving to a connection step selects what the step is about (its pins are lit)",
+      "ok": true,
+      "detail": "{\"net\":\"gnd\"}"
+    },
+    {
+      "name": "ticking a connection step updates the progress and is stored under torqva.pin3d.guide.v1",
+      "ok": true,
+      "detail": "1 of 50 connections checked (user-reported) | [\"conn:net:gnd:a3144:GND\"]"
+    },
+    {
+      "name": "the checklist survives a reload (progress and the stored key)",
+      "ok": true,
+      "detail": "1 of 50 connections checked (user-reported)"
+    },
+    {
+      "name": "the ticked step is still ticked after the reload",
+      "ok": true,
+      "detail": "conn:net:gnd:a3144:GND"
+    },
+    {
+      "name": "Reset checklist clears the progress and the stored ticks",
+      "ok": true,
+      "detail": "0 of 50 connections checked (user-reported) | []"
+    },
+    {
+      "name": "camera presets Top / Front / Side / Iso reach distinct poses (top looks down, front and side are level)",
+      "ok": true,
+      "detail": "{\"top\":{\"d\":855.4,\"polar\":3,\"az\":0},\"front\":{\"d\":573.6,\"polar\":78,\"az\":0},\"side\":{\"d\":487.1,\"polar\":78,\"az\":90},\"iso\":{\"d\":591.6,\"polar\":62,\"az\":16}}"
+    },
+    {
+      "name": "the projection toggle switches to orthographic",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Fit returns the whole bench into view",
+      "ok": true,
+      "detail": "{\"d\":591.6,\"polar\":62,\"az\":16}"
+    },
+    {
+      "name": "Reset returns to the first view",
+      "ok": true,
+      "detail": "{\"d\":591.6,\"polar\":62,\"az\":16} vs {\"d\":591.6,\"polar\":62,\"az\":16}"
+    },
+    {
+      "name": "fullscreen toggles on",
+      "ok": true,
+      "detail": "{\"cls\":true,\"el\":true}"
+    },
+    {
+      "name": "fullscreen toggles off",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Screenshot export downloads a PNG larger than 10 kB",
+      "ok": true,
+      "detail": "{\"name\":\"torqva-wiring-overview-2026-12-13-18-57-32.png\",\"size\":362058,\"png\":true}"
+    },
+    {
+      "name": "quality presets switch the engine (perf().qualityLevel follows the choice)",
+      "ok": true,
+      "detail": "{\"performance\":{\"quality\":\"performance\",\"level\":\"performance\",\"ratio\":1},\"balanced\":{\"quality\":\"balanced\",\"level\":\"balanced\",\"ratio\":1},\"ultra\":{\"quality\":\"ultra\",\"level\":\"ultra\",\"ratio\":1}}"
+    },
+    {
+      "name": "the chosen quality persists across a reload (torqva.pin3d.quality)",
+      "ok": true,
+      "detail": "{\"quality\":\"performance\",\"level\":\"performance\"}"
+    },
+    {
+      "name": "Auto resolves to Performance or Balanced, never Ultra",
+      "ok": true,
+      "detail": "balanced"
+    },
+    {
+      "name": "light and dark themes both apply to the scene",
+      "ok": true,
+      "detail": "light -> dark"
+    },
+    {
+      "name": "layout light 700x900 [default]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; side,legend"
+    },
+    {
+      "name": "layout light 700x900 [legend-open]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; side,legend"
+    },
+    {
+      "name": "layout light 700x900 [guide]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; side,legend"
+    },
+    {
+      "name": "layout light 700x900 [panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; panel"
+    },
+    {
+      "name": "layout light 700x900 [panel+guide+legend]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; panel"
+    },
+    {
+      "name": "layout light 700x900 [engineering]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; legend"
+    },
+    {
+      "name": "layout light 700x900 [engineering+panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; panel"
+    },
+    {
+      "name": "layout light 700x900 [power-filter]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 668x560; side,legend,power-note"
+    },
+    {
+      "name": "layout light 1280x720 [default]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1280x720 [legend-open]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1280x720 [guide]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1280x720 [panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1280x720 [panel+guide+legend]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1280x720 [engineering]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,legend"
+    },
+    {
+      "name": "layout light 1280x720 [engineering+panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,panel,legend"
+    },
+    {
+      "name": "layout light 1280x720 [power-filter]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 984x460; side,legend,gizmo,power-note"
+    },
+    {
+      "name": "layout light 1366x768 [default]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1366x768 [legend-open]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1366x768 [guide]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1366x768 [panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1366x768 [panel+guide+legend]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1366x768 [engineering]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,legend"
+    },
+    {
+      "name": "layout light 1366x768 [engineering+panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,panel,legend"
+    },
+    {
+      "name": "layout light 1366x768 [power-filter]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1070x460; side,legend,gizmo,power-note"
+    },
+    {
+      "name": "layout light 1440x900 [default]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1440x900 [legend-open]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1440x900 [guide]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1440x900 [panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1440x900 [panel+guide+legend]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1440x900 [engineering]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1440x900 [engineering+panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1440x900 [power-filter]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo,power-note"
+    },
+    {
+      "name": "layout light 1920x1080 [default]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1920x1080 [legend-open]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1920x1080 [guide]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1920x1080 [panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1920x1080 [panel+guide+legend]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1920x1080 [engineering]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,legend,gizmo"
+    },
+    {
+      "name": "layout light 1920x1080 [engineering+panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout light 1920x1080 [power-filter]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1448x723; side,legend,gizmo,power-note"
+    },
+    {
+      "name": "layout dark 1440x900 [default]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout dark 1440x900 [legend-open]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout dark 1440x900 [guide]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout dark 1440x900 [panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout dark 1440x900 [panel+guide+legend]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout dark 1440x900 [engineering]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo"
+    },
+    {
+      "name": "layout dark 1440x900 [engineering+panel]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,panel,legend,gizmo"
+    },
+    {
+      "name": "layout dark 1440x900 [power-filter]: no overlap, nothing outside the stage, gizmo axes inside, no studio-caused page overflow, no clipped text, Engineering sheet <= 40% and its To column on one line",
+      "ok": true,
+      "detail": "stage 1144x553; side,legend,gizmo,power-note"
+    },
+    {
+      "name": "disconnected: the explorer says \"No device connected\" for the parts and shows no reading",
+      "ok": true,
+      "detail": "○ ESP32-S3 No device connected ○ RS-775 No device connected ○ BTS7960 No device connected ○ A3144 No device connected ○ INA219 No device connected ○ DS18B20 No "
+    },
+    {
+      "name": "disconnected: no live chips are drawn",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "stale: the explorer shows the plain status words, not numbers",
+      "ok": true,
+      "detail": "⏱ ESP32-S3 stale ⏱ RS-775 stale ⏱ BTS7960 stale ⏱ A3144 stale ⏱ INA219 stale ⏱ DS18B20 stale ⏱ ADXL345 stale ⏱ INMP441 stale ⏱ RC522 stale ⏱ SH1106 stale ⏱ LEDs stale ⏱ Buzzer stale ? 24 V PSU Documen"
+    },
+    {
+      "name": "stale: no fabricated reading (no live chip text with a number)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "stale: the troubleshooting text never names a specific wire as disconnected",
+      "ok": true,
+      "detail": "Clear INA219 INA219 voltage and current sensor ⏱ stale Verification required Measures the motor's electrical voltage and current. stale. INA219 has not reported recently. Possible causes (the software cannot tell which): a wiring problem (a loose, swapped or m"
+    },
+    {
+      "name": "invalid: the explorer shows the plain status words, not numbers",
+      "ok": true,
+      "detail": "– ESP32-S3 unavailable ✕ RS-775 invalid readings ✕ BTS7960 invalid readings ✕ A3144 invalid readings ✕ INA219 invalid readings ✕ DS18B20 invalid readings ✕ ADXL345 invalid readings ✕ INMP441 invalid r"
+    },
+    {
+      "name": "invalid: no fabricated reading (no live chip text with a number)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "invalid: the troubleshooting text never names a specific wire as disconnected",
+      "ok": true,
+      "detail": "Clear INA219 INA219 voltage and current sensor ! invalid readings Verification required Measures the motor's electrical voltage and current. invalid readings. INA219 reports \"invalid readings\". The software cannot tell which wire, if any, is the cause. Possibl"
+    },
+    {
+      "name": "unresponsive: the explorer shows the plain status words, not numbers",
+      "ok": true,
+      "detail": "– ESP32-S3 unavailable ✕ RS-775 unresponsive ✕ BTS7960 unresponsive ✕ A3144 unresponsive ✕ INA219 unresponsive ✕ DS18B20 unresponsive ✕ ADXL345 unresponsive ✕ INMP441 unresponsive ✕ RC522 unresponsive"
+    },
+    {
+      "name": "unresponsive: no fabricated reading (no live chip text with a number)",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "unresponsive: the troubleshooting text never names a specific wire as disconnected",
+      "ok": true,
+      "detail": "Clear INA219 INA219 voltage and current sensor ✕ unresponsive Verification required Measures the motor's electrical voltage and current. unresponsive. INA219 reports \"unresponsive\". The software cannot tell which wire, if any, is the cause. Possible causes (th"
+    },
+    {
+      "name": "extended session (180 s, 111 orbit/zoom/select loops, ANGLE (Intel, Intel(R) UHD Graphics (0x00009A68) Direct3D11 vs_5_0 ps_5_0, D3D11)): JS heap does not grow monotonically by more than 10%",
+      "ok": true,
+      "detail": "heap 41.6 > 44.1 > 44.3 > 44.5 > 44.6 > 44.5 > 44.9 MB"
+    },
+    {
+      "name": "extended session: GPU geometries and textures stay stable (no growth over 10%)",
+      "ok": true,
+      "detail": "geometries 297,298,298,298,298,298,298; textures 30,30,30,30,30,30,30"
+    },
+    {
+      "name": "extended session: DOM label elements are bounded by the label specs and flat once warm",
+      "ok": true,
+      "detail": "labels 15,81,89,89,89,89,93 of 120 specs"
+    },
+    {
+      "name": "console is clean across the whole run (shader precision notes excluded)",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "data": {
+    "modes": {
+      "overview": {
+        "mode": "overview",
+        "calls": 234,
+        "triangles": 155334,
+        "frames": 20
+      },
+      "beginner": {
+        "mode": "beginner",
+        "calls": 234,
+        "triangles": 155334,
+        "frames": 69
+      },
+      "realistic": {
+        "mode": "realistic",
+        "calls": 234,
+        "triangles": 155334,
+        "frames": 125
+      },
+      "inspect": {
+        "mode": "inspect",
+        "calls": 166,
+        "triangles": 86384,
+        "frames": 127
+      },
+      "engineering": {
+        "mode": "engineering",
+        "calls": 234,
+        "triangles": 155334,
+        "frames": 171
+      }
+    },
+    "inspectVsOverview": {
+      "wiresOverview": 26,
+      "wiresInspect": 2,
+      "callsOverview": 234,
+      "callsInspect": 191
+    },
+    "wireTrace": [
+      {
+        "id": "sig:R_EN",
+        "kind": "wire",
+        "pads": [
+          18
+        ],
+        "holes": 0,
+        "wires": [
+          "R_EN"
+        ]
+      },
+      {
+        "id": "sig:L_EN",
+        "kind": "wire",
+        "pads": [
+          21
+        ],
+        "holes": 0,
+        "wires": [
+          "L_EN"
+        ]
+      },
+      {
+        "id": "sig:RPWM",
+        "kind": "wire",
+        "pads": [
+          38
+        ],
+        "holes": 0,
+        "wires": [
+          "RPWM"
+        ]
+      },
+      {
+        "id": "sig:LPWM",
+        "kind": "wire",
+        "pads": [
+          39
+        ],
+        "holes": 0,
+        "wires": [
+          "LPWM"
+        ]
+      },
+      {
+        "id": "sig:HALL_INPUT",
+        "kind": "wire",
+        "pads": [
+          9
+        ],
+        "holes": 5,
+        "wires": [
+          "HALL_INPUT"
+        ]
+      },
+      {
+        "id": "sig:INA_SDA",
+        "kind": "wire",
+        "pads": [
+          7
+        ],
+        "holes": 5,
+        "wires": [
+          "INA_SDA"
+        ]
+      },
+      {
+        "id": "sig:INA_SCL",
+        "kind": "wire",
+        "pads": [
+          8
+        ],
+        "holes": 5,
+        "wires": [
+          "INA_SCL"
+        ]
+      },
+      {
+        "id": "sig:TEMP_DATA",
+        "kind": "wire",
+        "pads": [
+          6
+        ],
+        "holes": 6,
+        "wires": [
+          "TEMP_DATA"
+        ]
+      },
+      {
+        "id": "sig:ADXL_SDA",
+        "kind": "wire",
+        "pads": [
+          16
+        ],
+        "holes": 5,
+        "wires": [
+          "ADXL_SDA"
+        ]
+      },
+      {
+        "id": "sig:ADXL_SCL",
+        "kind": "wire",
+        "pads": [
+          17
+        ],
+        "holes": 5,
+        "wires": [
+          "ADXL_SCL"
+        ]
+      },
+      {
+        "id": "sig:MIC_BCLK",
+        "kind": "wire",
+        "pads": [
+          47
+        ],
+        "holes": 5,
+        "wires": [
+          "MIC_BCLK"
+        ]
+      },
+      {
+        "id": "sig:MIC_WS",
+        "kind": "wire",
+        "pads": [
+          48
+        ],
+        "holes": 5,
+        "wires": [
+          "MIC_WS"
+        ]
+      },
+      {
+        "id": "sig:MIC_DIN",
+        "kind": "wire",
+        "pads": [
+          46
+        ],
+        "holes": 5,
+        "wires": [
+          "MIC_DIN"
+        ]
+      },
+      {
+        "id": "sig:RFID_SS",
+        "kind": "wire",
+        "pads": [
+          1
+        ],
+        "holes": 5,
+        "wires": [
+          "RFID_SS"
+        ]
+      },
+      {
+        "id": "sig:RFID_SCK",
+        "kind": "wire",
+        "pads": [
+          2
+        ],
+        "holes": 5,
+        "wires": [
+          "RFID_SCK"
+        ]
+      },
+      {
+        "id": "sig:RFID_MOSI",
+        "kind": "wire",
+        "pads": [
+          3
+        ],
+        "holes": 5,
+        "wires": [
+          "RFID_MOSI"
+        ]
+      },
+      {
+        "id": "sig:RFID_MISO",
+        "kind": "wire",
+        "pads": [
+          40
+        ],
+        "holes": 5,
+        "wires": [
+          "RFID_MISO"
+        ]
+      },
+      {
+        "id": "sig:RFID_RST",
+        "kind": "wire",
+        "pads": [
+          41
+        ],
+        "holes": 5,
+        "wires": [
+          "RFID_RST"
+        ]
+      },
+      {
+        "id": "sig:OLED_SDA",
+        "kind": "wire",
+        "pads": [
+          4
+        ],
+        "holes": 5,
+        "wires": [
+          "OLED_SDA"
+        ]
+      },
+      {
+        "id": "sig:OLED_SCL",
+        "kind": "wire",
+        "pads": [
+          5
+        ],
+        "holes": 5,
+        "wires": [
+          "OLED_SCL"
+        ]
+      },
+      {
+        "id": "sig:LED_MOTOR",
+        "kind": "wire",
+        "pads": [
+          10
+        ],
+        "holes": 5,
+        "wires": [
+          "LED_MOTOR"
+        ]
+      },
+      {
+        "id": "sig:LED_TEMP",
+        "kind": "wire",
+        "pads": [
+          11
+        ],
+        "holes": 5,
+        "wires": [
+          "LED_TEMP"
+        ]
+      },
+      {
+        "id": "sig:LED_ACCEL",
+        "kind": "wire",
+        "pads": [
+          12
+        ],
+        "holes": 5,
+        "wires": [
+          "LED_ACCEL"
+        ]
+      },
+      {
+        "id": "sig:LED_INA",
+        "kind": "wire",
+        "pads": [
+          13
+        ],
+        "holes": 5,
+        "wires": [
+          "LED_INA"
+        ]
+      },
+      {
+        "id": "sig:LED_MIC",
+        "kind": "wire",
+        "pads": [
+          42
+        ],
+        "holes": 5,
+        "wires": [
+          "LED_MIC"
+        ]
+      },
+      {
+        "id": "sig:BUZZER",
+        "kind": "wire",
+        "pads": [
+          14
+        ],
+        "holes": 5,
+        "wires": [
+          "BUZZER"
+        ]
+      }
+    ],
+    "audit": [
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "default",
+        "stage": "668x560",
+        "present": [
+          "side",
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "legend-open",
+        "stage": "668x560",
+        "present": [
+          "side",
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "guide",
+        "stage": "668x560",
+        "present": [
+          "side",
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "panel",
+        "stage": "668x560",
+        "present": [
+          "panel"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "panel+guide+legend",
+        "stage": "668x560",
+        "present": [
+          "panel"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "engineering",
+        "stage": "668x560",
+        "present": [
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "engineering+panel",
+        "stage": "668x560",
+        "present": [
+          "panel"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "700x900",
+        "state": "power-filter",
+        "stage": "668x560",
+        "present": [
+          "side",
+          "legend",
+          "power-note"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 19,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 19
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "default",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "legend-open",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "guide",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "panel",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "panel+guide+legend",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "engineering",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.8,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "engineering+panel",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "panel",
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.8,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1280x720",
+        "state": "power-filter",
+        "stage": "984x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo",
+          "power-note"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "default",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "legend-open",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "guide",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "panel",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "panel+guide+legend",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "engineering",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.8,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "engineering+panel",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "panel",
+          "legend"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": 0,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.8,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1366x768",
+        "state": "power-filter",
+        "stage": "1070x460",
+        "present": [
+          "side",
+          "legend",
+          "gizmo",
+          "power-note"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "default",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "legend-open",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "guide",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "panel",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "panel+guide+legend",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "engineering",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "engineering+panel",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1440x900",
+        "state": "power-filter",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo",
+          "power-note"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "default",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "legend-open",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "guide",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "panel",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "panel+guide+legend",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "engineering",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "engineering+panel",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "light",
+        "size": "1920x1080",
+        "state": "power-filter",
+        "stage": "1448x723",
+        "present": [
+          "side",
+          "legend",
+          "gizmo",
+          "power-note"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "default",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "legend-open",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "guide",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "panel",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "panel+guide+legend",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "engineering",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "engineering+panel",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "panel",
+          "legend",
+          "gizmo"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": {
+          "hPct": 37.9,
+          "scrollX": true,
+          "toOneLine": true
+        },
+        "spill": [],
+        "pageOverflowPx": 0
+      },
+      {
+        "theme": "dark",
+        "size": "1440x900",
+        "state": "power-filter",
+        "stage": "1144x553",
+        "present": [
+          "side",
+          "legend",
+          "gizmo",
+          "power-note"
+        ],
+        "overlaps": [],
+        "outside": [],
+        "axesOver": -2.9,
+        "docOverflow": 0,
+        "clipped": [],
+        "sheet": null,
+        "spill": [],
+        "pageOverflowPx": 0
+      }
+    ],
+    "telemetry_stale": {
+      "explorer": "⏱ ESP32-S3 stale ⏱ RS-775 stale ⏱ BTS7960 stale ⏱ A3144 stale ⏱ INA219 stale ⏱ DS18B20 stale ⏱ ADXL345 stale ⏱ INMP441 stale ⏱ RC522 stale ⏱ SH1106 stale ⏱ LEDs stale ⏱ Buzzer stale ? 24 V PSU Documented part (not reported by the firmware)",
+      "chips": []
+    },
+    "telemetry_invalid": {
+      "explorer": "– ESP32-S3 unavailable ✕ RS-775 invalid readings ✕ BTS7960 invalid readings ✕ A3144 invalid readings ✕ INA219 invalid readings ✕ DS18B20 invalid readings ✕ ADXL345 invalid readings ✕ INMP441 invalid readings ✕ RC522 invalid readings ✕ SH1106 invalid readings ✕ LEDs invalid readings ✕ Buzzer invalid ",
+      "chips": []
+    },
+    "telemetry_unresponsive": {
+      "explorer": "– ESP32-S3 unavailable ✕ RS-775 unresponsive ✕ BTS7960 unresponsive ✕ A3144 unresponsive ✕ INA219 unresponsive ✕ DS18B20 unresponsive ✕ ADXL345 unresponsive ✕ INMP441 unresponsive ✕ RC522 unresponsive ✕ SH1106 unresponsive ✕ LEDs unresponsive ✕ Buzzer unresponsive ? 24 V PSU Documented part (not rep",
+      "chips": []
+    },
+    "session": {
+      "seconds": 180,
+      "loops": 111,
+      "gpu": "ANGLE (Intel, Intel(R) UHD Graphics (0x00009A68) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "samples": [
+        {
+          "t": 0,
+          "heapMB": 41.6,
+          "geometries": 297,
+          "textures": 30,
+          "programs": 26,
+          "labels": 15,
+          "specs": 120,
+          "frames": 20
+        },
+        {
+          "t": 32,
+          "heapMB": 44.1,
+          "geometries": 298,
+          "textures": 30,
+          "programs": 30,
+          "labels": 81,
+          "specs": 120,
+          "frames": 2538
+        },
+        {
+          "t": 61,
+          "heapMB": 44.3,
+          "geometries": 298,
+          "textures": 30,
+          "programs": 30,
+          "labels": 89,
+          "specs": 120,
+          "frames": 5021
+        },
+        {
+          "t": 91,
+          "heapMB": 44.5,
+          "geometries": 298,
+          "textures": 30,
+          "programs": 30,
+          "labels": 89,
+          "specs": 120,
+          "frames": 7506
+        },
+        {
+          "t": 121,
+          "heapMB": 44.6,
+          "geometries": 298,
+          "textures": 30,
+          "programs": 30,
+          "labels": 89,
+          "specs": 120,
+          "frames": 9987
+        },
+        {
+          "t": 151,
+          "heapMB": 44.5,
+          "geometries": 298,
+          "textures": 30,
+          "programs": 30,
+          "labels": 89,
+          "specs": 120,
+          "frames": 12491
+        },
+        {
+          "t": 182,
+          "heapMB": 44.9,
+          "geometries": 298,
+          "textures": 30,
+          "programs": 30,
+          "labels": 93,
+          "specs": 120,
+          "frames": 14977
+        }
+      ]
+    }
+  },
+  "consoleIssues": [],
+  "summary": {
+    "total": 106,
+    "pass": 106,
+    "fail": 0
+  }
+}
