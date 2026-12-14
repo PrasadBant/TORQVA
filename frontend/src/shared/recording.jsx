@@ -23,6 +23,7 @@ import {
 import { api } from './api.js';
 import { recordingApi } from './recordingApi.js';
 import { getToken } from '../access/token.js';
+import './recording.css';
 
 const PAGE_SIZE = 25;
 
@@ -37,9 +38,13 @@ const FALLBACK_TEMPLATES = [
 
 export function formatDuration(sec) {
   if (sec === null || sec === undefined || isNaN(sec)) return '00:00';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  const total = Math.max(0, Math.floor(sec));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = m.toString().padStart(2, '0');
+  const ss = s.toString().padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
 export function formatSummaryText(summary, mode = 'PHYSICAL') {
@@ -292,7 +297,7 @@ export function RunComparisonTable({ compareIds, sessions, notes, comparisonData
               const s = compRuns.find((r) => r.session_id === cid) || sessions.find((x) => x.session_id === cid);
               return (
                 <th key={cid} style={{ padding: '6px' }}>
-                  <code>{cid.slice(-14)}</code> ({s?.mode || '—'}){idx === 0 ? ' [Base]' : ''}
+                  <code title={cid}>{cid.length > 28 ? `…${cid.slice(-26)}` : cid}</code> ({s?.mode || '—'}){idx === 0 ? ' [Base]' : ''}
                 </th>
               );
             })}
@@ -463,7 +468,11 @@ export function RecordingModal({
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState(null);
 
+  const loadSeq = useRef(0);
   const loadWorkspace = useCallback(async (targetPage = page) => {
+    // Only the newest request may update the list: a slow earlier response must not overwrite a newer filter result.
+    const seq = ++loadSeq.current;
+    const stale = () => seq !== loadSeq.current;
     setLoadingSessions(true);
     setActionError(null);
     const params = {
@@ -481,6 +490,7 @@ export function RecordingModal({
     };
     try {
       const ws = await recordingApi.workspace(params);
+      if (stale()) return;
       const list = Array.isArray(ws?.sessions) ? ws.sessions : [];
       setSessions(list);
       setFacets(ws?.facets || null);
@@ -494,6 +504,7 @@ export function RecordingModal({
       // Fallback to legacy /recording/sessions (e.g. unit test mocks or older backend)
       try {
         const list = await api.recordingSessions();
+        if (stale()) return;
         const all = Array.isArray(list) ? list : [];
         const qL = q.trim().toLowerCase();
         const filtered = all.filter((s) => {
@@ -516,10 +527,10 @@ export function RecordingModal({
         setPage(pSafe);
         setFacets(null);
       } catch (e2) {
-        setActionError('Failed to load past sessions');
+        if (!stale()) setActionError('Failed to load past sessions');
       }
     } finally {
-      setLoadingSessions(false);
+      if (!stale()) setLoadingSessions(false);
     }
   }, [page, q, modeFilter, classFilter, completeFilter, hasVib, hasAudio, hasRfid, sortBy, sortDir, selectedSid]);
 
@@ -549,7 +560,7 @@ export function RecordingModal({
     if (sess) {
       const ann = sess.annotations || {};
       setAnnForm({
-        notes: ann.notes || notes[selectedSid] || '',
+        notes: sess.annotations ? (ann.notes || '') : (notes[selectedSid] || ''),
         tags: (ann.tags || []).join(', '),
         experiment_template: ann.experiment_template || '',
         fault_label: ann.fault_label || '',
@@ -601,11 +612,12 @@ export function RecordingModal({
     setNotes(updated);
     try { window.localStorage.setItem('torqva.session_notes', JSON.stringify(updated)); } catch {}
     setEditingNoteId(null);
+    setActionError(null);
     try {
       await recordingApi.annotate(sessionId, { notes: text });
       loadWorkspace(page);
-    } catch (_) {
-      // localStorage fallback preserved
+    } catch (e) {
+      setActionError(`Note for ${sessionId} was kept in this browser only: ${e.message || 'the server did not accept it'}`);
     }
   };
 
@@ -756,6 +768,12 @@ export function RecordingModal({
     }));
   }, [previewRows]);
 
+  const filtersActive = Boolean(q.trim() || modeFilter || classFilter || completeFilter || hasVib || hasAudio || hasRfid);
+  const clearFilters = () => {
+    setQ(''); setModeFilter(''); setClassFilter(''); setCompleteFilter('');
+    setHasVib(false); setHasAudio(false); setHasRfid(false);
+  };
+
   const selectedSession = sessions.find((s) => s.session_id === selectedSid) || null;
   const activeTemplateObj = templates.find((t) => t.id === annForm.experiment_template);
 
@@ -764,10 +782,9 @@ export function RecordingModal({
   return (
     <div className="tq-modal-scrim" onClick={onClose}>
       <div
-        className="tq-modal"
+        className="tq-modal tq-recws"
         data-testid="recording-modal"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '1120px', width: '95%', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
       >
         {/* Header */}
         <div className="tq-modal-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
@@ -794,7 +811,7 @@ export function RecordingModal({
           </button>
         </div>
 
-        <div className="tq-modal-body" style={{ padding: '12px 0', overflowY: 'auto', flex: 1 }}>
+        <div className="tq-modal-body tq-recws-body">
           {actionError && (
             <div className="tq-callout crit" style={{ marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <AlertCircle size={14} /> <span>{actionError}</span>
@@ -823,7 +840,7 @@ export function RecordingModal({
                     <select
                       value={startTemplate}
                       onChange={(e) => setStartTemplate(e.target.value)}
-                      style={{ fontSize: '0.75rem', padding: '3px 6px' }}
+                      className="tq-recws-ctl"
                       aria-label="Experiment template for new recording"
                     >
                       <option value="">Experiment template (optional)…</option>
@@ -836,7 +853,8 @@ export function RecordingModal({
                       value={startTags}
                       onChange={(e) => setStartTags(e.target.value)}
                       placeholder="Tags (comma-separated)"
-                      style={{ fontSize: '0.75rem', padding: '3px 6px', width: '160px' }}
+                      className="tq-recws-ctl tq-recws-tags"
+                      aria-label="Tags for new recording"
                     />
                   </div>
                 )}
@@ -871,28 +889,27 @@ export function RecordingModal({
             </div>
           </div>
 
-          {/* Search & Filter Toolbar */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginBottom: '10px' }}>
-            <div style={{ position: 'relative', flex: '1 1 180px', minWidth: '160px' }}>
-              <Search size={13} style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', opacity: 0.6 }} />
+          {/* Search & Filter Toolbar: one compact responsive row group */}
+          <div className="tq-recws-filters" data-testid="recording-filters">
+            <div className="tq-recws-search">
+              <Search size={13} className="tq-recws-search-ico" />
               <input
                 type="text"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search session id, notes, tags, fault…"
-                style={{ width: '100%', padding: '5px 8px 5px 26px', fontSize: '0.8rem', boxSizing: 'border-box' }}
                 aria-label="Search recorded sessions"
               />
             </div>
 
-            <select value={modeFilter} onChange={(e) => setModeFilter(e.target.value)} style={{ fontSize: '0.78rem', padding: '4px 6px' }} aria-label="Filter by mode">
-              <option value="">All Modes</option>
+            <select value={modeFilter} onChange={(e) => setModeFilter(e.target.value)} aria-label="Filter by mode">
+              <option value="">All modes</option>
               <option value="PHYSICAL">PHYSICAL</option>
               <option value="SIMULATION">SIMULATION</option>
             </select>
 
-            <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)} style={{ fontSize: '0.78rem', padding: '4px 6px' }} aria-label="Filter by classification">
-              <option value="">All Classifications</option>
+            <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)} aria-label="Filter by classification">
+              <option value="">All classifications</option>
               <option value="VERIFIED_PHYSICAL">VERIFIED_PHYSICAL</option>
               <option value="PHYSICAL_UNVERIFIED">PHYSICAL_UNVERIFIED</option>
               <option value="IMPORTED">IMPORTED</option>
@@ -902,21 +919,11 @@ export function RecordingModal({
               <option value="UNKNOWN">UNKNOWN</option>
             </select>
 
-            <select value={completeFilter} onChange={(e) => setCompleteFilter(e.target.value)} style={{ fontSize: '0.78rem', padding: '4px 6px' }} aria-label="Filter by completeness">
-              <option value="">Complete + Incomplete</option>
-              <option value="complete">Only Complete</option>
-              <option value="incomplete">Only Incomplete</option>
+            <select value={completeFilter} onChange={(e) => setCompleteFilter(e.target.value)} aria-label="Filter by completeness">
+              <option value="">Any completeness</option>
+              <option value="complete">Only complete</option>
+              <option value="incomplete">Only incomplete</option>
             </select>
-
-            <label style={{ fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}>
-              <input type="checkbox" checked={hasVib} onChange={(e) => setHasVib(e.target.checked)} /> VIB
-            </label>
-            <label style={{ fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}>
-              <input type="checkbox" checked={hasAudio} onChange={(e) => setHasAudio(e.target.checked)} /> SND
-            </label>
-            <label style={{ fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '3px', cursor: 'pointer' }}>
-              <input type="checkbox" checked={hasRfid} onChange={(e) => setHasRfid(e.target.checked)} /> RFID
-            </label>
 
             <select
               value={`${sortBy}:${sortDir}`}
@@ -925,7 +932,6 @@ export function RecordingModal({
                 setSortBy(sb);
                 setSortDir(sd);
               }}
-              style={{ fontSize: '0.78rem', padding: '4px 6px' }}
               aria-label="Sort recordings"
             >
               <option value="started_at_unix:desc">Newest first</option>
@@ -935,21 +941,32 @@ export function RecordingModal({
               <option value="quality_score:desc">Highest quality</option>
             </select>
 
-            {compareIds.length >= 2 && (
-              <button
-                type="button"
-                className="tq-btn tq-primary"
-                style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                onClick={() => setShowCompare(!showCompare)}
-                data-testid="btn-toggle-compare"
-              >
-                <GitCompare size={13} /> {showCompare ? 'Hide Comparison' : `Compare ${compareIds.length} Runs`}
-              </button>
-            )}
+            <div className="tq-recws-checks" role="group" aria-label="Required channels">
+              <label><input type="checkbox" checked={hasVib} onChange={(e) => setHasVib(e.target.checked)} /> VIB</label>
+              <label><input type="checkbox" checked={hasAudio} onChange={(e) => setHasAudio(e.target.checked)} /> SND</label>
+              <label><input type="checkbox" checked={hasRfid} onChange={(e) => setHasRfid(e.target.checked)} /> RFID</label>
+            </div>
 
-            <button type="button" className="tq-btn tq-ghost" onClick={() => loadWorkspace(page)} disabled={loadingSessions} style={{ padding: '4px 8px' }}>
-              <RefreshCw size={13} className={loadingSessions ? 'spin' : ''} /> Refresh
-            </button>
+            <div className="tq-recws-filter-actions">
+              {filtersActive && (
+                <button type="button" className="tq-btn tq-ghost" onClick={clearFilters} data-testid="recording-clear-filters">
+                  <X size={13} /> Clear
+                </button>
+              )}
+              {compareIds.length >= 2 && (
+                <button
+                  type="button"
+                  className="tq-btn tq-primary"
+                  onClick={() => setShowCompare(!showCompare)}
+                  data-testid="btn-toggle-compare"
+                >
+                  <GitCompare size={13} /> {showCompare ? 'Hide Comparison' : `Compare ${compareIds.length} Runs`}
+                </button>
+              )}
+              <button type="button" className="tq-btn tq-ghost" onClick={() => loadWorkspace(page)} disabled={loadingSessions}>
+                <RefreshCw size={13} className={loadingSessions ? 'spin' : ''} /> Refresh
+              </button>
+            </div>
           </div>
 
           {/* Inline Run Comparison Table when toggled */}
@@ -958,15 +975,29 @@ export function RecordingModal({
           )}
 
           {/* Sessions Table (paginated to 25 rows max) */}
-          <div data-testid="recording-sessions-list" style={{ maxHeight: '260px', overflowY: 'auto', border: '1px solid var(--tq-border, #334155)', borderRadius: '6px' }}>
+          <div data-testid="recording-sessions-list" className="tq-recws-list" aria-busy={loadingSessions}>
             {sessions.length === 0 ? (
-              <p style={{ padding: '16px', margin: 0, textAlign: 'center', color: 'var(--tq-text-muted, #94a3b8)' }}>
-                {loadingSessions ? 'Loading recorded sessions…' : 'No recorded sessions found.'}
+              <p className="tq-recws-empty" role="status">
+                {loadingSessions
+                  ? 'Loading recorded sessions…'
+                  : filtersActive
+                    ? 'No recorded sessions match these filters. Clear the filters to see every recording.'
+                    : 'No recorded sessions found.'}
               </p>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+              <table className="tq-recws-table">
+                <colgroup>
+                  <col style={{ width: '44px' }} />
+                  <col />
+                  <col style={{ width: '17%' }} />
+                  <col style={{ width: '76px' }} />
+                  <col style={{ width: '104px' }} />
+                  <col style={{ width: '72px' }} />
+                  <col style={{ width: '19%' }} />
+                  <col style={{ width: '236px' }} />
+                </colgroup>
                 <thead>
-                  <tr style={{ borderBottom: '1px solid var(--tq-border, #334155)', textAlign: 'left', background: 'rgba(255,255,255,0.03)', position: 'sticky', top: 0 }}>
+                  <tr>
                     <th style={{ padding: '6px 8px', width: '28px' }}>Cmp</th>
                     <th style={{ padding: '6px 8px' }}>Session / Provenance</th>
                     <th style={{ padding: '6px 8px' }}>Mode & Channels</th>
@@ -982,7 +1013,7 @@ export function RecordingModal({
                     const clsStyle = classificationStyle(s.classification, s.imported);
                     const qScore = s.quality?.quality_score ?? (s.quality?.valid_fraction != null ? s.quality.valid_fraction * 100 : null);
                     const isSelected = selectedSid === s.session_id;
-                    const sNote = notes[s.session_id] ?? s.annotations?.notes ?? '';
+                    const sNote = s.annotations ? (s.annotations.notes || '') : (notes[s.session_id] ?? '');
                     const sTags = s.annotations?.tags || [];
                     return (
                       <tr
@@ -1051,17 +1082,23 @@ export function RecordingModal({
                         <td style={{ padding: '6px 8px' }}>
                           {qScore != null ? `${Number(qScore).toFixed(1)}%` : '—'}
                         </td>
-                        <td style={{ padding: '6px 8px', maxWidth: '180px' }}>
+                        <td style={{ padding: '6px 8px' }} className="tq-recws-notecell">
                           {editingNoteId === s.session_id ? (
-                            <div style={{ display: 'inline-flex', gap: '4px' }}>
+                            <div className="tq-recws-noteedit">
                               <input
                                 type="text"
                                 value={noteText}
+                                autoFocus
                                 onChange={(e) => setNoteText(e.target.value)}
-                                style={{ fontSize: '0.75rem', padding: '2px 4px', width: '100px' }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') saveNote(s.session_id, noteText);
+                                  else if (e.key === 'Escape') setEditingNoteId(null);
+                                }}
+                                aria-label={`Note for ${s.session_id}`}
                                 placeholder="Add note…"
                               />
-                              <button type="button" className="tq-btn tq-primary" style={{ padding: '2px 6px', fontSize: '0.75rem' }} onClick={() => saveNote(s.session_id, noteText)}>Save</button>
+                              <button type="button" className="tq-btn tq-primary" onClick={() => saveNote(s.session_id, noteText)}>Save</button>
+                              <button type="button" className="tq-btn tq-ghost" onClick={() => setEditingNoteId(null)} aria-label="Cancel note edit"><X size={12} /></button>
                             </div>
                           ) : (
                             <div>
@@ -1084,7 +1121,7 @@ export function RecordingModal({
                           )}
                         </td>
                         <td style={{ padding: '6px 8px', textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                          <div className="tq-recws-exports">
                             <a
                               href={api.recordingExportUrl(s.session_id)}
                               download={`torqva_session_${s.session_id}.zip`}
@@ -1095,7 +1132,6 @@ export function RecordingModal({
                                 }
                               }}
                               className="tq-btn tq-ghost"
-                              style={{ padding: '2px 6px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                               title="Download ZIP bundle"
                               data-testid={`export-zip-${s.session_id}`}
                             >
@@ -1104,7 +1140,6 @@ export function RecordingModal({
                             <button
                               type="button"
                               className="tq-btn tq-ghost"
-                              style={{ padding: '2px 5px', fontSize: '0.72rem' }}
                               onClick={() => recordingApi.downloadExport(s.session_id, 'csv').catch((err) => setActionError(err.message))}
                               title="Download CSV readings"
                             >
@@ -1113,7 +1148,6 @@ export function RecordingModal({
                             <button
                               type="button"
                               className="tq-btn tq-ghost"
-                              style={{ padding: '2px 5px', fontSize: '0.72rem' }}
                               onClick={() => recordingApi.downloadExport(s.session_id, 'json').catch((err) => setActionError(err.message))}
                               title="Download JSON bundle"
                             >
@@ -1130,7 +1164,6 @@ export function RecordingModal({
                                 }
                               }}
                               className="tq-btn tq-ghost"
-                              style={{ padding: '2px 6px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
                               title="Open HTML session report"
                               data-testid={`view-report-${s.session_id}`}
                             >
@@ -1147,9 +1180,11 @@ export function RecordingModal({
           </div>
 
           {/* Pagination */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px', marginBottom: '12px', fontSize: '0.78rem' }}>
+          <div className="tq-recws-pager">
             <span className="tq-muted">
-              Showing {sessions.length} of {total} matching sessions (page {page} / {totalPages})
+              {sessions.length === 0
+                ? `0 matching sessions${facets ? ` of ${facets.total_sessions} recorded` : ''}`
+                : `Showing ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + sessions.length} of ${total} matching sessions${facets && facets.total_sessions !== total ? ` (${facets.total_sessions} recorded)` : ''} · page ${page} / ${totalPages}`}
             </span>
             <div style={{ display: 'flex', gap: '6px' }}>
               <button

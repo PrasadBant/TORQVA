@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal, TokenAuth
@@ -354,11 +354,12 @@ def create_recording_router(
                 headers={"Content-Disposition": f'attachment; filename="torqva_session_{sid}_readings.csv"'},
             )
         if format == "json":
-            bundle = _ws().export_session_json(sid)
-            if bundle is None:
+            gen = _ws().stream_session_json(sid)
+            if gen is None:
                 raise HTTPException(404, f"Session {sid} not found")
-            return JSONResponse(
-                content=bundle,
+            return StreamingResponse(
+                gen,
+                media_type="application/json",
                 headers={"Content-Disposition": f'attachment; filename="torqva_session_{sid}.json"'},
             )
         gen = recorder.stream_session_zip(sid)

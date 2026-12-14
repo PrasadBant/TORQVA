@@ -329,3 +329,52 @@ def test_a_slow_dataset_import_does_not_stall_other_requests(tmp_path, monkeypat
     waits = asyncio.run(scenario())
     assert len(waits) >= 5, "the cheap requests must have been answered while the import was running"
     assert max(waits) < SLOW_S / 2, f"a cheap request waited {max(waits):.2f}s behind the import: the event loop was blocked"
+
+
+def test_exports_are_complete_valid_files_with_the_right_headers(tmp_path, monkeypatch):
+    """CSV, JSON and ZIP of one recorded session hold the same, COMPLETE data (the JSON used to keep only every Nth row), with the right type and file name."""
+    from torqva.telemetry.recording import recorder
+    monkeypatch.setattr(recorder, "base_dir", tmp_path / "sessions")
+    if recorder.is_active():
+        recorder.stop_session()
+    auth = TokenAuth([{"sha256": hashlib.sha256(b"tok-exp").hexdigest(), "user": "op", "role": "viewer"}])
+    app = FastAPI()
+    app.include_router(create_recording_router(SimulationService(), recorder, auth))
+    client = TestClient(app)
+    h = {"Authorization": "Bearer tok-exp"}
+
+    sid = recorder.start_session("PHYSICAL", trigger="test")
+    n = 2500                                                              # more than the 2000 points a replay keeps
+    for i in range(n):
+        recorder.record_reading({"t": 1_800_000_000.0 + i * 0.1, "rpm": 1500.0 + i, "rpm_valid": True, "current": 1.25, "current_valid": True,
+                                 "voltage": 24.0, "voltage_valid": True, "housing": 40.0, "duty": 50.0})
+    recorder.stop_session()
+
+    r = client.get(f"/api/torqva/recording/sessions/{sid}/export?format=csv", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert r.headers["content-disposition"] == f'attachment; filename="torqva_session_{sid}_readings.csv"'
+    lines = r.text.strip().splitlines()
+    assert lines[0].startswith("time_s,") and len(lines) - 1 == n
+
+    r = client.get(f"/api/torqva/recording/sessions/{sid}/export?format=json", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/json"
+    assert r.headers["content-disposition"] == f'attachment; filename="torqva_session_{sid}.json"'
+    doc = json.loads(r.content)                                           # valid JSON (no NaN, no truncation)
+    t = doc["telemetry"]
+    assert doc["session_id"] == sid and {"meta", "quality", "annotations"} <= set(doc)
+    assert len(t["rows"]) == t["samples_total"] == n and t["thinned_every"] == 1
+    col = {c: i for i, c in enumerate(t["columns"])}
+    assert t["rows"][0][col["time_s"]] == 0.0 and t["rows"][-1][col["rpm[rpm]"]] == 1500.0 + n - 1
+    assert t["rows"][-1][col["time_s"]] == pytest.approx((n - 1) * 0.1, abs=0.01)          # wall-clock stamps are rebased to seconds from the first reading, as in the replay
+    assert t["t0"] == 1_800_000_000.0
+
+    r = client.get(f"/api/torqva/recording/sessions/{sid}/export", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    assert r.headers["content-disposition"] == f'attachment; filename="torqva_session_{sid}.zip"'
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert z.testzip() is None and {"readings.csv", "session.json", "checksums.sha256"} <= set(z.namelist())
+        assert len(z.read("readings.csv").decode("utf-8").strip().splitlines()) - 1 == n
+
+    assert client.get("/api/torqva/recording/sessions/20200101_000000_physical/export?format=json", headers=h).status_code == 404
+    assert client.get("/api/torqva/recording/sessions/..%2F..%2Fetc/export?format=csv", headers=h).status_code in (400, 404)
+    assert client.get(f"/api/torqva/recording/sessions/{sid}/export?format=json").status_code in (401, 403)       # the export is not public

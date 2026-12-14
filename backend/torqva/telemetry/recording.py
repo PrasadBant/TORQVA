@@ -15,6 +15,7 @@ import re
 import hashlib
 import io
 import json
+import math
 import os
 import queue
 import tempfile
@@ -51,6 +52,53 @@ def _num(v: Any) -> Optional[float]:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def _cells_to_numbers(cells: Sequence[str], width: int) -> List[Optional[float]]:
+    """One recorded row as numbers: a blank, unparsable or non-finite cell is None (never a made-up value, and never a NaN that would make the JSON invalid)."""
+    out: List[Optional[float]] = []
+    for cell in cells[:width]:
+        try:
+            v = float(cell) if cell != "" else None
+        except ValueError:
+            v = None
+        out.append(v if v is None or math.isfinite(v) else None)
+    return out
+
+
+_JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
+
+
+def _cell_json(cell: str) -> str:
+    """One recorded cell as a JSON value: a plain decimal is passed through exactly as recorded; blank, unparsable or non-finite is null; anything else (exponent, leading zero) is parsed."""
+    if cell == "":
+        return "null"
+    if _JSON_NUMBER.fullmatch(cell):
+        return cell
+    v = _cells_to_numbers([cell], 1)[0]
+    return "null" if v is None else repr(v)
+
+
+def _read_session_events(d: Path, t0: Optional[float], epoch: bool, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    """The recorded events of one session directory. ``epoch``: the readings carry wall-clock stamps, so events are put on the readings' axis (seconds from ``t0``)."""
+    events: List[Dict[str, Any]] = []
+    ep = d / "events.csv"
+    if not ep.is_file():
+        return events
+    with open(ep, "r", encoding="utf-8", newline="") as f:
+        for i, row in enumerate(csv.DictReader(f)):
+            if limit is not None and i >= limit:
+                break
+            et = _num(row.get("time_s"))
+            if epoch:
+                try:
+                    et = round(datetime.fromisoformat(row.get("timestamp_iso") or "").timestamp() - t0, 3)       # events carry an ISO wall time too: put them on the readings' axis
+                except ValueError:
+                    pass
+            if et is not None and not math.isfinite(et):
+                et = None
+            events.append({"time_s": et, "type": row.get("event_type"), "level": row.get("level"), "details": row.get("details")})
+    return events
 
 
 READINGS_HEADER = [
@@ -755,15 +803,7 @@ class SessionRecorder:
             header = next(rd, None) or []
             raw = [r for r in rd if r]
         step = max(1, -(-len(raw) // max_points))
-        rows: List[List[Optional[float]]] = []
-        for r in raw[::step]:
-            out: List[Optional[float]] = []
-            for i, cell in enumerate(r[: len(header)]):
-                try:
-                    out.append(float(cell) if cell != "" else None)
-                except ValueError:
-                    out.append(None)
-            rows.append(out)
+        rows: List[List[Optional[float]]] = [_cells_to_numbers(r, len(header)) for r in raw[::step]]
         # Some recordings stamp readings with the wall clock (epoch seconds) while events carry seconds since the session start. Both are returned on ONE axis,
         # seconds from the first reading, so a replay shows an event at its own moment; the original first-row time is returned as `t0`.
         t0 = rows[0][0] if rows and rows[0] and rows[0][0] is not None else None
@@ -772,21 +812,58 @@ class SessionRecorder:
             for r in rows:
                 if r and r[0] is not None:
                     r[0] = round(r[0] - t0, 3)
-        events: List[Dict[str, Any]] = []
-        ep = d / "events.csv"
-        if ep.is_file():
-            with open(ep, "r", encoding="utf-8", newline="") as f:
-                for row in list(csv.DictReader(f))[:2000]:
-                    et = _num(row.get("time_s"))
-                    if epoch:
-                        try:
-                            et = round(datetime.fromisoformat(row.get("timestamp_iso") or "").timestamp() - t0, 3)       # events carry an ISO wall time too: put them on the readings' axis
-                        except ValueError:
-                            pass
-                    events.append({"time_s": et, "type": row.get("event_type"), "level": row.get("level"), "details": row.get("details")})
+        events = _read_session_events(d, t0, epoch, limit=2000)
         meta = self.get_session_meta(session_id) or {}
         return {"session": session_id, "mode": meta.get("mode"), "schema": meta.get("feature_schema"), "columns": header, "rows": rows, "samples_total": len(raw), "thinned_every": step,
                 "events": events, "provenance": meta.get("provenance"), "t0": t0, "time_axis": "seconds from the first reading"}
+
+    def stream_session_json_telemetry(self, session_id: str, rows_per_chunk: int = 500) -> Optional[Iterator[str]]:
+        """The COMPLETE recorded rows and events of one session as JSON text, produced a chunk at a time (a 30 MB recording never sits in memory as Python lists).
+
+        Same shape and the same value rules as :meth:`get_session_rows` (blank or unparsable cell -> null, epoch stamps rebased to seconds from the first reading),
+        but nothing is thinned or capped: ``samples_total`` is the number of rows written and ``thinned_every`` is 1."""
+        d = self.resolve_session_dir(session_id)
+        if d is None:
+            return None
+        rp = d / "readings.csv"
+        if not rp.is_file():
+            return None
+        if self.active_session_id == session_id and self._readings_file:
+            self._readings_file.flush()
+        meta = self.get_session_meta(session_id) or {}
+
+        def dumps(value: Any) -> str:
+            return json.dumps(value, separators=(",", ":"), allow_nan=False)
+
+        def _gen() -> Iterator[str]:
+            with open(rp, "r", encoding="utf-8", newline="") as f:
+                rd = csv.reader(f)
+                header = next(rd, None) or []
+                yield f'{{"session":{dumps(session_id)},"mode":{dumps(meta.get("mode"))},"schema":{dumps(meta.get("feature_schema"))},"columns":{dumps(header)},"rows":['
+                total, t0, epoch, pending, wrote = 0, None, False, [], False
+                for r in rd:
+                    if not r:
+                        continue
+                    cells = r[: len(header)]
+                    first = _cells_to_numbers(cells[:1], 1)[0] if cells else None
+                    if total == 0:
+                        t0 = first
+                        epoch = t0 is not None and t0 > 1e8
+                    parts = [_cell_json(c) for c in cells]          # a recorded number is written as recorded (no float round trip), which is also much faster
+                    if epoch and first is not None:
+                        parts[0] = repr(round(first - t0, 3))
+                    pending.append("[" + ",".join(parts) + "]")
+                    total += 1
+                    if len(pending) >= rows_per_chunk:
+                        yield ("," if wrote else "") + ",".join(pending)
+                        pending, wrote = [], True
+                if pending:
+                    yield ("," if wrote else "") + ",".join(pending)
+            events = _read_session_events(d, t0, epoch)
+            yield (f'],"samples_total":{total},"thinned_every":1,"events":{dumps(events)},"provenance":{dumps(meta.get("provenance"))},'
+                   f'"t0":{dumps(t0)},"time_axis":"seconds from the first reading"}}')
+
+        return _gen()
 
     def get_session_summary(self, session_id: Optional[str] = None) -> Dict[str, Any]:
         """Compute summary metrics (duration, peak rpm, peak current, max temp, data-quality %)."""

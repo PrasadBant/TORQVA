@@ -314,8 +314,8 @@ export const api = {
   recordingRows: (sid, n = 600) => req(`/recording/sessions/${encodeURIComponent(sid)}/rows?max_points=${n}`),
   recordingSessionSummary: (sid) => req(`/recording/sessions/${encodeURIComponent(sid)}/summary`),
   recordingSummary: () => req('/recording/summary'),
-  recordingExportUrl: (sid) => `${BASE}/recording/sessions/${encodeURIComponent(sid)}/export`,
-  recordingReportUrl: (sid) => `${BASE}/recording/sessions/${encodeURIComponent(sid)}/report`,
+  recordingExportUrl: (sid) => `${BASE}/api/torqva/recording/sessions/${encodeURIComponent(sid)}/export`,
+  recordingReportUrl: (sid) => `${BASE}/api/torqva/recording/sessions/${encodeURIComponent(sid)}/report`,
   resetHistory: () => req('/history/reset', { method: 'POST' }),
   // Limits configuration (Feature 1)
   getLimits: () => req('/limits'),

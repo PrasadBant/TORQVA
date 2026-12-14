@@ -1,0 +1,79 @@
+/* Dataset & Recording Workspace modal. Layout only; colours come from the theme tokens so light and dark both work. */
+.tq-recws {
+  width: min(1280px, 96vw);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 1rem 1.1rem;
+}
+.tq-recws-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px 2px 4px 0; }
+
+/* Filters: one wrapping grid row, controls sized to content instead of full width */
+.tq-recws-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) repeat(4, minmax(120px, 1fr)) auto auto;
+  gap: 6px 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.tq-recws .tq-recws-filters select,
+.tq-recws .tq-recws-filters input[type="text"] { width: 100%; min-width: 0; box-sizing: border-box; font-size: 0.78rem; padding: 5px 8px; }
+.tq-recws-search { position: relative; min-width: 0; }
+.tq-recws .tq-recws-search input[type="text"] { padding-left: 28px; }
+.tq-recws-search-ico { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); opacity: 0.6; pointer-events: none; }
+.tq-recws-checks { display: inline-flex; gap: 10px; align-items: center; font-size: 0.75rem; white-space: nowrap; }
+.tq-recws-checks label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
+.tq-recws-checks input { width: auto; margin: 0; }
+.tq-recws-filter-actions { display: inline-flex; gap: 6px; align-items: center; }
+.tq-recws-filter-actions .tq-btn { padding: 4px 8px; font-size: 0.75rem; white-space: nowrap; }
+@media (max-width: 1180px) {
+  .tq-recws-filters { grid-template-columns: repeat(4, minmax(120px, 1fr)); }
+  .tq-recws-search { grid-column: 1 / -1; }
+  .tq-recws-filter-actions { justify-self: end; }
+}
+@media (max-width: 640px) {
+  .tq-recws-filters { grid-template-columns: 1fr 1fr; }
+}
+
+/* Start-recording strip controls */
+.tq-recws .tq-recws-ctl { width: auto; min-width: 230px; max-width: 100%; flex: 0 1 auto; font-size: 0.75rem; padding: 3px 6px; }
+.tq-recws .tq-recws-tags { width: 190px; }
+
+/* Sessions table: fixed column layout so headers and cells line up; one vertical scroll area */
+.tq-recws-list {
+  max-height: clamp(220px, 42vh, 520px);
+  overflow: auto;
+  border: 1px solid var(--tq-border, #334155);
+  border-radius: 6px;
+}
+.tq-recws-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.8rem; }
+.tq-recws-table th {
+  position: sticky; top: 0; z-index: 1; text-align: left; white-space: nowrap;
+  background: var(--tq-surface, #0f172a);
+  border-bottom: 1px solid var(--tq-border, #334155);
+  padding: 6px 8px;
+}
+.tq-recws-table th:last-child { text-align: right; }
+.tq-recws-table td { vertical-align: top; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tq-recws-table td:nth-child(5) { white-space: nowrap; }
+.tq-recws-table td code { overflow-wrap: anywhere; }
+.tq-recws-notecell { overflow-wrap: anywhere; }
+.tq-recws-noteedit { display: flex; gap: 4px; align-items: center; }
+.tq-recws-noteedit input { flex: 1 1 auto; min-width: 0; width: 100%; font-size: 0.75rem; padding: 2px 4px; }
+.tq-recws-noteedit .tq-btn { padding: 2px 6px; font-size: 0.75rem; flex: none; }
+.tq-recws-empty { padding: 18px 16px; margin: 0; text-align: center; color: var(--tq-text-muted, #94a3b8); }
+
+/* Export actions: four equal-weight buttons that wrap instead of clipping */
+.tq-recws-exports { display: inline-flex; flex-wrap: nowrap; justify-content: flex-end; gap: 4px; }
+.tq-recws-exports .tq-btn {
+  padding: 2px 7px; font-size: 0.72rem; display: inline-flex; align-items: center; gap: 3px;
+  border: 1px solid var(--tq-border, #334155); line-height: 1.5; text-decoration: none;
+}
+
+.tq-recws-pager { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; font-size: 0.78rem; }
+
+/* Light theme: the inline amber/green badge colours are tuned for dark surfaces */
+.tq-theme-light .tq-recws .tq-recws-table tbody tr { border-bottom-color: #e2e8f0; }
+.tq-theme-light .tq-recws .tq-recws-list { border-color: #e2e8f0; }
+.tq-theme-light .tq-recws .tq-recws-table th { background: #f8fafc; border-bottom-color: #e2e8f0; }

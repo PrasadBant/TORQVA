@@ -132,6 +132,7 @@ export const recordingApi = {
     const url = recordingApi.exportUrl(sid, format);
     const res = await fetch(url, { headers: { Authorization: `Bearer ${getToken()}` } });
     if (!res.ok) throw new ApiError(res.status, `Export failed (HTTP ${res.status})`);
+    if (/^text\/html/i.test(res.headers?.get?.('content-type') || '')) throw new ApiError(res.status, 'Export failed: the server answered with a web page instead of the file');
     const blob = await res.blob();
     const ext = format === 'csv' ? '_readings.csv' : format === 'json' ? '.json' : '.zip';
     const objUrl = URL.createObjectURL(blob);

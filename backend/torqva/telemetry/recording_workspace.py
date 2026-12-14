@@ -25,7 +25,7 @@ import time
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from torqva.intelligence.recordings import DEFAULT_INDEX_PATH, _channel_info, _is_under, _REPO_ROOT, batch_dir_file_stats, classify_session, load_recording_index
 from torqva.intelligence.snapshots import write_json_atomic
@@ -1449,19 +1449,24 @@ class RecordingWorkspace:
             operator=operator,
         )
 
-    def export_session_json(self, session_id: str, max_points: int = 2000) -> Optional[Dict[str, Any]]:
+    def stream_session_json(self, session_id: str) -> Optional[Iterator[bytes]]:
+        """The JSON export of one session: metadata, quality, annotations and the COMPLETE telemetry (every recorded row and event), streamed in chunks."""
         d = self.resolve_session_dir(session_id)
         if d is None:
             return None
+        telemetry = self.recorder.stream_session_json_telemetry(session_id)
+        if telemetry is None:
+            return None
         meta = _read_meta(d)
         quality = self.get_session_quality(session_id)
-        rows_data = self.recorder.get_session_rows(session_id, max_points=max_points)
         with self._lock:
             ann = self._load_annotations().get(session_id) or {}
-        return {
-            "session_id": session_id,
-            "meta": meta,
-            "quality": quality,
-            "annotations": ann,
-            "telemetry": rows_data,
-        }
+        head = json.dumps({"session_id": session_id, "meta": meta, "quality": quality, "annotations": ann}, separators=(",", ":"), allow_nan=False, default=str)
+
+        def _gen() -> Iterator[bytes]:
+            yield (head[:-1] + ',"telemetry":').encode("utf-8")
+            for chunk in telemetry:
+                yield chunk.encode("utf-8")
+            yield b"}"
+
+        return _gen()
