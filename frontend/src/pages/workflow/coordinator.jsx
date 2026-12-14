@@ -10,6 +10,7 @@ import {
   Loader2, Microscope, PlayCircle, RefreshCw, Search, ShieldCheck, Stethoscope, TestTube2, Workflow, Wrench, XCircle,
 } from 'lucide-react';
 import { api, ApiError } from '../../shared/api.js';
+import { getToken } from '../../access/token.js';
 import { Card, Empty, ErrorBox, PageHead, Pill, canControl, fmt, title } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { DiagnosticTimeline } from '../../shared/viz/charts.jsx';
@@ -23,6 +24,17 @@ import {
 import { WorkflowPage } from './workflow.jsx';
 import { EngineeringSection, Expand, Panel } from '../../shared/v2/blocks.jsx';
 import { SummaryUpper, FindingsMatrix } from './summary.jsx';
+
+// The session report is an HTML document the backend builds. It is saved as a file (fetched with the bearer token, never a token in a URL)
+// instead of being rendered as a raw page in a new tab.
+export async function downloadSessionReport(sid) {
+  const base = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '';
+  const res = await fetch(`${base}/api/torqva/recording/sessions/${encodeURIComponent(sid)}/report`, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) throw new ApiError(res.status, `The session report is not available (HTTP ${res.status})`);
+  const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/html' }));
+  const a = document.createElement('a'); a.href = url; a.download = `torqva-session-report-${sid}.html`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
 
 const READY_TONE = {
   ANALYSIS_AVAILABLE: 'ok', REFERENCE_VALIDATED: 'ok', COLLECTING_DATA: 'info', LEARNING_CANDIDATE: 'info', LIMITED: 'warn', INSUFFICIENT_EVIDENCE: 'wait',
@@ -477,7 +489,7 @@ function IncidentWorkspace({ mode, role, open, all, selected, setSel, incident, 
                 <AskCopilot incident={incident.id} label="Ask Copilot" testid="dg-ask-incident" />
                 <span className="tq-grow" />
                 <button type="button" className="tq-btn tq-btn-sm" onClick={exportJson} data-testid="dg-export"><Download size={13} aria-hidden="true" />Export record</button>
-                {incident.session && mode === 'PHYSICAL' && <button type="button" className="tq-btn tq-btn-sm" onClick={() => api.openSessionReport(incident.session).catch((e) => setErr(errText(e)))}><FileText size={13} aria-hidden="true" />Session report</button>}
+                {incident.session && mode === 'PHYSICAL' && <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadSessionReport(incident.session).catch((e) => setErr(errText(e)))}><FileText size={13} aria-hidden="true" />Session report</button>}
                 {ctl && (incident.open
                   ? <span className="tq-dg-close"><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason to close" aria-label="Reason to close the incident" maxLength={500} />
                     <button type="button" className="tq-btn tq-btn-sm" disabled={busy || !reason.trim()} onClick={() => submit(() => api.dgClose(mode, incident.id, reason)).then(() => setReason(''))}>Close</button></span>
@@ -623,7 +635,7 @@ function HistoricalResult({ r, mode, onErr }) {
       {r.derived && <p className="tq-small tq-muted">Energy {r.derived.energy_j != null ? `${fmt(r.derived.energy_j, 1)} J over ${fmt(r.derived.energy_covered_s, 0)} s covered` : 'not computable'} · heating rate {r.derived.heating_rate_c_per_min != null ? `${fmt(r.derived.heating_rate_c_per_min, 3)} ± ${fmt(r.derived.heating_rate_stderr, 3)} °C/min` : (r.derived.heating_rate_reason || 'not computable')}</p>}
       <p className="tq-small tq-muted">{r.basis}.</p>
       <span className="tq-row">
-        {mode === 'PHYSICAL' && <button type="button" className="tq-btn tq-btn-sm" onClick={() => api.openSessionReport(r.session).catch((e) => onErr(errText(e)))}><FileText size={13} aria-hidden="true" />Open session report</button>}
+        {mode === 'PHYSICAL' && <button type="button" className="tq-btn tq-btn-sm" onClick={() => downloadSessionReport(r.session).catch((e) => onErr(errText(e)))}><FileText size={13} aria-hidden="true" />Open session report</button>}
         <AskCopilot selection={{ kind: 'historical_assessment', label: `Session ${r.session}`, summary: (r.findings || []).map((f) => f.summary).join('; ') }} question="Explain this historical session analysis" />
       </span>
     </div>

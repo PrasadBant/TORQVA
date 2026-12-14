@@ -47,6 +47,15 @@ const ELIGIBLE = { ...BASE, readiness: { state: 'CANDIDATES_ONLY', detail: 'cand
 describe('Page 7 — ContinuousIntelligencePage', () => {
   beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
+  it('a failed state load shows the error and no invented readiness, 0 / N counts or next step', async () => {
+    vi.spyOn(api, 'continuousState').mockRejectedValue(new Error('forced failure'));
+    render(<ContinuousIntelligencePage mode="SIMULATION" role="operator" go={() => {}} />);
+    expect(await screen.findByText(/forced failure/)).toBeInTheDocument();
+    expect(screen.queryByTestId('p7-tile-ready')).toBeNull();
+    expect(screen.queryByTestId('p7-tile-eligible')).toBeNull();
+    expect(screen.queryByTestId('p7-next')).toBeNull();
+  });
+
   it('states honestly that physical learning has no verified evidence, and shows no model', async () => {
     vi.spyOn(api, 'continuousState').mockResolvedValue(BASE);
     const { container } = render(<ContinuousIntelligencePage mode="PHYSICAL" role="operator" />);

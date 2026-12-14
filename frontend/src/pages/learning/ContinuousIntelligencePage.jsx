@@ -33,7 +33,7 @@ const TASKS = [['healthy_reference', 'Healthy reference'], ['anomaly_model', 'An
 const MIN_GAP_MS = 2500;
 const pct1 = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : `${(Number(v) * 100).toFixed(1)} %`);
 const when = (t) => (t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
-const dlPdf = (out) => { const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename; a.click(); URL.revokeObjectURL(url); };
+const dlPdf = (out) => { const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename || 'torqva-continuous-intelligence.pdf'; a.click(); URL.revokeObjectURL(url); };
 const dl = (name, text, type) => { const u = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = u; a.download = name; a.click(); URL.revokeObjectURL(u); };
 
 const STATISTICAL_FAMILIES = new Set(['robust_reference', 'healthy_reference']);
@@ -344,6 +344,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
 
   const ask = (kind, question) => (cp ? (s) => cp.ask({ selection: { ...s, kind, page: 'learning', label: s?.label || `${s?.row ?? ''} ${s?.column ?? ''}`.trim() } }, question) : undefined);
 
+  const failedNoState = Boolean(err && !state);   // the state never loaded: derived counts (0 / 4) would be invented, so they are not shown
   const readiness = state?.readiness || { state: 'INSUFFICIENT_EVIDENCE', detail: 'Loading…' };
   const q = state?.qualification;
   const funnel = q?.funnel || [];
@@ -484,17 +485,17 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
         {banner}
         {err && !state && <ErrorBox title="Continuous Intelligence backend error" error={err} />}
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Showing the last captured learning state.</AlertPanel>}
-        <Assessment tone={conclusionTone} state={readiness.state} testid="p7-conclusion" title={conclusionHeadline}>
+        {!failedNoState && <Assessment tone={conclusionTone} state={readiness.state} testid="p7-conclusion" title={conclusionHeadline}>
           {summary} {conclusionNext} <span className="dv2-note">Models never activate automatically; review candidates in Technical Evidence.</span>
-        </Assessment>
+        </Assessment>}
         {notice && <AlertPanel tone={notice.tone} title={notice.tone === 'ok' ? 'Done' : 'Notice'} testid="p7-notice">{notice.text}</AlertPanel>}
 
-        <MeasureGrid cols={4} label="Continuous intelligence summary">
+        {!failedNoState && <MeasureGrid cols={4} label="Continuous intelligence summary">
           <Measure testid="p7-tile-ready" label="Learning readiness" value={title(readiness.state)} tone={READY_TONE[readiness.state] === 'ok' ? 'ok' : undefined} note={readiness.detail} />
           <Measure testid="p7-tile-eligible" label="Qualifying recordings" value={`${eligible} / ${need}`} tone={eligible >= need ? 'ok' : undefined} note={physical ? 'verified physical, measured, steady, unique' : 'clean simulation runs'} />
           <Measure testid="p7-tile-active" label="Active reference model" value={active ? active.id : 'None'} tone={active ? 'ok' : undefined} note={active ? `validation false-alarm ${pct1(active.validation?.false_alarm?.rate)}` : 'No model has been activated'} />
           <Measure testid="p7-tile-drift" label="Drift" value={title(drift.status || 'UNAVAILABLE')} tone={DRIFT_TONE[drift.status] === 'warn' || DRIFT_TONE[drift.status] === 'crit' ? DRIFT_TONE[drift.status] : undefined} note={drift.psi != null ? `PSI ${drift.psi}` : (drift.reason || 'Not available')} />
-        </MeasureGrid>
+        </MeasureGrid>}
 
         {(state?.observed_patterns || state?.reference_profiles || state?.fault_experiences?.length > 0) && (
           <div className="tq-p7-grid2" style={{ marginTop: 6 }} data-testid="p7-partial-insights">
@@ -555,7 +556,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
           </div>
         )}
 
-        {go && (
+        {go && !failedNoState && (
           <GuidedNextStep
             eyebrow={guided.status === 'insufficient' ? 'Waiting for qualified evidence' : (active ? 'Reference model active' : 'Next step')}
             tone={conclusionTone === 'ok' ? 'ok' : (eligible >= need ? 'info' : 'warn')}

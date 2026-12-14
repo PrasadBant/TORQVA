@@ -254,8 +254,10 @@ export function WirelessSerialMonitor() {
       const a = document.createElement('a');
       a.href = url;
       a.download = `torqva_serial_logs.${format}`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       setErr(e);
     }

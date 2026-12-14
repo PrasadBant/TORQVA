@@ -40,7 +40,7 @@ const v3 = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) 
 const ratioTxt = (r) => (!r || r.value == null ? 'undefined' : `${r.value.toFixed(2)} (${r.k}/${r.n})`);
 const ciTxt = (r) => (!r?.ci95 ? '' : `95 % CI ${r.ci95.lo.toFixed(2)}–${r.ci95.hi.toFixed(2)}`);
 const when = (t) => (t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
-const dlPdf = (out) => { const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename; a.click(); URL.revokeObjectURL(url); };
+const dlPdf = (out) => { const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename || 'torqva-evaluation.pdf'; a.click(); URL.revokeObjectURL(url); };
 const dl = (name, text, type) => { const u = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = u; a.download = name; a.click(); URL.revokeObjectURL(u); };
 
 function Checks({ result, testid }) {

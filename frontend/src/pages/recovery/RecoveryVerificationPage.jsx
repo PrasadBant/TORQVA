@@ -436,9 +436,11 @@ export function RecoveryVerificationPage({
       const out = await api.recoveryReport(mode, { recovery_id: rid, format: fmtType });
       if (fmtType === 'pdf' && out?.pdf_base64) {
         const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i);
-        const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename; a.click(); URL.revokeObjectURL(url);
+        const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename || `torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.pdf`; a.click(); URL.revokeObjectURL(url);
       } else if (fmtType === 'csv' && out?.csv) {
         downloadCsvText(out.filename || `torqva-recovery-${mode.toLowerCase()}.csv`, out.csv);
+      } else if (fmtType === 'pdf' || fmtType === 'csv') {
+        throw new Error(`The backend returned no ${fmtType.toUpperCase()} content for this report, so no file was saved.`);
       } else {
         downloadJson(`torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.json`, out);
       }
