@@ -78,7 +78,7 @@ Before any UI changes were written, the repository state inherited from Claude C
   - **Interactive Smoke Check:** Verified `Beginner` (Level 1) / `Operator` (Level 2) / `Engineer` (Level 3) transitions update `DepthHint`, `TermHelp` popover opens and Escape-dismisses cleanly, and `ChartGuide` expands cleanly.
 - **Visual Artifacts:**
   - Before screenshots: `docs/reports/intelligence_uiux/screenshots/before/` (`27` PNGs + `audit_before.json`)
-  - After screenshots: `docs/reports/intelligence_uiux/screenshots/after/` (`27` PNGs + `audit_after.json`)
+  - After screenshots: `docs/reports/intelligence_simplification/screenshots/before/` (`27` PNGs + `audit_after.json`). They were stored a second time, byte for byte, as `intelligence_uiux/screenshots/after/`; that copy was removed on 14 Dec 2026 and the next report's "before" set is the one record.
   - Side-by-side HTML comparison gallery: `docs/reports/intelligence_uiux/comparison.html`
 
 ### 5.4 Backend & Firmware Immutability Verification
