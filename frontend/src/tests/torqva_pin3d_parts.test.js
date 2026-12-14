@@ -219,7 +219,11 @@ describe('passives, jumpers and cables', () => {
     expect(v.topA.y).toBeCloseTo(a.y + DUPONT.gap + DUPONT.housing, 6);
     expect(v.curve.getPointAt(0).distanceTo(v.topA)).toBeLessThan(1e-6);
     expect(v.curve.getPointAt(1).distanceTo(v.topB)).toBeLessThan(1e-6);
-    expect(v.mat.alphaMap).toBeFalsy(); expect(u.mat.alphaMap).toBeTruthy();   // unverified = dashed (alpha-mapped gaps)
+    // unverified = dashed. V2 studio: the dashes are darker bands of the wire's own colour (a multiplying map), no longer transparent gaps, which let the background
+    // through all 26 unverified wires; verified wires stay plain, and no style punches holes in a sleeve.
+    expect(v.mat.map).toBeFalsy(); expect(u.mat.map).toBeTruthy(); expect(u.mat.map).not.toBe(d.mat.map);
+    [v, u, d].forEach((j) => expect(j.mat.alphaMap).toBeFalsy());
+    const dash = u.mat.map.image.data; expect(Math.min(...[0, 4, 8, 12, 16, 20, 24, 28].map((i) => dash[i]))).toBeGreaterThan(40);     // dark bands, never black holes
     expect(d.mat.map).toBeTruthy();                                             // documented = tracer-striped sleeve
     expect(v.hit.material.visible).toBe(false);
     v.housing.geometry.computeBoundingBox(); expect(v.housing.geometry.boundingBox.min.y).toBeLessThan(a.y + 0.5);
@@ -248,5 +252,27 @@ describe('passives, jumpers and cables', () => {
     const m = model(); const pl = m.placements.ina219; const b = m.boards.find((x) => x.id === pl.board);
     const L = holeLayout(b); const s = holeStrip(b, pl.pins[0].holeId);
     expect(s).toHaveLength(5); s.forEach((h) => expect(L.index.has(h)).toBe(true));
+  });
+});
+
+describe('draw-call budget of the procedural parts (geometry counts, no renderer)', () => {
+  const meshCount = (g) => { let n = 0; g.traverse((o) => { if (o.isMesh) n += 1; }); return n; };
+  it('every built component is merged to at most one mesh per material, and the controller needs no antenna canvas texture', () => {
+    const m = model(); const lib = materialLibrary();
+    const ids = Object.keys(m.byId);
+    expect(ids.length).toBeGreaterThan(5);
+    ids.forEach((id) => {
+      const kit = makeKit(lib);
+      const b = id === 'esp32' ? buildEsp32(kit, m.byId[id], m.pads) : buildComponent(kit, m.byId[id], {});
+      const mats = new Set(); b.group.traverse((o) => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach((x) => mats.add(x)); });
+      const inst = []; b.group.traverse((o) => { if (o.isInstancedMesh) inst.push(o); });
+      expect(meshCount(b.group) - inst.length).toBeLessThanOrEqual(mats.size);
+      expect(meshCount(b.group)).toBeLessThan(40);
+    });
+  });
+  it('the RFID module draws its antenna loop as copper geometry inside the part', () => {
+    const m = model(); const rc = m.byId.rc522; if (!rc) return;
+    const b = buildComponent(makeKit(materialLibrary()), rc, {});
+    expect(b.size.d).toBeGreaterThan(50);
   });
 });

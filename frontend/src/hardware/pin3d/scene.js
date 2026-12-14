@@ -13,6 +13,7 @@
 // records no power, ground or motor-power connection; what the documentation states about them is drawn as a second, distinct source ("documented intent, not verified
 // on the rig") and nothing else.
 import { stateMeta } from '../hwUtil.js';
+import { signalCategory } from '../pinStyle.js';
 import { ILLUSTRATIVE_TEXT, holeStrip, isHoleOn, normaliseWiring, parseHole, planWorkspace, resolveNet, stripIdOf, netOfHole } from './breadboard.js';
 
 export const PAD_PITCH = 2.54;
@@ -51,12 +52,20 @@ export const BEGINNER = {
   buzzer: 'Sounds on a new sensor fault and while a protective trip is latched.',
 };
 
-/** The three viewing modes. Overview draws no wiring; Inspect draws only what the selection touches; Full wiring draws every configured connection (the filter applies). */
+/**
+ * The five viewing modes (the V2 studio spec). Every mode but Inspect draws what the filter allows; Inspect draws only what the selection touches. Beginner and
+ * Engineering keep their wiring when something is selected (the selection highlights, the engine fades the rest).
+ */
 export const MODES = [
-  { key: 'overview', label: 'Overview', hint: 'All hardware, no wiring' },
-  { key: 'inspect', label: 'Inspect', hint: 'Select a part or pin to see only its connections' },
-  { key: 'full', label: 'Full wiring', hint: 'Every configured connection' },
+  { key: 'overview', label: 'Overview', hint: 'The whole rig with every connection and component labels' },
+  { key: 'beginner', label: 'Beginner', hint: 'Top-down breadboard view with large labels and plain language' },
+  { key: 'realistic', label: 'Realistic 3D', hint: 'The full assembly, free camera' },
+  { key: 'inspect', label: 'Inspect', hint: 'Select a part, pin or wire to see only its connections' },
+  { key: 'engineering', label: 'Engineering', hint: 'GPIO, nets, protocols, direction and verification in a table' },
 ];
+export const MODE_KEYS = MODES.map((m) => m.key);
+/** True for every mode that draws the filtered wiring (all but Inspect). */
+export const isWiringMode = (mode) => MODE_KEYS.includes(mode) && mode !== 'inspect';
 
 /** Which side of the controller a registry group is benched on (presentation only). A group this table does not know goes in front, with the peripherals. */
 const GROUP_SIDE = { Controller: 'centre', Sensors: 'back' };
@@ -161,6 +170,7 @@ export function buildSceneModel(pins, inventory = null) {
   };
   // ---- the breadboard workspace: boards, placements, jumpers, passives, cables, nets, strips (breadboard.js)
   Object.assign(model, planWorkspace(model));
+  Object.assign(model, buildConnections(model));
   return model;
 }
 
@@ -169,12 +179,12 @@ export const isController = (model, id) => { const c = model?.byId?.[id]; return
 export const partById = (model, id) => model?.byId?.[id] || model?.documentedById?.[id] || null;
 
 /**
- * Does this firmware wire draw in this mode? Overview draws none. Inspect draws what the selection touches: a part's wires, a pin's wires, or the one wire (a controller
- * selection lights its pads and partner parts instead, because "every wire" is Full wiring). Full wiring draws every wire the filter allows. A wire is drawn as its
+ * Does this firmware wire draw in this mode? Inspect draws what the selection touches: a part's wires, a pin's wires, or the one wire (a controller
+ * selection lights its pads and partner parts instead, because "every wire" is a wiring mode). Every other mode draws every wire the filter allows. A wire is drawn as its
  * signal jumper (model.jumpers, `jumper.wire`) on the breadboard workspace.
  */
 export function wireShown(model, wire, mode, filter, sel) {
-  if (mode === 'full') return wireVisible(model, wire, filter, sel);
+  if (isWiringMode(mode)) return wireVisible(model, wire, filter, sel);
   if (mode !== 'inspect') return false;
   const r = resolveSelection(model, sel);
   if (!r.any) return false;
@@ -182,9 +192,9 @@ export function wireShown(model, wire, mode, filter, sel) {
   return r.wires.has(wire.id);
 }
 
-/** The mode a selection change leads to: choosing something in Overview opens Inspect, clearing in Inspect returns to Overview, Full wiring stays. */
+/** The mode a selection change leads to: choosing something in Realistic 3D or Overview opens Inspect, clearing in Inspect returns to Overview; Beginner and Engineering stay. */
 export function modeAfterSelection(mode, hasSelection) {
-  if (mode === 'overview' && hasSelection) return 'inspect';
+  if ((mode === 'realistic' || mode === 'overview') && hasSelection) return 'inspect';
   if (mode === 'inspect' && !hasSelection) return 'overview';
   return mode;
 }
@@ -211,7 +221,7 @@ const groupsTouched = (model, item) => {
 };
 
 /**
- * Does a jumper, passive or cable show under the filter (Full wiring)? Signal jumpers follow their firmware wire exactly. Documented items (power / ground jumpers,
+ * Does a jumper, passive or cable show under the filter (every mode but Inspect)? Signal jumpers follow their firmware wire exactly. Documented items (power / ground jumpers,
  * passives, cables) show under `all`, `documented` and the group they serve; `power` shows the power / ground jumpers and the motor-power cables, never a passive and
  * never a signal jumper.
  */
@@ -235,13 +245,13 @@ export function itemVisible(model, item, filter, sel) {
 }
 
 /**
- * Does a jumper / passive / cable (item.type 'jumper' | 'passive' | 'cable') draw in this mode? Like wires: Overview draws none (passives are documented intent, not
- * parts the firmware knows), Inspect draws what the selection's complete path touches, Full wiring draws what the filter allows.
+ * Does a jumper / passive / cable (item.type 'jumper' | 'passive' | 'cable') draw in this mode? Like wires (passives are documented intent, not
+ * parts the firmware knows), Inspect draws what the selection's complete path touches, every other mode draws what the filter allows.
  */
 export function itemShown(model, item, mode, filter, sel) {
   if (!item) return false;
   if (item.type === 'jumper' && item.kind === 'signal') { const w = model.wires.find((x) => x.id === item.wire); return w ? wireShown(model, w, mode, filter, sel) : false; }
-  if (mode === 'full') return itemVisible(model, item, filter, sel);
+  if (isWiringMode(mode)) return itemVisible(model, item, filter, sel);
   if (mode !== 'inspect') return false;
   const r = resolveSelection(model, sel);
   if (!r.any) return false;
@@ -344,7 +354,7 @@ export function resolveSelection(model, sel) {
 // ------------------------------------------------------------------------------------------------------------------------------ search
 const compact = (s) => String(s || '').toLowerCase().replace(/Ω|ω|ohms?/g, '').replace(/\s+/g, '');
 
-/** Search a component, a GPIO number, a signal, a documented net ("3.3 V", "GND", "24 V"), a passive ("4.7k", "pull-up"), a cable or a hole ("12e"). */
+/** Search a component, a GPIO number, a signal or protocol, a documented net ("3.3 V", "GND", "24 V"), a passive ("4.7k", "pull-up"), a cable or a hole ("12e"). */
 export function searchModel(model, query, limit = 8) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return [];
@@ -367,7 +377,7 @@ export function searchModel(model, query, limit = 8) {
     if (`${c.name} ${c.short} ${c.id}`.toLowerCase().includes(q)) out.push({ key: `c-${c.id}`, kind: 'component', label: c.short, detail: `${c.name} (documented)`, sel: { component: c.id } });
   });
   model.wires.forEach((w) => {
-    if (`${w.signal} ${w.pinName}`.toLowerCase().includes(q)) out.push({ key: `w-${w.id}`, kind: 'signal', label: `${w.signal}`, detail: `${model.byId[w.component]?.short || w.component} · GPIO ${w.gpio}`, sel: { gpio: w.gpio, component: w.component, signal: w.pinName } });
+    if (`${w.signal} ${w.pinName} ${w.protocol || ''} ${CLASS_WORDS[w.cls] || ''}`.toLowerCase().includes(q)) out.push({ key: `w-${w.id}`, kind: 'signal', label: `${w.signal}`, detail: `${model.byId[w.component]?.short || w.component} · GPIO ${w.gpio}`, sel: { gpio: w.gpio, component: w.component, signal: w.pinName } });
   });
   const cq = compact(q);
   Object.values(model.nets || {}).filter((n) => n.documented).forEach((n) => {
@@ -423,4 +433,104 @@ export function describeSelection(model, sel) {
   if (r.kind === 'cable') { const c = cableById(model, sel.cable); return { kind: 'cable', cable: c, source: c.source || null, from: partById(model, c.from?.component), to: partById(model, c.to?.component), note: model.wiring?.motorPower?.note || null }; }
   const pad = model.pads.find((p) => p.gpio === sel.gpio);
   return { kind: 'pin', pad, wires: model.wires.filter((w) => r.wires.has(w.id)), components: [...r.components].map((id) => model.byId[id]), jumpers: (model.jumpers || []).filter((j) => r.jumpers.has(j.id)) };
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------ connections
+// ONE authoritative list of every connection the studio explains (guide, table, search): the firmware signal wires (source 'firmware') and the documented power, ground,
+// motor-power, passive records (source 'documented'). Nothing is added that neither source states; what the docs say they do NOT document is `undocumented`.
+const CLASS_WORDS = { i2c: 'i2c i²c', spi: 'spi', i2s: 'i2s i²s', onewire: '1-wire onewire', pwm: 'pwm', pulse: 'pulse', gpio_out: 'indicator output' };
+const SIGNAL_PURPOSE = {
+  pwm: (c) => `Carries a PWM or enable control signal from the controller to ${c}.`,
+  pulse: (c) => `Brings a pulse signal from ${c} into the controller.`,
+  sda: (c) => `The I²C data line between the controller and ${c}.`,
+  scl: (c) => `The I²C clock line between the controller and ${c}.`,
+  spi: (c, r) => `The SPI ${r.pin_name || r.signal} line between the controller and ${c}.`,
+  i2s: (c, r) => `The I²S ${r.pin_name || r.signal} line carrying digital audio from ${c} to the controller.`,
+  onewire: (c) => `The 1-Wire data line between ${c} and the controller.`,
+  digital: (c) => `A digital line between the controller and ${c}.`,
+};
+const NET_PURPOSE = {
+  power: (c, t, n) => `Supplies ${c} (${t}) from the ${n.label} rail.`,
+  ground: (c, t) => `Connects ${c} (${t}) to the common ground.`,
+  motor_power: (c, t) => `Carries the 24 V motor supply to ${c} (${t}).`,
+};
+const normVerification = (v) => (v === 'physically_verified' ? 'physically_verified' : 'verification_required');
+
+function buildConnections(model) {
+  const ctl = model.components.find((c) => c.kind === 'controller' || c.group === 'Controller')?.id || 'esp32';
+  const label = (id, pin) => `${partById(model, id)?.short || id}${pin ? ` ${pin}` : ''}`;
+  const end = (id, pin, text) => ({ component: id || null, pin: pin || null, label: text || (id ? label(id, pin) : 'not documented') });
+  const connections = [];
+  // firmware signals
+  model.wires.forEach((w) => {
+    const c = model.byId[w.component]; const cat = signalCategory({ class: w.cls, signal: w.signal, pin_name: w.pinName });
+    const row = (c.rows || []).find((r) => r.pin_name === w.pinName) || {};
+    connections.push({
+      id: `sig:${w.id}`, kind: 'signal', category: cat.key, cls: w.cls, component: w.component, components: [ctl, w.component],
+      from: end(ctl, `GPIO ${w.gpio}`, `GPIO ${w.gpio}`), to: end(w.component, w.pinName, `${c.short} ${w.pinName}`),
+      gpio: w.gpio, signal: w.pinName, signalName: w.signal, net: `sig:${w.id}`, protocol: w.protocol || null, direction: w.direction || null, bus: w.bus || null, address: w.address || null,
+      purpose: (SIGNAL_PURPOSE[cat.key] || SIGNAL_PURPOSE.digital)(c.short, row), voltage: null, electrical: c.electrical || null,
+      source: 'firmware', verification: normVerification(w.verification), strapping: !!model.pads.find((p) => p.gpio === w.gpio)?.strapping, sel: { gpio: w.gpio, component: w.component, signal: w.pinName },
+    });
+  });
+  // documented power / ground: one record per member of a power or ground net. Motor-power nets are drawn as their cables (below), so they are not repeated here.
+  (model.wiring?.nets || []).forEach((n) => {
+    if (n.kind === 'motor_power') return;
+    const cat = signalCategory({ kind: n.kind }); const o = n.origin || {};
+    (n.members || []).forEach((m) => {
+      const c = partById(model, m.component);
+      connections.push({
+        id: `net:${n.id}:${m.component}:${m.terminal}`, kind: cat.key === 'ground' ? 'ground' : 'power', category: cat.key, cls: null, component: m.component, components: [o.component, m.component].filter(Boolean),
+        from: end(o.component, o.terminal), to: end(m.component, m.terminal), gpio: null, signal: n.label || n.id, net: n.id, protocol: null, direction: null, bus: null, address: null,
+        purpose: (NET_PURPOSE[cat.key] || NET_PURPOSE.power)(c?.short || m.component, m.terminal, n) + (m.note ? ` Note: ${m.note}` : ''), voltage: n.voltage || null, electrical: c?.electrical || null,
+        source: 'documented', verification: 'documented_not_verified', sel: { net: n.id },
+      });
+    });
+  });
+  // documented motor-power cables
+  (model.cables || []).forEach((cb) => {
+    const net = cb.net ? model.nets?.[cb.net] : null; const cat = net ? signalCategory({ kind: net.kind === 'ground' ? 'ground' : 'motor_power' }) : signalCategory({ kind: 'motor_power' });
+    const isReg = (id) => !!id && !!model.byId[id] && !isController(model, id);
+    const owner = [cb.to?.component, cb.from?.component].find(isReg) || [cb.to?.component, cb.from?.component].find((id) => id && !isController(model, id)) || cb.to?.component;
+    connections.push({
+      id: `cable:${cb.id}`, kind: 'motor_power', category: cat.key, cls: null, component: owner, components: [cb.from?.component, cb.to?.component].filter(Boolean),
+      from: end(cb.from?.component, cb.from?.terminal), to: end(cb.to?.component, cb.to?.terminal), gpio: null, signal: net?.label || 'Motor power cable', net: cb.net || null, protocol: null, direction: null, bus: null, address: null,
+      purpose: `A documented motor-circuit cable from ${label(cb.from?.component, cb.from?.terminal)} to ${label(cb.to?.component, cb.to?.terminal)}.`,
+      voltage: net?.voltage || null, electrical: partById(model, owner)?.electrical || null, source: 'documented', verification: 'documented_not_verified', sel: { cable: cb.id },
+    });
+  });
+  // documented passives
+  (model.passives || []).forEach((p) => {
+    const e = p.ends || [];
+    const side = (x) => (x?.net ? end(null, null, model.nets?.[x.net]?.label || x.net) : x?.component ? end(x.component, x.terminal) : end(null, null, 'other end not documented'));
+    const first = e.find((x) => x?.component);
+    const row = first ? model.wires.find((w) => w.component === first.component && (w.pinName === first.pin_name || w.pinName === first.terminal)) : null;
+    const netIds = (p.endNets || []).filter(Boolean);
+    connections.push({
+      id: `passive:${p.id}`, kind: 'passive', category: 'digital', cls: null, component: first?.component || null, components: [...new Set(e.map((x) => x?.component).filter(Boolean))],
+      from: side(e[0]), to: side(e[1]), gpio: row ? row.gpio : null, signal: p.label || p.id, net: netIds[0] || null, protocol: null, direction: null, bus: null, address: null,
+      purpose: `Documented ${p.kind || 'passive part'}${p.value ? ` (${p.value})` : ''}: ${p.label || p.id}.`, value: p.value || null, voltage: null, electrical: partById(model, first?.component)?.electrical || null,
+      source: 'documented', verification: 'documented_not_verified', sel: { passive: p.id },
+    });
+  });
+  const undocumented = (model.wiring?.unknowns || []).map((u, i) => ({ id: `unknown:${u.component || 'rig'}:${u.terminal || i}`, component: u.component || null, terminal: u.terminal || null, text: u.text || '', source: u.source || null }));
+  return { connections, undocumented, controllerId: ctl };
+}
+
+/** Connections that involve a component (it is the module, a net member, a cable or passive end). */
+export const connectionsOf = (model, componentId) => (model?.connections || []).filter((c) => c.components.includes(componentId));
+
+const aliasOf = (c) => `${CLASS_WORDS[c.cls] || ''} ${c.protocol || ''} ${c.category}`.toLowerCase();
+/** Search the connection list by GPIO number ("7", "gpio 7", "io7"), signal, component, pin or protocol ("i2c", "spi", "pwm", "1-wire", "i2s"). Case-insensitive. */
+export function searchConnections(model, query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const list = model?.connections || [];
+  const num = /^(?:gpio|io)?\s*(\d{1,2})$/.exec(q);
+  if (num) return list.filter((c) => c.gpio === Number(num[1]));
+  return list.filter((c) => {
+    const comp = c.component ? partById(model, c.component) : null;
+    const hay = `${c.signal} ${c.signalName || ''} ${c.from.label} ${c.to.label} ${c.from.pin || ''} ${c.to.pin || ''} ${comp ? `${comp.name} ${comp.short} ${comp.id}` : ''} ${c.component || ''} ${c.bus || ''} ${aliasOf(c)}`.toLowerCase();
+    return hay.includes(q);
+  });
 }

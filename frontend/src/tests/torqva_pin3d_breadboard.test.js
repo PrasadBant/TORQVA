@@ -312,7 +312,7 @@ describe('selection lights the complete path', () => {
   it('Inspect draws the selected path\'s jumpers and documented items; signal jumpers follow their wire exactly', () => {
     const sel = { component: 'ina219' };
     m.jumpers.forEach((j) => {
-      if (j.kind === 'signal') ['overview', 'inspect', 'full'].forEach((mode) => ['all', 'power', 'sensors', 'buses', 'documented', 'selected'].forEach((f) => expect(itemShown(m, j, mode, f, sel)).toBe(wireShown(m, m.wires.find((x) => x.id === j.wire), mode, f, sel))));
+      if (j.kind === 'signal') ['overview', 'beginner', 'realistic', 'engineering', 'inspect'].forEach((mode) => ['all', 'power', 'sensors', 'buses', 'documented', 'selected'].forEach((f) => expect(itemShown(m, j, mode, f, sel)).toBe(wireShown(m, m.wires.find((x) => x.id === j.wire), mode, f, sel))));
       else expect(itemShown(m, j, 'inspect', 'all', sel)).toBe(resolveSelection(m, sel).jumpers.has(j.id));
     });
     expect(m.passives.filter((p) => itemShown(m, p, 'inspect', 'all', sel)).map((p) => p.id)).toEqual(['c-ina219-decoupling']);
@@ -358,9 +358,9 @@ describe('determinism, performance and a backend without documented wiring', () 
     m.boards.forEach((b) => b.rails.forEach((r) => expect(r.net).toBeNull()));
     expect(m.jumpers.filter((j) => j.kind === 'signal')).toHaveLength(m.wires.length);
     expect(headerOrder(m.byId.ina219, m).map((p) => p.kind)).toEqual(['signal', 'signal']);
-    ['all', 'power', 'sensors', 'buses', 'motor', 'peripherals', 'documented', 'selected'].forEach((f) => m.jumpers.forEach((j) => expect(typeof itemShown(m, j, 'full', f, null)).toBe('boolean')));
-    expect(m.jumpers.filter((j) => itemShown(m, j, 'full', 'power', null))).toEqual([]);
-    expect(m.jumpers.filter((j) => itemShown(m, j, 'full', 'all', null))).toHaveLength(m.wires.length);
+    ['all', 'power', 'sensors', 'buses', 'motor', 'peripherals', 'documented', 'selected'].forEach((f) => m.jumpers.forEach((j) => expect(typeof itemShown(m, j, 'realistic', f, null)).toBe('boolean')));
+    expect(m.jumpers.filter((j) => itemShown(m, j, 'realistic', 'power', null))).toEqual([]);
+    expect(m.jumpers.filter((j) => itemShown(m, j, 'realistic', 'all', null))).toHaveLength(m.wires.length);
     expect(searchModel(m, 'GND')).toEqual([]);
     const lay = layoutWorkspace(m, {});
     expect(lay.zones.find((z) => z.key === 'motor_power').ids.sort()).toEqual(['bts7960', 'motor']);

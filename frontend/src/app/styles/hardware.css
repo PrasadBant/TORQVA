@@ -62,9 +62,9 @@
 .hw-gpio-n { font-weight: 600; } .hw-gpio-u { color: var(--tq-text-2); overflow-wrap: anywhere; } .hw-gpio-t { font-size: 10.5px; letter-spacing: .05em; color: var(--tq-muted); }
 .hw-gpio.is-reserved, .hw-gpio.is-unavailable { background: repeating-linear-gradient(135deg, var(--tq-s2) 0 6px, transparent 6px 12px); color: var(--tq-muted); border-style: dashed; }
 .hw-gpio.is-free { border-style: dotted; color: var(--tq-muted); }
-.hw-gpio.is-i2c { border-left: 5px solid var(--hw-c1, #2f7bd1); } .hw-gpio.is-spi { border-left: 5px dashed var(--hw-c2, #b0661b); }
-.hw-gpio.is-i2s { border-left: 5px dotted var(--hw-c3, #7a52c7); } .hw-gpio.is-onewire { border-left: 5px double var(--hw-c4, #1f8f6b); }
-.hw-gpio.is-pwm { border-left: 8px solid var(--hw-c5, #c2412d); } .hw-gpio.is-pulse { border-left: 5px dotted var(--hw-c6, #8a7a14); } .hw-gpio.is-gpio_out { border-left: 3px dashed var(--hw-c7, #5b6877); }
+.hw-gpio.is-i2c { border-left: 5px solid var(--hw-c1, #2e9d4f); } .hw-gpio.is-spi { border-left: 5px dashed var(--hw-c2, #8b4fd8); }   /* fallbacks = pinStyle.js SIGNAL_CATEGORY hexes (I²C uses the SDA green) */
+.hw-gpio.is-i2s { border-left: 5px dotted var(--hw-c3, #d6458f); } .hw-gpio.is-onewire { border-left: 5px double var(--hw-c4, #16a3a3); }
+.hw-gpio.is-pwm { border-left: 8px solid var(--hw-c5, #e0b000); } .hw-gpio.is-pulse { border-left: 5px dotted var(--hw-c6, #ef7d1a); } .hw-gpio.is-gpio_out { border-left: 3px dashed var(--hw-c7, #ef7d1a); }
 .hw-gpio.is-sel, .hw-gpio:focus-visible { outline: 3px solid var(--tq-accent); outline-offset: 1px; }
 .hw-legend { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--tq-text-2); }
 .hw-legend li { display: inline-flex; align-items: center; gap: 6px; }
@@ -191,7 +191,9 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 .pin3d-conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .pin3d-conn > i { font-style: normal; font-size: 11px; line-height: 1; }
 
-.pin3d { position: relative; min-height: 400px; min-width: 0; container-type: inline-size; container-name: pin3d; }
+.pin3d { position: relative; min-height: 400px; min-width: 0; container-type: inline-size; container-name: pin3d; --pin3d-side-w: clamp(240px, 22%, 300px); --pin3d-panel-w: clamp(272px, 27%, 340px); }
+.pin3d[data-side="guide"] { --pin3d-side-w: clamp(300px, 28%, 360px); }
+.pin3d [hidden] { display: none !important; }
 .pin3d.is-full { height: 100vh !important; padding: 8px; background: var(--tq-bg, var(--tq-s1)); }
 .pin3d-stage { position: absolute; inset: 0; border: 1px solid var(--tq-border); border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--tq-s1) 92%, white 8%), var(--tq-s2)); }
 .pin3d.is-full .pin3d-stage { inset: 8px; }
@@ -251,12 +253,27 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 .pin3d-live[data-tone="warn"], .pin3d-live[data-stale="true"] { border-color: color-mix(in srgb, var(--tq-warn, #AC4F09) 60%, var(--tq-border-strong)); border-style: dashed; }
 .pin3d-live[data-tone="crit"] { border-color: var(--tq-crit, #C7291D); }
 
-.pin3d-cam { position: absolute; left: 8px; bottom: 8px; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; }
+.pin3d-cam { position: relative; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 10px; flex: none; max-width: 100%; flex-wrap: wrap; }
 .pin3d-cam .tq-btn { min-height: 28px; padding: 3px 8px; }
 .pin3d-sep { width: 1px; align-self: stretch; background: var(--tq-border); margin: 2px; }
-.pin3d-legend { position: absolute; right: 8px; bottom: 8px; z-index: 3; max-width: min(56%, 640px); margin: 0; padding: 6px 12px; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--tq-text-2); border-radius: 10px; }
-.pin3d-legend.is-shifted { right: calc(clamp(272px, 27%, 340px) + 16px); max-width: 40%; }
-.pin3d-legend li { display: inline-flex; align-items: center; gap: 6px; }
+/* the bottom dock: camera bar, mode hint and legend share one flex row (they wrap, never overlap); it stands right of the explorer, left of the details panel, above the Engineering sheet */
+.pin3d-dock { position: absolute; left: 8px; right: 8px; bottom: calc(8px + var(--pin3d-sheet-h, 0px)); z-index: 3; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 8px; pointer-events: none; min-width: 0; }
+.pin3d-dock > * { pointer-events: auto; }
+.pin3d.has-side .pin3d-dock { left: calc(var(--pin3d-side-w) + 16px); }
+.pin3d-stage:has(.pin3d-panel) .pin3d-dock { right: calc(var(--pin3d-panel-w) + 16px); }
+.pin3d-legend { position: relative; z-index: 3; margin: 0 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; max-width: 100%; min-width: 0; padding: 4px 10px; font-size: 11.5px; color: var(--tq-text-2); border-radius: 10px; }
+.pin3d-legend ul { flex: 1 1 340px; margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 12px; min-width: 0; }
+.pin3d-legend i { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tq-text) 30%, transparent); }
+.pin3d-legend.is-closed { padding: 3px 10px; }
+.pin3d-legend-head { border: 0; background: transparent; padding: 0; font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tq-muted); cursor: pointer; }
+.pin3d-legend-head::after { content: " ▾"; } .pin3d-legend.is-closed .pin3d-legend-head::after { content: " ▸"; }
+.pin3d-legend i.is-heavy { height: 7px; border-radius: 4px; }
+.pin3d-legend-about { position: relative; }
+.pin3d-legend-about summary { cursor: pointer; color: var(--tq-text-2); text-decoration: underline dotted; text-underline-offset: 2px; list-style: none; white-space: nowrap; }
+.pin3d-legend-about summary::-webkit-details-marker { display: none; }
+.pin3d-legend-about summary:focus-visible { outline: 2px solid var(--tq-accent); outline-offset: 2px; border-radius: 4px; }
+.pin3d-legend .pin3d-legend-note { position: absolute; right: 0; bottom: calc(100% + 8px); width: min(420px, 80vw); margin: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--tq-border-strong); background: var(--tq-s1); box-shadow: 0 8px 24px rgb(0 0 0 / 24%); color: var(--tq-text-2); line-height: 1.4; font-size: 12px; z-index: 8; }
+.pin3d-legend li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .pin3d-legend i { width: 18px; height: 4px; border-radius: 2px; flex: none; }
 .pin3d-legend i.is-dash { background: repeating-linear-gradient(90deg, var(--tq-text-2) 0 4px, transparent 4px 7px); }
 .pin3d-legend i.is-v33 { background: repeating-linear-gradient(90deg, #d6342c 0 5px, transparent 5px 7px); height: 4px; }
@@ -264,9 +281,99 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 [data-theme="dark"] .pin3d-legend i.is-gnd { background: repeating-linear-gradient(90deg, #0b0c0e 0 5px, transparent 5px 7px); box-shadow: 0 0 0 1px #6b7686; }
 .pin3d-legend i.is-v24 { height: 7px; border-radius: 4px; background: linear-gradient(#d6342c 0 50%, #1b1d21 50% 100%); }
 .pin3d-legend i.is-passive { width: 18px; height: 7px; border-radius: 3px; background: linear-gradient(90deg, #d9c49a 0 3px, #8a4b20 3px 5px, #d9c49a 5px 7px, #1b1d21 7px 9px, #d9c49a 9px 11px, #c8971e 11px 13px, #d9c49a 13px); }
-.pin3d-legend .pin3d-legend-note { color: var(--tq-muted); font-style: italic; }
-.pin3d-hint { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; margin: 0; padding: 4px 12px; border-radius: 999px; color: var(--tq-text-2); background: color-mix(in srgb, var(--tq-s1) 84%, transparent); pointer-events: none; white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
-.pin3d-note { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); max-width: min(80%, 640px); z-index: 3; }
+
+/* ---- wiring studio V2: explorer, gizmo, quality, engineering sheet, guide, connection list, Beginner labels */
+.pin3d-side, .pin3d-sheet, .pin3d-gizmo, .pin3d-side-open { -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); background: color-mix(in srgb, var(--tq-s1) 90%, transparent); border: 1px solid var(--tq-border); box-shadow: 0 6px 22px rgb(0 0 0 / 10%); }
+.pin3d-side { position: absolute; left: 8px; top: calc(var(--pin3d-bar-h, 48px) + 16px); bottom: 8px; z-index: 4; width: var(--pin3d-side-w); display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; min-width: 0; }
+.pin3d .pin3d-side-tabs { margin: 0; display: flex; align-items: center; gap: 2px; padding: 4px; border-bottom: 1px solid var(--tq-border); }
+.pin3d-side-tabs button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--tq-text-2); font: inherit; font-size: 12.5px; padding: 4px 9px; min-height: 28px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.pin3d-side-tabs button.is-on { background: color-mix(in srgb, var(--tq-accent) 14%, var(--tq-s1)); color: var(--tq-text); font-weight: 600; }
+.pin3d-side-tabs .pin3d-side-close { margin-left: auto; padding: 4px 6px; }
+.pin3d-side-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px; }
+.pin3d-side-open { position: absolute; left: 8px; top: calc(var(--pin3d-bar-h, 48px) + 16px); z-index: 4; display: inline-flex; gap: 2px; border-radius: 9px; }
+.pin3d .pin3d-explorer { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.pin3d .pin3d-explorer-item { width: 100%; min-height: 0; margin: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; row-gap: 0; align-items: center; justify-items: start; text-align: left; border: 1px solid transparent; background: transparent; color: var(--tq-text); font: inherit; font-size: 13px; line-height: 1.25; padding: 3px 6px; border-radius: 7px; cursor: pointer; }
+.pin3d-explorer-item:hover { background: var(--tq-s2); }
+.pin3d-explorer-item.is-on { border-color: var(--tq-accent); background: color-mix(in srgb, var(--tq-accent) 10%, var(--tq-s1)); }
+.pin3d-explorer-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.pin3d-explorer-state { grid-column: 2; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; line-height: 1.25; }
+.pin3d-dot { grid-row: 1 / span 2; justify-self: center; font-size: 11px; line-height: 1; color: var(--tq-muted); }
+.pin3d-dot.tq-ok { color: var(--tq-ok, #077A54); } .pin3d-dot.tq-warn { color: var(--tq-warn, #AC4F09); } .pin3d-dot.tq-crit { color: var(--tq-crit, #C7291D); }
+.pin3d-shotmsg { padding: 0 6px; color: var(--tq-text-2); }
+.pin3d-quality { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--tq-text-2); }
+.pin3d-quality select { font-size: 12.5px; padding: 2px 6px; min-height: 28px; }
+.pin3d-gizmo { position: absolute; right: 12px; top: calc(var(--pin3d-bar-h, 48px) + 20px); z-index: 3; width: 80px; height: 80px; border-radius: 50%; overflow: hidden; }
+.pin3d-stage:has(.pin3d-panel) .pin3d-gizmo { right: calc(var(--pin3d-panel-w) + 20px); }
+.pin3d-gizmo-ax { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; padding: 0; border: 0; border-radius: 50%; font: 700 10px/20px system-ui, sans-serif; color: #fff; cursor: pointer;
+  transform: translate(calc(var(--gx, 0) * 28px), calc(var(--gy, 0) * 28px)); }
+.pin3d-gizmo-ax.is-x { background: #c8433a; } .pin3d-gizmo-ax.is-y { background: #3f9a4b; } .pin3d-gizmo-ax.is-z { background: #3a6fc8; }
+.pin3d-gizmo-ax[data-back="true"] { opacity: .45; }
+.pin3d-sheet { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 5; max-height: 38%; overflow: auto; overscroll-behavior: contain; border-radius: 12px; padding: 8px 10px; }
+.pin3d.has-side .pin3d-sheet { left: calc(var(--pin3d-side-w) + 16px); }
+.pin3d-stage:has(.pin3d-panel) .pin3d-sheet { right: calc(var(--pin3d-panel-w) + 16px); }
+.pin3d-route { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pin3d-pinbadge { display: inline-block; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--tq-border-strong); background: var(--tq-s2); font-weight: 650; font-size: 13px; }
+.pin3d-status { padding: 6px 10px; border-radius: 8px; border-left: 3px solid var(--tq-border-strong); background: var(--tq-s2); }
+.pin3d-status.is-fault { border-left-color: var(--tq-crit, #C7291D); } .pin3d-status.is-stale { border-left-color: var(--tq-warn, #AC4F09); }
+.pin3d-status p, .pin3d-status ul { margin: 0; } .pin3d-status ul { padding-left: 18px; }
+.pin3d-term { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+/* guided wiring */
+.pin3d-guide { display: grid; gap: 8px; font-size: 13px; min-width: 0; }
+.pin3d-guide > *, .pin3d-guide-card > * { min-width: 0; }
+.pin3d-guide-card, .pin3d-guide-card p, .pin3d-guide-card li, .pin3d-guide-card h3 { overflow-wrap: anywhere; }
+.pin3d-guide-card .tq-check { display: flex; align-items: flex-start; gap: 6px; }
+.pin3d-guide-nav .tq-btn { flex: 0 1 auto; white-space: normal; min-width: 0; }
+.pin3d-guide p { margin: 0; }
+.pin3d-guide-head { display: grid; gap: 6px; }
+.pin3d-guide-head select { width: 100%; font-size: 12.5px; }
+.pin3d-guide-card { display: grid; gap: 6px; padding: 10px; border-radius: 10px; border: 1px solid var(--tq-border); background: var(--tq-s1); }
+.pin3d-guide-card h3 { margin: 0; font-size: 14.5px; }
+.pin3d-guide-card ul { margin: 0; padding-left: 18px; }
+.pin3d-guide-note { border-left: 3px solid var(--tq-warn, #AC4F09); }
+.pin3d-guide-safety { border-left: 3px solid var(--tq-accent); }
+.pin3d-guide-route { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+.pin3d-guide-route > span:not([aria-hidden]) { font-weight: 650; }
+.pin3d-guide-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.pin3d-guide-list { margin: 0; padding: 0 0 0 20px; display: grid; gap: 2px; max-height: 220px; overflow: auto; }
+.pin3d-guide-list { overflow-x: hidden; }
+.pin3d-guide-list .tq-btn { min-height: 0; padding: 2px 6px; border-color: transparent; background: transparent; text-align: left; font-size: 12px; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.pin3d-guide-list .tq-btn[aria-current="step"] { border-color: var(--tq-accent); font-weight: 650; }
+/* connection list and Engineering table */
+.pin3d-conntable { display: grid; gap: 6px; font-size: 12.5px; min-width: 0; }
+.pin3d-conn-search { width: 100%; font-size: 12.5px; padding: 4px 8px; }
+.pin3d-conn-table { width: 100%; border-collapse: collapse; }
+.pin3d-conn-table caption { caption-side: bottom; text-align: left; padding-top: 6px; }
+.pin3d-conn-table th { position: sticky; top: -8px; z-index: 1; background: var(--tq-s1); text-align: left; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--tq-muted); padding: 4px 6px; border-bottom: 1px solid var(--tq-border); white-space: nowrap; }
+.pin3d-conn-table td { padding: 4px 6px; border-bottom: 1px solid color-mix(in srgb, var(--tq-border) 60%, transparent); vertical-align: top; overflow-wrap: anywhere; }
+/* the full table (Engineering) keeps its columns readable and scrolls inside its sheet; identifiers such as "BTS7960 R_EN" never break */
+.pin3d-conntable:not(.is-compact) .pin3d-conn-table { width: max-content; min-width: 100%; }
+.pin3d-conntable:not(.is-compact) .pin3d-conn-table td:nth-child(-n+6), .pin3d-conntable:not(.is-compact) .pin3d-conn-table td:nth-child(8) { white-space: nowrap; overflow-wrap: normal; }
+.pin3d-conntable:not(.is-compact) .pin3d-conn-table td:nth-child(7) { min-width: 220px; max-width: 340px; }
+.pin3d-conntable:not(.is-compact) .pin3d-conn-table td:nth-child(9) { min-width: 240px; max-width: 360px; }
+.pin3d-conntable.is-compact .pin3d-conn-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.pin3d-conntable.is-compact .pin3d-conn-table, .pin3d-conntable.is-compact .pin3d-conn-table tbody { display: block; }
+.pin3d-conntable.is-compact .pin3d-conn-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--tq-border) 60%, transparent); }
+.pin3d-conntable.is-compact .pin3d-conn-table td { border: 0; padding: 1px 6px; min-width: 0; }
+.pin3d-conntable.is-compact .pin3d-conn-table td:nth-child(1) { grid-column: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin3d-conntable.is-compact .pin3d-conn-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; color: var(--tq-text-2); }
+.pin3d-conntable.is-compact .pin3d-conn-table td:nth-child(3) { grid-column: 2; grid-row: 1; text-align: right; }
+.pin3d-conntable.is-compact .pin3d-conn-table td:nth-child(3)::before { content: "GPIO "; color: var(--tq-muted); font-size: 11px; }
+.pin3d-conntable.is-compact .pin3d-conn-table td:nth-child(4) { grid-column: 1 / -1; grid-row: 3; font-size: 11.5px; }
+.pin3d-conntable.is-compact .pin3d-conn-table tbody tr.is-selected { box-shadow: inset 3px 0 0 var(--tq-accent); }
+.pin3d-conn-table caption { max-width: 100%; }
+.pin3d-conn-table tbody tr { cursor: pointer; }
+.pin3d-conn-table tbody tr:hover { background: var(--tq-s2); }
+.pin3d-conn-table tbody tr.is-selected { background: color-mix(in srgb, var(--tq-accent) 14%, var(--tq-s1)); box-shadow: inset 3px 0 0 var(--tq-accent); }
+.pin3d-conn-table tbody tr:focus-visible { outline: 2px solid var(--tq-accent); outline-offset: -2px; }
+.pin3d-conn-cat { white-space: nowrap; }
+.pin3d-conn-undocumented { font-size: 12px; }
+.pin3d-conn-undocumented ul { margin: 4px 0 0; padding-left: 18px; }
+/* Beginner: bigger, bolder labels on the plan view */
+.pin3d-labels[data-mode="beginner"] .pin3d-label { font-size: 13.5px; padding: 3px 9px; }
+.pin3d-labels[data-mode="beginner"] .pin3d-label.is-component { font-size: 15px; }
+.pin3d-labels[data-mode="beginner"] .pin3d-label.is-pad:not(.is-sel), .pin3d-labels[data-mode="beginner"] .pin3d-label.is-end { font-size: 12.5px; font-weight: 650; padding: 2px 7px; }
+.pin3d-hint { position: relative; z-index: 2; order: -1; flex: 1 1 100%; min-width: 0; margin: 0; padding: 0 10px; text-align: center; line-height: 1.35; color: var(--tq-text); font-weight: 500; pointer-events: none; overflow-wrap: anywhere; text-shadow: 0 0 3px var(--tq-s1), 0 0 3px var(--tq-s1), 0 0 8px var(--tq-s1); }
+.pin3d-note { flex: 1 1 100%; order: -1; margin: 0; max-width: 640px; }
 .pin3d-loading { position: absolute; inset: 0; pointer-events: none; display: grid; place-items: center; color: var(--tq-muted); margin: 0; z-index: 2; }
 
 /* hover card: follows the pointer, never takes it, absent on touch screens */
@@ -277,7 +384,7 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 @media (hover: none) { .pin3d-hover { display: none; } }
 
 /* details panel: docked right on a wide stage, a bottom sheet on a narrow one */
-.pin3d-panel { position: absolute; right: 8px; top: 8px; bottom: 8px; z-index: 5; width: clamp(272px, 27%, 340px); overflow: auto; overscroll-behavior: contain; border-radius: 12px; padding: 12px 16px 16px; }
+.pin3d-panel { position: absolute; right: 8px; top: 8px; bottom: 8px; z-index: 5; width: var(--pin3d-panel-w); overflow: auto; overscroll-behavior: contain; border-radius: 12px; padding: 12px 16px 16px; }
 .pin3d-bar ~ .pin3d-panel { top: calc(var(--pin3d-bar-h, 48px) + 16px); }
 .pin3d-panel h3 { margin: 0 0 2px; font-size: 15.5px; line-height: 1.3; padding-right: 72px; }
 .pin3d-panel h4 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin: 8px 0 0; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--tq-muted); }
@@ -316,14 +423,18 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 @container pin3d (max-width: 759px) {
   /* bottom sheet: never taller than what the toolbar leaves free, so the toolbar stays usable */
   .pin3d-panel, .pin3d-bar ~ .pin3d-panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: min(45vh, 50%, calc(100% - var(--pin3d-bar-h, 48px) - 24px)); border-radius: 14px 14px 12px 12px; }
-  .pin3d-stage:has(.pin3d-panel) .pin3d-cam, .pin3d-legend.is-shifted, .pin3d-stage:has(.pin3d-panel) .pin3d-hint, .pin3d-stage:has(.pin3d-panel) .pin3d-note { display: none; }
-  .pin3d-legend { left: 8px; right: 8px; bottom: 52px; max-width: none; }
+  .pin3d-stage:has(.pin3d-panel) .pin3d-dock, .pin3d-stage:has(.pin3d-panel) .pin3d-side, .pin3d-stage:has(.pin3d-panel) .pin3d-gizmo, .pin3d-stage:has(.pin3d-sheet) .pin3d-side { display: none; }
+  /* the dock and the explorer take the full width; the explorer is a sheet standing on the dock */
+  .pin3d-dock, .pin3d.has-side .pin3d-dock, .pin3d-stage:has(.pin3d-panel) .pin3d-dock { left: 8px; right: 8px; }
+  .pin3d-sheet, .pin3d.has-side .pin3d-sheet, .pin3d-stage:has(.pin3d-panel) .pin3d-sheet { left: 8px; right: 8px; }
+  .pin3d-side { top: auto; left: 8px; right: 8px; width: auto; bottom: calc(var(--pin3d-dock-h, 40px) + 16px); max-height: 36%; }
+  .pin3d-legend { margin-left: 0; }
+  .pin3d.has-side .pin3d-gizmo { display: none; }   /* the explorer sheet covers its corner */
   /* two rows: modes, filter and count; then search beside the toggles and the indicator */
   .pin3d-bar { gap: 6px 8px; }
   .pin3d-seg { order: 1; } .pin3d-filter { order: 2; } .pin3d-count { order: 3; } .pin3d-search { order: 4; flex: 1 1 160px; max-width: none; } .pin3d-bar-end { order: 5; }
   .pin3d-filter-word { display: none; }                 /* the select keeps its own aria-label */
   .pin3d-filter select { max-width: 190px; }
-  .pin3d-note { top: auto; bottom: 56px; max-width: calc(100% - 16px); }
 }
 @container pin3d (max-width: 520px) {
   .pin3d-seg button { padding: 4px 8px; }
@@ -334,13 +445,15 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
   .pin3d-bar-end { margin-left: 0; flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; }
   .pin3d-conn { flex: 1 1 0; min-width: 0; font-size: 11.5px; }
   .pin3d-cam .tq-btn { padding: 3px 6px; }
-  .pin3d-legend { max-height: 64px; overflow: auto; font-size: 11px; gap: 2px 10px; padding: 4px 8px; }
+  .pin3d-legend { font-size: 11px; gap: 2px 10px; padding: 3px 8px; }
+  .pin3d-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pin3d *, .pin3d *::before, .pin3d *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 
 @media (max-height: 860px) {
+  .pin3d-stage:has(.pin3d-sheet) .pin3d-gizmo { display: none; }   /* a short window: the Engineering table leaves no room for the orientation gizmo beside the dock */
   .hw-shell .tq-page-head { margin-bottom: 2px; }
   .hw-shell .tq-page-head h2 { font-size: 20px; }
   .hw-shell > .tq-tabs { margin-bottom: 8px; }

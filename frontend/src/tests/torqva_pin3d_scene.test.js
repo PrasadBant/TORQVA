@@ -2,7 +2,7 @@
 // everything derives from the pins payload, unverified wiring is never reported as verified, nothing is invented for what the firmware does not record, and one
 // selection means the same thing to the 3D view, the wiring diagram and the table.
 import { describe, expect, it } from 'vitest';
-import { FILTERS, MODES, buildSceneModel, describeSelection, itemShown, modeAfterSelection, resolveSelection, searchModel, wireShown, wireVisible } from '../hardware/pin3d/scene.js';
+import { FILTERS, MODES, MODE_KEYS, isWiringMode, buildSceneModel, describeSelection, itemShown, modeAfterSelection, resolveSelection, searchModel, wireShown, wireVisible } from '../hardware/pin3d/scene.js';
 import { WORKSPACE, layoutWorkspace } from '../hardware/pin3d/breadboard.js';
 import { composeInventory } from '../hardware/hwUtil.js';
 import pins from './fixtures/hw_pins.json';
@@ -66,7 +66,7 @@ describe('scene model from the registry data', () => {
     expect(m.powerGround.recorded).toBe(false);
     expect(m.wires.every((w) => ['pwm', 'pulse', 'i2c', 'onewire', 'i2s', 'spi', 'out', 'indicator', 'gpio'].some((c) => String(w.cls).includes(c)) || w.cls)).toBe(true);
     FILTERS.filter((f) => f.key === 'power' || f.key === 'documented').forEach((f) => m.wires.forEach((w) => expect(wireVisible(m, w, f.key, null)).toBe(false)));
-    m.jumpers.filter((j) => j.kind === 'signal').forEach((j) => ['power', 'documented'].forEach((f) => expect(itemShown(m, j, 'full', f, null)).toBe(false)));
+    m.jumpers.filter((j) => j.kind === 'signal').forEach((j) => ['power', 'documented'].forEach((f) => expect(itemShown(m, j, 'realistic', f, null)).toBe(false)));
     m.jumpers.filter((j) => j.kind !== 'signal').forEach((j) => { expect(j.documented).toBe(true); expect(j.verified).toBe(false); expect(j.wire).toBeUndefined(); });
   });
 
@@ -88,10 +88,10 @@ describe('scene model from the registry data', () => {
     const power = m.jumpers.filter((j) => j.kind === 'power' || j.kind === 'ground');
     expect(power.length).toBeGreaterThan(0);
     expect(m.cables.length).toBeGreaterThan(0);
-    power.forEach((j) => expect(itemShown(m, j, 'full', 'power', null)).toBe(true));
-    m.cables.forEach((c) => expect(itemShown(m, c, 'full', 'power', null)).toBe(true));
-    m.passives.forEach((p) => { expect(itemShown(m, p, 'full', 'power', null)).toBe(false); expect(itemShown(m, p, 'full', 'documented', null)).toBe(true); });
-    [...power, ...m.cables, ...m.passives].forEach((x) => expect(itemShown(m, x, 'overview', 'all', { component: 'ina219' })).toBe(false));
+    power.forEach((j) => expect(itemShown(m, j, 'realistic', 'power', null)).toBe(true));
+    m.cables.forEach((c) => expect(itemShown(m, c, 'realistic', 'power', null)).toBe(true));
+    m.passives.forEach((p) => { expect(itemShown(m, p, 'realistic', 'power', null)).toBe(false); expect(itemShown(m, p, 'realistic', 'documented', null)).toBe(true); });
+    [...power, ...m.cables, ...m.passives].forEach((x) => expect(itemShown(m, x, 'inspect', 'all', null)).toBe(false));
   });
 
   it('keeps a registry component with no pins (the motor) as a part with no wires', () => {
@@ -189,8 +189,15 @@ describe('viewing modes', () => {
   const m = build();
   const partSel = { component: 'ina219' };
   const shown = (mode, sel, f = 'all') => m.wires.filter((w) => wireShown(m, w, mode, f, sel)).map((w) => w.id);
-  it('offers Overview, Inspect and Full wiring, Overview first', () => { expect(MODES.map((x) => x.key)).toEqual(['overview', 'inspect', 'full']); });
-  it('Overview draws no wire, whatever is selected', () => { expect(shown('overview', null)).toEqual([]); expect(shown('overview', partSel)).toEqual([]); });
+  // Changed (AGENTS.md rule 4): the old three-mode design (overview drew no wiring, 'full' drew everything) is replaced by five modes per the V2 studio spec. Overview
+  // now draws every connection like the old 'full'; what is pinned unchanged is the Inspect rule (only what the selection touches) and the filter semantics.
+  it('offers five modes, Overview first, and exports their keys', () => {
+    expect(MODES.map((x) => x.key)).toEqual(['overview', 'beginner', 'realistic', 'inspect', 'engineering']);
+    expect(MODE_KEYS).toEqual(MODES.map((x) => x.key));
+    expect(MODE_KEYS.filter(isWiringMode)).toEqual(['overview', 'beginner', 'realistic', 'engineering']);
+    expect(isWiringMode('inspect')).toBe(false);
+    expect(isWiringMode('full')).toBe(false);
+  });
   it('Inspect draws only the selected part\'s wires, one wire for a wire, and every wire on a pin for a pin', () => {
     expect(shown('inspect', null)).toEqual([]);
     expect(shown('inspect', partSel).sort()).toEqual(m.wires.filter((w) => w.component === 'ina219').map((w) => w.id).sort());
@@ -198,22 +205,25 @@ describe('viewing modes', () => {
     expect(shown('inspect', { gpio: w.gpio, component: w.component, signal: w.pinName })).toEqual([w.id]);
     expect(shown('inspect', { gpio: w.gpio, component: w.component })).toEqual(m.wires.filter((x) => x.gpio === w.gpio).map((x) => x.id));
   });
-  it('Inspect of the controller lights its pads and partners but draws no wire (that is Full wiring)', () => {
+  it('Inspect of the controller lights its pads and partners but draws no wire (that is a wiring mode)', () => {
     expect(shown('inspect', { component: 'esp32' })).toEqual([]);
     expect(resolveSelection(m, { component: 'esp32' }).pads.size).toBe(m.wires.length);
   });
-  it('Full wiring draws every configured wire, filters apply, and the selection changes nothing but emphasis', () => {
-    expect(shown('full', null)).toHaveLength(26);
-    expect(shown('full', partSel)).toHaveLength(26);
-    expect(shown('full', null, 'sensors').length).toBeLessThan(26);
-    expect(shown('full', null, 'power')).toEqual([]);
+  it('every wiring mode draws every configured wire, filters apply, and the selection changes nothing but emphasis', () => {
+    ['overview', 'beginner', 'realistic', 'engineering'].forEach((mode) => {
+      expect(shown(mode, null)).toHaveLength(26);
+      expect(shown(mode, partSel)).toHaveLength(26);
+      expect(shown(mode, null, 'sensors').length).toBeLessThan(26);
+      expect(shown(mode, null, 'power')).toEqual([]);
+    });
   });
-  it('choosing something in Overview opens Inspect, clearing in Inspect returns to Overview, Full wiring stays', () => {
+  it('choosing something in Realistic 3D or Overview opens Inspect, clearing in Inspect returns to Overview, Beginner and Engineering stay', () => {
     expect(modeAfterSelection('overview', true)).toBe('inspect');
+    expect(modeAfterSelection('realistic', true)).toBe('inspect');
     expect(modeAfterSelection('inspect', false)).toBe('overview');
-    expect(modeAfterSelection('full', true)).toBe('full');
-    expect(modeAfterSelection('full', false)).toBe('full');
+    ['beginner', 'engineering'].forEach((k) => { expect(modeAfterSelection(k, true)).toBe(k); expect(modeAfterSelection(k, false)).toBe(k); });
     expect(modeAfterSelection('overview', false)).toBe('overview');
+    expect(modeAfterSelection('realistic', false)).toBe('realistic');
     expect(modeAfterSelection('inspect', true)).toBe('inspect');
   });
   it('never turns a configured wire into a verified one by showing it', () => { m.wires.forEach((w) => expect(w.verified).toBe(false)); });

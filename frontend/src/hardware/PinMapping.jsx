@@ -5,7 +5,7 @@ import { Download, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { api } from '../shared/api.js';
 import { Disclosure, Empty, ErrorBox, Pill, DataTable, Tabs, TabPanel } from '../components/components.jsx';
 import { VERIFY_LABEL, SHAPE, PINS_CACHE_KEY, readCached, writeCached, saveText, usePoll, useInventory } from './hwUtil.js';
-import { CLASS_STYLE } from './pinStyle.js';
+import { CLASS_STYLE, signalCategory } from './pinStyle.js';
 import { connectionIndicator } from './pin3d/live.js';
 
 // The 3D view is a separate chunk: it is fetched only when it is shown, on a browser that has WebGL 2 (the 2D views need none of it).
@@ -78,7 +78,7 @@ function WiringDiagram({ data, sel, onSel }) {
   const any = !!sel;
   const sig = (c, left) => c.signals.map((r, i) => {
     const y = c.y + HEAD + i * ROW + ROW / 2;
-    const s = CLASS_STYLE[r.class] || CLASS_STYLE.gpio_out;
+    const s = { ...(CLASS_STYLE[r.class] || CLASS_STYLE.gpio_out), color: signalCategory(r).hex };   // the studio's colour convention (SDA and SCL differ), the class's line style
     const x1 = left ? c.x + c.w : c.x; const x2 = left ? MCU_L : MCU_R;
     const on = isSel(r);
     return (

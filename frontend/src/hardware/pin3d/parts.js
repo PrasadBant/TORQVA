@@ -45,7 +45,7 @@ function dataTex(w, h, px, { repeat = true, nearest = true, srgb = true } = {}) 
 /** Dash pattern along u: 5 of 8 texels on, 3 off (an alpha map: the green channel is read). */
 function dashTexture() {
   const px = new Uint8Array(8 * 4);
-  for (let i = 0; i < 8; i += 1) { const v = i < 5 ? 255 : 0; px.set([v, v, v, 255], i * 4); }
+  for (let i = 0; i < 8; i += 1) { const v = i < 5 ? 255 : 72; px.set([v, v, v, 255], i * 4); }       // full colour, then a dark band of the same hue (multiplied)
   return dataTex(8, 1, px, { srgb: false });
 }
 /** A sleeve with a diagonal tracer stripe (u along the wire, v around it): the "documented, not verified" style of power jumpers. */
@@ -67,23 +67,23 @@ export function materialLibrary() {
   const masks = new Map();
   const lib = {
     // Solder mask: glossy, with a fine roughness grain. (The same finish the motor twin gives its boards, without its generic trace artwork.)
-    mask: (hex) => { if (!masks.has(hex)) masks.set(hex, phys({ color: hex, roughness: 0.5, metalness: 0, roughnessMap: grain || null, clearcoat: 0.5, clearcoatRoughness: 0.3 })); return masks.get(hex); },
-    fr4: std({ color: '#8f8a5a', roughness: 0.7, metalness: 0 }),
-    copper: std({ color: '#b9743a', roughness: 0.34, metalness: 1 }),
-    gold: std({ color: '#dcb44c', roughness: 0.22, metalness: 1 }),
-    tin: std({ color: '#d3d8de', roughness: 0.28, metalness: 1 }),
+    mask: (hex) => { if (!masks.has(hex)) masks.set(hex, phys({ color: hex, roughness: 0.55, metalness: 0, roughnessMap: grain || null, clearcoat: 0.6, clearcoatRoughness: 0.24 })); return masks.get(hex); },
+    fr4: std({ color: '#a39a62', roughness: 0.78, metalness: 0, roughnessMap: grain || null }),   // bare glass-epoxy core on the milled board edge
+    copper: std({ color: '#b8703a', roughness: 0.3, metalness: 1, roughnessMap: grain || null }),
+    gold: std({ color: '#d4aa44', roughness: 0.2, metalness: 1 }),         // gold-plated contacts and header pins
+    tin: std({ color: '#c9ced4', roughness: 0.36, metalness: 1, roughnessMap: grain || null }),   // tinned leads and solder (satin, never mirror)
     steel: std({ color: '#c6cbd2', roughness: 0.34, metalness: 0.92, roughnessMap: brushed || null }),
-    steelDark: std({ color: '#8f969e', roughness: 0.42, metalness: 0.88, roughnessMap: brushed || null }),
-    alu: std({ color: '#c9ced6', roughness: 0.4, metalness: 0.9, roughnessMap: brushed || null }),
-    ic: phys({ color: '#14161a', roughness: 0.5, metalness: 0.05, clearcoat: 0.3, clearcoatRoughness: 0.5 }),
-    plasticBlack: std({ color: '#1f2125', roughness: 0.5, metalness: 0, roughnessMap: grain || null }),
+    steelDark: std({ color: '#7d848c', roughness: 0.46, metalness: 0.88, roughnessMap: brushed || null }),
+    alu: std({ color: '#c3c8cf', roughness: 0.44, metalness: 0.92, roughnessMap: brushed || null }),   // brushed / anodised-free aluminium
+    ic: std({ color: '#15171b', roughness: 0.68, metalness: 0.04, roughnessMap: grain || null }),   // matte black epoxy mould compound
+    plasticBlack: std({ color: '#1d1f23', roughness: 0.55, metalness: 0, roughnessMap: grain || null }),   // PA / ABS housings
     plasticBlue: std({ color: '#2a68c4', roughness: 0.45, metalness: 0, roughnessMap: grain || null }),
     plasticGreen: std({ color: '#1f8a52', roughness: 0.45, metalness: 0, roughnessMap: grain || null }),
     plasticWhite: std({ color: '#e9ebee', roughness: 0.5, metalness: 0 }),
     silkWhite: std({ color: '#f1f1ea', roughness: 0.7, metalness: 0 }),
-    rubberBlack: std({ color: '#131415', roughness: 0.85, metalness: 0 }),
-    rubberRed: std({ color: '#b3261e', roughness: 0.75, metalness: 0 }),
-    rubberYellow: std({ color: '#d1a81a', roughness: 0.75, metalness: 0 }),
+    rubberBlack: std({ color: '#141517', roughness: 0.72, metalness: 0 }),
+    rubberRed: std({ color: '#b3261e', roughness: 0.66, metalness: 0 }),
+    rubberYellow: std({ color: '#d1a81a', roughness: 0.66, metalness: 0 }),
     capTan: std({ color: '#a98d66', roughness: 0.6, metalness: 0 }),
     flex: std({ color: '#b8794a', roughness: 0.55, metalness: 0 }),
     glass: phys({ color: '#05070a', roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04 }),
@@ -94,7 +94,7 @@ export function materialLibrary() {
     abs: phys({ color: '#f3f0e7', roughness: 0.58, metalness: 0, roughnessMap: grain || null, clearcoat: 0.12, clearcoatRoughness: 0.6 }),   // ivory ABS of a solderless breadboard
     socket: new MeshBasicMaterial({ color: '#ffffff' }),            // hole sockets: the per-instance colour is the visible colour (dark), so a hole can be tinted when lit
     housing: std({ color: '#17181b', roughness: 0.55, metalness: 0 }),                              // Dupont housing
-    pvc: phys({ color: '#ffffff', roughness: 0.42, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.45 }),   // heavy cable insulation (colour set per cable)
+    pvc: phys({ color: '#ffffff', roughness: 0.5, metalness: 0, clearcoat: 0.18, clearcoatRoughness: 0.55 }),   // heavy cable insulation (colour set per cable)
     resin: std({ color: '#c8772c', roughness: 0.5, metalness: 0 }),                                // dipped ceramic capacitor
     sleeve: phys({ color: '#20232a', roughness: 0.35, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25 }),   // electrolytic capacitor sleeve
     sleeveStripe: phys({ color: '#b9bec7', roughness: 0.35, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.25 }),
@@ -181,7 +181,7 @@ function traceRR(p, w, d, r) {
   return p;
 }
 
-/** A printed circuit board: rounded outline, real drilled holes with plated annular rings, solder mask on both faces and bare glass-epoxy on the milled edge. Top face at y = 0. */
+/** A printed circuit board: rounded outline, real drilled holes with plated annular rings, a generic copper meander at the module antenna end and a generic spiral antenna loop on the RFID module form, SMD passives and IC bodies as they appear on the common form of each module, solder mask on both faces and bare glass-epoxy on the milled edge. Top face at y = 0. */
 function pcb(kit, g, w, d, hex, { r = 1.2, holes = [], t = 1.6 } = {}) {
   const s = traceRR(new Shape(), w, d, r);
   holes.forEach(([x, z, rad]) => { const h = new Path(); h.absarc(x, -z, rad, 0, PI * 2, true); s.holes.push(h); });
@@ -356,19 +356,6 @@ function tact(kit, g, x, z) {
 // ------------------------------------------------------------------------------------------------------------------------------ the ESP32-S3 board
 const BOARD = { w: ESP_BOARD.w, d: ESP_BOARD.d };
 
-/** Antenna keep-out meander drawn as a texture on the module's PCB end. */
-function antennaTexture() {
-  const cv = canvas2d(256, 128);
-  if (!cv) return null;
-  const { c, g } = cv;
-  g.clearRect(0, 0, 256, 128);
-  g.strokeStyle = '#d8b25f'; g.lineWidth = 7; g.lineJoin = 'round';
-  g.beginPath(); g.moveTo(10, 100);
-  for (let i = 0; i < 5; i += 1) { const x = 24 + i * 44; g.lineTo(x, 100); g.lineTo(x, 26); g.lineTo(x + 22, 26); g.lineTo(x + 22, 100); }
-  g.lineTo(250, 100); g.stroke();
-  const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; return t;
-}
-
 /**
  * The ESP32-S3 development board (ILLUSTRATIVE: the real board model is not verified, and the bench draws it larger than the modules). Pads are in LOGICAL order on two rows because
  * the registry refuses to draw a header order it cannot verify; every pad number and state comes from `pads`.
@@ -382,8 +369,11 @@ export function buildEsp32(kit, comp, pads) {
   rb(kit, g, 16.6, 2.4, 16.4, kit.lib.steel, 17.2, 0.8, 0, 0.35);
   box(kit, g, 15.0, 0.06, 0.18, kit.lib.steelDark, 17.2, 3.2, -4.6); box(kit, g, 15.0, 0.06, 0.18, kit.lib.steelDark, 17.2, 3.2, 4.6);
   silk(kit, g, 'ESP32-S3', 12.5, 3.1, 17.4, 3.2, 0.2);
-  const at = antennaTexture();
-  if (at) { const am = new MeshBasicMaterial({ map: at, transparent: true, depthWrite: false }); kit.mats.push(am); const ap = new Mesh(new PlaneGeometry(7.6, 15.4), am); ap.rotation.set(-PI / 2, 0, PI / 2); ap.position.set(31.0, 0.86, 0); g.add(ap); }
+  // the module's antenna end: a generic meander of copper trace (an approximation of the common module form, not a recorded layout), as real geometry in the shared copper-finish material
+  for (let i = 0; i < 5; i += 1) { const x = 28.6 + i * 1.5; box(kit, g, 0.7, 0.07, 12.6, kit.lib.antenna, x, 0.8, 0); box(kit, g, 0.8, 0.07, 0.7, kit.lib.antenna, x + 0.75, 0.8, i % 2 ? 6.0 : -6.0); }
+  box(kit, g, 0.7, 0.07, 0.7, kit.lib.antenna, 27.8, 0.8, -6.0);
+  for (let i = 0; i < 10; i += 1) { const x = 11.2 + i * 1.5; box(kit, g, 0.8, 0.05, 0.7, kit.lib.gold, x, 0.8, -8.65); box(kit, g, 0.8, 0.05, 0.7, kit.lib.gold, x, 0.8, 8.65); }   // edge castellations of the module
+  rb(kit, g, 1.6, 0.7, 1.6, kit.lib.plasticWhite, -2.0, 0.0, -9.4, 0.2);                                    // a status lamp (unlit: nothing is reported)
   // USB-C connectors, buttons, regulator, bridge chip, passives, status LEDs (-x end)
   usbC(kit, g, -36.4, -6.4); usbC(kit, g, -36.4, 6.4);
   tact(kit, g, -23.6, -5.2); tact(kit, g, -23.6, 5.2);
@@ -470,7 +460,7 @@ function a3144(kit, comp, ctx) {
 
 function ina219(kit, comp, ctx) {
   const g = new Group(); const F = ctx?.facing === -1 ? -1 : 1;
-  pcb(kit, g, 25.5, 22.5, '#1f56b8', { r: 1.4, holes: corners(25.5, 22.5, 2.3, 1.1) });
+  pcb(kit, g, 25.5, 22.5, '#4a2c86', { r: 1.4, holes: corners(25.5, 22.5, 2.3, 1.1) });
   const vin = terminalBlock(kit, g, 2, kit.lib.plasticBlue, 0, -7.2 * F, -F);
   silk(kit, g, 'VIN+ VIN-', 9, 1.5, 0, 0, -2.0 * F);
   chip(kit, g, { x: 4.6, z: 2.2, w: 3.0, d: 3.0, h: 1.1, leads: 'gull', pitch: 0.65, mark: 'INA219', markW: 2.6 });
@@ -546,6 +536,7 @@ function adxl345(kit, comp, ctx) {
   silk(kit, g, 'ADXL345', 9, 1.6, 2.6, 0, 1.0);
   chip(kit, g, { x: -5.2, z: -2.2, w: 2.9, d: 1.6, h: 1.0, leads: 'gull', pitch: 0.95 });
   smd(kit, g, -2.4, -5.2, { kind: 'cap', size: 1.6 }); smd(kit, g, -2.4, -3.2, { kind: 'cap', size: 1.6 }); smd(kit, g, 7.0, -4.8, { kind: 'res', size: 1.6, rot: PI / 2 });
+  chip(kit, g, { x: 6.4, z: 0.6, w: 2.9, d: 2.6, h: 1.1, leads: 'gull', pitch: 1.9 });                      // small three-lead regulator package (SOT-23 form)
   silk(kit, g, 'X→  Y↑', 8, 1.6, -3.0, 0, 1.8);
   const h = moduleHeader(kit, g, comp, 6, 0, 6.2 * F, true, ctx);
   return { group: g, terminals: h.terminals };
@@ -553,7 +544,7 @@ function adxl345(kit, comp, ctx) {
 
 function inmp441(kit, comp, ctx) {
   const g = new Group(); const F = ctx?.facing === -1 ? -1 : 1;
-  pcb(kit, g, 15, 14.5, '#8a2323', { r: 1.0, holes: [[-5.2, -4.4, 0.95], [5.2, -4.4, 0.95]] });
+  pcb(kit, g, 15, 14.5, '#3a2866', { r: 3.4, holes: [[-5.2, -4.4, 0.95], [5.2, -4.4, 0.95]] });
   rb(kit, g, 4.7, 1.2, 3.8, kit.lib.steel, 0, 0.1, -2.4, 0.3);                              // MEMS microphone can
   cyl(kit, g, 0.55, 0.05, kit.lib.hole, 0, 1.33, -2.4, 16);                                    // acoustic port
   chip(kit, g, { x: -4.4, z: 0.6, w: 2.4, d: 2.4, h: 0.9, leads: 'gull', pitch: 0.65 });
@@ -567,9 +558,13 @@ function rc522(kit, comp, ctx) {
   const g = new Group(); const F = ctx?.facing === -1 ? -1 : 1;
   const W = ctx?.seat?.pins?.length ? 36 : 40;                     // on a breadboard it must fit its 15-column slot (38.1 mm)
   pcb(kit, g, W, 60, '#1b4ea8', { r: 2.0, holes: corners(W, 60, 2.8, 1.6) });
-  // printed antenna: flat copper loops on the board (an approximation; the real trace shape is not recorded)
-  const loop = (w, d, th) => [[0, -d / 2, w, th], [0, d / 2, w, th], [-w / 2, 0, th, d], [w / 2, 0, th, d]].forEach(([x, z, ww, dd]) => box(kit, g, ww, 0.1, dd, kit.lib.antenna, x, 0, z - 6));
-  loop(30, 26, 0.9); loop(26.4, 22.4, 0.9); loop(22.8, 18.8, 0.9); loop(19.2, 15.2, 0.9);
+  // the printed antenna loop is the visible feature of this module form: a rectangular copper spiral of four turns (generic shape; the real trace layout is not recorded)
+  const ant = [[-15, -19]]; { let x = -15, z = -19, w = 30, d = 26; const st = 3.6; for (let t = 0; t < 4; t += 1) { x += w; ant.push([x, z]); z += d; ant.push([x, z]); x -= w - st; ant.push([x, z]); z -= d - st; ant.push([x, z]); w -= 2 * st; d -= 2 * st; } }
+  for (let i = 1; i < ant.length; i += 1) {
+    const [x0, z0] = ant[i - 1], [x1, z1] = ant[i]; const th = 0.9;
+    if (Math.abs(x1 - x0) < 1e-6 && Math.abs(z1 - z0) < 1e-6) continue;
+    box(kit, g, Math.abs(x1 - x0) + th, 0.1, Math.abs(z1 - z0) + th, kit.lib.antenna, (x0 + x1) / 2, 0, (z0 + z1) / 2 - 0.0);
+  }
   chip(kit, g, { x: -7.6, z: 18.4, w: 5.0, d: 5.0, h: 0.9, leads: 'qfn', pitch: 0.5, mark: 'MFRC522', markW: 4.4 });
   rb(kit, g, 3.2, 0.8, 2.5, kit.lib.steel, 6.0, 0.1, 18.4, 0.2);                             // crystal
   [[-1.2, 18.4], [-1.2, 20.6], [11.0, 18.0], [11.0, 20.4], [-13.5, 17.0]].forEach(([x, z], i) => smd(kit, g, x, z, { kind: i % 2 ? 'cap' : 'res', size: 1.6 }));
@@ -581,12 +576,14 @@ function rc522(kit, comp, ctx) {
 
 function bts7960(kit, comp, ctx) {
   const g = new Group(); const F = ctx?.facing === -1 ? -1 : 1;
-  pcb(kit, g, 50, 50, '#16171a', { r: 2.0, holes: corners(50, 50, 2.6, 1.6) });
+  pcb(kit, g, 50, 50, '#8f1f26', { r: 2.0, holes: corners(50, 50, 2.6, 1.6) });   // red solder mask: one common form of this module (illustrative)
   heatsink(kit, g, { w: 17, d: 19, fins: 8, finH: 12, x: -11.5, z: -3.5 });
   heatsink(kit, g, { w: 17, d: 19, fins: 8, finH: 12, x: 11.5, z: -3.5 });
+  // the two half-bridge power ICs stand under the sinks: black bodies with a bent tinned lead row and a metal tab (illustrative; no designators)
+  [-11.5, 11.5].forEach((x) => { rb(kit, g, 7.6, 4.2, 5.4, kit.lib.ic, x, 0.1, 9.4, 0.3); box(kit, g, 5.6, 0.35, 1.8, kit.lib.tin, x, 4.3, 9.4); for (let i = 0; i < 5; i += 1) box(kit, g, 0.6, 0.3, 1.4, kit.lib.tin, x + (i - 2) * 1.5, 0.0, 12.6); });
   chip(kit, g, { x: 0, z: 9.4, w: 4.9, d: 3.9, h: 1.4, leads: 'gull', pitch: 1.27 });
-  chip(kit, g, { x: -8, z: 11.4, w: 2.9, d: 1.6, h: 1.0, leads: 'gull', pitch: 0.95 });
-  [-14, -8, 8, 14].forEach((x, i) => smd(kit, g, x, 8.0 + (i % 2) * 2.2, { kind: i % 2 ? 'cap' : 'res', size: 1.8, rot: PI / 2 }));
+  chip(kit, g, { x: 0, z: 13.4, w: 2.9, d: 1.6, h: 1.0, leads: 'gull', pitch: 0.95 });
+  [-6.4, -4.6, 4.6, 6.4].forEach((x, i) => smd(kit, g, x, 12.6 + (i % 2) * 0.0, { kind: i % 2 ? 'cap' : 'res', size: 1.8, rot: PI / 2 }));
   elec(kit, g, 4.2, 10, -15.5, 16.4); elec(kit, g, 4.2, 10, 15.5, 16.4);
   const bIn = terminalBlock(kit, g, 2, kit.lib.plasticGreen, -13, -20.4 * F, -F);
   const mOut = terminalBlock(kit, g, 2, kit.lib.plasticGreen, 13, -20.4 * F, -F);
@@ -604,6 +601,9 @@ function sh1106(kit, comp, ctx) {
   rb(kit, g, 30.0, 0.45, 17.2, kit.lib.glass, 0, 1.5, -2.6, 0.2);
   box(kit, g, 26.4, 0.04, 13.4, kit.lib.hole, 0, 1.94, -2.6);
   box(kit, g, 12, 0.18, 4.2, kit.lib.flex, 0, 1.0, 7.4);
+  put(g, new CylinderGeometry(0.9, 0.9, 12, 14, 1, false, 0, PI).rotateZ(PI / 2).rotateY(-PI / 2), kit.m(kit.lib.flex), 0, 1.0, 6.4);                  // the flex tail folds over the panel edge
+  box(kit, g, 26.6, 0.06, 13.6, kit.lib.plasticBlack, 0, 1.92, -2.6);                                                                                  // bezel step around the active area
+  for (let i = 0; i < 8; i += 1) box(kit, g, 0.7, 0.05, 1.2, kit.lib.gold, (i - 3.5) * 1.3, 1.2, 8.8);
   chip(kit, g, { x: -10.5, z: 9.6, w: 3.6, d: 2.2, h: 0.9, leads: 'gull', pitch: 0.8 });
   smd(kit, g, 9.5, 9.6, { kind: 'cap', size: 1.6 }); smd(kit, g, 12.0, 9.6, { kind: 'cap', size: 1.6 });
   const h = moduleHeader(kit, g, comp, 2, 0, 13.8 * F, true, ctx);
@@ -679,9 +679,12 @@ function motor(kit) {
   put(g, new CylinderGeometry(R + 0.3, R + 0.3, 5, 64).rotateZ(PI / 2), kit.m(kit.lib.plasticBlack), -33.5, R, 0);
   put(g, new CylinderGeometry(5.2, 5.2, 2.2, 32).rotateZ(PI / 2), kit.m(kit.lib.steelDark), -37.1, R, 0);
   for (let i = 0; i < 10; i += 1) { const a = (i / 10) * PI * 2; box(kit, g, 1.2, 4.2, 1.4, kit.lib.hole, -36.1, R + Math.sin(a) * 14.2 - 2.1, Math.cos(a) * 14.2); }
-  for (const z of [-4.5, 4.5]) { box(kit, g, 7, 0.8, 4.2, kit.lib.copper, -41, R + 8.2, z); put(g, new CylinderGeometry(1.0, 1.0, 1.0, 14).rotateZ(PI / 2), kit.m(kit.lib.hole), -40, R + 8.6, z); }
+  for (const z of [-4.5, 4.5]) { box(kit, g, 2.2, 0.9, 4.2, kit.lib.tin, -44.2, R + 8.2, z); box(kit, g, 7, 0.8, 4.2, kit.lib.copper, -41, R + 8.2, z); put(g, new CylinderGeometry(1.0, 1.0, 1.0, 14).rotateZ(PI / 2), kit.m(kit.lib.hole), -40, R + 8.6, z); }
   for (let i = 0; i < 4; i += 1) { const a = PI / 4 + (i / 4) * PI * 2; put(g, new CylinderGeometry(1.15, 1.15, 0.7, 6).rotateZ(PI / 2), kit.m(kit.lib.steelDark), -36.2, R + Math.sin(a) * 18.4, Math.cos(a) * 18.4); }
   cyl(kit, g, 0.9, 0.3, kit.lib.rubberRed, -38.4, R + 12.2, -4.5, 16);              // the red polarity dot by the "+" tab (as on the common RS-775; which tab is + on the rig is not recorded)
+  for (let i = 0; i < 12; i += 1) { const a = (i / 12) * PI * 2; if (Math.sin(a) > 0.55) continue; box(kit, g, 5.2, 0.5, 1.2, kit.lib.hole, 24.5, R + Math.sin(a) * (R - 0.1), Math.cos(a) * (R - 0.1)).rotation.x = -a + PI / 2; }   // stamped vent slots near the drive end (rotation about x puts each flat on the can)
+  put(g, new CylinderGeometry(R + 0.25, R + 0.25, 12, 64).rotateZ(PI / 2), kit.m(kit.lib.plasticBlack), -24, R, 0);                            // black rear band: two-tone can
+  [-1, 1].forEach((sz) => { put(g, new CylinderGeometry(3.6, 3.6, 5, 20).rotateX(PI / 2), kit.m(kit.lib.plasticBlack), -33.5, R, sz * (R + 2.2)); put(g, new CylinderGeometry(1.4, 1.4, 0.5, 14).rotateX(PI / 2), kit.m(kit.lib.steelDark), -33.5, R, sz * (R + 4.9)); });   // brush holder caps
   silkV(kit, g, 'RS-775', 22, 5, 0, R, R + 0.18);
   silkV(kit, g, 'DC MOTOR', 22, 3.2, 0, R - 5.2, R + 0.18);
   // the two terminal tabs: the documented motor-power cables (docs, not verified) end here
@@ -701,7 +704,8 @@ function psu(kit) {
   box(kit, g, 26, 11, 0.5, kit.lib.glass, -12, 22, fz + 0.5);
   put(g, new CylinderGeometry(4.4, 4.6, 5, 32).rotateX(PI / 2), kit.m(kit.lib.plasticBlack), 16, 25, fz + 3.0);           // adjust knob
   put(g, new CylinderGeometry(3.0, 3.0, 0.6, 32).rotateX(PI / 2), kit.m(kit.lib.alu), 16, 25, fz + 5.7);
-  silkV(kit, g, '24 V DC SUPPLY', 26, 3.4, -12, 13.0, fz + 0.62);
+  [[-W / 2 + 6, 6], [W / 2 - 6, 34], [-W / 2 + 6, 34], [W / 2 - 6, 6]].forEach(([x, y]) => { put(g, new CylinderGeometry(1.3, 1.3, 0.6, 14).rotateX(PI / 2), kit.m(kit.lib.steel), x, y, fz + 0.9); box(kit, g, 2.0, 0.2, 0.2, kit.lib.hole, x, y - 0.1, fz + 1.25); });   // panel screws
+  silkV(kit, g, '24 V DC', 16, 3.4, -12, 13.0, fz + 0.62);                                                         // a longer print overran the silk texture
   const terminals = {};
   [['+', 'postRed', 4.0], ['-', 'postBlack', 16.0]].forEach(([name, mat, x]) => {
     const y = 9.5;
@@ -1090,9 +1094,12 @@ export function buildJumper(kit, { a, b, via = [], hex, style = 'verified', radi
   // texel of the dash / stripe pattern, so a dashed wire never has a dashed housing, and a black housing times the stripe colour stays black.
   const opts = { color: new Color('#ffffff'), vertexColors: true, roughness: 0.46, metalness: 0, emissive: color.clone(), emissiveIntensity: 0, transparent: true };
   if (style === 'documented') opts.map = kit.lib.tex.stripe(hex);
-  if (style === 'unverified') { opts.alphaMap = kit.lib.tex.dash; opts.alphaTest = 0.02; }
+  // Not physically verified: the sleeve is DASHED by darker bands of its own colour (a map multiplying the vertex colour), never by transparent gaps. Gaps punched
+  // through 26 wires turned the bench into a field of stripes and let the background show through every wire; dark bands keep the wire solid and still read as dashed.
+  if (style === 'unverified') opts.map = kit.lib.tex.dash;
   const mat = new MeshStandardMaterial(opts); kit.mats.push(mat);
-  let tubeGeo = new TubeGeometry(curve, Math.max(24, Math.round(len / 1.4)), radius, 8, false);
+  // one ring every 2 mm (a 5 mm bend still gets four rings): finer sampling only cost rebuild time on the long straight runs, with no visible difference
+  let tubeGeo = new TubeGeometry(curve, Math.max(24, Math.round(len / 2)), radius, 8, false);
   if (style === 'unverified') scaleU(tubeGeo, len / DUPONT.dash);
   if (style === 'documented') scaleU(tubeGeo, len / DUPONT.stripe);
   const paint = (geo, c, uv) => {

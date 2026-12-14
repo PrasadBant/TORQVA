@@ -17,7 +17,8 @@ vi.mock('../hardware/pin3d/engine.js', () => ({
   PinTwinEngine: class {
     constructor(host, layer, handlers) {
       this.h = handlers; this.preset = 'iso';
-      for (const k of ['setModel', 'setStates', 'setMode', 'setSelection', 'setTheme', 'setShowAll', 'setInsets', 'focus', 'fit', 'reset', 'view', 'releaseFraming', 'dispose', 'setLiveChips']) this[k] = vi.fn();
+      for (const k of ['setModel', 'setStates', 'setMode', 'setSelection', 'setTheme', 'setShowAll', 'setInsets', 'focus', 'fit', 'reset', 'view', 'releaseFraming', 'dispose', 'setLiveChips', 'setGizmo', 'setProjection']) this[k] = vi.fn();
+      this.setQuality = vi.fn((k) => (k === 'auto' ? 'balanced' : k)); this.snapshot = vi.fn(() => 'data:image/png;base64,AAAA'); this.preset_q = { key: 'balanced' };
       m.engines.push(this);
     }
   },
@@ -173,12 +174,15 @@ describe('panel, hover and search', () => {
     expect(screen.queryByTestId('pin3d-hover')).toBeNull();
   });
 
+  // V2 studio: the 'full' mode was replaced by Overview (which now draws every connection), and the legend names signal CATEGORIES of the studio's colour convention
+  // (power, ground, 24 V motor power, PWM, SDA, SCL, …) instead of signal classes; the honesty lines are kept and the colour convention is stated.
   it('legend and filters: documented power styles, passives and the honesty lines; the documented filter is offered and says what it is', async () => {
     show();
     await screen.findByTestId('pin3d');
-    fireEvent.click(screen.getByTestId('pin3d-mode-full'));
+    fireEvent.click(screen.getByTestId('pin3d-mode-overview'));
     const legend = await screen.findByTestId('pin3d-legend');
-    for (const t of ['3.3 V', 'GND', '24 V', 'resistor / capacitor', 'dashed = not physically verified', 'breadboard layout illustrative', 'firmware records no power/ground; drawn from docs']) expect(legend).toHaveTextContent(t);
+    if (!legend.querySelector('ul')) fireEvent.click(screen.getByTestId('pin3d-legend-toggle'));
+    for (const t of ['Power (+)', 'Ground', '24 V motor power', 'I²C SDA (data)', 'I²C SCL (clock)', 'resistor / capacitor', 'dashed = not physically verified', 'not the real wire colours', 'firmware records no power/ground; drawn from docs']) expect(screen.getByTestId('pin3d-legend')).toHaveTextContent(t);
     const filter = screen.getByTestId('pin3d-filter');
     expect(within(filter).getByRole('option', { name: 'Documented power & passives' })).toBeInTheDocument();
     expect(screen.getByTestId('pin3d-count')).toHaveTextContent(/of \d+ wires · \d+ power jumpers/);
@@ -190,7 +194,7 @@ describe('panel, hover and search', () => {
   it('search: the placeholder names every kind; arrows move the active option, Enter chooses it, Escape closes the list', async () => {
     const view = show();
     const input = await screen.findByTestId('pin3d-search');
-    expect(input).toHaveAttribute('placeholder', 'Find a part, GPIO, signal, hole (12e), net (3.3 V)…');
+    expect(input).toHaveAttribute('placeholder', 'Find a part, GPIO, signal, protocol, hole (12e), net (3.3 V)…');   // V2: protocol search added
     fireEvent.change(input, { target: { value: 'IN' } });
     const list = await screen.findByRole('listbox');
     const opts = within(list).getAllByRole('option');

@@ -7,16 +7,31 @@
 // (documented intent, not verified on the rig). Breadboard positions are an illustrative teaching layout. A wire or a hole has no reading of its own: the panel shows the
 // reading of the component at its end, labelled as that component's.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Crosshair, Info, Maximize2, Minimize2, RotateCcw, Scan, Search, Tag, X } from 'lucide-react';
+import { Activity, BookOpen, Box, Camera, Cable, Crosshair, Info, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, RotateCcw, Scan, Search, Tag, X } from 'lucide-react';
 import { Pill } from '../../components/components.jsx';
 import { VERIFY_LABEL, stateMeta } from '../hwUtil.js';
-import { CLASS_STYLE } from '../pinStyle.js';
-import { FILTERS, MODES, buildSceneModel, describeSelection, isController, itemShown, modeAfterSelection, partById, searchModel, wireShown } from './scene.js';
+import { CATEGORY_ORDER, CLASS_STYLE, SIGNAL_CATEGORY, signalCategory } from '../pinStyle.js';
+import { FILTERS, MODES, buildSceneModel, describeSelection, isController, isWiringMode, itemShown, modeAfterSelection, partById, searchModel, wireShown } from './scene.js';
 import { netOfHole } from './breadboard.js';
 import { PinTwinEngine } from './engine.js';
 import { webgl2Available } from '../../shared/twin3d/support.js';
-import { CLASS_HEX, CLASS_FALLBACK } from './parts.js';
 import { createThrottle, fmtReading, liveChips, provTone, readingOf } from './live.js';
+import { QUALITY_OPTIONS, readQuality, writeQuality } from './quality.js';
+import { buildGuide, loadChecklist, saveChecklist } from './guide.js';
+import { componentStatus } from './diagnose.js';
+import { GuidePanel, Explained } from './GuidePanel.jsx';
+import { ConnectionTable } from './ConnectionTable.jsx';
+
+const store = () => { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; } };
+const SIDE_KEY = 'torqva.pin3d.side'; const LEGEND_KEY = 'torqva.pin3d.legend';
+/** The legend starts collapsed on a short window (it would cover the scene); a person's own choice is stored and wins. */
+const legendDefault = () => (typeof window !== 'undefined' && window.innerHeight >= 1000 ? 'open' : 'closed');
+const readPref = (k, d) => { try { return store()?.getItem(k) ?? d; } catch { return d; } };
+const writePref = (k, v) => { try { store()?.setItem(k, v); } catch { /* private mode */ } };
+/** Does a connection record correspond to the current selection? (The list highlights the row the 3D view has chosen.) */
+const recMatches = (rec, sel) => !!sel && !!rec.sel && Object.keys(rec.sel).every((k) => rec.sel[k] == null || sel[k] === rec.sel[k]) && Object.keys(sel).filter((k) => sel[k] != null).every((k) => rec.sel[k] === sel[k]);
+const STATUS_GLYPH = { ok: '●', fault: '✕', unavailable: '–', stale: '⏱', disconnected: '○', unknown: '?' };
+const STATUS_TONE = { ok: 'ok', fault: 'crit', unavailable: 'off', stale: 'warn', disconnected: 'off', unknown: 'off' };
 
 const useTheme = () => {
   const read = () => (document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
@@ -106,14 +121,14 @@ function NetList({ model, nets, onSel, testid }) {
       <li key={n.id}><Link onClick={() => onSel({ net: n.id })}>{n.label || n.id}</Link> <span className="tq-small tq-muted">{NET_KIND[n.kind] || n.kind || ''}{n.voltage ? ` · ${n.voltage}` : ''}{n.documented ? ' · documented' : ' · firmware'}</span></li>))}</ul>);
 }
 
-function Panel({ model, live, snap, sel, onSel, onFocus, onFull }) {
+function Panel({ model, live, snap, sel, onSel, onFocus, onFull, conn, beginner }) {
   const d = describeSelection(model, sel);
   if (!d) {
     const docs = model.powerGround?.documented;
     return (
       <div className="pin3d-panel-body" data-testid="pin3d-overview">
         <h3>About this view</h3>
-        <p className="tq-small">Overview shows the hardware without wiring. Select a part, a pin, a wire or a breadboard hole to see its connections; Full wiring draws every connection.</p>
+        <p className="tq-small">Overview draws every connection; Beginner is a top-down plan with large labels; Realistic 3D is the assembly with a free camera; Inspect shows only what a selection touches; Engineering lists every connection in a table. Select a part, a pin, a wire or a breadboard hole to see its connections. The Guide tab walks through the wiring one connection at a time.</p>
         <dl className="tq-kv tq-small">
           <dt>Components</dt><dd>{model.counts.components}</dd>
           <dt>Signal wires</dt><dd>{model.counts.wires} (from the firmware pin table)</dd>
@@ -129,7 +144,7 @@ function Panel({ model, live, snap, sel, onSel, onFocus, onFull }) {
       </div>);
   }
   if (d.kind === 'component') return <ComponentPanel model={model} d={d} sel={sel} live={live} snap={snap} onSel={onSel} onFocus={onFocus} onFull={onFull} />;
-  if (d.kind === 'wire') return <WirePanel model={model} d={d} live={live} snap={snap} onSel={onSel} />;
+  if (d.kind === 'wire') return <WirePanel model={model} d={d} live={live} snap={snap} onSel={onSel} conn={conn} beginner={beginner} />;
   if (d.kind === 'hole') return <HolePanel model={model} d={d} live={live} snap={snap} onSel={onSel} />;
   if (d.kind === 'net') return <NetPanel model={model} d={d} live={live} snap={snap} onSel={onSel} />;
   if (d.kind === 'passive') return <PassivePanel model={model} d={d} live={live} snap={snap} onSel={onSel} />;
@@ -138,10 +153,21 @@ function Panel({ model, live, snap, sel, onSel, onFocus, onFull }) {
   return <div className="pin3d-panel-body"><p className="tq-small tq-muted">Nothing to describe for this selection.</p></div>;
 }
 
+/** What a status means and what to check: the possible causes, never one specific wire (diagnose.js). */
+function StatusHelp({ c, it, snap }) {
+  if (c.documented) return null;
+  const st = componentStatus(c, it || null, snap);
+  if (st.level === 'ok') return null;
+  return (
+    <div className={`pin3d-status is-${st.level}`} data-testid="pin3d-status" data-level={st.level}>
+      <p className="tq-small"><strong>{st.label}.</strong> {st.detail}</p>
+      {st.causes?.length > 0 && <><p className="tq-small tq-muted">Possible causes (the software cannot tell which):</p><ul className="tq-small">{st.causes.map((x) => <li key={x}>{x}</li>)}</ul></>}
+    </div>);
+}
+
 function ComponentPanel({ model, d, sel, live, snap, onSel, onFocus, onFull }) {
   const c = d.component; const it = live[c.id] || c.item; const m = stateMeta(it?.state);
-  const pl = d.placement; const board = pl && (model.boards || []).find((b) => b.id === pl.board);
-  return (
+  const pl = d.placement; const board = pl && (model.boards || []).find((b) => b.id === pl.board);  return (
     <div className="pin3d-panel-body" data-testid="pin3d-component">
       <h3>{c.short}</h3>
       <p className="tq-small tq-muted">{c.name}</p>
@@ -149,6 +175,7 @@ function ComponentPanel({ model, d, sel, live, snap, onSel, onFocus, onFull }) {
         ? <p className="pin3d-state"><DocBadge /></p>
         : <p className="pin3d-state"><span className={`hw-chip hw-${m.tone}`}><i aria-hidden="true">{m.glyph}</i>{it?.state_label || 'No state reported'}</span> <Pill tone={c.verification === 'physically_verified' ? 'ok' : 'off'}>{VERIFY_LABEL[c.verification] || 'Verification required'}</Pill></p>}
       <p className="tq-small">{c.beginner}</p>
+      <StatusHelp c={c} it={it} snap={snap} />
       {c.documented && <p className="tq-small tq-muted">{c.stateLabel}.</p>}
       {it?.evidence?.[0] && <p className="tq-small tq-muted">{it.evidence[0]}</p>}
       {it?.measurements?.length > 0 && <ul className="pin3d-reads" aria-label="Readings">{it.measurements.map((r) => <Reading key={r.signal} m={r} snap={snap} />)}</ul>}
@@ -191,8 +218,10 @@ function ComponentPanel({ model, d, sel, live, snap, onSel, onFocus, onFull }) {
     </div>);
 }
 
-function WirePanel({ model, d, live, snap, onSel }) {
+function WirePanel({ model, d, live, snap, onSel, conn, beginner }) {
   const w = d.wire; const c = d.component;
+  const it = live[w.component] || c.item;
+  const st = componentStatus(c, it || null, snap);
   const j = d.jumper; const mp = d.modulePin;
   const board = mp && (model.boards || []).find((b) => b.id === mp.board);
   const path = [{ label: `ESP32-S3 GPIO ${w.gpio} pad`, sel: { gpio: w.gpio, component: w.component } }];
@@ -204,9 +233,11 @@ function WirePanel({ model, d, live, snap, onSel }) {
     <div className="pin3d-panel-body" data-testid="pin3d-wire">
       <h3>{w.signal} → GPIO {w.gpio}</h3>
       <p className="tq-small tq-muted">{c.name}</p>
+      <p className="pin3d-route" data-testid="pin3d-wire-route"><span className="pin3d-pinbadge">ESP32-S3 GPIO {w.gpio}</span> <span aria-hidden="true">→</span> <span className="pin3d-pinbadge">{c.short} {w.signal}</span></p>
+      {conn?.purpose && <p className="tq-small" data-testid="pin3d-wire-purpose"><Explained text={conn.purpose} /></p>}
       <dl className="tq-kv tq-small">
         <dt>Signal</dt><dd><code>{w.pinName}</code></dd>
-        <dt>Type</dt><dd><span className="pin3d-swatch" style={{ background: CLASS_HEX[w.cls] || CLASS_FALLBACK }} aria-hidden="true" /> {tagOf(w.cls)}</dd>
+        <dt>Type</dt><dd><span className="pin3d-swatch" style={{ background: signalCategory(w).hex }} aria-hidden="true" /> {signalCategory(w).tag} <span className="tq-muted">({tagOf(w.cls)})</span></dd>
         <dt>Direction</dt><dd>{dirWord[w.direction] || w.direction} (from the controller's side)</dd>
         <dt>Protocol</dt><dd>{w.protocol}{w.address ? ` · ${w.address}` : ''}{w.bus ? ` · bus ${w.bus}` : ''}</dd>
         <dt>Endpoints</dt><dd>{c.short} {w.signal} ↔ ESP32-S3 GPIO {w.gpio}</dd>
@@ -219,6 +250,11 @@ function WirePanel({ model, d, live, snap, onSel }) {
       {d.passives?.length > 0 && <p className="tq-small">On this signal: {d.passives.map((p, i) => <React.Fragment key={p.id}>{i ? ', ' : ''}<Link onClick={() => onSel({ passive: p.id })}>{passiveName(p)}</Link></React.Fragment>)} (documented)</p>}
       {d.net && <p className="tq-small"><Link onClick={() => onSel({ net: d.net.id })}>Whole signal path</Link></p>}
       <ReadingsOf model={model} live={live} id={w.component} snap={snap} />
+      <details className="tq-disclosure pin3d-more" open={beginner || st.level === 'fault' || st.level === 'unavailable'} data-testid="pin3d-wire-trouble"><summary>Troubleshooting</summary>
+        <p className="tq-small">{c.short}: {st.label}. {st.detail}</p>
+        {st.causes?.length > 0 && <ul className="tq-small">{st.causes.map((x) => <li key={x}>{x}</li>)}</ul>}
+        <p className="tq-small tq-muted">With the power off, check that this wire runs from GPIO {w.gpio} to the {w.signal} pin of the {c.short} and is pushed fully home at both ends.{c.electrical ? ` Recorded requirement: ${c.electrical}` : ' No supply requirement is recorded for this part.'} A failing sensor can also be a power problem or a faulty device; the software cannot tell which wire, if any, is at fault.</p>
+      </details>
       <button type="button" className="tq-btn tq-small" onClick={() => onSel({ component: w.component })}>Select {c.short}</button>
     </div>);
 }
@@ -363,21 +399,38 @@ function PinPanel({ model, d, onSel }) {
     </div>);
 }
 
-/** Legend of what is drawn: signal classes present, the documented power styles (when the docs describe wiring), passives, and the honesty lines. */
-function Legend({ wires, docs, shifted }) {
-  const present = [...new Set(wires.map((w) => w.cls))];
+/**
+ * Legend of what is drawn: the signal categories present (colour AND name, never colour alone), the documented power styles (when the docs describe wiring), passives,
+ * and the honesty lines. The colours are the studio's convention, not the colours of the physical wires. Collapsible to a single line.
+ */
+function Legend({ wires, docs, open, onToggle }) {
+  const present = new Set(wires.map((w) => signalCategory(w).key));
+  if (docs) { present.add('power'); present.add('ground'); present.add('motor_power'); }
+  const cats = CATEGORY_ORDER.filter((k) => present.has(k)).map((k) => SIGNAL_CATEGORY[k]);
   return (
-    <ul className={`pin3d-legend${shifted ? ' is-shifted' : ''}`} aria-label="Legend" data-testid="pin3d-legend">
-      {present.map((k) => <li key={k}><i style={{ background: CLASS_HEX[k] || CLASS_FALLBACK }} aria-hidden="true" />{tagOf(k)}</li>)}
-      {docs && <>
-        <li><i className="is-v33" aria-hidden="true" />3.3 V</li>
-        <li><i className="is-gnd" aria-hidden="true" />GND</li>
-        <li><i className="is-v24" aria-hidden="true" />24 V (heavy)</li>
-        <li><i className="is-passive" aria-hidden="true" />resistor / capacitor</li>
+    <div className={`pin3d-legend${open ? '' : ' is-closed'}`} data-testid="pin3d-legend">
+      <button type="button" className="pin3d-legend-head" onClick={onToggle} aria-expanded={open} data-testid="pin3d-legend-toggle">Signal legend</button>
+      {<>
+        <ul aria-label="Legend" hidden={!open}>
+          {cats.map((c) => <li key={c.key} data-cat={c.key}><i style={{ background: c.hex }} aria-hidden="true" className={c.key === 'motor_power' ? 'is-heavy' : ''} />{c.tag}</li>)}
+          {docs && <li><i className="is-passive" aria-hidden="true" />resistor / capacitor</li>}
+          <li><i className="is-dash" aria-hidden="true" />dashed = not physically verified</li>
+        </ul>
+        <details className="pin3d-legend-about" hidden={!open}>
+          <summary>About colours</summary>
+          <p className="pin3d-legend-note">Colours are a viewing convention, not the real wire colours. Wires join only at a pin, a breadboard strip or a rail; wires that cross are never connected. Breadboard layout illustrative · {docs ? 'firmware records no power/ground; drawn from docs' : 'power / ground not recorded'}.</p>
+        </details>
       </>}
-      <li><i className="is-dash" aria-hidden="true" />dashed = not physically verified</li>
-      <li className="pin3d-legend-note">breadboard layout illustrative · {docs ? 'firmware records no power/ground; drawn from docs' : 'power / ground not recorded'}</li>
-    </ul>);
+    </div>);
+}
+
+/** A small orientation gizmo: three axis tips the engine places as the camera turns; a click on one looks along it. */
+function Gizmo({ gref, onView }) {
+  return (
+    <div className="pin3d-gizmo" ref={gref} role="group" aria-label="Orientation" data-testid="pin3d-gizmo">
+      {[['x', 'side', 'X: look from the side'], ['y', 'top', 'Y: look from above'], ['z', 'front', 'Z: look from the front']].map(([k, v, t]) => (
+        <button key={k} type="button" data-axis={k} className={`pin3d-gizmo-ax is-${k}`} onClick={() => onView(v)} title={t} aria-label={t}><span>{k.toUpperCase()}</span></button>))}
+    </div>);
 }
 
 /** What the hover card says beside the name: the kind and its protocol or net. */
@@ -403,6 +456,32 @@ function docCounts(model, mode, filter, sel) {
   };
 }
 
+/** The component explorer: every part with its plain-language status (diagnose.js: never a reading, never a specific wire). */
+function Explorer({ model, live, snap, sel, onSel }) {
+  const parts = [...model.components, ...(model.documentedParts || [])];
+  return (
+    <ul className="pin3d-explorer" aria-label="Components" data-testid="pin3d-explorer">
+      {parts.map((c) => {
+        const st = c.documented ? { level: 'unknown', label: 'Documented part (not reported by the firmware)' } : componentStatus(c, live[c.id] || null, snap);
+        const on = sel?.component === c.id && !sel.signal && sel.gpio == null;
+        return (
+          <li key={c.id}>
+            <button type="button" className={`pin3d-explorer-item${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => onSel(on ? null : { component: c.id })} data-testid={`pin3d-explorer-${c.id}`} title={st.detail || st.label}>
+              <span className={`pin3d-dot tq-${STATUS_TONE[st.level] || 'off'}`} aria-hidden="true">{STATUS_GLYPH[st.level] || '?'}</span>
+              <span className="pin3d-explorer-name">{c.short}</span>
+              <span className="pin3d-explorer-state tq-small tq-muted">{st.label}</span>
+            </button>
+          </li>);
+      })}
+    </ul>);
+}
+
+const SIDE_TABS = [
+  { key: 'parts', label: 'Parts', icon: Box },
+  { key: 'wiring', label: 'Wiring', icon: Cable },
+  { key: 'guide', label: 'Guide', icon: BookOpen },
+];
+
 export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, conn = null }) {
   const theme = useTheme();
   const [mode, setMode] = useState(sel ? 'inspect' : 'overview');
@@ -419,20 +498,38 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
   const [status, setStatus] = useState({ state: 'loading', reason: null });
   const [warming, setWarming] = useState(false);          // the first shader compile is running (nothing can be drawn yet)
   const [full, setFull] = useState(false);
+  const [quality, setQualityState] = useState(() => readQuality(store()));
+  const [qLevel, setQLevel] = useState(null);             // the concrete preset Auto is using
+  const [projection, setProjection] = useState('perspective');
+  const [side, setSideState] = useState(() => { const v = readPref(SIDE_KEY, 'parts'); return v === 'none' ? null : SIDE_TABS.some((t) => t.key === v) ? v : 'parts'; });
+  const [legendOpen, setLegendOpen] = useState(() => readPref(LEGEND_KEY, legendDefault()) !== 'closed');
+  const [done, setDone] = useState(() => loadChecklist(store()));
+  const [guideIdx, setGuideIdx] = useState(0);
+  const [guideComp, setGuideComp] = useState(null);
+  const [connQ, setConnQ] = useState('');
+  const [shotMsg, setShotMsg] = useState('');
   const wrap = useRef(null); const host = useRef(null); const layer = useRef(null); const eng = useRef(null); const bar = useRef(null); const panelEl = useRef(null);
+  const dock = useRef(null); const sideEl = useRef(null); const sheetEl = useRef(null); const gizmo = useRef(null);
 
   // The scene is rebuilt only when its structure changes (the pin table, the documented wiring, the component list), never on a state tick.
   const struct = JSON.stringify([data.pin_signature, data.rows.length, data.wiring ? JSON.stringify(data.wiring).length : 0, data.wiring?.status || null,
     (inventory?.items || []).map((i) => [i.id, i.name, i.group, i.short])]);
   const model = useMemo(() => buildSceneModel(data, inventory), [struct]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const guide = useMemo(() => buildGuide(model), [model]);
   const live = useMemo(() => Object.fromEntries((inventory?.items || []).map((i) => [i.id, i])), [inventory]);
   const tones = useMemo(() => Object.fromEntries(Object.entries(live).map(([id, i]) => [id, stateMeta(i.state).tone])), [live]);
   const leds = useMemo(() => ledMirror(snap), [snap?.handshake, snap?.telemetry_fresh, JSON.stringify(snap?.sensor_health_leds)]);   // eslint-disable-line react-hooks/exhaustive-deps
   const hasSel = !!sel;
   const panelOpen = hasSel || about;
   const docs = !!model.powerGround?.documented;
+  const wiringMode = isWiringMode(mode);
 
-  // Choosing something in Overview opens Inspect; clearing in Inspect returns to Overview; Full wiring stays. (Arriving with a selection made in another view opens Inspect.)
+  const setSide = (v) => { setSideState(v); writePref(SIDE_KEY, v || 'none'); };
+  const toggleLegend = () => setLegendOpen((v) => { writePref(LEGEND_KEY, v ? 'closed' : 'open'); return !v; });
+  const pickQuality = (k) => { setQualityState(k); writeQuality(store(), k); const lvl = eng.current?.setQuality(k); if (lvl) setQLevel(lvl); };
+
+  // Choosing something in Overview or Realistic opens Inspect; clearing in Inspect returns to Overview; Beginner and Engineering keep their mode (the selection is lit, the
+  // rest faded). Arriving with a selection made in another view opens Inspect.
   useEffect(() => { setMode((m) => modeAfterSelection(m, hasSel)); if (hasSel) setAbout(false); }, [hasSel]);
 
   const hoverRaf = useRef(0); const hoverNext = useRef(null);
@@ -440,23 +537,24 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
   useEffect(() => {
     let e = null;
     if (!webgl2Available()) { setStatus({ state: 'failed', reason: 'This browser has no WebGL 2.' }); return undefined; }
-    // Defensive: if the stage is not attached yet, wait a frame instead of reporting the renderer as failed; give up after a few frames. (A one-off
-    // "Cannot read properties of null (reading 'insertBefore')" was seen in the review env while engine.js was being edited; the cause is not confirmed.)
+    // Defensive: if the stage is not attached yet, wait a frame instead of reporting the renderer as failed; give up after a few frames.
     if (!host.current || !layer.current) {
       if (hostTry >= 10) { setStatus({ state: 'failed', reason: 'The 3D stage was not attached to the page.' }); return undefined; }
       const id = requestAnimationFrame(() => setHostTry((n) => n + 1)); return () => cancelAnimationFrame(id);
     }
     try {
       e = new PinTwinEngine(host.current, layer.current, {
+        quality,
         onSelect: (s) => onSelRef.current(s),
         // Hover arrives at pointer rate: one React update per frame at most.
         onHover: (h) => { hoverNext.current = h; if (!hoverRaf.current) hoverRaf.current = requestAnimationFrame(() => { hoverRaf.current = 0; setHover(hoverNext.current); }); },
         onWarm: (v) => setWarming(v), onLost: () => setStatus({ state: 'failed', reason: 'The graphics context was lost (the browser or driver reclaimed it).' }),
+        onQuality: (x) => setQLevel(x.level), onProjection: (p) => setProjection(p),
       });
-      eng.current = e; setStatus({ state: 'ready', reason: null });
+      eng.current = e; setQLevel(e.preset_q?.key || null); setStatus({ state: 'ready', reason: null });
     } catch (err) { setStatus({ state: 'failed', reason: `The 3D renderer could not start: ${err.message || err}` }); }
     return () => { if (hoverRaf.current) cancelAnimationFrame(hoverRaf.current); hoverRaf.current = 0; e?.dispose(); eng.current = null; };
-  }, [hostTry]);
+  }, [hostTry]);   // eslint-disable-line react-hooks/exhaustive-deps
   const onSelRef = useRef(onSel); onSelRef.current = onSel;
 
   useEffect(() => {
@@ -471,7 +569,9 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
   useEffect(() => { if (status.state !== 'ready') return undefined; if (!selKey) { eng.current?.releaseFraming(); return undefined; } const id = requestAnimationFrame(() => eng.current?.focus(sel, true)); return () => cancelAnimationFrame(id); }, [selKey, status.state]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { eng.current?.setTheme(theme); }, [theme, status.state]);
   useEffect(() => { eng.current?.setShowAll(showAll); }, [showAll, model, status.state]);
+  useEffect(() => { eng.current?.setGizmo(gizmo.current); }, [status.state]);
   useEffect(() => { const f = () => setFull(document.fullscreenElement === wrap.current); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
+  useEffect(() => { saveChecklist(store(), done); }, [done]);
 
   // ---- live layer: chips above the sensors, from valid readings only, at most 4 updates a second
   const liveShown = liveOn ?? (conn?.key === 'live');
@@ -483,15 +583,15 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
     if (!chips) { throttle.current?.cancel(); eng.current?.setLiveChips?.(null); } else throttle.current?.push(chips);
   }, [chips, status.state]);
 
-  // The stage takes the rest of the window below the page header, so the model is in view without scrolling. The floating toolbar and the details panel cover part of it;
-  // the engine frames the scene in what they leave free.
+  // The stage takes the rest of the window below the page header, so the model is in view without scrolling. The floating toolbar, the explorer, the details panel and the
+  // Engineering table cover part of it; the engine frames the scene in what they leave free.
   useLayoutEffect(() => {
     const el = wrap.current; if (!el) return undefined;
     const size = () => {
       if (document.fullscreenElement === el) { el.style.height = ''; return; }
       const top = el.getBoundingClientRect().top + window.scrollY;
-      // A narrow stage wraps its toolbar onto more rows and turns the panel into a bottom sheet: give it more height (the page scrolls).
-      el.style.height = `${Math.max(el.clientWidth < 520 ? 640 : el.clientWidth < 760 ? 560 : 400, Math.round(window.innerHeight - top - 10))}px`;
+      // A narrow stage wraps its toolbar onto more rows and turns the panels into sheets: give it more height (the page scrolls).
+      el.style.height = `${Math.max(el.clientWidth < 520 ? 640 : el.clientWidth < 760 ? 560 : 460, Math.round(window.innerHeight - top - 10))}px`;
     };
     size();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(size) : null; ro?.observe(el.parentElement || el);
@@ -499,19 +599,25 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
     const t = setTimeout(size, 400);
     return () => { ro?.disconnect(); window.removeEventListener('resize', size); clearTimeout(t); };
   }, []);
+  const engineering = mode === 'engineering';
   useLayoutEffect(() => {
     const measure = () => {
-      const narrow = (wrap.current?.clientWidth || 0) < 760;             // the same width at which the CSS container query turns the panel into a bottom sheet
+      const narrow = (wrap.current?.clientWidth || 0) < 760;             // the same width at which the CSS container query turns the panels into sheets
       const top = (bar.current?.offsetHeight || 0) + 16;
-      wrap.current?.style.setProperty('--pin3d-bar-h', `${bar.current?.offsetHeight || 48}px`);   // the docked panel starts below the toolbar, however many rows it wraps to
+      wrap.current?.style.setProperty('--pin3d-bar-h', `${bar.current?.offsetHeight || 48}px`);   // the docked panels start below the toolbar, however many rows it wraps to
       const right = panelOpen && !narrow ? (panelEl.current?.offsetWidth || 300) + 16 : 0;
-      const bottom = panelOpen && narrow ? (panelEl.current?.offsetHeight || 0) + 16 : 0;   // the bottom sheet (an engine that frames only top/right ignores the third argument)
-      eng.current?.setInsets(top, right, bottom);
+      const left = side && !narrow ? (sideEl.current?.offsetWidth || 0) + 16 : 0;
+      const sheet = engineering ? (sheetEl.current?.offsetHeight || 0) + 12 : 0;
+      wrap.current?.style.setProperty('--pin3d-sheet-h', `${sheet}px`);
+      wrap.current?.style.setProperty('--pin3d-dock-h', `${dock.current?.offsetHeight || 0}px`);   // the narrow explorer sheet stands on the dock
+      const bottom = Math.max(sheet, panelOpen && narrow ? (panelEl.current?.offsetHeight || 0) + 16 : 0, side && narrow && !panelOpen && !engineering ? (sideEl.current?.offsetHeight || 0) + (dock.current?.offsetHeight || 0) + 24 : 0);
+      eng.current?.setInsets(top, right, bottom, left);
     };
     measure();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null; if (bar.current) ro?.observe(bar.current); if (host.current) ro?.observe(host.current); if (panelEl.current) ro?.observe(panelEl.current);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    [bar.current, host.current, panelEl.current, sideEl.current, sheetEl.current, dock.current].forEach((x) => { if (x) ro?.observe(x); });
     return () => ro?.disconnect();
-  }, [panelOpen, status.state, model, mode]);
+  }, [panelOpen, status.state, model, mode, side, engineering]);
 
   // ---- search (combobox + listbox; the active option is announced through aria-activedescendant)
   const results = useMemo(() => searchModel(model, q, 10), [model, q]);
@@ -525,19 +631,34 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
     else if (e.key === 'Escape') { if (open) setListOpen(false); else setQ(''); }
   };
 
+  // ---- guided wiring: a step selects what it is about, so the camera frames it and its two pins are lit (the checklist is the person's own report, nothing else)
+  const focusStep = useCallback((s) => { if (s?.sel) onSel(s.sel); }, [onSel]);
+  const toggleDone = (id) => setDone((d) => { const n = new Set(d); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  // ---- screenshot: the 3D view as drawn, with its visible labels painted on (no data is sent anywhere; the browser saves the file)
+  const takeShot = () => {
+    const url = eng.current?.snapshot();
+    if (!url) { setShotMsg('Screenshot unavailable'); return; }
+    const a = document.createElement('a'); a.href = url; a.download = `torqva-wiring-${mode}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setShotMsg('Screenshot saved'); setTimeout(() => setShotMsg(''), 2500);
+  };
+
   const shownWires = model.wires.filter((w) => wireShown(model, w, mode, filter, sel));
   const shown = shownWires.length;
   const doc = docCounts(model, mode, filter, sel);
   const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen?.(); else wrap.current?.requestFullscreen?.().catch(() => {}); };
-  const pickMode = (k) => { setMode(k); if (k === 'overview' && sel) onSel(null); };
+  const pickMode = (k) => { setMode(k); if (k === 'overview' && sel && mode === 'inspect') onSel(null); };
   const closePanel = () => { if (hasSel) onSel(null); setAbout(false); };
   const countMore = [doc.jumpers ? `${doc.jumpers} power jumpers` : null, doc.passives ? `${doc.passives} passives` : null, doc.cables ? `${doc.cables} cables` : null].filter(Boolean).join(' · ');
-  const countText = mode === 'overview' ? 'no wiring shown' : <>{`${shown} of ${model.wires.length} wires`}{countMore && <span className="pin3d-count-x">{` · ${countMore}`}</span>}</>;
+  const countText = <>{`${shown} of ${model.wires.length} wires`}{countMore && <span className="pin3d-count-x">{` · ${countMore}`}</span>}</>;
   const hi = hover && !touch && Number.isFinite(hover.x) && Number.isFinite(hover.y) && (hover.label || hover.sel) ? { ...hoverInfo(model, hover), label: hover.label } : null;
+  const selectedConn = (model.connections || []).find((c) => recMatches(c, sel)) || null;
+  const modeHint = MODES.find((m) => m.key === mode)?.hint || '';
 
   if (status.state === 'failed') return fallback(status.reason);
   return (
-    <div className={`pin3d${full ? ' is-full' : ''}`} ref={wrap} data-testid="pin3d" data-status={status.state} data-mode={mode}
+    <div className={`pin3d${full ? ' is-full' : ''}${side ? ' has-side' : ''}`} ref={wrap} data-testid="pin3d" data-side={side || 'none'} data-status={status.state} data-mode={mode} data-projection={projection}
       onPointerDown={(e) => { setTouched(true); setTouch(e.pointerType === 'touch'); }}>
       <div className="pin3d-stage" ref={host}>
         <div className="pin3d-labels" ref={layer} aria-hidden="true" />
@@ -549,7 +670,7 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
           </div>
           <div className="pin3d-search">
             <Search size={14} aria-hidden="true" />
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a part, GPIO, signal, hole (12e), net (3.3 V)…" aria-label="Search the 3D view"
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a part, GPIO, signal, protocol, hole (12e), net (3.3 V)…" aria-label="Search the 3D view"
               role="combobox" aria-expanded={open} aria-controls="pin3d-results" aria-autocomplete="list" aria-activedescendant={open ? `pin3d-opt-${active}` : undefined}
               data-testid="pin3d-search" onKeyDown={onSearchKey} onBlur={() => setListOpen(false)} onFocus={() => setListOpen(true)} />
             {open && (
@@ -561,33 +682,59 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
                   </li>))}
               </ul>)}
           </div>
-          {mode === 'full' && (
+          {wiringMode && (
             <label className="pin3d-filter"><span className="pin3d-filter-word">Show</span>
               <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Connection filter" data-testid="pin3d-filter">{FILTERS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select>
             </label>)}
-          <span className="tq-small tq-muted pin3d-count" aria-live="polite" data-testid="pin3d-count" title={mode === 'overview' ? undefined : `${shown} of ${model.wires.length} wires${countMore ? ` · ${countMore}` : ''}`}>{countText}</span>
+          <span className="tq-small tq-muted pin3d-count" aria-live="polite" data-testid="pin3d-count" title={`${shown} of ${model.wires.length} wires${countMore ? ` · ${countMore}` : ''}`}>{countText}</span>
           <span className="pin3d-bar-end">
             <button type="button" className={`pin3d-toggle${liveShown ? ' is-on' : ''}`} aria-pressed={liveShown} onClick={() => setLiveOn(!liveShown)} data-testid="pin3d-live"
               aria-label="Live values" title={liveShown ? 'Live values: hide the readings above the sensors' : 'Live values: show readings above the sensors (only valid readings; nothing without a source)'}><Activity size={14} aria-hidden="true" /><span className="pin3d-btxt2"> Live values</span></button>
-            <label className="tq-check pin3d-all" title="Pin labels"><input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} aria-label="Pin labels" data-testid="pin3d-labels" /><Tag size={13} aria-hidden="true" /><span className="pin3d-btxt"> Pin labels</span></label>
+            <label className="tq-check pin3d-all" title="Pin labels"><input type="checkbox" checked={showAll || mode === 'beginner'} disabled={mode === 'beginner'} onChange={(e) => setShowAll(e.target.checked)} aria-label="Pin labels" data-testid="pin3d-labels" /><Tag size={13} aria-hidden="true" /><span className="pin3d-btxt"> Pin labels</span></label>
+            <label className="pin3d-quality" title={`Graphics quality${quality === 'auto' && qLevel ? ` (Auto is using ${qLevel})` : ''}`}><span className="pin3d-btxt">Quality</span>
+              <select value={quality} onChange={(e) => pickQuality(e.target.value)} aria-label="Graphics quality" data-testid="pin3d-quality" data-level={qLevel || ''}>
+                {QUALITY_OPTIONS.map((o) => <option key={o.key} value={o.key} title={o.hint}>{o.key === 'auto' && quality === 'auto' && qLevel ? `Auto (${qLevel})` : o.label}</option>)}
+              </select>
+            </label>
             {conn && <span className={`tq-pill tq-${conn.tone} pin3d-conn`} role="status" aria-live="polite" title={conn.title} data-testid="pin3d-conn" data-state={conn.key}><i aria-hidden="true">{conn.glyph}</i>{conn.text}</span>}
             <button type="button" className={`pin3d-about${about ? ' is-on' : ''}`} onClick={() => { setAbout((v) => !v); }} aria-pressed={about} aria-label="Illustrative: about this view" title="About this view: illustrative models, what is and is not recorded" data-testid="pin3d-about"><Info size={14} aria-hidden="true" /><span className="pin3d-btxt"> Illustrative</span></button>
           </span>
         </div>
 
+        {side ? (
+          <aside className="pin3d-side" ref={sideEl} aria-label="Explorer" data-testid="pin3d-side" data-tab={side}>
+            <div className="pin3d-side-tabs" role="tablist" aria-label="Explorer">
+              {SIDE_TABS.map((t) => { const I = t.icon; return <button key={t.key} type="button" role="tab" aria-selected={side === t.key} className={side === t.key ? 'is-on' : ''} onClick={() => setSide(t.key)} data-testid={`pin3d-side-${t.key}`}><I size={13} aria-hidden="true" /> {t.label}</button>; })}
+              <button type="button" className="pin3d-side-close" onClick={() => setSide(null)} aria-label="Collapse the explorer" title="Collapse the explorer" data-testid="pin3d-side-close"><PanelLeftClose size={14} aria-hidden="true" /></button>
+            </div>
+            <div className="pin3d-side-body" role="tabpanel">
+              {side === 'parts' && <Explorer model={model} live={live} snap={snap} sel={sel} onSel={onSel} />}
+              {side === 'wiring' && <ConnectionTable model={model} rows={model.connections || []} selectedId={selectedConn?.id || null} onSelect={(r) => onSel(r.sel)} compact query={connQ} onQuery={setConnQ} />}
+              {side === 'guide' && <GuidePanel model={model} steps={guide.steps} done={done} onToggle={toggleDone} onReset={() => setDone(new Set())} index={guideIdx} onIndex={setGuideIdx} onFocusStep={focusStep} componentFilter={guideComp} onComponentFilter={setGuideComp} />}
+            </div>
+          </aside>)
+          : <button type="button" className="pin3d-side-open tq-btn tq-small" onClick={() => setSide('parts')} aria-label="Open the explorer" title="Parts, wiring list and guided wiring" data-testid="pin3d-side-open"><PanelLeftOpen size={14} aria-hidden="true" /><ListTree size={14} aria-hidden="true" /></button>}
+
+        <div className="pin3d-dock" ref={dock}>
+        {wiringMode && (filter === 'power' || filter === 'documented') && <p className="pin3d-note tq-callout tq-small" role="note" data-testid="pin3d-power-note">{model.powerGround.text}</p>}
         <div className="pin3d-cam" role="group" aria-label="Camera">
           <button type="button" className="tq-btn tq-small" onClick={() => eng.current?.reset()} aria-label="Reset view" title="Reset view" data-testid="pin3d-reset"><RotateCcw size={14} aria-hidden="true" /></button>
-          <button type="button" className="tq-btn tq-small" onClick={() => eng.current?.fit(false, eng.current?.preset)} aria-label="Fit all components" title="Fit all components"><Scan size={14} aria-hidden="true" /></button>
+          <button type="button" className="tq-btn tq-small" onClick={() => eng.current?.fit(false, eng.current?.preset)} aria-label="Fit all components" title="Fit all components" data-testid="pin3d-fit"><Scan size={14} aria-hidden="true" /></button>
           <button type="button" className="tq-btn tq-small" disabled={!sel} onClick={() => eng.current?.focus(sel)} aria-label="Focus selection" title="Focus selection" data-testid="pin3d-focus"><Crosshair size={14} aria-hidden="true" /></button>
           <span className="pin3d-sep" aria-hidden="true" />
-          {['top', 'front', 'iso'].map((v) => <button key={v} type="button" className="tq-btn tq-small" onClick={() => eng.current?.view(v)} data-testid={`pin3d-view-${v}`}>{v === 'iso' ? 'Iso' : v[0].toUpperCase() + v.slice(1)}</button>)}
+          {['top', 'front', 'side', 'iso'].map((v) => <button key={v} type="button" className="tq-btn tq-small" onClick={() => eng.current?.view(v)} data-testid={`pin3d-view-${v}`} title={`${v === 'iso' ? 'Isometric' : v[0].toUpperCase() + v.slice(1)} view`}>{v === 'iso' ? 'Iso' : v[0].toUpperCase() + v.slice(1)}</button>)}
           <span className="pin3d-sep" aria-hidden="true" />
+          <button type="button" className="tq-btn tq-small" aria-pressed={projection === 'orthographic'} onClick={() => eng.current?.setProjection(projection === 'orthographic' ? 'perspective' : 'orthographic')} data-testid="pin3d-projection"
+            title={projection === 'orthographic' ? 'Orthographic (no perspective): switch to perspective' : 'Perspective: switch to orthographic (no perspective)'}>{projection === 'orthographic' ? 'Ortho' : 'Persp'}</button>
+          <button type="button" className="tq-btn tq-small" onClick={takeShot} aria-label="Save a screenshot (PNG)" title="Save a screenshot of the 3D view (PNG)" data-testid="pin3d-shot"><Camera size={14} aria-hidden="true" /></button>
           <button type="button" className="tq-btn tq-small" onClick={toggleFull} aria-label={full ? 'Exit full screen' : 'Full screen'} aria-pressed={full} title={full ? 'Exit full screen' : 'Full screen'} data-testid="pin3d-full">{full ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}</button>
+          {shotMsg && <span className="tq-small pin3d-shotmsg" role="status" data-testid="pin3d-shot-msg">{shotMsg}</span>}
         </div>
-        {mode !== 'overview' && (shown > 0 || doc.jumpers > 0 || doc.cables > 0 || doc.passives > 0) && <Legend wires={shownWires} docs={docs} shifted={panelOpen} />}
         {mode === 'inspect' && !hasSel && <p className="pin3d-hint tq-small" data-testid="pin3d-inspect-hint">Select a part, a pin, a wire or a hole to see its connections.</p>}
-        {mode === 'overview' && !touched && !hasSel && <p className="pin3d-hint tq-small">Drag to orbit · scroll to zoom · click a part or a hole to inspect it</p>}
-        {mode === 'full' && (filter === 'power' || filter === 'documented') && <p className="pin3d-note tq-callout tq-small" role="note" data-testid="pin3d-power-note">{model.powerGround.text}</p>}
+        {mode !== 'inspect' && !touched && !hasSel && <p className="pin3d-hint tq-small" data-testid="pin3d-mode-hint">{modeHint} · drag to orbit · scroll to zoom · click a part, pin or wire</p>}
+        {(shown > 0 || doc.jumpers > 0 || doc.cables > 0 || doc.passives > 0) && <Legend wires={shownWires} docs={docs} open={legendOpen} onToggle={toggleLegend} />}
+        </div>
+        <Gizmo gref={gizmo} onView={(v) => eng.current?.view(v)} />
         {hi && (
           <div className="pin3d-hover" style={{ transform: `translate(${Math.round(hover.x + 14)}px, ${Math.round(hover.y + 14)}px)` }} aria-hidden="true" data-testid="pin3d-hover">
             <strong>{hi.label || '—'}</strong>
@@ -595,10 +742,15 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
             {hi.detail && <span className="tq-muted">{hi.detail}</span>}
           </div>)}
 
+        {engineering && (
+          <section className="pin3d-sheet" ref={sheetEl} aria-label="Engineering connection table" data-testid="pin3d-engineering">
+            <ConnectionTable model={model} rows={model.connections || []} selectedId={selectedConn?.id || null} onSelect={(r) => onSel(r.sel)} compact={false} query={connQ} onQuery={setConnQ} />
+          </section>)}
+
         {panelOpen && (
           <aside className="pin3d-panel" ref={panelEl} aria-label="Selection details" data-testid="pin3d-panel">
             <button type="button" className="pin3d-clear tq-btn tq-small" onClick={closePanel} aria-label={hasSel ? 'Clear selection' : 'Close'} data-testid="pin3d-clear"><X size={13} aria-hidden="true" />{hasSel ? ' Clear' : ''}</button>
-            <Panel model={model} live={live} snap={snap} sel={sel} onSel={onSel} onFocus={(s) => eng.current?.focus(s)} onFull={() => setMode('full')} />
+            <Panel model={model} live={live} snap={snap} sel={sel} onSel={onSel} onFocus={(s) => eng.current?.focus(s)} onFull={() => setMode('overview')} conn={selectedConn} beginner={mode === 'beginner'} />
           </aside>)}
       </div>
     </div>);

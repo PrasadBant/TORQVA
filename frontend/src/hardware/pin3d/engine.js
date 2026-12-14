@@ -15,9 +15,11 @@
 // What shows in each mode is scene.js's itemShown / wireShown; what is lit is resolveSelection's sets. Neither rule is re-implemented here.
 import {
   AmbientLight, Box3, CanvasTexture, Color, DirectionalLight, EdgesGeometry, Group, HemisphereLight, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Path, Raycaster, Scene, Shape, ShapeGeometry, ShadowMaterial,
-  Sphere, Vector2, Vector3, WebGLRenderer, BoxGeometry, SRGBColorSpace,
+  MeshStandardMaterial, NeutralToneMapping, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Path, Quaternion, Raycaster, Scene, Shape,
+  ShapeGeometry, ShadowMaterial, Sphere, Vector2, Vector3, WebGLRenderer, BoxGeometry, SRGBColorSpace,
 } from 'three';
+import { SIGNAL_CATEGORY, signalCategory } from '../pinStyle.js';
+import { AutoQuality, QUALITY_PRESETS, resolvePreset } from './quality.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -25,10 +27,7 @@ import { canvas2d, studioEnvironment } from '../../shared/twin3d/look.js';
 import { QualityGovernor } from '../../shared/twin3d/quality.js';
 import { isController, itemShown, partById, resolveSelection } from './scene.js';
 import { WORKSPACE, layoutWorkspace, netOfHole, parseHole } from './breadboard.js';
-import {
-  BREADBOARD, CLASS_FALLBACK, CLASS_HEX, DUPONT, NET_HEX, buildBreadboard, buildCable, buildCeramic, buildComponent, buildElectrolytic, buildEsp32, buildJumper,
-  buildResistor, makeKit, materialLibrary, passiveParts, seatOnBoard, terminalOf,
-} from './parts.js';
+import { BREADBOARD, DUPONT, NET_HEX, buildBreadboard, buildCable, buildCeramic, buildComponent, buildElectrolytic, buildEsp32, buildJumper, buildResistor, makeKit, materialLibrary, passiveParts, seatOnBoard, terminalOf } from './parts.js';
 
 const D2R = Math.PI / 180;
 const TONE_HEX = { ok: '#2fa866', info: '#3b82f6', warn: '#e0a21a', crit: '#e05345', off: '#8b929a' };
@@ -38,7 +37,10 @@ const THEME = {
 };
 const reduced = () => { try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2);
-export const PRESETS = { iso: { az: 16, polar: 62 }, top: { az: 0, polar: 3 }, front: { az: 0, polar: 78 } };
+export const PRESETS = { iso: { az: 16, polar: 62 }, top: { az: 0, polar: 3 }, front: { az: 0, polar: 78 }, side: { az: 90, polar: 78 } };
+/** The colour of a firmware wire / pad / signal net: the studio's signal convention (pinStyle.js), never a claim about the physical wire colour. */
+const wireHex = (w) => signalCategory(w).hex;
+const GIZMO_AXES = [['x', new Vector3(1, 0, 0)], ['y', new Vector3(0, 1, 0)], ['z', new Vector3(0, 0, 1)]];
 const PLATE_TOP = -1.6; const PLATE_H = 3.0;                       // everything stands on the bench plates: a board's underside is at y = -1.6
 const DIM = 0.5;                                                   // how far the parts a selection does not involve are dimmed (subtle: still plainly there)
 const NET_TINT = { power: '#ff5a4f', ground: '#a7b0bb', motor_power: '#ff6a3d' };
@@ -57,27 +59,36 @@ export class PinTwinEngine {
     canvas.setAttribute('aria-label', 'Interactive 3D breadboard workspace of the ESP32-S3 and the hardware wired to it. The Wiring Diagram and Pin Table are the text equivalents.');
     host.insertBefore(canvas, host.firstChild);
     this.layer = labelLayer; this.host = host; this.h = handlers;
+    labelLayer?.setAttribute?.('data-mode', 'overview');
     this.theme = 'light'; this.disposed = false; this.lost = false; this.visible = true;
     this.model = null; this.sel = null; this.filter = 'all'; this.mode = 'overview'; this.hover = null; this.showAll = false;
-    this.insets = { top: 0, right: 0, bottom: 0 }; this.insetCur = { top: 0, right: 0, bottom: 0 };     // the part of the stage covered by floating controls, the details panel and (narrow screens) the bottom sheet
+    this.insets = { top: 0, right: 0, bottom: 0, left: 0 }; this.insetCur = { top: 0, right: 0, bottom: 0, left: 0 };    // the part of the stage covered by floating controls, the details panel and (narrow screens) the bottom sheet
     this.userMoved = false; this.autoFramed = false; this.preset = 'iso';
     this.stats = { frames: 0, last: 0, ema: 0, max: 0, builds: 0, buildMs: 0, warmMs: null, drawCalls: 0, triangles: 0 };
     const r = this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     const mRenderer = performance.now();
     this.maxRatio = Math.min(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, 2);
-    this.quality = new QualityGovernor(this.maxRatio);
+    // graphics quality: the person's choice ('auto' | 'performance' | 'balanced' | 'ultra'); Auto's controller picks between Performance and Balanced (quality.js)
+    this.qualityChoice = handlers.quality || 'auto'; this.autoQ = new AutoQuality();
+    this.preset_q = resolvePreset(this.qualityChoice, this.autoQ);
+    this.quality = new QualityGovernor(Math.min(this.maxRatio, this.preset_q.ratioCap));
     r.setPixelRatio(this.quality.ratio);
     r.outputColorSpace = SRGBColorSpace; r.toneMapping = NeutralToneMapping; r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap; r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = true;
     r.setClearColor(0x000000, 0);
 
     this.scene = new Scene();
-    this.camera = new PerspectiveCamera(30, 1, 5, 3000);
+    // Two cameras share one pose: the perspective camera (Realistic, Overview) and an orthographic one (Beginner's top-down plan, or the person's choice). Framing is
+    // always computed with the perspective camera; the orthographic frustum is sized each frame from the same distance, so a fit or focus means the same in both.
+    this.persp = this.camera = new PerspectiveCamera(30, 1, 5, 3000);
+    this.ortho = new OrthographicCamera(-1, 1, 1, -1, -2000, 4000);
+    this.projection = 'perspective'; this.projAuto = false;
     this.pmrem = new PMREMGenerator(r);
     this.envTarget = this.pmrem.fromScene(studioEnvironment(), 0.03);
     this.scene.environment = this.envTarget.texture;
     const mEnv = performance.now();
     this.lights = this.makeLights();
+    this.applyShadowPreset();
     this.lib = materialLibrary();
     this.hitMat = new MeshBasicMaterial({ visible: false });        // shared by every invisible pick tube
     this.root = new Group(); this.scene.add(this.root);       // everything the model builds lives here and is replaced as one
@@ -86,6 +97,7 @@ export class PinTwinEngine {
     const c = this.controls = new OrbitControls(this.camera, canvas);
     c.enableDamping = true; c.dampingFactor = 0.09; c.rotateSpeed = 0.7; c.zoomSpeed = 0.8; c.panSpeed = 0.8;
     c.minDistance = 40; c.maxDistance = 1500; c.minPolarAngle = 2 * D2R; c.maxPolarAngle = 86 * D2R; c.screenSpacePanning = false;
+    c.minZoom = 0.2; c.maxZoom = 14;                                      // the orthographic view zooms by scale, within the same limits the perspective distance has
     c.addEventListener('change', this.onControls = () => { this.clampTarget(); this.invalidate(); });
     c.addEventListener('start', this.onControlsStart = () => { this.moving = true; this.userMoved = true; this.autoFramed = false; this.tween = null; this.invalidate(); });          // a person is dragging: frames run continuously until it ends
     c.addEventListener('end', this.onControlsEnd = () => { this.moving = false; this.idleSoon(); });
@@ -152,8 +164,112 @@ export class PinTwinEngine {
     if (this.matMesh) { this.matMesh.material.color.set(t.mat); }
     this.boards?.forEach((b) => { b.built.bodyMat.color.set(t.abs); b.built.socketColor.set(t.socket); });
     if (this.outline) this.outline.material.color.set(t.accent);
-    this.paintHoles();
+    if (this.model && this.esp) this.applyState(); else this.paintHoles();     // wire sheen depends on the theme
     this.refreshLabelTheme(); this.invalidate();
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------- quality, projection, gizmo, snapshot
+  /** Shadow map size and softness of the current preset (the map is re-made only when its size changes). */
+  applyShadowPreset() {
+    const key = this.lights?.key; if (!key) return;
+    const p = this.preset_q;
+    if (key.shadow.mapSize.x !== p.shadowMap) { key.shadow.mapSize.set(p.shadowMap, p.shadowMap); key.shadow.map?.dispose(); key.shadow.map = null; }
+    key.shadow.radius = p.shadowRadius;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Switch to a concrete preset: resolution cap and shadows. Nothing about what is drawn changes. */
+  usePreset(preset) {
+    if (this.preset_q === preset) return;
+    this.preset_q = preset;
+    this.quality = new QualityGovernor(Math.min(this.maxRatio, preset.ratioCap));
+    this.renderer.setPixelRatio(this.quality.ratio);
+    this.applyShadowPreset();
+    this.h.onQuality?.({ choice: this.qualityChoice, level: preset.key });
+    this.labelsDirty = true; this.invalidate();
+  }
+
+  /** The person's quality choice: 'auto' | 'performance' | 'balanced' | 'ultra'. Returns the concrete preset now in use. */
+  setQuality(choice) {
+    this.qualityChoice = ['auto', 'performance', 'balanced', 'ultra'].includes(choice) ? choice : 'auto';
+    if (this.qualityChoice === 'auto') this.autoQ = new AutoQuality();
+    const before = this.preset_q;
+    this.usePreset(resolvePreset(this.qualityChoice, this.autoQ));
+    if (before === this.preset_q) this.h.onQuality?.({ choice: this.qualityChoice, level: this.preset_q.key });
+    return this.preset_q.key;
+  }
+
+  /** 'perspective' | 'orthographic'. `auto`: a switch the mode made (Beginner), undone when the mode is left; a switch the person made stays. */
+  setProjection(kind, auto = false) {
+    const next = kind === 'orthographic' ? 'orthographic' : 'perspective';
+    if (!auto) this.projAuto = false; else if (next === 'orthographic' && this.projection === 'perspective') this.projAuto = true;
+    if (next === this.projection) return;
+    const from = this.camera; const to = next === 'orthographic' ? this.ortho : this.persp;
+    if (next === 'perspective' && this.ortho.zoom !== 1) {                // keep the apparent size: an orthographic zoom becomes a perspective distance
+      const t = this.controls.target; const d = from.position.clone().sub(t);
+      this.persp.position.copy(t).addScaledVector(d, 1 / this.ortho.zoom);
+    } else to.position.copy(from.position);
+    to.quaternion.copy(from.quaternion); to.up.copy(from.up);
+    this.ortho.zoom = 1; this.ortho.updateProjectionMatrix();
+    this.camera = to; this.controls.object = to; this.projection = next;
+    this.insetCur = { ...this.insets }; this.applyInset(); this.syncOrtho();
+    this.controls.update();
+    this.h.onProjection?.(next);
+    this.labelsDirty = true; this.invalidate();
+  }
+
+  /** Size the orthographic frustum from the pose distance, so it shows what the perspective camera would show at the target. */
+  syncOrtho() {
+    if (this.camera !== this.ortho || !this.vw) return;
+    const d = this.ortho.position.distanceTo(this.controls.target);
+    const hh = d * Math.tan((this.persp.fov * D2R) / 2); const hw = hh * (this.vw / this.vh || 1);
+    const o = this.ortho;
+    if (o.top !== hh || o.right !== hw) { o.left = -hw; o.right = hw; o.top = hh; o.bottom = -hh; o.updateProjectionMatrix(); }
+  }
+
+  /** An element holding [data-axis="x|y|z"] children: the engine places them each frame the camera turns (a small orientation gizmo; pure DOM, no extra draw). */
+  setGizmo(el) { this.gizmo = el || null; this.gizmoKey = ''; this.invalidate(); }
+
+  drawGizmo() {
+    const g = this.gizmo; if (!g) return;
+    const q = this._q || (this._q = new Quaternion());
+    q.copy(this.camera.quaternion).invert();
+    const key = q.toArray().map((x) => x.toFixed(3)).join(',');
+    if (key === this.gizmoKey) return; this.gizmoKey = key;
+    GIZMO_AXES.forEach(([k, axis]) => {
+      const el = g.querySelector(`[data-axis="${k}"]`); if (!el) return;
+      const v = this._v2.copy(axis).applyQuaternion(q);
+      el.style.setProperty('--gx', v.x.toFixed(3)); el.style.setProperty('--gy', (-v.y).toFixed(3));
+      el.style.zIndex = v.z > 0 ? '2' : '1'; el.dataset.back = v.z < -0.2 ? 'true' : 'false';
+    });
+  }
+
+  /**
+   * A PNG of the 3D view as drawn now (a fresh frame is rendered first in the same task, so the drawing buffer still holds it). The HTML labels are drawn on top by the
+   * page, not into the canvas: `labels` (an array of { x, y, text }) are painted onto the image here, so the export reads like the screen.
+   */
+  snapshot({ labels = true, background = null } = {}) {
+    if (this.lost || this.disposed) return null;
+    this.syncOrtho();
+    this.renderer.render(this.scene, this.camera);
+    const src = this.canvas; const w = src.width, h = src.height;
+    const out = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    const g = out?.getContext?.('2d');
+    if (!g) return src.toDataURL('image/png');
+    out.width = w; out.height = h;
+    g.fillStyle = background || (this.theme === 'dark' ? '#161b22' : '#f4f6f9'); g.fillRect(0, 0, w, h);
+    g.drawImage(src, 0, 0);
+    if (labels) {
+      const k = w / (this.canvas.clientWidth || w);
+      g.font = `600 ${Math.round(12 * k)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
+      this.labels.forEach((l) => {
+        if (l.el.style.display === 'none' || !l.at) return;
+        const tw = g.measureText(l.text).width + 12 * k; const x = l.at.x * k, y = l.at.y * k;
+        g.fillStyle = this.theme === 'dark' ? 'rgba(22,27,34,.88)' : 'rgba(255,255,255,.92)'; g.fillRect(x - tw / 2, y - 20 * k, tw, 18 * k);
+        g.fillStyle = this.theme === 'dark' ? '#e6edf3' : '#1f2328'; g.fillText(l.text, x, y - 4 * k);
+      });
+    }
+    return out.toDataURL('image/png');
   }
 
   // ---------------------------------------------------------------------------------------------------------------- building the model
@@ -166,15 +282,20 @@ export class PinTwinEngine {
     // 1. the breadboards (illustrative) and the parts, each centred on its own footprint
     this.boards = new Map();
     (model.boards || []).forEach((b) => { const kit = makeKit(lib); const built = buildBreadboard(kit, b, { socketHex: THEME[this.theme].socket }); built.bodyMat.color.set(THEME[this.theme].abs); this.boards.set(b.id, { spec: b, built, kit, group: built.group }); });
-    const kitE = makeKit(lib);
+    // Built parts are cached per engine, keyed by everything they are built from (the component's identity and rows, the pads, the seat or placement). A rebuild reuses
+    // an unchanged part's geometry and materials instead of making them again; an entry this build does not use is freed below, and dispose() frees the rest.
+    const cache = this.partCache || (this.partCache = new Map()); const used = new Set();
+    const cached = (key, make) => { let e = cache.get(key); if (!e) { e = make(); cache.set(key, e); } used.add(key); e.b.group.position.set(0, 0, 0); e.b.group.rotation.set(0, 0, 0); e.b.group.scale.set(1, 1, 1); return e; };
+    const sig = (c) => [c?.id, c?.kind, c?.group, c?.name, c?.short, (c?.rows || []).map((r) => [r.pin_name, r.signal, r.gpio, r.class])];
     const espComp = model.components.find((c) => isController(model, c.id)) || null;
-    const board = buildEsp32(kitE, espComp || { id: 'esp32', rows: [] }, model.pads);
+    const espKey = JSON.stringify(['esp', sig(espComp), model.pads.map((p) => [p.gpio, p.state, p.row, p.col, p.classes, p.users.map((u) => [u.signal, u.class, u.pin_name])])]);
+    const espE = cached(espKey, () => { const kit = makeKit(lib); return { kit, b: buildEsp32(kit, espComp || { id: 'esp32', rows: [] }, model.pads) }; });
+    const kitE = espE.kit; const board = espE.b;
     const espId = espComp ? espComp.id : 'esp32';
     const docTerms = (id) => [...new Set((model.wiring?.nets || []).flatMap((n) => n.members.filter((m) => m.component === id).map((m) => m.terminal)).filter((t) => /^(VCC|GND|3V3)$/i.test(t)))];
     const built = new Map();
     [...model.components, ...(model.documentedParts || [])].forEach((comp) => {
       if (comp === espComp) return;
-      const kit = makeKit(lib);
       const pl = model.placements?.[comp.id];
       let ctxc;
       if (pl) {
@@ -183,10 +304,13 @@ export class PinTwinEngine {
         const edge = bs ? bs.built.size.d / 2 - pl.bodyDir * rowZ : 20;
         ctxc = { ...ctx, facing: -pl.bodyDir, seat: { pins: pl.pins, edge, drop: BREADBOARD.height } };
       } else ctxc = { ...ctx, facing: 1, extraTerminals: docTerms(comp.id) };
-      const b = buildComponent(kit, comp, ctxc);
+      const key = JSON.stringify(['part', sig(comp), !!comp.documented, ctxc.facing, ctxc.seat ? [ctxc.seat.pins.map((p) => [p.terminal, p.holeId, p.kind]), ctxc.seat.edge, ctxc.seat.drop] : null, ctxc.extraTerminals || null]);
+      const { kit, b } = cached(key, () => { const k = makeKit(lib); return { kit: k, b: buildComponent(k, comp, ctxc) }; });
+      const lit = ctx.ledStates || {}; b.ledMats?.forEach((m, i) => { m.emissiveIntensity = lit[i] === 1 ? 2.2 : 0; });     // a reused part takes this build's LED states
       const turn = !pl && comp.rows?.length && (comp.group === 'Motor and drive');       // a driver in the motor zone turns its header towards the controller (-x)
       built.set(comp.id, { kit, b, pl, turn });
     });
+    this.evictParts(used);                                              // parts the new model no longer has (or builds differently) are freed now
     // 2. lay the workspace out from the real footprints (breadboard.js)
     const sizes = { [espId]: { w: board.size.w * S, d: board.size.d * S } };
     built.forEach((v, id) => { sizes[id] = v.turn ? { w: v.b.size.d, d: v.b.size.w } : v.b.size; });
@@ -358,7 +482,7 @@ export class PinTwinEngine {
       const gapB = it.off ? 0.2 : DUPONT.gap;
       const h = it.off ? Math.max(pg.h, this.partTopNear(b) + 10) : pg.h;
       const via = [new Vector3(a.x, h, a.z), new Vector3(a.x, h, pg.zc), new Vector3(b.x, h, pg.zc), new Vector3(b.x, h, b.z)];
-      const jw = buildJumper(this.wireKit, { a, b, via, hex: CLASS_HEX[it.w.cls] || CLASS_FALLBACK, style: it.w.verified ? 'verified' : 'unverified', gapA: 0.3, gapB, hitMat: this.hitMat });
+      const jw = buildJumper(this.wireKit, { a, b, via, hex: wireHex(it.w), style: it.w.verified ? 'verified' : 'unverified', gapA: 0.3, gapB, hitMat: this.hitMat });
       jw.group.userData = { wireGroup: it.w.id };
       [jw.tube, jw.housing, jw.hit].forEach((o) => { o.userData = { wire: it.w.id, jumper: it.j.id }; });
       jw.group.visible = false;
@@ -384,7 +508,7 @@ export class PinTwinEngine {
     (model.jumpers || []).filter((j) => j.kind !== 'signal').forEach((j) => {
       const a = this.endWorld(j.from); const b = this.endWorld(j.to);
       if (!a || !b) return;
-      const hex = j.kind === 'ground' ? NET_HEX.ground : NET_HEX.power;
+      const hex = j.kind === 'ground' ? SIGNAL_CATEGORY.ground.hex : SIGNAL_CATEGORY.power.hex;
       let via;
       if (j.from.component) {                                           // from the controller's supply pin: high over the pad tracks, out past them, down to the rail
         const side = (this.layout.boards[j.board]?.side || 'back') === 'back' ? -1 : 1;
@@ -478,10 +602,25 @@ export class PinTwinEngine {
 
   clearContent() {
     this.labels.forEach((l) => l.el.remove()); this.labels.clear();
+    // cached parts are taken out first (kept for the next build, freed by evictParts / dispose), everything else the build made is freed
+    const keep = [...(this.partCache?.values() || [])];
+    keep.forEach((e) => e.b.group.removeFromParent());
+    this.keptKits = new Set(keep.map((e) => e.kit));
     this.disposeTree(this.root); this.root.clear();
     this.parts = new Map(); this.wires = new Map(); this.pjumpers = new Map(); this.passives = new Map(); this.cables = new Map(); this.boards = new Map();
     this.esp = null; this.outline = null; this.pickParts = []; this.pickBoards = []; this.proxies = []; this.seatedGroups = []; this.labelSpecs = [];
     this.plateMesh = null; this.matMesh = null; this.plateRects = [];
+  }
+
+  /** Free cached parts whose key is not in `used` (all of them when `used` is null): their geometry, materials and non-shared textures. */
+  evictParts(used = null) {
+    this.partCache?.forEach((e, key) => {
+      if (used?.has(key)) return;
+      e.b.group.removeFromParent();
+      e.b.group.traverse((o) => { o.geometry?.dispose?.(); if (o.isInstancedMesh) o.dispose(); });
+      e.kit.mats.forEach((m) => { ['map', 'roughnessMap', 'normalMap', 'emissiveMap', 'aoMap', 'alphaMap'].forEach((k) => { const t = m[k]; if (t && !t.userData?.shared) t.dispose(); }); m.dispose?.(); });
+      this.partCache.delete(key);
+    });
   }
 
   disposeTree(obj) {
@@ -491,7 +630,7 @@ export class PinTwinEngine {
       (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []).forEach((m) => mats.add(m));
       if (o.isInstancedMesh) o.dispose();
     });
-    this.parts?.forEach((p) => p.kit?.mats?.forEach((m) => mats.add(m)));
+    this.parts?.forEach((p) => { if (!this.keptKits?.has(p.kit)) p.kit?.mats?.forEach((m) => mats.add(m)); });
     this.boards?.forEach((b) => b.kit?.mats?.forEach((m) => mats.add(m)));
     this.wireKit?.mats?.forEach((m) => mats.add(m)); this.wireKit = null;
     mats.delete(this.hitMat);
@@ -500,13 +639,28 @@ export class PinTwinEngine {
 
   // ---------------------------------------------------------------------------------------------------------------- state from the page
   setSelection(sel, filter = this.filter) { this.sel = sel; this.filter = filter; this.applyState(); this.invalidate(); }
-  setMode(mode) { if (mode === this.mode) return; this.mode = mode; this.applyState(); this.invalidate(); }
+  /**
+   * The studio's viewing mode (scene.js MODES). Beginner is a top-down orthographic plan with large labels; leaving it restores the perspective camera (unless the person
+   * chose the projection) and the isometric view. Realistic shows only the labels of what is hovered or selected, so the assembly reads like a photograph.
+   */
+  setMode(mode) {
+    if (mode === this.mode) return;
+    const was = this.mode; this.mode = mode;
+    this.layer?.setAttribute('data-mode', mode);
+    if (mode === 'beginner') { this.setProjection('orthographic', true); if (this.model) this.fit(false, 'top'); }
+    else if (was === 'beginner') { if (this.projAuto) { this.setProjection('perspective', true); this.projAuto = false; } if (this.model) this.fit(false, 'iso'); }
+    this.applyState(); this.invalidate();
+  }
   setShowAll(v) { this.showAll = !!v; this.refreshLabelSet(); this.invalidate(); }
-  /** The parts of the stage the page covers with floating controls (top), the details panel (right) and, on narrow screens, the bottom sheet (bottom). The scene is framed in the rest. */
-  setInsets(top, right, bottom = 0) {
-    const next = { top: Math.max(0, Math.round(top || 0)), right: Math.max(0, Math.round(right || 0)), bottom: Math.max(0, Math.round(bottom || 0)) };
-    if (next.top === this.insets.top && next.right === this.insets.right && next.bottom === this.insets.bottom) return;
-    const panelChanged = next.right !== this.insets.right || next.bottom !== this.insets.bottom;
+  /**
+   * The parts of the stage the page covers with floating controls (top), the details panel (right), the explorer (left) and, on narrow screens or in the Engineering
+   * table, a bottom sheet (bottom). The scene is framed in the rest.
+   */
+  setInsets(top, right, bottom = 0, left = 0) {
+    const n = (v) => Math.max(0, Math.round(v || 0));
+    const next = { top: n(top), right: n(right), bottom: n(bottom), left: n(left) };
+    if (['top', 'right', 'bottom', 'left'].every((k) => next[k] === (this.insets[k] || 0))) return;
+    const panelChanged = next.right !== this.insets.right || next.bottom !== this.insets.bottom || next.left !== (this.insets.left || 0);
     this.insets = next;
     if (this.model && panelChanged && !this.userMoved) this.fit(false, this.preset);      // the camera has not been touched: keep the whole bench in the free part of the stage
     this.invalidate();
@@ -548,7 +702,7 @@ export class PinTwinEngine {
     if (!this.model || !this.esp) return;
     const m = this.model;
     const r = this.resolved = resolveSelection(m, this.sel);
-    const active = this.mode !== 'overview' && r.any;                    // Overview shows everything evenly, whatever the page has selected
+    const active = r.any;                                                // a selection lights its path and fades the rest, in every mode
     // parts: the ones a selection involves stay full, the others are dimmed a little (the controller is related to everything wired to it, so it is never dimmed)
     this.parts.forEach((p, id) => {
       const related = !active || r.components.has(id) || isController(m, id);
@@ -561,7 +715,9 @@ export class PinTwinEngine {
     const style = (wr, on, fade, inspectThrough) => {
       wr.mat.opacity = fade ? 0.16 : 1; if (wr.capMat) wr.capMat.opacity = fade ? 0.2 : 1;
       const dark = (wr.hex ?? 0xffffff) < 0x303030;
-      wr.mat.emissive.copy(dark ? accent : new Color(wr.hex)); wr.mat.emissiveIntensity = on ? (dark ? 0.55 : 0.85) : 0;
+      // a black (ground) insulation would vanish on the dark bench: in the dark theme it keeps a faint grey sheen so it stays readable; lit wires glow in their colour
+      wr.mat.emissive.copy(dark ? (on ? accent : this._c.set('#9aa3ad')) : new Color(wr.hex));
+      wr.mat.emissiveIntensity = on ? (dark ? 0.55 : 0.85) : (dark && this.theme === 'dark' && !fade ? 0.22 : 0);
       if (wr.mesh) wr.mesh.renderOrder = on ? 5 : 0;
       if (wr.mat.depthTest === inspectThrough) { wr.mat.depthTest = !inspectThrough; wr.mat.needsUpdate = true; if (wr.capMat) { wr.capMat.depthTest = !inspectThrough; wr.capMat.needsUpdate = true; } }
     };
@@ -588,8 +744,7 @@ export class PinTwinEngine {
     const grey = new Color('#69707a'); const c = new Color();
     const mt = new Matrix4Lite(); const board = this.esp.board;
     m.pads.forEach((p, i) => {
-      const cls = p.classes[0];
-      const base = p.state === 'assigned' ? (CLASS_HEX[cls] || CLASS_FALLBACK) : p.state === 'reserved' ? '#7b4a4a' : '#9aa1ab';
+      const base = p.state === 'assigned' && p.users[0] ? signalCategory(p.users[0]).hex : p.state === 'reserved' ? '#7b4a4a' : '#9aa1ab';
       c.set(base);
       const related = r.pads.has(p.gpio);
       if (active && !related) c.lerp(grey, 0.72); else if (!active) c.lerp(grey, 0.3);
@@ -613,7 +768,7 @@ export class PinTwinEngine {
   paintHoles() {
     if (!this.boards?.size || !this.model) return;
     const r = this.resolved || resolveSelection(this.model, this.sel);
-    const active = this.mode !== 'overview' && r.any;
+    const active = r.any;
     const accent = this._c.set(THEME[this.theme].accent).clone();
     const tint = new Color();
     const hoverHole = this.hover?.kind === 'hole' ? this.hover.id : null;
@@ -631,7 +786,8 @@ export class PinTwinEngine {
         if (h === hoverHole) tint.copy(accent);
         else {
           const n = netOfHole(this.model, h); const net = n && this.model.nets?.[n];
-          tint.set(net ? (net.kind === 'signal' ? (CLASS_HEX[net.cls] || CLASS_FALLBACK) : (NET_TINT[net.kind] || THEME[this.theme].accent)) : THEME[this.theme].accent);
+          const sw = net?.kind === 'signal' ? this.model.wires.find((x) => x.id === net.wire) : null;
+          tint.set(net ? (net.kind === 'signal' ? signalCategory(sw || net).hex : (NET_TINT[net.kind] || THEME[this.theme].accent)) : THEME[this.theme].accent);
         }
         mesh.setColorAt(i, tint); changed = true;
       });
@@ -649,8 +805,8 @@ export class PinTwinEngine {
 
   /** Half-extents of what the camera sees at distance 1, in the free part of the stage (the part the toolbar and the panel do not cover). */
   freeView() {
-    const vf = this.camera.fov * D2R; const tv = Math.tan(vf / 2); const th = tv * (this.vw / this.vh || 1);
-    const fx = Math.max(0.35, 1 - this.insets.right / (this.vw || 1)); const fy = Math.max(0.35, 1 - (this.insets.top + this.insets.bottom) / (this.vh || 1));
+    const vf = this.persp.fov * D2R; const tv = Math.tan(vf / 2); const th = tv * (this.vw / this.vh || 1);
+    const fx = Math.max(0.35, 1 - (this.insets.right + (this.insets.left || 0)) / (this.vw || 1)); const fy = Math.max(0.35, 1 - (this.insets.top + this.insets.bottom) / (this.vh || 1));
     return { tx: th * fx, ty: tv * fy };
   }
 
@@ -719,8 +875,9 @@ export class PinTwinEngine {
   releaseFraming() { if (this.autoFramed) { this.autoFramed = false; this.fit(false, this.preset); } }
 
   goTo(p, instant) {
-    if (instant || reduced() || !this.renderer) { this.camera.position.copy(p.pos); this.controls.target.copy(p.target); this.controls.update(); this.invalidate(); return; }
-    this.tween = { t0: performance.now(), dur: 460, p0: this.camera.position.clone(), q0: this.controls.target.clone(), p1: p.pos, q1: p.target };
+    // a fit or focus is a distance: in the orthographic view the zoom returns to 1 with it (animated with the move)
+    if (instant || reduced() || !this.renderer) { this.camera.position.copy(p.pos); this.controls.target.copy(p.target); if (this.ortho.zoom !== 1) { this.ortho.zoom = 1; this.ortho.updateProjectionMatrix(); } this.controls.update(); this.invalidate(); return; }
+    this.tween = { t0: performance.now(), dur: 460, p0: this.camera.position.clone(), q0: this.controls.target.clone(), p1: p.pos, q1: p.target, z0: this.ortho.zoom };
     this.invalidate();
   }
 
@@ -735,8 +892,8 @@ export class PinTwinEngine {
     if (!this.vw) return false;
     const c = this.insetCur; const t = this.insets;
     let moving = false;
-    ['top', 'right', 'bottom'].forEach((k) => { const d = t[k] - c[k]; if (Math.abs(d) < 0.6) c[k] = t[k]; else { c[k] += d * 0.3; moving = true; } });
-    this.camera.setViewOffset(this.vw, this.vh, c.right / 2, (c.bottom - c.top) / 2, this.vw, this.vh);
+    ['top', 'right', 'bottom', 'left'].forEach((k) => { const d = (t[k] || 0) - (c[k] || 0); if (Math.abs(d) < 0.6) c[k] = t[k] || 0; else { c[k] = (c[k] || 0) + d * 0.3; moving = true; } });
+    this.camera.setViewOffset(this.vw, this.vh, (c.right - c.left) / 2, (c.bottom - c.top) / 2, this.vw, this.vh);
     return moving;
   }
 
@@ -841,7 +998,7 @@ export class PinTwinEngine {
     m.pads.forEach((pad, i) => {
       const w = this.esp.group.localToWorld(this.esp.board.anchors[i].clone()).add(new Vector3(0, 3, 0));
       const sig = pad.users.map((u) => u.signal).join(' / ');
-      specs.push({ id: `p:${pad.gpio}`, kind: 'pad', ref: pad.gpio, pos: w, text: `GPIO ${pad.gpio}${sig ? ` · ${sig}` : pad.state === 'reserved' ? ' · reserved' : ' · free'}`, short: String(pad.gpio), prio: 3 });
+      specs.push({ id: `p:${pad.gpio}`, kind: 'pad', ref: pad.gpio, pos: w, text: `GPIO ${pad.gpio}${sig ? ` · ${sig}` : pad.state === 'reserved' ? ' · reserved' : ' · free'}`, short: `GPIO ${pad.gpio}`, prio: 3 });
     });
     this.wires.forEach((wr, id) => {
       specs.push({ id: `w:${id}`, kind: 'wire', ref: id, pos: wr.mid.clone().add(new Vector3(0, 2, 0)), text: `${wr.w.signal} → GPIO ${wr.w.gpio}`, prio: 0 });
@@ -857,12 +1014,16 @@ export class PinTwinEngine {
   refreshLabelSet() {
     if (!this.labelSpecs || !this.model) return;
     const r = this.resolved || resolveSelection(this.model, this.sel);
-    const active = this.mode !== 'overview' && r.any;
+    const active = r.any;
     const want = new Map();
     const add = (id, prio, full = true) => want.set(id, { prio, full });
-    // Part names are always on (so every part can be read), the selected ones first; zone and board captions fill the free space.
-    this.labelSpecs.forEach((s) => { if (s.kind === 'component') add(s.id, 1); else if (s.kind === 'group' && !active) add(s.id, 3); });
-    if (this.showAll) this.labelSpecs.forEach((s) => { if (s.kind === 'pad' && this.model.pads.find((p) => p.gpio === s.ref)?.users.length) add(s.id, 3, false); });
+    const realistic = this.mode === 'realistic'; const beginner = this.mode === 'beginner';
+    // Part names are on (so every part can be read), the selected ones first; zone and board captions fill the free space. Realistic keeps the assembly clean: only what
+    // is hovered or selected is named there.
+    if (!realistic) this.labelSpecs.forEach((s) => { if (s.kind === 'component') add(s.id, 1); else if (s.kind === 'group' && !active) add(s.id, 3); });
+    // Pin labels: on request, and always in Beginner (the GPIO number at each used pad and the signal name at the module end of every drawn wire).
+    if (this.showAll || beginner) this.labelSpecs.forEach((s) => { if (s.kind === 'pad' && this.model.pads.find((p) => p.gpio === s.ref)?.users.length) add(s.id, 2, !beginner); });
+    if (beginner && !active) this.wires.forEach((wr, id) => { if (wr.group.visible) add(`e:${id}`, 2); });
     if (active) {
       // The controller is related to every wire, so its pads and partner parts are labelled only where they do not collide (priority 1); everything else is always shown.
       const wide = r.kind === 'component' && isController(this.model, this.sel.component);
@@ -902,8 +1063,9 @@ export class PinTwinEngine {
       }
       const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
       const text = this.wanted.get(s.id).full === false && s.short ? s.short : s.text;
-      const big = s.kind === 'component' ? 1.12 : 1;
-      const rect = { x: x - (text.length * 3.5 * big + 8), y: y - 24, w: text.length * 7 * big + 16, h: 22 };
+      const big = (s.kind === 'component' ? 1.12 : 1) * (this.mode === 'beginner' ? 1.25 : 1);       // Beginner draws larger labels (CSS); the collision box follows
+      const lh = this.mode === 'beginner' ? 27 : 22;
+      const rect = { x: x - (text.length * 3.5 * big + 8), y: y - lh - 2, w: text.length * 7 * big + 16, h: lh };
       const prio = this.wanted.get(s.id).prio;
       if (ok && idle && prio > 0 && s.kind !== 'component') ok = !this.occluded(s.pos);
       // overlap management: selected labels always win. A part's name is never dropped for a neighbour's: it steps up a tier and keeps a thin leader line to its part.
@@ -923,7 +1085,7 @@ export class PinTwinEngine {
       l.el.classList.toggle('is-sel', prio === 0);
       if (s.kind === 'component') { l.el.dataset.tone = this.tones?.[s.ref] || s.tone || 'off'; this.compScreen.set(s.ref, { x, y: y - lift - 24 }); }
       l.el.style.display = ''; l.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y - lift)}px) translate(-50%, -100%)`;
-      l.el.style.setProperty('--lead', `${lift}px`);
+      l.el.style.setProperty('--lead', `${lift}px`); l.at = { x, y: y - lift };
       placed.push(rect); used.add(s.id);
     }
     this.labels.forEach((l, id) => { if (!used.has(id)) l.el.style.display = 'none'; });
@@ -950,7 +1112,7 @@ export class PinTwinEngine {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     if (w === this.vw && h === this.vh) return;
     this.vw = w; this.vh = h;
-    this.renderer.setSize(w, h, false); this.camera.aspect = w / h;
+    this.renderer.setSize(w, h, false); this.persp.aspect = w / h; this.persp.updateProjectionMatrix(); this.syncOrtho();
     this.insetCur = { ...this.insets }; this.applyInset();
     this.canvas.style.width = '100%'; this.canvas.style.height = '100%';
     if (this.model && !this.userMoved) this.fit(true, this.preset);
@@ -959,7 +1121,7 @@ export class PinTwinEngine {
 
   invalidate() { if (!this.raf && !this.disposed && !this.lost) this.raf = requestAnimationFrame(this.tick = this.tick || ((now) => this.frame(now))); }
   stop() { if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0; if (this.moveRaf) cancelAnimationFrame(this.moveRaf); this.moveRaf = 0; }
-  idleSoon() { this.moving = false; if (this.quality.idle()) this.renderer.setPixelRatio(this.quality.ratio); this.labelsDirty = true; this.invalidate(); }
+  idleSoon() { this.moving = false; this.autoQ?.idle(); if (this.quality.idle()) this.renderer.setPixelRatio(this.quality.ratio); this.labelsDirty = true; this.invalidate(); }
 
   frame(now) {
     this.raf = 0;
@@ -969,10 +1131,13 @@ export class PinTwinEngine {
     if (this.tween) {
       const k = Math.min(1, (now - this.tween.t0) / this.tween.dur); const e = ease(k);
       this.camera.position.lerpVectors(this.tween.p0, this.tween.p1, e); this.controls.target.lerpVectors(this.tween.q0, this.tween.q1, e);
+      if (this.tween.z0 !== 1) { this.ortho.zoom = this.tween.z0 + (1 - this.tween.z0) * e; this.ortho.updateProjectionMatrix(); }
       if (k >= 1) this.tween = null; animating = true;
     }
     if (this.applyInset()) animating = true;
     const changed = this.controls.update();
+    this.syncOrtho();
+    this.drawGizmo();
     const t0 = performance.now();
     this.renderer.render(this.scene, this.camera);
     const ms = performance.now() - t0;
@@ -980,6 +1145,7 @@ export class PinTwinEngine {
     const info = this.renderer.info.render; s.drawCalls = info.calls; s.triangles = info.triangles;
     if (this.moving || animating || changed) {
       const dt = this.lastNow ? now - this.lastNow : 0; this.lastNow = now;
+      if (this.qualityChoice === 'auto') { const lvl = this.autoQ.frame(dt, now); if (lvl !== this.preset_q.key) this.usePreset(QUALITY_PRESETS[lvl]); }
       const ratio = this.quality.frame(dt);
       if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
       this.labelsDirty = true;
@@ -990,7 +1156,7 @@ export class PinTwinEngine {
   }
 
   /** Counters for the measurement script and the status line. */
-  perf() { const s = this.stats; return { init: s.init, warmMs: s.warmMs, frames: s.frames, lastMs: +s.last.toFixed(2), emaMs: +s.ema.toFixed(2), maxMs: +s.max.toFixed(2), builds: s.builds, buildMs: s.buildMs, pixelRatio: this.renderer.getPixelRatio(), calls: s.drawCalls, drawCalls: s.drawCalls, triangles: s.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, programs: this.renderer.info.programs?.length ?? null }; }
+  perf() { const s = this.stats; return { init: s.init, warmMs: s.warmMs, frames: s.frames, lastMs: +s.last.toFixed(2), emaMs: +s.ema.toFixed(2), maxMs: +s.max.toFixed(2), builds: s.builds, buildMs: s.buildMs, pixelRatio: this.renderer.getPixelRatio(), calls: s.drawCalls, drawCalls: s.drawCalls, triangles: s.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, programs: this.renderer.info.programs?.length ?? null, projection: this.projection, quality: this.qualityChoice, qualityLevel: this.preset_q.key, mode: this.mode }; }
 
   dispose() {
     if (this.disposed) return;
@@ -1002,6 +1168,7 @@ export class PinTwinEngine {
     this.ro?.disconnect(); this.io?.disconnect();
     this.controls.removeEventListener('change', this.onControls); this.controls.removeEventListener('start', this.onControlsStart); this.controls.removeEventListener('end', this.onControlsEnd); this.controls.dispose();
     this.clearContent();
+    this.evictParts(null);
     this.chipEls.forEach((ch) => ch.el.remove()); this.chipEls.clear();
     this.hitMat.dispose();
     this.lib.dispose();
