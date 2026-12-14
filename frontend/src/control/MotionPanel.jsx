@@ -259,6 +259,12 @@ export function MotionPanel({ stream, role }) {
       )}
 
       {motor === 'STOPPED' && snap.stop_reason && snap.stop_reason !== 'NONE' && <p>Stopped by {title(snap.stop_reason)}</p>}
+      {/* Information only: the controls stay enabled. A command sent now is refused by the backend ("device not connected", shown below) and is never queued or replayed. */}
+      {!connected && operator && (
+        <p className="tq-muted tq-small" role="status" data-testid="motion-offline-note">
+          No device is connected. A command sent now is not delivered, and nothing is queued: it will not run when the device reconnects.
+        </p>
+      )}
       <div className="tq-motion-controls-grid">
         {/* CARD 1: DUTY CYCLE (OPEN LOOP) FIRST */}
         <div className="tq-control-card">
