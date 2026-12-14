@@ -157,3 +157,14 @@ describe('Reports, history and tables', () => {
     expect(t).toHaveTextContent('<b>x</b>');
   });
 });
+
+describe('Copilot stream that ends without an answer', () => {
+  it('shows an honest error with Retry instead of a blank answer', async () => {
+    server({ chat: [{ type: 'meta', model: 'llama3.2:3b', context: [], sources: [] }] });
+    const panel = await open('edgeai');
+    fireEvent.change(within(panel).getByTestId('copilot-input'), { target: { value: 'hello' } });
+    fireEvent.click(within(panel).getByTestId('copilot-send'));
+    expect(await within(panel).findByText(/ended without an answer/)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+});

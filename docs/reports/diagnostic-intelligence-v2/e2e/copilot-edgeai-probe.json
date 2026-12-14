@@ -1,0 +1,114 @@
+{
+ "name": "copilot-edgeai-probe",
+ "at": "2026-12-11T19:08:09.858Z",
+ "ui": "http://127.0.0.1:5180",
+ "api": "http://127.0.0.1:8012/api/torqva",
+ "passed": 10,
+ "failed": 2,
+ "results": [
+  {
+   "id": "PHYSICAL-dark edge tabs",
+   "ok": true,
+   "evidence": "Live Acoustic Analysis|Neural Detection|Capture & Model|Scientific Evaluation"
+  },
+  {
+   "id": "PHYSICAL-dark edge no hz overflow",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "PHYSICAL-dark status",
+   "ok": true,
+   "evidence": "llama3.2:3b · local"
+  },
+  {
+   "id": "PHYSICAL-dark answer",
+   "ok": true,
+   "evidence": "Edge Neural AI is not reporting in PHYSICAL mode, so I cannot say where inference ran. Reason given: the connected firmware does not report Edge AI (build without TORQVA_EDGE_AI), or no device is connected. This is not a healthy result and not a fault: it means no neural result exists to read.\n\n*Evi"
+  },
+  {
+   "id": "PHYSICAL-dark 503 error shown",
+   "ok": true,
+   "evidence": "The Copilot request failed: down"
+  },
+  {
+   "id": "PHYSICAL-dark no-final stream not blank",
+   "ok": false,
+   "evidence": "\"x\""
+  },
+  {
+   "id": "SIMULATION-light edge tabs",
+   "ok": true,
+   "evidence": "Live Acoustic Analysis|Neural Detection|Capture & Model|Scientific Evaluation"
+  },
+  {
+   "id": "SIMULATION-light edge no hz overflow",
+   "ok": true,
+   "evidence": ""
+  },
+  {
+   "id": "SIMULATION-light status",
+   "ok": true,
+   "evidence": "llama3.2:3b · local"
+  },
+  {
+   "id": "SIMULATION-light answer",
+   "ok": true,
+   "evidence": "Edge Neural AI is not reporting in SIMULATION mode, so I cannot say where inference ran. Reason given: no simulation is running; start one to see host neural inference on simulated acoustic windows. This is not a healthy result and not a fault: it means no neural result exists to read.\n\n*Evidence: l"
+  },
+  {
+   "id": "SIMULATION-light 503 error shown",
+   "ok": true,
+   "evidence": "The Copilot request failed: down"
+  },
+  {
+   "id": "SIMULATION-light no-final stream not blank",
+   "ok": false,
+   "evidence": "\"x\""
+  }
+ ],
+ "consoleErrors": [
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+  },
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "WebSocket connection to 'ws://127.0.0.1:5180/api/torqva/ws' failed: Error during WebSocket handshake: Unexpected response code: 403"
+  },
+  {
+   "console": "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+  }
+ ],
+ "nonGetRequests": [
+  {
+   "method": "POST",
+   "url": "/api/torqva/copilot/chat",
+   "body": "{\"mode\":\"PHYSICAL\",\"page\":\"edgeai\",\"question\":\"Is inference running on the ESP32 or the laptop?\",\"include\":[\"measurements\",\"incident\",\"evidence\",\"readiness\",\"findings\",\"documents\"],\"incident\":null,\"ev"
+  },
+  {
+   "method": "POST",
+   "url": "/api/torqva/copilot/chat",
+   "body": "{\"mode\":\"SIMULATION\",\"page\":\"edgeai\",\"question\":\"Is inference running on the ESP32 or the laptop?\",\"include\":[\"measurements\",\"incident\",\"evidence\",\"readiness\",\"findings\",\"documents\"],\"incident\":null,\""
+  }
+ ]
+}

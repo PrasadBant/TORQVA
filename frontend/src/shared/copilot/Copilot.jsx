@@ -269,7 +269,8 @@ export function CopilotPanel() {
         }
       }, ac.signal);
       flushTokens();
-      patch((m) => (m.streaming ? { ...m, streaming: false } : m));
+      // A stream that closed without a final event and without any text is a failed request, not an empty answer.
+      patch((m) => (m.streaming ? (m.content ? { ...m, streaming: false } : { ...m, streaming: false, error: 'The answer stream ended without an answer. Retry the question.' }) : m));
     } catch (e) {
       flushTokens();
       patch((m) => (ac.signal.aborted ? { ...m, streaming: false, content: m.content || '_Stopped._', stopped: true } : { ...m, streaming: false, error: `The Copilot request failed: ${e.message}` }));
