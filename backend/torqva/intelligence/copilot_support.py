@@ -10,7 +10,6 @@ No network, no model, no I/O: every function is deterministic and unit-testable.
 """
 from __future__ import annotations
 
-import math
 import re
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 

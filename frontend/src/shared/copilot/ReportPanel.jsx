@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Copy, Check, Download, FileText, AlertTriangle } from 'lucide-react';
 import { api } from '../api.js';
+import { downloadBlob, downloadPdfReport } from '../download.js';
 
 export const REPORT_KINDS = [
   ['health', 'Overall motor health'], ['anomaly', 'Anomaly detection'], ['prediction', 'Failure prediction'], ['recommendations', 'Action recommendations'],
@@ -9,12 +10,6 @@ export const REPORT_KINDS = [
   ['comparison', 'Historical recording comparison'], ['simulation', 'Simulation experiment analysis'],
 ];
 const PAGE_KIND = { overview: 'health', live: 'health', diagnostics: 'anomaly', predictions: 'prediction', interventions: 'recommendations', tests: 'investigation', recovery: 'recovery', learning: 'continuous', evaluation: 'evaluation', workflow: 'health' };
-
-function save(name, blob) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-}
 
 export default function ReportPanel({ mode, page, Answer }) {
   const [kind, setKind] = useState(PAGE_KIND[page] || 'health');
@@ -35,8 +30,7 @@ export default function ReportPanel({ mode, page, Answer }) {
     setBusy(true); setErr(null);
     try {
       const r = await api.copilotReport(body('pdf'));
-      const bin = atob(r.pdf_base64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u8[i] = bin.charCodeAt(i);
-      save(r.filename, new Blob([u8], { type: 'application/pdf' }));
+      downloadPdfReport(r);
     } catch (e) { setErr(e.message); }
     setBusy(false);
   };
@@ -57,7 +51,7 @@ export default function ReportPanel({ mode, page, Answer }) {
         <button type="button" className="tq-btn tq-primary" onClick={generate} disabled={busy} data-testid="copilot-report-generate"><FileText size={14} aria-hidden="true" /> {busy ? 'Working…' : 'Generate report'}</button>
         {rep && <>
           <button type="button" className="tq-cp-icon" onClick={copy} aria-label="Copy report" title="Copy">{copied ? <Check size={14} /> : <Copy size={14} />}</button>
-          <button type="button" className="tq-cp-icon" onClick={() => save(`torqva-${kind}-${mode.toLowerCase()}.md`, new Blob([rep.markdown], { type: 'text/markdown' }))} aria-label="Download markdown" title="Download .md"><Download size={14} /></button>
+          <button type="button" className="tq-cp-icon" onClick={() => downloadBlob(`torqva-${kind}-${mode.toLowerCase()}.md`, new Blob([rep.markdown], { type: 'text/markdown' }))} aria-label="Download markdown" title="Download .md"><Download size={14} /></button>
           <button type="button" className="tq-cp-icon" onClick={pdf} disabled={busy} aria-label="Download PDF" title="Download PDF">PDF</button></>}
       </div>
       {err && <p className="tq-cp-err" role="alert"><AlertTriangle size={14} aria-hidden="true" /> {err}</p>}

@@ -24,6 +24,7 @@ import {
 import { WorkflowPage } from './workflow.jsx';
 import { EngineeringSection, Expand, Panel } from '../../shared/v2/blocks.jsx';
 import { SummaryUpper, FindingsMatrix } from './summary.jsx';
+import { downloadJson, downloadText } from '../../shared/download.js';
 
 // The session report is an HTML document the backend builds. It is saved as a file (fetched with the bearer token, never a token in a URL)
 // instead of being rendered as a raw page in a new tab.
@@ -31,9 +32,7 @@ export async function downloadSessionReport(sid) {
   const base = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '';
   const res = await fetch(`${base}/api/torqva/recording/sessions/${encodeURIComponent(sid)}/report`, { headers: { Authorization: `Bearer ${getToken()}` } });
   if (!res.ok) throw new ApiError(res.status, `The session report is not available (HTTP ${res.status})`);
-  const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/html' }));
-  const a = document.createElement('a'); a.href = url; a.download = `torqva-session-report-${sid}.html`; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  downloadText(`torqva-session-report-${sid}.html`, await res.text(), 'text/html');
 }
 
 const READY_TONE = {
@@ -425,8 +424,7 @@ function IncidentWorkspace({ mode, role, open, all, selected, setSel, incident, 
   };
   const exportJson = () => {
     if (!incident) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(incident, null, 2)], { type: 'application/json' }));
-    const a = document.createElement('a'); a.href = url; a.download = `${incident.id}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    downloadJson(`${incident.id}.json`, incident);
   };
   const stageIdx = incident ? LIFECYCLE.indexOf(incident.state) : -1;
   return (

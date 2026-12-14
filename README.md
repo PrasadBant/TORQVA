@@ -337,6 +337,7 @@ The full list is in [the API reference](docs/architecture/API_REFERENCE.md) and 
 
 ```powershell
 cd backend  ; python -m pytest -q                       # about 12 minutes; needs backend/requirements-edge-ai.txt
+python -m pytest backend/tests -q -n 6 --dist loadgroup # from the repo root: 4.4 to 6.4 minutes on 6 physical cores, depending on other load (measured 14 Dec 2026)
 cd frontend ; npx vitest run ; npm run build            # run from frontend/, not the repo root
 cd frontend ; node e2e/torqva-app.e2e.mjs               # needs the servers running and Chrome
 cd firmware ; python -m platformio test -e native

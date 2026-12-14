@@ -6,6 +6,7 @@ import {
   Activity, ArrowRight, Boxes, Brain, CheckCircle2, CircleDashed, CircleDot, Database, FlaskConical, History, Layers, ListChecks, Loader2, RefreshCw, RotateCcw, ShieldCheck, Sparkles, XCircle,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
+import { downloadText as dl, downloadPdfReport } from '../../shared/download.js';
 import {
   AlertPanel, Card, DataTable, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, TabPanel, Tabs, canControl, fmt, title,
 } from '../../components/components.jsx';
@@ -33,8 +34,6 @@ const TASKS = [['healthy_reference', 'Healthy reference'], ['anomaly_model', 'An
 const MIN_GAP_MS = 2500;
 const pct1 = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : `${(Number(v) * 100).toFixed(1)} %`);
 const when = (t) => (t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
-const dlPdf = (out) => { const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename || 'torqva-continuous-intelligence.pdf'; a.click(); URL.revokeObjectURL(url); };
-const dl = (name, text, type) => { const u = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = u; a.download = name; a.click(); URL.revokeObjectURL(u); };
 
 const STATISTICAL_FAMILIES = new Set(['robust_reference', 'healthy_reference']);
 const isStatisticalFamily = (family) => STATISTICAL_FAMILIES.has(String(family || '').toLowerCase());
@@ -1032,7 +1031,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
 
         </EngineeringSection>
 
-        {state && <p className="tq-muted tq-p7-foot">Policy {state.policy?.version} · engine {state.engine} · generated {when(state.generated_at)} · <button type="button" className="tq-linkbtn" onClick={() => dl(`torqva-p7-${mode.toLowerCase()}.json`, JSON.stringify(state, null, 2), 'application/json')} data-testid="p7-export">export state JSON</button> · <button type="button" className="tq-linkbtn" onClick={async () => { try { dlPdf(await api.continuousReport(mode, 'pdf')); } catch (e) { setErr(e); } }} data-testid="p7-export-pdf">report PDF</button></p>}
+        {state && <p className="tq-muted tq-p7-foot">Policy {state.policy?.version} · engine {state.engine} · generated {when(state.generated_at)} · <button type="button" className="tq-linkbtn" onClick={() => dl(`torqva-p7-${mode.toLowerCase()}.json`, JSON.stringify(state, null, 2), 'application/json')} data-testid="p7-export">export state JSON</button> · <button type="button" className="tq-linkbtn" onClick={async () => { try { downloadPdfReport(await api.continuousReport(mode, 'pdf'), 'torqva-continuous-intelligence.pdf'); } catch (e) { setErr(e); } }} data-testid="p7-export-pdf">report PDF</button></p>}
       </div>
     </>
   );

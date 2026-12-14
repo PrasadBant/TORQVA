@@ -16,7 +16,6 @@ import { stateMeta } from '../hwUtil.js';
 import { signalCategory } from '../pinStyle.js';
 import { ILLUSTRATIVE_TEXT, holeStrip, isHoleOn, normaliseWiring, parseHole, planWorkspace, resolveNet, stripIdOf, netOfHole } from './breadboard.js';
 
-export const PAD_PITCH = 2.54;
 const INTERNAL_RESERVED = /flash|psram|not present|outside/i;   // module-internal or non-existent GPIOs: not pads a person could wire to
 
 /**

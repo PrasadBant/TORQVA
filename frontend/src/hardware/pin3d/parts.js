@@ -23,8 +23,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { brushedTexture, canvas2d, grainTexture, silkTexture } from '../../shared/twin3d/look.js';
 import { BOARD_SPECS, holeId as bbHoleId, holeLocal as bbHoleLocal, railHoleId as bbRailHoleId } from './breadboard.js';
 
-/** Signal class colours of the legend (CSS tokens cannot reach WebGL, so the same hues the 2D diagram uses). Colour is never alone: the legend and labels carry the class name. */
-export const CLASS_HEX = { i2c: '#2f7bd1', spi: '#c9741f', i2s: '#8a5bd8', onewire: '#1f9d74', pwm: '#d6492f', pulse: '#b59a12', gpio_out: '#6b7a8c' };
 export const CLASS_FALLBACK = '#6b7a8c';
 /** Documented power wiring: red for the 3.3 V logic supply and any "+", black for ground, a deeper red for the 24 V motor supply (drawn as heavy cable, never a jumper). */
 export const NET_HEX = { power: '#d3312b', ground: '#1e2024', motor_power: '#b3221c', motor_ground: '#1a1b1e' };

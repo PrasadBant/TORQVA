@@ -14,7 +14,6 @@ import { UpdateTab } from './UpdateTab.jsx';
 import '../app/styles/hardware.css';
 import '../app/styles/firmware.css';
 
-export const FW_TABS = ['update', 'editor', 'history'];
 const TABS = [{ key: 'update', label: 'Update Firmware', icon: Upload }, { key: 'editor', label: 'Code Editor', icon: Code2 }, { key: 'history', label: 'History', icon: HistoryIcon }];
 const shapeOk = (d) => !!d && !!d.device && !!d.methods && !!d.infrastructure;
 

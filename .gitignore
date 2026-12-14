@@ -80,3 +80,10 @@ backend/torqva/data/recording_index.json
 backend/torqva/data/
 *.tmp
 frontend/visual-review/
+
+# Tool caches (regenerable)
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage.*
+*.tsbuildinfo

@@ -9,6 +9,7 @@ import {
   Search, ShieldAlert, ShieldCheck, Sliders, Sparkles, WifiOff, Wrench, X, Zap,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
+import { downloadText, downloadJson } from '../../shared/download.js';
 import {
   AlertPanel, Card, Disclosure, Empty, ErrorBox, PageHead, Pill, ProvBadge, StatGrid, StatTile, Tabs,
   canControl, fmt, title,
@@ -100,17 +101,12 @@ const clock = (ts) => {
   if (ts < 1e8) return `${Math.round(ts)} s`;
   return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 };
-const downloadJson = (name, obj) => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
-};
 const downloadCsv = (name, rows) => {
   if (!rows.length) return;
   const cols = Object.keys(rows[0]);
   const esc = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
   const csv = [cols.join(','), ...rows.map((r) => cols.map((c) => esc(typeof r[c] === 'object' ? JSON.stringify(r[c]) : r[c])).join(','))].join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+  downloadText(name, csv, 'text/csv');
 };
 
 function useThrottledOn(tick, fn) {

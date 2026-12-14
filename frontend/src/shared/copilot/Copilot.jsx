@@ -5,6 +5,7 @@ import React, { Suspense, createContext, lazy, useCallback, useContext, useEffec
 import { Sparkles, X, Send, Square, RotateCcw, Copy, Check, Download, Plus, ThumbsUp, ThumbsDown, FileText, ChevronDown, AlertTriangle, Settings, History, GraduationCap, ClipboardList } from 'lucide-react';
 import { api } from '../api.js';
 import { useAnalysisContext } from '../IntelligenceWorkspace.jsx';
+import { downloadText } from '../download.js';
 
 const SPEEDS = [
   ['fast', 'Fast', 'short answer, smallest context'],
@@ -298,9 +299,7 @@ export function CopilotPanel() {
   const exportThread = () => {
     const lines = [`# TORQVA Copilot conversation`, `Mode: ${c.mode} · device: ${c.device || 'none'} · exported ${new Date().toISOString()}`, ''];
     thread.forEach((m) => { if (m.role === 'user') lines.push(`## Question${m.incident ? ` (${m.incident})` : ''}`, m.content, ''); else if (m.role === 'assistant') lines.push(m.fallback ? '## Answer (evidence answer, no language model)' : `## Answer${m.model ? ` (${m.model})` : ''}`, m.content || m.error || '', ''); });
-    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown' }));
-    const el = document.createElement('a'); el.href = url; el.download = `torqva-copilot-${c.mode.toLowerCase()}-${Date.now()}.md`; el.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    downloadText(`torqva-copilot-${c.mode.toLowerCase()}-${Date.now()}.md`, lines.join('\n'), 'text/markdown');
   };
   const retry = (i) => { const m = thread[i]; if (m?.question) { setThread((t) => t.slice(0, i - 1)); setTimeout(() => send(m.question), 0); } };
   const feedback = (rating, m) => api.copilotFeedback({ mode: c.mode, rating, question: m.question || '', answer_excerpt: (m.content || '').slice(0, 600), fallback: !!m.fallback }).catch(() => {});

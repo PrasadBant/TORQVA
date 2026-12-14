@@ -1,6 +1,7 @@
 // Shared helpers of the Hardware Manager: state presentation (never colour alone), polling, and file downloads.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../shared/api.js';
+import { downloadText } from '../shared/download.js';
 
 /** Component state -> tone and a glyph. The glyph and the word travel with the colour, so state is never carried by colour alone. */
 const STATE = {
@@ -18,12 +19,7 @@ export const VERIFY_LABEL = {
 };
 
 /** Offer text as a file download. */
-export function saveText(name, text, mime = 'text/plain') {
-  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+export const saveText = (name, text, mime = 'text/plain') => downloadText(name, text, `${mime};charset=utf-8`);
 
 /**
  * Read a resource now and then every `ms` while the page is visible. Returns { data, error, loading, reload }.

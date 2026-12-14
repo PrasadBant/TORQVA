@@ -38,7 +38,6 @@ from torqva.control.manual import is_stop_action, submit_manual_command
 from torqva.device.transport import ERROR_HELP, Transport, TransportError
 from torqva.device.wire_protocol import FrameError, UINT32, escape_sample, parse_frame, wifi_canon_v2
 from torqva.safety.operating_policy import (
-    EFFECTIVE_PWM_LIMIT_PCT,
     EXTENDED_PWM_CANDIDATE_MAX_PCT,
     EXTENDED_PWM_CANDIDATE_MIN_PCT,
     EXTENDED_RPM_MAX,
@@ -48,7 +47,6 @@ from torqva.safety.operating_policy import (
     REGULAR_RPM_MAX,
     classify_rpm_zone,
     mode_limits,
-    pwm_cap_for_mode,
 )
 from torqva.telemetry.device_state import Conn, DeviceModel
 from torqva.telemetry.events import EventHub

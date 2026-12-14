@@ -18,6 +18,7 @@ import { Resizer, usePersistedSize } from './Resizer.jsx';
 import { createSourceStore } from './fwSource.js';
 import { SOURCE_EXTS, checkEcho, checkImportText, identityOf, identityOfAsync, pathProblem } from './fwText.js';
 import { groupFiles, isTerminal, kb, languageOf, sortDiagnostics } from './fwUtil.js';
+import { downloadBlob } from '../shared/download.js';
 
 const DRAFT_PREFIX = 'torqva.firmware.drafts.v2.';
 const readDrafts = (project) => { try { const d = JSON.parse(window.localStorage.getItem(DRAFT_PREFIX + project) || 'null'); return d && typeof d.files === 'object' ? d : null; } catch { return null; } };
@@ -326,7 +327,7 @@ export function EditorTab({ status, admin, jobId, setJobId, reloadStatus, dark }
   const flashWhy = why || (noDevice ? 'Connect the board in the Hardware Manager to flash it. You can still Build.' : !status?.signing?.ready ? `Signing is not ready: ${status?.signing?.detail || ''}` : '');
   const art = job?.artifact;
   const downloadArtifact = async () => {
-    try { const b = await api.fwExperimentArtifact(art.sha256); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = `experiment-${art.sha256.slice(0, 12)}.bin`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); } catch (e) { setErr(e); }
+    try { downloadBlob(`experiment-${art.sha256.slice(0, 12)}.bin`, await api.fwExperimentArtifact(art.sha256)); } catch (e) { setErr(e); }
   };
   const curKnown = !!cur && src.known(cur);
   const curText = cur ? src.textOf(cur) : '';

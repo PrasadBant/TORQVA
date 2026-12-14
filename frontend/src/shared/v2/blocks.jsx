@@ -184,16 +184,6 @@ export function Matrix({ title, sub, corner = '', columns = [], rows = [], legen
   );
 }
 
-/** A dated list of events, newest information last. */
-export function EventList({ events = [], empty = 'No events recorded.' }) {
-  if (!events.length) return <p className="dv2-empty">{empty}</p>;
-  return (
-    <ol className="dv2-events">
-      {events.map((e, i) => <li key={e.id || i}><h4>{e.title}</h4>{e.text && <p>{e.text}</p>}{e.when && <time>{e.when}</time>}</li>)}
-    </ol>
-  );
-}
-
 /** A named, collapsible block for the less frequently needed calculations and long explanations. With `lazy` its content is not mounted (so
  *  it fetches nothing) until it is first opened. Controlled with open/onOpenChange, or uncontrolled. */
 export function Expand({ title, summary, children, defaultOpen = false, open: openProp, onOpenChange, lazy = false, testid }) {

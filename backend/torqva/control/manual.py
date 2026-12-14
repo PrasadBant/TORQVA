@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import logging
-import time
-from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from torqva.access.auth import manual_command_denial
 from torqva.control.commands import CmdState, CommandRecord, validate_motion_parameters

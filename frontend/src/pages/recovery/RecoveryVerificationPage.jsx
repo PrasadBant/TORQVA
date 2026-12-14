@@ -9,6 +9,7 @@ import {
   FlaskConical, History, Layers, Loader2, RefreshCw, ShieldCheck, WifiOff,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
+import { downloadText, downloadJson, downloadPdfReport } from '../../shared/download.js';
 import {
   AlertPanel, Card, Empty, ErrorBox, PageHead, Pill, ProvBadge,
   canControl, fmt, title,
@@ -84,12 +85,7 @@ const STAGE_TONE = {
 const MIN_GAP_MS = 2500;
 const numFmt = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : fmt(v, d));
 const clock = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
-const downloadBlob = (name, content, mime) => {
-  const url = URL.createObjectURL(new Blob([content], { type: mime }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
-};
-const downloadJson = (name, obj) => downloadBlob(name, JSON.stringify(obj, null, 2), 'application/json');
-const downloadCsvText = (name, csvText) => downloadBlob(name, csvText, 'text/csv');
+const downloadCsvText = (name, csvText) => downloadText(name, csvText, 'text/csv');
 
 function buildMarkdownReport({ mode, overall, summary, selectedInt, rec, baRows, criteria, p7, edgeComparison }) {
   const lines = [
@@ -430,13 +426,12 @@ export function RecoveryVerificationPage({
           reportData = await api.recoveryReport(mode, { recovery_id: rid, format: 'json' });
         } catch { reportData = null; }
         const md = buildMarkdownReport({ mode, overall, summary, selectedInt, rec, baRows, criteria, p7, edgeComparison, reportData });
-        downloadBlob(`torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.md`, md, 'text/markdown');
+        downloadText(`torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.md`, md, 'text/markdown');
         return;
       }
       const out = await api.recoveryReport(mode, { recovery_id: rid, format: fmtType });
       if (fmtType === 'pdf' && out?.pdf_base64) {
-        const bin = atob(out.pdf_base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i);
-        const url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); const a = document.createElement('a'); a.href = url; a.download = out.filename || `torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.pdf`; a.click(); URL.revokeObjectURL(url);
+        downloadPdfReport(out, `torqva-recovery-${mode.toLowerCase()}-${rid || 'report'}.pdf`);
       } else if (fmtType === 'csv' && out?.csv) {
         downloadCsvText(out.filename || `torqva-recovery-${mode.toLowerCase()}.csv`, out.csv);
       } else if (fmtType === 'pdf' || fmtType === 'csv') {

@@ -27,6 +27,7 @@ import {
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { SimDiagnosticsPage } from '../simulation/diagnose.jsx';
 import { Assessment, EngineeringSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
+import { downloadJson } from '../../shared/download.js';
 
 const bannerTone = (t) => (t === 'ok' || t === 'warn' || t === 'crit' || t === 'info' ? t : t === 'wait' ? 'info' : 'neutral');
 
@@ -262,12 +263,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
 
   const exportSnapshot = () => {
     const payload = state || { mode, online: false, exported_at: Date.now() / 1000 };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `torqva-anomaly-${mode.toLowerCase()}-${Date.now()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    downloadJson(`torqva-anomaly-${mode.toLowerCase()}-${Date.now()}.json`, payload);
   };
 
   // Determine effective online state (handles fallback gracefully if /anomaly/state not mocked in legacy shell unit tests)

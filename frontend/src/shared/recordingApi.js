@@ -1,6 +1,7 @@
 import { getToken } from '../access/token.js';
 import { api, ApiError, READ_TIMEOUT_MS } from './api.js';
 import { plainify, plainText } from './plain.js';
+import { downloadBlob } from './download.js';
 
 const BASE = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '';
 
@@ -135,14 +136,7 @@ export const recordingApi = {
     if (/^text\/html/i.test(res.headers?.get?.('content-type') || '')) throw new ApiError(res.status, 'Export failed: the server answered with a web page instead of the file');
     const blob = await res.blob();
     const ext = format === 'csv' ? '_readings.csv' : format === 'json' ? '.json' : '.zip';
-    const objUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = objUrl;
-    a.download = `torqva_session_${sid}${ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(objUrl), 10000);
+    downloadBlob(`torqva_session_${sid}${ext}`, blob);
   },
   reportUrl: (sid) => api.recordingReportUrl(sid),
   openReport: (sid) => api.openSessionReport(sid),

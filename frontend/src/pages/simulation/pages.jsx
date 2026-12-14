@@ -1,37 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Gauge, Thermometer, Waves, Zap, Plug, History } from 'lucide-react';
 import { Card, Empty, Pill, ProvBadge, fmt, title, PageHead, AlertPanel, ChartPanel, MetricList, DataTable, SourceTag, LinkButton, Disclosure } from '../../components/components.jsx';
-import { Sparkline, TrendLines } from '../../shared/lazyCharts.jsx';
+import { TrendLines } from '../../shared/lazyCharts.jsx';
 import { C2C4Validation } from './c2c4.jsx';
-import { FAULTS, canControl } from './scenario.jsx';
-import { TEST_SPECS } from '../../shared/diagnostics.js';
 import { isPhysOf, samplesOf } from './simdata.js';
 import { EventTimeline } from './events.jsx';
 import { CopySummaryButton } from '../../shared/recording.jsx';
 import { TelemetryWindowControl, windowName } from '../../shared/windows.jsx';
 import { useAlarmContext, RpmAlarmBanner } from '../../safety/alarmContext.jsx';
-
-export { TEST_SPECS };
-export { FAULTS, canControl };
-export { isPhysOf };
-// C1/C2/C4 pages live in analysis.jsx and C3/C5/C6 pages in assurance.jsx; re-exported here for older imports.
-export { DiagnosticsPage, PredictionsPage, TestsPage } from './analysis.jsx';
-export { ApprovalCard, InterventionsPage, RecoveryPage, LearningPage } from './assurance.jsx';
-
-/** A latest-value tile. A missing or invalid sensor reads UNAVAILABLE, never zero. */
-export function Kpi({ label, value, unit, digits = 1, data, dataKey, color = 'var(--tq-chart-1)', note, prov = 'MEASURED', icon: I, primary = false, fresh = null }) {
-  const missing = value === null || value === undefined || Number.isNaN(value);
-  return (
-    <div className={`tq-kpi ${missing ? 'tq-unavailable' : ''} ${primary ? 'tq-kpi-primary' : ''}`.trim()}>
-      <div className="tq-kpi-label"><span className="tq-kpi-head">{I && <span className="tq-kpi-icon" aria-hidden="true"><I size={15} /></span>}<span>{label}</span></span><ProvBadge kind={prov} /></div>
-      <div className="tq-kpi-value tq-num">{missing ? 'UNAVAILABLE' : fmt(value, digits)}{!missing && <span className="tq-kpi-unit">{unit}</span>}</div>
-      {data?.length > 1 && (
-        <div className="tq-kpi-spark" aria-hidden="true"><Sparkline data={data} dataKey={dataKey} color={color} height={primary ? 56 : 40} /></div>)}
-      {note && <div className="tq-kpi-note">{note}</div>}
-      {fresh && <div className="tq-kpi-freshness"><span className={`tq-kpi-status-tag ${fresh.state}`}>{fresh.text}</span></div>}
-    </div>
-  );
-}
 
 function TrendChart({ data, lines, height = 200, yDomain, label, digits = 2, unit = '', marks }) {
   return <div role="img" aria-label={marks?.length ? `${label}, with ${marks.length} event mark(s)` : label} className="tq-chart"><TrendLines data={data} lines={lines} height={height} yDomain={yDomain} digits={digits} unit={unit} marks={marks} /></div>;

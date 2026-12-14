@@ -4,6 +4,7 @@ import {
   SCALES, bandPath, colorAt, correlationMatrix, decimateMinMax, formatTime, formatValue, inlineVars, isNum, linePath, linear,
   matrixToCsv, nearestIndex, niceTicks, seriesColor, seriesToCsv, textOn, timeTicks, unit,
 } from './scale.js';
+import { downloadText as download } from '../download.js';
 
 const W = 900; const H = 360; const M = { l: 74, r: 24, t: 24, b: 48 };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -14,10 +15,6 @@ const extent = (xs, fallback = [0, 1]) => {
   if (!isNum(lo)) return fallback;
   if (lo === hi) { const d = Math.abs(lo) * 0.05 || 1; return [lo - d, hi + d]; }
   return [lo, hi];
-};
-const download = (name, body, type) => {
-  const url = URL.createObjectURL(new Blob([body], { type }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 };
 
 export function ChartState({ state = 'ready', message }) {

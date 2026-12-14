@@ -105,7 +105,6 @@ def add_gateway_host(secrets_dir: Path, new_ip: str) -> List[str]:
 
     The certificate is written to a temporary file and moved into place, so a gateway that reloads the pair never reads a half-written file; because the key is
     unchanged, the pair is consistent at every instant."""
-    import os
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID

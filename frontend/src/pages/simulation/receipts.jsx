@@ -6,16 +6,14 @@ import { Download, FileCheck2, ReceiptText } from 'lucide-react';
 import { api } from '../../shared/api.js';
 import { Card, Empty, Pill, ProvBadge, fmt } from '../../components/components.jsx';
 import { title, fmtRpm, pct } from './workbench.js';
+import { downloadJson } from '../../shared/download.js';
 
 const STATE_TONE = { PROPOSED: 'info', AWAITING_APPROVAL: 'wait', REJECTED: 'crit', REFUSED_BY_SAFETY: 'crit', ACCEPTED: 'ok', ACKNOWLEDGED: 'ok',
   EXECUTED: 'ok', VERIFICATION_PENDING: 'wait', RECOVERED: 'ok', RECOVERY_FAILED: 'crit', OUTCOME_UNKNOWN: 'warn' };
 
 export function exportReceipt(r) {
   try {
-    const blob = new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `torqva-decision-receipt-${r.id}.json`;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    downloadJson(`torqva-decision-receipt-${r.id}.json`, r);
     return true;
   } catch { return false; }
 }

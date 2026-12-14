@@ -26,6 +26,7 @@ import {
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import ScenarioExplorer from './ScenarioExplorer.jsx';
+import { downloadJson } from '../../shared/download.js';
 
 const MIN_GAP_MS = 2500;
 const HORIZONS = [[10, '10 s'], [30, '30 s'], [60, '60 s'], [300, '5 min'], [900, '15 min']];
@@ -260,12 +261,7 @@ export function FailurePredictionPage({
   };
 
   const exportSnapshot = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(state || { mode, online: false }, null, 2)], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `torqva-prediction-${mode.toLowerCase()}-${Date.now()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    downloadJson(`torqva-prediction-${mode.toLowerCase()}-${Date.now()}.json`, state || { mode, online: false });
   };
 
   const snapOnline = physical ? !!(stream?.snap?.handshake && stream?.snap?.origin === 'physical_device' && stream?.snap?.telemetry_fresh) : (d?.status?.t != null);

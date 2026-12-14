@@ -104,6 +104,10 @@ class _DummySvc:
         self.bridge = FakeBridge(clock)
         self.orch = None
         self.running = False
+        # No recorder. Without this attribute DiagnosticsService falls back to the module-level recorder singleton, and a test on the same
+        # xdist worker that left it recording PHYSICAL gave the intervention a session id the investigation never saw ("Session context
+        # differs"), so five tests here failed with NOT_COMPARABLE only in some full-suite orders (14 Dec 2026).
+        self.recorder = None
         self.references = ReferenceRegistry(
             tmp_path / "references.json",
             wall=clock,

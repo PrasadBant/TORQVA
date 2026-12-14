@@ -12,6 +12,7 @@ import {
   ShieldAlert, ShieldCheck, Table2, WifiOff,
 } from 'lucide-react';
 import { api } from '../../shared/api.js';
+import { downloadText, downloadJson } from '../../shared/download.js';
 import {
   AlertPanel, Card, Empty, ErrorBox, PageHead, Pill, ProvBadge,
   StatGrid, StatTile, Tabs, TabPanel, canControl, fmt,
@@ -76,14 +77,6 @@ const clock = (ts) => {
   if (typeof ts !== 'number' || !Number.isFinite(ts)) return '—';
   if (ts < 1e8) return `${Math.round(ts)} s`;
   return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-};
-const downloadJson = (name, obj) => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
-};
-const downloadText = (name, body, mime = 'image/svg+xml') => {
-  const url = URL.createObjectURL(new Blob([body], { type: mime }));
-  const a = document.createElement('a'); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 };
 
 function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId, physical }) {

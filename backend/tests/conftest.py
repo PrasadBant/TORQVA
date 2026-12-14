@@ -124,8 +124,10 @@ def _isolated_device_config_file(tmp_path, monkeypatch):
 _OWN_GROUP = {
     "test_torqva_p8_extended_suites.py::test_reference_ablation_arms_use_identical_scenarios": "ablation",      # 166 s
     "test_torqva_recovery_engine.py::test_independent_28_scenario_benchmark": "recovery28",                      # 85 s
+    "test_torqva_edge_ai.py::test_training_is_deterministic": "edgetrain",                                      # 66 s (14 Dec 2026, six workers)
 }
-_START_FIRST = ("ablation", "test_torqva_p8_extended_suites.py", "recovery28", "test_torqva_eval.py", "test_torqva_recovery_engine.py")
+_START_FIRST = ("ablation", "recovery28", "edgetrain", "test_torqva_p8_extended_suites.py", "test_torqva_eval.py", "test_torqva_recovery_engine.py",
+                "test_torqva_edge_ai.py", "test_torqva_diagnostics.py", "test_torqva_p13.py")
 
 
 @pytest.hookimpl(tryfirst=True)          # before xdist's own hook reads the xdist_group markers

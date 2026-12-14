@@ -17,8 +17,6 @@ const encoder = new TextEncoder();
 export const byteLength = (text) => encoder.encode(text).length;
 export const lineCount = (text) => { let n = 1; for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) n += 1; return n; };
 
-/** { bytes, lines } of the canonical text (cheap: no hash). */
-export const sizeOf = (text) => { const t = canonical(text); return { bytes: byteLength(t), lines: lineCount(t) }; };
 /** { bytes, lines, sha256 } of the canonical text, synchronous (pure-JS SHA-256). */
 export const identityOf = (text) => { const t = canonical(text); return { bytes: byteLength(t), lines: lineCount(t), sha256: sha256Hex(t) }; };
 /** The same tuple, hashed with crypto.subtle when the page has it. */

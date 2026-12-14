@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../shared/api.js';
 import { Card, Empty, ErrorBox, Pill, MetricList, fmt } from '../components/components.jsx';
+import { downloadText } from '../shared/download.js';
 
 export function FirmwareAssistantPanel({ context = '', defaultTask = 'code_review' }) {
   const [status, setStatus] = useState(null); const [task, setTask] = useState(defaultTask); const [evidence, setEvidence] = useState(context);
@@ -249,15 +250,7 @@ export function WirelessSerialMonitor() {
   const download = async (format) => {
     try {
       const content = await api.deviceLogsDownload(format);
-      const blob = new Blob([content], { type: format === 'jsonl' ? 'application/x-ndjson' : 'text/plain' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `torqva_serial_logs.${format}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadText(`torqva_serial_logs.${format}`, content, format === 'jsonl' ? 'application/x-ndjson' : 'text/plain');
     } catch (e) {
       setErr(e);
     }
