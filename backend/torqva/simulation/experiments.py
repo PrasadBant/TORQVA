@@ -639,7 +639,8 @@ def ground_truth_row(gt: Dict[str, Any], t: float, step: int) -> Dict[str, Any]:
 # --------------------------------------------------------------------------------------------- runner
 def run_scenario(d: Dict[str, Any], *, cancel: Optional[threading.Event] = None, progress: Optional[Callable[[float, str], None]] = None,
                  keep_samples: bool = False, sink: Optional[Callable[[Optional[Dict[str, Any]], Optional[Dict[str, Any]]], None]] = None,
-                 params: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+                 params: Optional[Dict[str, float]] = None,
+                 step_hook: Optional[Callable[[Any, Any, int], None]] = None) -> Dict[str, Any]:
     """Run a scenario headless (as fast as the engine allows) on bench_12v, driven by the shared Timeline.
 
     Returns {"windows": [feature rows], "ground_truth": [label rows], ...}; feature and label rows are separate lists and never merged.
@@ -647,6 +648,8 @@ def run_scenario(d: Dict[str, Any], *, cancel: Optional[threading.Event] = None,
     window_row is None for a second in which no window was delivered (link faults).
     `cancel` is checked every window; a cancelled run returns what it has with `cancelled: True`.
     `keep_samples` collects sim.samples() per step (large; off by default). Stage acks (rejections included) are in `commands`.
+    `step_hook(sim, window, step)` (optional, additive) is called once per virtual second AFTER the step, whether or not a window was delivered, with the
+    window the engine generated for that second; it is how the dataset generator computes features that need the raw sensor streams (sim.samples()).
     """
     sim, dev, tl = build_run(d, params=params)
     sc = tl.scenario
@@ -670,6 +673,8 @@ def run_scenario(d: Dict[str, Any], *, cancel: Optional[threading.Event] = None,
             del dev.windows[:-1]                                   # bounded retention: the device only needs the latest window
         gt = sim.ground_truth()
         grow = ground_truth_row(gt, float(sim.t), steps)
+        if step_hook is not None:
+            step_hook(sim, dev.windows[-1], steps)
         if keep_samples:
             samples.append({"step": steps, "samples": sim.samples()})
         if not new:
