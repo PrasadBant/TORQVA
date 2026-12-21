@@ -313,8 +313,10 @@ class DeviceBridge:
         with self._lock:
             self.model.ingest_ctl(f, self._clock(), entry["ts_unix"])
         try:
-            d = Path(__file__).resolve().parents[2] / "data" / "diagnostics"
-            if not os.environ.get("PYTEST_CURRENT_TEST"):                         # tests never write real data
+            from torqva.storage_paths import app_data_dir
+            root = app_data_dir()                                                 # None outside the composition root: nothing is written
+            if root is not None:
+                d = root / "diagnostics"
                 d.mkdir(parents=True, exist_ok=True)
                 with open(d / f"ctl_{time.strftime('%Y%m%d', time.gmtime(entry['ts_unix']))}.jsonl", "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(entry, separators=(",", ":")) + "\n")

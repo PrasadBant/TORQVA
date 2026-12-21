@@ -406,13 +406,21 @@ def test_restart_persistence_page4_contract_and_assumption_guards(rig, tmp_path)
     assert "motor_stopped_or_coasting" in fc_h["assumption_change_reasons"]
 
 
-def test_default_store_path_calibration_readiness_and_400hz_vib(rig, monkeypatch):
+def test_default_store_path_calibration_readiness_and_400hz_vib(rig, monkeypatch, tmp_path):
     clock, svc, _, diag = rig
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    # Phase 2 final corrections: the default store is decided by the composition root (torqva.storage_paths), not by PYTEST_CURRENT_TEST. An engine built with no
+    # path persists nothing; the real app registers backend/data once (this test used to pin the old fallback to backend/data, which let a scratch script rewrite it).
+    from torqva import storage_paths
     monkeypatch.delenv("TORQVA_PREDICTIONS_FILE", raising=False)
+    monkeypatch.delenv("TORQVA_DATA_DIR", raising=False)
     monkeypatch.setattr(PredictionEngine, "_load", lambda self: None)
+    monkeypatch.setattr(storage_paths, "_app_data_dir", None)
+    assert PredictionEngine(diag, wall=clock).store_path is None
+    monkeypatch.setattr(storage_paths, "_app_data_dir", ROOT / "backend" / "data")
+    assert PredictionEngine(diag, wall=clock).store_path is None                # under pytest the real backend/data is never a default, whoever registered it
+    monkeypatch.setattr(storage_paths, "_app_data_dir", tmp_path)                 # the directory the composition root registers is the default
     eng_default = PredictionEngine(diag, wall=clock)
-    assert eng_default.store_path == ROOT / "backend" / "data" / "prediction_history.json"
+    assert eng_default.store_path == tmp_path / "prediction_history.json"
 
     class _FakeContinuous:
         def summary(self, mode):

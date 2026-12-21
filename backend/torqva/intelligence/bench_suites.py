@@ -507,7 +507,9 @@ def suite_reference_ablation(eng: Any, mode: str, seed: int, tmp: Path, ev: Any,
             if arm == "existing_registry_reference":
                 r.activate_healthy_reference()
             if arm == "page7_qualified_model":
-                e2 = LH.ContinuousIntelligenceEngine(r.diag, store_path=None, sessions_dir=root)
+                # store_path=None would fall back to the real backend/data/continuous_intelligence.json outside pytest and activate a bench model in the
+                # PHYSICAL partition (found in the Phase 2 audit: active MDL-PHY-0001, seed 5): the ablation's engine always writes into its own temp rig.
+                e2 = LH.ContinuousIntelligenceEngine(r.diag, store_path=tmp / f"abl_{arm}_{sc['id']}" / "continuous_intelligence.json", sessions_dir=root)
                 r.diag.continuous = e2
                 mid, info = _train_activate(e2, 5)
                 if info["compare"]["verdict"] in ("ELIGIBLE_NO_CHAMPION", "CHALLENGER_BETTER"):

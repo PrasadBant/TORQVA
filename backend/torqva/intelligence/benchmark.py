@@ -285,10 +285,9 @@ class PerformanceEvaluationEngine:
             self.store_path: Optional[Path] = Path(store_path)
         elif env_p:
             self.store_path = Path(env_p)
-        elif "PYTEST_CURRENT_TEST" not in os.environ:
-            self.store_path = Path(__file__).resolve().parents[2] / "data" / "benchmark_runs.json"
         else:
-            self.store_path = None
+            from torqva.storage_paths import default_store      # no persistence unless the composition root registered a data directory
+            self.store_path = default_store("benchmark_runs.json")
         self._load()
 
     # ---- persistence (append-only history)

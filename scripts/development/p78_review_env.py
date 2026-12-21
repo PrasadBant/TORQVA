@@ -61,6 +61,9 @@ def main() -> None:
         "TORQVA_HARDWARE_FILE": str(root / "hardware_state.json"), "TORQVA_CALIBRATION_FILE": str(root / "hardware_calibration.json"), "TORQVA_NETWORKS_FILE": str(root / "saved_networks.json"),
         "TORQVA_LINK_LOG": str(root / "link_log"), "TORQVA_SECRETS_DIR": str(root / "secrets"),
         "TORQVA_FIRMWARE_DIR": str(root / "firmware"),                  # the review backend never shares the owner's release library, job history or source workspace
+        # Every store without its own variable resolves under the data root (torqva/storage_paths.py), and the simulation model cache lives there too:
+        # point both at the throw-away folder so a review run writes nothing into the owner's backend/data (Phase 2 final corrections).
+        "TORQVA_DATA_DIR": str(root / "data"), "TORQVA_SIM_MODEL_CACHE": str(root / "sim_model_cache"),
         # The review UI is served by Vite on :5181 (the owner's own dev UI is on :5173). The browser sends Origin http://127.0.0.1:5181 on the /ws handshake and
         # Vite's changeOrigin rewrites Host to :8012, so the origin check (device_routes.ws) only accepts it when it is listed. Production validation is unchanged.
         "TORQVA_CORS_ORIGINS": os.environ.get("TORQVA_REVIEW_ORIGINS", "http://127.0.0.1:5181,http://localhost:5181"),

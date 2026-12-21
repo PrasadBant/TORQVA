@@ -219,10 +219,9 @@ class InvestigationEngine:
             self.store_path: Optional[Path] = Path(store_path)
         elif env_p:
             self.store_path = Path(env_p)
-        elif "PYTEST_CURRENT_TEST" not in os.environ:
-            self.store_path = Path(__file__).resolve().parents[2] / "data" / "diagnostic_investigations.json"
         else:
-            self.store_path = None
+            from torqva.storage_paths import default_store      # no persistence unless the composition root registered a data directory
+            self.store_path = default_store("diagnostic_investigations.json")
         self._load()
 
     # ------------------------------------------------------------------ Persistence

@@ -576,10 +576,9 @@ class ContinuousIntelligenceEngine:
             self.store_path: Optional[Path] = Path(store_path)
         elif env_p:
             self.store_path = Path(env_p)
-        elif "PYTEST_CURRENT_TEST" not in os.environ:
-            self.store_path = Path(__file__).resolve().parents[2] / "data" / "continuous_intelligence.json"
         else:
-            self.store_path = None
+            from torqva.storage_paths import default_store      # no persistence unless the composition root registered a data directory
+            self.store_path = default_store("continuous_intelligence.json")
         self._facts_path: Optional[Path] = self.store_path.with_name("p7_session_facts.json") if self.store_path else None
         self._load()
         self._load_facts()
@@ -611,6 +610,8 @@ class ContinuousIntelligenceEngine:
             st.history, st.knowledge = list(md.get("history") or []), list(md.get("knowledge") or [])
             st.active_id, st.activation_stack = md.get("active_id"), list(md.get("activation_stack") or [])
             st.latest_assessment = md.get("latest_assessment")
+            if st.active_id and any(x.get("id") == st.active_id and x.get("quarantine") for x in st.models):
+                st.active_id = None                            # a quarantined model is never the active reference, whatever the file says
             st.seq.update(md.get("seq") or {})
             for j in st.jobs:                                  # a job that was running when the process ended did not finish
                 if j.get("status") in ("QUEUED", "RUNNING"):
@@ -1151,7 +1152,7 @@ class ContinuousIntelligenceEngine:
             mode = self._mode(mode)
             st = self._modes[mode]
             m = next((x for x in st.models if x["id"] == st.active_id), None) if st.active_id else None
-            if m is None or m.get("state") != "ACTIVE" or not m.get("validation", {}).get("passed"):
+            if m is None or m.get("state") != "ACTIVE" or m.get("quarantine") or not m.get("validation", {}).get("passed"):
                 return None
             return {"id": m["id"], "version": m["version"], "digest": m["artifact_digest"], "mode": m["mode"], "scope": m["scope"], "device_ids": list(m.get("device_ids") or []),
                     "supply_profile": m["artifact"]["fit"].get("supply_profile"),
@@ -1161,7 +1162,8 @@ class ContinuousIntelligenceEngine:
         """The active reference model's artifact for in-process consumers (Page 2 / Page 8). Read only; None when nothing is active."""
         with self._mu:
             st = self._modes[self._mode(mode)]
-            return copy.deepcopy(self._model(self._mode(mode), st.active_id)) if st.active_id else None
+            m = self._model(self._mode(mode), st.active_id) if st.active_id else None
+            return copy.deepcopy(m) if (m is not None and not m.get("quarantine")) else None
 
     # ------------------------------------------------------------------ champion / challenger on the HOLDOUT (used once per challenger)
     def compare(self, mode: str, challenger_id: str, user: str) -> Dict[str, Any]:
@@ -1225,6 +1227,8 @@ class ContinuousIntelligenceEngine:
             m = self._model(mode, mid)
             if m["mode"] != mode:
                 raise LearningError(409, "CROSS_MODE", "a model cannot be activated in a different mode")
+            if m.get("quarantine"):
+                raise LearningError(409, "QUARANTINED", f"{mid} is quarantined ({m['quarantine'].get('reason', '')[:120]}); it can never be activated")
             if st.active_id == mid:
                 raise LearningError(409, "ALREADY_ACTIVE", f"{mid} is already active")
             if m.get("scope") != ("PHYSICAL" if mode == "PHYSICAL" else "SIMULATION_RESEARCH"):
@@ -1252,7 +1256,10 @@ class ContinuousIntelligenceEngine:
             if not st.active_id or not st.activation_stack:
                 raise LearningError(409, "NOTHING_TO_ROLL_BACK", "there is no earlier activation to restore")
             cur = self._model(mode, st.active_id)
-            prev_id = st.activation_stack.pop()
+            prev_id = st.activation_stack[-1]
+            if prev_id and self._model(mode, prev_id).get("quarantine"):
+                raise LearningError(409, "QUARANTINED", f"{prev_id} is quarantined and cannot be restored")      # nothing has changed
+            st.activation_stack.pop()
             cur["state"] = "SUPERSEDED"
             cur["rolled_back"] = {"by": user, "at": self.wall(), "reason": reason[:200]}
             if prev_id:
@@ -1263,6 +1270,25 @@ class ContinuousIntelligenceEngine:
             self._log(st, "rolled_back", user, from_model=cur["id"], to_model=prev_id)
             self._flush()
             return {"active_id": prev_id, "rolled_back": cur["id"]}
+
+    def quarantine(self, mode: str, mid: str, user: str, reason: str, provenance: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Keep the model record but make it unselectable: it can never be activated, restored by rollback or served as the active reference. Used for
+        models proven to come from a benchmark or fixture rig (provenance says why). A quarantined ACTIVE model is deactivated. Idempotent."""
+        mode = self._mode(mode)
+        if not user or not str(reason).strip():
+            raise LearningError(400, "REASON_REQUIRED", "a quarantine needs a named operator and a reason")
+        with self._mu:
+            st = self._modes[mode]
+            m = self._model(mode, mid)
+            if m.get("quarantine"):
+                return self._slim(m)
+            m["quarantine"] = {"by": user, "at": self.wall(), "reason": str(reason)[:300], "original_state": m.get("state"), "provenance": copy.deepcopy(provenance or {})}
+            m["state"] = "QUARANTINED"
+            if st.active_id == mid:
+                st.active_id = None
+            self._log(st, "quarantined", user, model=mid, reason=str(reason)[:200])
+            self._flush()
+            return self._slim(m)
 
     def reject(self, mode: str, mid: str, user: str, reason: str) -> Dict[str, Any]:
         mode = self._mode(mode)
