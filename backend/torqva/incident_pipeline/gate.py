@@ -46,6 +46,7 @@ class GateInputs:
     tests_run: int
     max_tests: int
     op_point_familiar: bool = True
+    domain_validated: bool = True    # False: the run is outside the domain the live detector was fitted on (incident_pipeline/domain.py)
 
 
 @dataclass
@@ -61,7 +62,7 @@ def _log(i: GateInputs) -> Dict:
     return {"mandatory_stop": i.mandatory_stop, "risk": round(i.risk, 4), "data_ok": i.data_ok,
             "sensor_unreliable": i.sensor_unreliable, "top": p.top.value, "top_p": round(p.top_p, 4),
             "margin": round(p.margin, 4), "posterior_label": p.label(), "ood": p.ood, "conflict": getattr(p, "conflict", False), "n_windows": p.n_windows,
-            "c2_trusted": i.c2_trusted, "op_point_familiar": i.op_point_familiar,
+            "c2_trusted": i.c2_trusted, "op_point_familiar": i.op_point_familiar, "domain_validated": i.domain_validated,
             "best_test": i.best_test.name if i.best_test else None,
             "best_test_gain": round(i.best_test.info_gain, 4) if i.best_test else None,
             "best_test_safe": i.best_test.safe if i.best_test else None,
@@ -75,6 +76,10 @@ def decide(i: GateInputs, cfg: GateConfig = GateConfig()) -> GateDecision:
         return GateDecision(GateVerdict.SAFE_STOP, "A mandatory stop condition is active.", None, log)
     if i.risk >= cfg.risk_high:
         return GateDecision(GateVerdict.SAFE_STOP, f"Predicted risk {i.risk:.2f} is at or above {cfg.risk_high:.2f}.", None, log)
+
+    # 1b. Outside the validated domain a diagnosis is not trustworthy: report insufficient evidence, never act (safety rule 1 above still stops).
+    if not i.domain_validated:
+        return GateDecision(GateVerdict.ESCALATE_HUMAN, "Insufficient evidence: the operating conditions are outside the validated domain of the live detector; no corrective action is proposed.", None, log)
 
     # 2. Poor data quality.
     if not i.data_ok:

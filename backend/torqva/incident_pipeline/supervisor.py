@@ -7,7 +7,7 @@ with a reason, and recorded.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List, Optional
 
 from torqva.models.schemas import (
@@ -31,6 +31,9 @@ class SupervisorLimits:
     min_speed_fraction: float = 0.3      # REDUCE_SPEED may not go below this fraction of current setpoint
     max_duty_pct: float = 70.0
     auto_approve_in_simulation: bool = True
+    # False when the run's operating conditions are outside the domain the live detector was fitted on (incident_pipeline/domain.py): the pipeline's own
+    # speed commands are then refused (insufficient evidence); STOP and the mandatory-stop rules are unaffected.
+    domain_validated: bool = True
 
 
 @dataclass
@@ -103,6 +106,11 @@ class SafetySupervisor:
     def limits(self) -> SupervisorLimits:
         return self._lim
 
+    def set_domain(self, validated: bool) -> None:
+        """Record whether the run is inside the validated domain (SimulationService calls this when a run loads and when an operator drive leaves the domain)."""
+        if self._lim.domain_validated != bool(validated):
+            self._lim = replace(self._lim, domain_validated=bool(validated))
+
     def _mint(self, p: ProposedAction, ctx: SupervisorContext) -> ApprovedAction:
         return ApprovedAction(p.action, dict(p.params), p.source, p.incident_id, p.requested_by, ctx.mode, _MINT)
 
@@ -130,6 +138,9 @@ class SafetySupervisor:
             return Decision(DecisionVerdict.ALLOW, ["heartbeat"], False, self._mint(p, ctx))
 
         reasons: List[str] = []
+        # 4b. Outside the validated domain the pipeline may not move the motor on its own diagnosis (an operator's own proposal is not blocked here).
+        if not lim.domain_validated and p.action in (ActionType.REDUCE_SPEED, ActionType.SET_SPEED) and p.source != ProposalSource.HUMAN:
+            return Decision(DecisionVerdict.REJECT, ["outside_validated_domain_insufficient_evidence"], False)
         # 5. Authorisation for anything that moves the motor.
         if p.role == Role.VIEWER and p.source == ProposalSource.HUMAN:
             reasons.append("viewer_not_authorised")

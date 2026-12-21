@@ -338,13 +338,17 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
                 Hypothesis(body.fault)
             except ValueError:
                 raise HTTPException(422, f"unknown fault '{body.fault}'")
-        sc = service.start(
-            body.fault, body.severity, body.clears_below_rpm, body.seed, body.setpoint_rpm,
-            body.inject_after_s, body.require_human_approval,
-            ambient_c=body.ambient_c, load_torque_nm=body.load_torque_nm,
-            cooling_factor=body.cooling_factor, noise_scale=body.noise_scale,
-            params_override=body.params_override,
-        )
+        from torqva.sim_model_store import ModelUnavailable
+        try:
+            sc = service.start(
+                body.fault, body.severity, body.clears_below_rpm, body.seed, body.setpoint_rpm,
+                body.inject_after_s, body.require_human_approval,
+                ambient_c=body.ambient_c, load_torque_nm=body.load_torque_nm,
+                cooling_factor=body.cooling_factor, noise_scale=body.noise_scale,
+                params_override=body.params_override,
+            )
+        except ModelUnavailable as e:                 # no run starts and no incident pipeline decision is made without its model
+            raise HTTPException(409, f"model unavailable: {e}")
         audit(p, "simulation_start", scenario=sc)
         return {"mode": "SIMULATION", "scenario": sc}
 
@@ -628,6 +632,14 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     def att_events(candidate: Optional[str] = None, p: Principal = Depends(need(Role.VIEWER))):
         return _att(lambda: att.events(candidate))
 
+    def _att_sim_start() -> None:
+        """Start the default simulation run the attestation routes need; a model that cannot be initialised is a 409 (no run, no pipeline), not a 500."""
+        from torqva.sim_model_store import ModelUnavailable
+        try:
+            service.start(None, 0.0, None, 1, 1200, 0)
+        except ModelUnavailable as e:
+            raise HTTPException(409, f"model unavailable: {e}")
+
     @r.get("/attestation/warmup")
     def att_hold_status(p: Principal = Depends(need(Role.VIEWER))):
         o = service.orch
@@ -638,7 +650,7 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     def att_hold_start(body: HoldIn, p: Principal = Depends(need(Role.OPERATOR))):
         o = service.orch
         if o is None:
-            service.start(None, 0.0, None, 1, 1200, 0)
+            _att_sim_start()
             service.step(10)
             o = service.orch
         reason = (body.reason or "").strip()
@@ -663,7 +675,7 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     @r.post("/attestation/candidates")
     def att_capture(p: Principal = Depends(need(Role.OPERATOR))):
         if service.orch is None:
-            service.start(None, 0.0, None, 1, 1200, 0)
+            _att_sim_start()
             service.step(60)
         d = _att(lambda: att.capture(service.orch, service.scenario, p.user, p.role))
         return att.brief(d)

@@ -1,6 +1,7 @@
 // Simulation Overview, laid out like the physical dashboard (page head → status strip → control panel + telemetry → detail), with the
 // C1–C6 pipeline as its centrepiece. Every value is the simulator's own record; ground truth, AI output, prediction and observation are kept apart.
-import React from 'react';
+import React, { useEffect } from 'react';
+import { api } from '../../shared/api.js';
 import { FlaskConical, Layers, Gauge, Thermometer, Waves, Zap, Siren, Activity, History, HeartPulse, LineChart, ArrowRight } from 'lucide-react';
 import { Card, Empty, Pill, ProvBadge, fmt, stateTone, PageHead, StatTile, StatGrid, AlertPanel, LinkButton, MetricList, SourceTag, ConditionBanner } from '../../components/components.jsx';
 import { lifecycle, scenarioText, pipelineStages, hasSimOf, title, STAGE_TONE, STAGE_WORD } from './pipeline.js';
@@ -17,6 +18,12 @@ export function SimStatusStrip({ d, running, stale }) {
   const injected = sc.fault && finite(s.t) && finite(sc.inject_after_s) ? s.t >= sc.inject_after_s : null;
   const inc = s.incident;
   const T = (tone) => (tone === 'wait' ? 'warn' : tone === 'sim' ? 'info' : tone);     // StatTile tones
+  const ms = s.model_status || null; const dom = s.domain || null;
+  // Entering the Simulation workspace asks the backend to prepare the models (it fits nothing at boot, and never in Physical mode). Idempotent.
+  useEffect(() => { if (ms && ms.state === 'not_initialised' && typeof api.simModelsWarm === 'function') { Promise.resolve(api.simModelsWarm()).catch(() => {}); } }, [ms && ms.state]);
+  const live = ms && ms.live_detector && Array.isArray(ms.live_detector.models) ? ms.live_detector.models : [];
+  const msTone = !ms ? 'off' : ms.state === 'ready' ? 'ok' : ms.state === 'failed' ? 'crit' : ms.state === 'fitting' ? 'warn' : 'off';
+  const msSub = !ms ? null : ms.state === 'failed' ? (live.find((m) => m.error)?.error || ms.research_set?.error || 'initialisation failed') : live.filter((m) => m.state === 'ready').map((m) => `${m.supply_v} V ${m.source || ''}`.trim()).join(', ') || null;
   return (
     <section className="tq-mon-status" data-testid="sim-status-strip" aria-label="Simulation status">
       <StatGrid label="Simulation status">
@@ -31,6 +38,9 @@ export function SimStatusStrip({ d, running, stale }) {
         <StatTile icon={Siren} tone={s.pending_approval ? 'warn' : inc ? T(stateTone(inc.state)) : hasSim ? 'ok' : 'off'} label="Incident" testid="sim-cell-incident"
           value={inc ? `${inc.id}: ${title(inc.state)}` : hasSim ? 'No open incident' : 'none'} sub={hasSim ? `${s.closed_incidents ?? 0} closed in this run` : null}>
           {s.pending_approval && <span className="tq-mon-statpill"><Pill tone="wait">{`awaiting approval: ${title(s.pending_approval.action)}`}</Pill></span>}
+        </StatTile>
+        <StatTile icon={Activity} tone={msTone} label="Simulation models" value={ms ? String(ms.state).replace('_', ' ') : 'unknown'} testid="sim-cell-models" sub={msSub}>
+          {dom && dom.validated === false && <span className="tq-mon-statpill"><Pill tone="warn">outside validated domain</Pill></span>}
         </StatTile>
       </StatGrid>
     </section>

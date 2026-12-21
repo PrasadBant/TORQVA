@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from torqva.access.auth import Principal, TokenAuth
 from torqva.models.schemas import Hypothesis, Role
 from torqva.service import SimulationService
+from torqva.sim_model_store import ModelUnavailable
 
 
 class SimControlsIn(BaseModel):
@@ -163,11 +164,23 @@ def create_simulation_router(
         return {"mode": "SIMULATION", "provenance": "SIMULATED", **body}
 
     def _errors(exc: Exception) -> HTTPException:
+        if isinstance(exc, ModelUnavailable):
+            return HTTPException(409, f"model unavailable: {exc}")
         if isinstance(exc, KeyError):
             return HTTPException(404, f"not found: {exc.args[0] if exc.args else ''}")
         if isinstance(exc, RuntimeError):
             return HTTPException(409, str(exc))
         return HTTPException(422, str(exc))
+
+    @r.get("/simulation/models/status")
+    def simulation_models_status(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        """State of the simulation models: not_initialised / fitting / ready / failed, with version, supply, cache hit or fit, and any error. Read-only; starts no fit."""
+        return _sim(service.model_status())
+
+    @r.post("/simulation/models/warm")
+    def simulation_models_warm(p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
+        """The operator entered the Simulation workspace: fit or load the simulation models in the background (idempotent). Touches no device."""
+        return _sim(service.warm_models())
 
     @r.get("/simulation/engine")
     def simulation_engine(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
@@ -295,7 +308,7 @@ def create_simulation_router(
             raise HTTPException(404, f"not found: {sid}")
         try:
             out = service.load_scenario(sc, body.require_human_approval)
-        except ValueError as exc:
+        except (ValueError, ModelUnavailable) as exc:
             raise _errors(exc)
         _audit(p, "simulation_scenario_run", scenario=sid)
         return _sim(out)

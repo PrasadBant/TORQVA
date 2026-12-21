@@ -468,7 +468,7 @@ class Orchestrator:
                         sensor_unreliable=not recent_valid, posterior=post, c2_trusted=trust.trusted, best_test=best,
                         data_requests=inc.data_requests, max_data_requests=inc.max_data_requests,
                         tests_run=inc.tests_run + extra_tests, max_tests=inc.max_tests,
-                        op_point_familiar=self.last_status in ("OK", "INTERPOLATED", "FROZEN"))
+                        op_point_familiar=self.last_status in ("OK", "INTERPOLATED", "FROZEN"), domain_validated=self.sup.limits.domain_validated)
         return gi, trust
 
     def _on_gate_evaluation(self) -> None:

@@ -12,6 +12,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -27,6 +28,9 @@ from torqva.simulation.sim import MotorSim, SimParams, SimPeripherals, Window
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
 from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
+from torqva.incident_pipeline.domain import operating_domain, speed_outside_fit
+from torqva.sim_model_store import LIVE as _LIVE_FITS, ModelUnavailable
+from torqva import storage_paths
 
 DEFAULT_LIMITS = SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0)
 _NOT_MEASURED = frozenset({"load_torque_nm", "vib_spectrum", "provenance"})     # Window fields that are not served as measurements
@@ -63,6 +67,11 @@ from torqva.analysis import lab as _lab
 #     NOT an undervoltage protection, so that justification is withdrawn. 6.0 V is kept only because 9.0 V or 8.5 V would stop every start of this
 #     model (a model artefact, not rig behaviour). Known limit: an EXTENDED 100 % start from rest dips to 5.05 V, which stops the run if an incident is
 #     open at that moment (with none open, nothing happens). OWNER DECISION, open.
+# The live bench_12v detector fit is deterministic for a supply voltage and every Orchestrator deep-copies the models it is given, so one fit per supply is
+# shared by every SimulationService in the process. Nothing is fitted at boot: sim_model_store.LIVE fits (or loads from its versioned on-disk cache) on the first
+# Simulation need, under a per-key lock, and reports its state (not_initialised / fitting / ready / failed).
+
+
 BENCH_SUPERVISOR_VOLT_MIN_V = 6.0
 
 
@@ -89,18 +98,31 @@ class SimulationService:
         self.bridge.load_persisted_commands()
         from torqva.access.device_keys import KeyStore
         from torqva.safety.device_config import OperatingConfigManager
-        self.bridge.keystore = KeyStore(os.environ.get("TORQVA_DEVICE_KEYS_FILE") or str(Path(__file__).resolve().parents[1] / "data" / "device_keys.json"))
-        self.bridge.operating_config = OperatingConfigManager(
-            os.environ.get("TORQVA_DEVICE_CONFIG_FILE") or str(Path(__file__).resolve().parents[1] / "data" / "device_config.json"),
-            auto_init=("PYTEST_CURRENT_TEST" not in os.environ),
-        )
+        # Persistence is decided by the composition root alone (torqva/storage_paths.py): a service built outside backend/main.py (a probe, a benchmark, a
+        # test) gets throw-away files and writes nothing under backend/data.
+        _app = storage_paths.app_data_dir()
+        _scratch: List[Path] = []
+
+        def _state_file(env_name: str, filename: str, scratch_ok: bool = True) -> Optional[str]:
+            if os.environ.get(env_name):
+                return os.environ[env_name]
+            if _app is not None:
+                return str(_app / filename)
+            if not scratch_ok:
+                return None
+            if not _scratch:
+                _scratch.append(storage_paths.scratch_dir("torqva-service-"))
+            return str(_scratch[0] / filename)
+
+        self.bridge.keystore = KeyStore(_state_file("TORQVA_DEVICE_KEYS_FILE", "device_keys.json"))
+        self.bridge.operating_config = OperatingConfigManager(_state_file("TORQVA_DEVICE_CONFIG_FILE", "device_config.json"), auto_init=(_app is not None))
         from torqva.device.autoconnect import AutoConnector
         self.bridge.autoconnect = AutoConnector(self.bridge, os.environ.get("TORQVA_DEVICE_PORT") or None, scan=os.environ.get("TORQVA_AUTOCONNECT", "1") != "0")
         if os.environ.get("TORQVA_AUTOCONNECT", "1") != "0":
             self.bridge.autoconnect.start()                       # a TORQVA connection is attempted whenever a USB-serial board appears
         from torqva.device.network_switch import NetworkSwitcher
         from torqva.device.provisioning import JobHistory, WifiProvisioner, default_secrets_dir
-        _history = JobHistory(Path(os.environ.get("TORQVA_PROVISIONING_HISTORY") or Path(__file__).resolve().parents[1] / "data" / "wifi_provisioning_history.json"))
+        _history = JobHistory(Path(_state_file("TORQVA_PROVISIONING_HISTORY", "wifi_provisioning_history.json")))
         # The address the board dials: the same resolver the launcher uses for the HTTPS gateway (torqva/device/lan_address.py), so the two cannot differ.
         from torqva.device.lan_address import LanAddress
         from torqva.device.laptop_follow import LaptopFollower
@@ -123,18 +145,16 @@ class SimulationService:
         from torqva.device.calibration import CalibrationStore
         from torqva.device.hardware_watch import HardwareWatch
         from torqva.device.saved_networks import SavedNetworks
-        _data = Path(__file__).resolve().parents[1] / "data"
-        _persist = "PYTEST_CURRENT_TEST" not in os.environ
-        self.hardware_watch = HardwareWatch(os.environ.get("TORQVA_HARDWARE_FILE") or (str(_data / "hardware_state.json") if _persist else None), publish=self.bridge.hub.publish)
-        self.calibration = CalibrationStore(os.environ.get("TORQVA_CALIBRATION_FILE") or (str(_data / "hardware_calibration.json") if _persist else None))
-        self.saved_networks = SavedNetworks(os.environ.get("TORQVA_NETWORKS_FILE") or (str(_data / "saved_networks.json") if _persist else None), default_secrets_dir())
+        self.hardware_watch = HardwareWatch(_state_file("TORQVA_HARDWARE_FILE", "hardware_state.json", scratch_ok=False), publish=self.bridge.hub.publish)
+        self.calibration = CalibrationStore(_state_file("TORQVA_CALIBRATION_FILE", "hardware_calibration.json", scratch_ok=False))
+        self.saved_networks = SavedNetworks(_state_file("TORQVA_NETWORKS_FILE", "saved_networks.json", scratch_ok=False), default_secrets_dir())
         # Shared intelligence foundation (read-only with respect to the device): incident registry, Diagnostic Workflow coordinator and Copilot.
         from torqva.intelligence.copilot import Copilot
         from torqva.intelligence.diagnostics import DiagnosticsService
         from torqva.intelligence.incidents import IncidentRegistry
-        _inc_path = os.environ.get("TORQVA_INCIDENTS_FILE") or (None if "PYTEST_CURRENT_TEST" in os.environ else str(Path(__file__).resolve().parents[1] / "data" / "diagnostic_incidents.json"))
+        _inc_path = _state_file("TORQVA_INCIDENTS_FILE", "diagnostic_incidents.json", scratch_ok=False)
         from torqva.intelligence.references import ReferenceRegistry
-        _ref_path = os.environ.get("TORQVA_REFERENCES_FILE") or (None if "PYTEST_CURRENT_TEST" in os.environ else str(Path(__file__).resolve().parents[1] / "data" / "physical_references.json"))
+        _ref_path = _state_file("TORQVA_REFERENCES_FILE", "physical_references.json", scratch_ok=False)
         self.references = ReferenceRegistry(Path(_ref_path) if _ref_path else None)          # physical healthy references (intelligence/references.py)
         self.diagnostics = DiagnosticsService(self, IncidentRegistry(Path(_inc_path) if _inc_path else None))
         self.copilot = Copilot(self.diagnostics, Path(__file__).resolve().parents[2])
@@ -153,10 +173,10 @@ class SimulationService:
         self._samples: Optional[Dict[str, Any]] = None       # high-rate sensor samples of the most recent window only
         self._drive_log: deque = deque(maxlen=50)
         self._cmd_id = 1_000_000                            # operator-drive / stage command ids: never collide with the dispatcher's ids
-        self._bench_models = None                           # (det, tt, info) fitted on the physics engine's healthy runs
+        self._domain: Optional[Dict[str, Any]] = None        # validated-domain verdict of the loaded run (incident_pipeline/domain.py)
         self._jobs = None
-        self._sim_datasets_dir: Optional[Path] = Path(os.environ["TORQVA_SIM_DATASETS_DIR"]) if os.environ.get("TORQVA_SIM_DATASETS_DIR") else (
-            None if "PYTEST_CURRENT_TEST" in os.environ else _data / "sim_datasets")       # under pytest: a temporary directory, created on first use
+        _sd = _state_file("TORQVA_SIM_DATASETS_DIR", "sim_datasets", scratch_ok=False)
+        self._sim_datasets_dir: Optional[Path] = Path(_sd) if _sd else None            # no data root: a temporary directory, created on first use
 
     @property
     def sim_datasets_dir(self) -> Path:
@@ -189,31 +209,64 @@ class SimulationService:
     def _ensure_models(self):
         with self._models_lock:                # concurrent first requests build the models once, not once each
             if self._models is None:
-                self._models = build_models(self.c2_variant)
+                t0 = time.time()
+                self._research_status = {"state": "fitting", "started_at": t0, "error": None}
+                try:
+                    self._models = build_models(self.c2_variant)
+                except Exception as e:         # noqa: BLE001 - reported, never replaced by another model
+                    self._research_status = {"state": "failed", "error": f"{type(e).__name__}: {e}"[:300], "finished_at": time.time()}
+                    raise ModelUnavailable(f"the research model set could not be built: {type(e).__name__}: {e}") from e
+                self._research_status = {"state": "ready", "elapsed_s": round(time.time() - t0, 2), "finished_at": time.time(), "c2_variant": self.c2_variant}
             return self._models
 
-    def _models_for(self, mode: str):
+    def _models_for(self, mode: str, supply_v: Optional[float] = None):
         """The model set for a run on `mode`. compat_24v: the research models (build_models). bench_12v (Physics Engine V2): the baseline detector and
         thermal tracker are fitted on the physics engine's own healthy runs (their design: a per-operating-point healthy reference); the hypothesis,
         diagnostics and intervention models are the research set, applied in z-space and labelled as transferred (the Engineering Lab evaluation
-        measures how well that transfer holds; nothing here claims it does)."""
+        measures how well that transfer holds; nothing here claims it does). Raises ModelUnavailable when a model cannot be initialised: no other model is
+        substituted and the caller must not start a run."""
         det, tt, hm, dm, pred, sizes = self._ensure_models()
         if mode != "bench_12v":
             return det, tt, hm, dm, pred, {"engine": mode, "detector_fitted_on": "compat_24v", "hypotheses_fitted_on": "compat_24v"}
-        with self._models_lock:
-            if self._bench_models is None:
-                from torqva.analysis.sim_evaluation import fit_engine_models
-                bdet, btt, _hm, info = fit_engine_models(hypotheses=False)
-                self._bench_models = (bdet, btt, info)
-            bdet, btt, info = self._bench_models
+        # The detector is fitted on healthy SCENARIO runs at the supply the run uses (a scenario's initial supply_v; start() runs the bare engine at its
+        # nominal). Phase 2 found (docs/reports/ai-intelligence-v2/ROOT_CAUSE.md) the earlier fit (bare engine at 13.4 V, one 720 s run) scoring healthy
+        # 12.0 V scenario runs 16-30x over threshold, so the simulated incident pipeline opened incidents and slowed a healthy motor.
+        key = round(float(supply_v if supply_v is not None else SimParams().nominal_voltage_v), 3)
+        bdet, btt, info = _LIVE_FITS.get(key)
         return bdet, btt, hm, dm, pred, {"engine": mode, "detector_fitted_on": "bench_12v", "detector_fit": info,
                                           "hypotheses_fitted_on": "compat_24v (transferred in z-space; see the Engineering Lab evaluation)"}
 
-    def warm_up(self) -> threading.Thread:
-        """Build the simulation models in the background so the first simulation start does not wait for them."""
-        t = threading.Thread(target=self._ensure_models, name="torqva-model-warmup", daemon=True)
-        t.start()
-        return t
+    def model_status(self) -> Dict[str, Any]:
+        """Accurate state of the simulation models: not_initialised / fitting / ready / failed, per model, with version, supply, cache hit or fit, and the
+        error. Read-only; never starts a fit. `domain` is the validated-domain verdict of the current run (None when no run is loaded)."""
+        live = _LIVE_FITS.status()
+        research = dict(getattr(self, "_research_status", None) or {"state": "not_initialised"})
+        states = (live["state"], research["state"])
+        state = "failed" if "failed" in states else ("fitting" if "fitting" in states else ("ready" if states == ("ready", "ready") else "not_initialised"))
+        return {"state": state, "research_set": research, "live_detector": live, "domain": getattr(self, "_domain", None),
+                "physical_mode_fits_models": False}
+
+    def warm_models(self) -> Dict[str, Any]:
+        """An explicit warm request (the operator opened the Simulation workspace): build the research set and fit or load the live detectors in the
+        background so the first start does not wait. Idempotent; a second request while one runs starts nothing. Touches no device."""
+        def _fit_all() -> None:
+            from torqva.simulation.experiments import INITIAL_DEFAULTS
+            try:
+                self._ensure_models()
+            except ModelUnavailable:
+                return
+            for sv in (INITIAL_DEFAULTS["supply_v"], SimParams().nominal_voltage_v):          # scenario runs, then start(): the bare engine's nominal supply
+                try:
+                    _LIVE_FITS.get(round(float(sv), 3))
+                except ModelUnavailable:
+                    return
+        with self._models_lock:
+            t = getattr(self, "_warm_thread", None)
+            started = t is None or not t.is_alive()
+            if started:
+                self._warm_thread = threading.Thread(target=_fit_all, name="torqva-model-warm", daemon=True)
+                self._warm_thread.start()
+        return {"started": started, **self.model_status()}
 
     # ---------------- lifecycle ----------------
     def start(self, fault: Optional[str], severity: float, clears_below_rpm: Optional[float], seed: int,
@@ -249,7 +302,7 @@ class SimulationService:
         onsets are applied at their exact virtual times by the same Timeline the headless runner uses."""
         from torqva.simulation.experiments import Timeline, build_sim, validate_scenario
         sc = validate_scenario(spec)
-        det, tt, hm, dm, pred, model_info = self._models_for(sc.get("engine", "bench_12v"))
+        det, tt, hm, dm, pred, model_info = self._models_for(sc.get("engine", "bench_12v"), supply_v=(sc.get("initial") or {}).get("supply_v"))
         self._start_args = None
         with self.lock:
             self._n += 1
@@ -259,6 +312,11 @@ class SimulationService:
                 lim = _bench_supervisor_limits(lim)
             if hardware_like_approval:
                 lim = replace(lim, auto_approve_in_simulation=False)
+            ini = sc.get("initial") or {}
+            dom = operating_domain(engine=sim.p.bus_voltage_mode, load_torque_nm=ini.get("load_torque_nm", 0.0), noise_scale=ini.get("noise_scale", 1.0),
+                                   supply_v=ini.get("supply_v"), fit_supply_v=ini.get("supply_v"), stages=sc.get("stages") or ())
+            self._domain = dom
+            lim = replace(lim, domain_validated=dom["validated"])
             self.orch = Orchestrator(dev, copy.deepcopy(det), copy.deepcopy(tt), copy.deepcopy(hm), dm, copy.deepcopy(pred),
                                      SafetySupervisor(lim), self.store, PipelineConfig(), mode=Mode.SIMULATION, role=Role.OPERATOR,
                                      session=f"S{self._n}")
@@ -334,6 +392,9 @@ class SimulationService:
             sim = self.orch.dev.sim
             if ack.get("status") in ("ACCEPTED", "COMPLETED"):
                 self.scenario["setpoint_rpm"] = sim.setpoint
+                if sim.p.bus_voltage_mode == "bench_12v" and speed_outside_fit(sim.setpoint) and (self._domain is None or self._domain.get("validated")):       # an operator drive left the fitted speed range
+                    self._domain = operating_domain(engine=sim.p.bus_voltage_mode, setpoint_rpm=sim.setpoint)
+                    self.orch.sup.set_domain(False)
             rec = {"t": self.orch.now, "command": cmd, "params": dict(params), "user": user, "status": ack.get("status"), "reason": ack.get("reason"),
                    "provenance": "SIMULATED"}
             self._drive_log.append(rec)
@@ -584,6 +645,10 @@ class SimulationService:
             lim = _bench_supervisor_limits(lim)
         if hardware_like_approval:
             lim = replace(lim, auto_approve_in_simulation=False)    # exercise the human-approval path in the UI
+        dom = operating_domain(engine=params.bus_voltage_mode, load_torque_nm=load_torque_nm, noise_scale=noise_scale, cooling_factor=cooling_factor,
+                               params_override={k: v for k, v in (params_override or {}).items() if k != "bus_voltage_mode"}, setpoint_rpm=setpoint_rpm)   # the engine choice itself is not a parameter change
+        self._domain = dom
+        lim = replace(lim, domain_validated=dom["validated"])
         self.orch = Orchestrator(dev, copy.deepcopy(det), copy.deepcopy(tt), copy.deepcopy(hm), dm, copy.deepcopy(pred),
                                  SafetySupervisor(lim), self.store, PipelineConfig(), mode=Mode.SIMULATION, role=Role.OPERATOR,
                                  session=f"S{self._n}")
@@ -809,6 +874,8 @@ class SimulationService:
                 "mode": "SIMULATION",
                 "provenance": "SIMULATED",
                 "simulation": None,
+                "model_status": self.model_status(),
+                "domain": None,
                 "sim_config": {
                     "provenance": "SIMULATED",
                     "assumptions": SimParams.assumptions(),
@@ -861,6 +928,8 @@ class SimulationService:
             "faults": self._faults_locked(),
             "ground_truth": ({**self._gt[-1], "label": "Ground truth (hidden from AI)"} if self._gt else None),
             "model_set": getattr(self, "_model_info", None),
+            "model_status": self.model_status(),
+            "domain": self._domain,
         }
 
     def telemetry(self, last: int = 300) -> List[Dict[str, Any]]:

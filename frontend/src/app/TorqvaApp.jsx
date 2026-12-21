@@ -1,4 +1,5 @@
 import Login from '../access/Login.jsx';
+import SimDomainNotice from '../shared/SimDomainNotice.jsx';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Activity, Box, Gauge, ListChecks, Microscope, Workflow, ShieldCheck, LogOut, FlaskConical, Beaker, LineChart, TestTube2, Settings, WifiOff, Usb, SlidersHorizontal, Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen, Cpu, Brain, ChevronDown, Server, HardDrive, AudioWaveform } from 'lucide-react';
 import { api, ApiError } from '../shared/api.js';
@@ -570,7 +571,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
             </div>
             <main className="tq-main">
               <h1 className="tq-sr">{NAV.find((n) => n[0] === view)[1]}</h1>
-              <NavContext.Provider value={navContextValue}><div className="tq-view" data-page={view} data-mode={appMode} key={`${appMode}-${view}`}>{renderActivePage()}</div></NavContext.Provider>
+              <NavContext.Provider value={navContextValue}><div className="tq-view" data-page={view} data-mode={appMode} key={`${appMode}-${view}`}>{!physicalMode && <SimDomainNotice view={view} />}{renderActivePage()}</div></NavContext.Provider>
             </main>
           </div>
         </div>

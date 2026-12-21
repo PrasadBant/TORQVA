@@ -22,6 +22,7 @@ from torqva.api.simulation_routes import create_simulation_router
 from torqva.access.auth import TokenAuth
 from torqva.access.hardening import install_access_log_redaction, without_public_dev_token
 from torqva.api.request_guard import RequestGuard
+from torqva import storage_paths
 from torqva.service import SimulationService
 from torqva.telemetry.recording import recorder as _global_recorder
 
@@ -40,6 +41,9 @@ if _dropped_public:
                  + ("no other token is configured, so the TORQVA API stays disabled" if not _auth.configured else "the other configured tokens are unaffected"))
 install_access_log_redaction()
 
+# The composition root is the ONLY place that names the real data directory (torqva/storage_paths.py): every engine built without an explicit path persists
+# nothing. TORQVA_DATA_DIR still overrides it (review environments and tests work on a copy).
+storage_paths.set_app_data_dir(storage_paths.REAL_DATA_DIR)
 _torqva_service = SimulationService()
 
 
@@ -69,7 +73,8 @@ def finalize_open_recordings() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    _torqva_service.warm_up()                # simulation models only; touches no device
+    # No simulation model is fitted at boot: Physical mode never needs one. The first Simulation need (a start, a scenario run, or the workspace's warm
+    # request, POST /api/torqva/simulation/models/warm) fits or loads them (torqva/sim_model_store.py).
     _torqva_service.diagnostics.start()      # live diagnostic monitoring: reads telemetry about once a second, never writes to the device
     _torqva_service.hardware_watch.start(_torqva_service.bridge.snapshot)    # hardware registry memory: reads the snapshot every 2 s, sends nothing
     yield

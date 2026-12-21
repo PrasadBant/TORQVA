@@ -224,6 +224,8 @@ export const api = {
   // Simulation Engine V2 (docs/architecture/SIMULATION_ENGINE.md section 7). Simulation only: nothing here reaches /device/* or a serial port.
   // Virtual time is advanced by the backend clock; the browser sends clock actions and never steps time itself.
   simEngine: () => req('/simulation/engine'),
+  simModelsStatus: () => req('/simulation/models/status'),                                   // not_initialised | fitting | ready | failed (read-only)
+  simModelsWarm: () => req('/simulation/models/warm', { method: 'POST' }),                   // the operator entered the Simulation workspace: fit or load the models in the background
   simClock: (body) => req('/simulation/clock', { method: 'POST', body }),                    // {action: run|pause|step|reset, rate?, steps?}
   simDrive: (body) => req('/simulation/drive', { method: 'POST', body }),                    // {command: START|SET_PWM|SET_SPEED|SET_RAMP|STOP, duty_pct?, rpm?, ramp_up?, ramp_down?}
   simFaults: () => req('/simulation/faults'),
@@ -410,6 +412,7 @@ export const api = {
   continuousKnowledgeRevoke: (mode, id, body = {}) => req(`/continuous/knowledge/${encodeURIComponent(id)}/revoke?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   continuousKnowledge: (mode, body) => req(`/continuous/knowledge?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   evaluationState: (mode) => req(`/evaluation/state?mode=${encodeURIComponent(mode)}`),
+  evaluationApplied: () => req('/evaluation/applied'),
   evaluationRun: (mode, body = {}) => req(`/evaluation/runs?mode=${encodeURIComponent(mode)}`, { method: 'POST', body }),
   evaluationRunGet: (mode, id) => req(`/evaluation/runs/${encodeURIComponent(id)}?mode=${encodeURIComponent(mode)}`),
   evaluationCancel: (mode, id) => req(`/evaluation/runs/${encodeURIComponent(id)}/cancel?mode=${encodeURIComponent(mode)}`, { method: 'POST' }),
