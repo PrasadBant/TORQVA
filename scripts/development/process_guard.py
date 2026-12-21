@@ -92,5 +92,9 @@ if __name__ == "__main__":
     status = main(sys.argv[1:])
     sys.stdout.flush()
     sys.stderr.flush()
+    # Windows reports an NTSTATUS exit (e.g. 0xC000013A, a console Ctrl+C or close) as an unsigned 32-bit value, which overflows the C int that
+    # os._exit takes: the same 32 bits as a signed int pass the real status on instead of crashing the guard with an OverflowError.
+    if status > 0x7FFFFFFF:
+        status -= 1 << 32
     os._exit(status)          # not sys.exit: the watcher thread is still blocked reading the pipe, and normal interpreter shutdown with a thread blocked there crashes on Windows
                               # (exit status 0xC0000005), which would replace the command's real status

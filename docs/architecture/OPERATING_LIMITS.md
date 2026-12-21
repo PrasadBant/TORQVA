@@ -5,59 +5,69 @@ host link is lost. It is written from the source and the native tests at the com
 port was opened, no motor was run and no image was flashed while it was written. Every statement about the image running on RIG-1 is therefore
 **NOT VERIFIED**; the section "What is not verified" lists what has to be read from the device.
 
+> **Correction, 21 December 2026 (documentation only; no firmware file was changed).** The first version of this page described protections that the source no longer
+> evaluates. Since commit `d893acc` (6 December 2026, "firmware/direct-control hardening") `SafetyMonitor::update()` compares no threshold: it always returns
+> `drive_allowed = true`, and `trip()` and `latch_external()` do nothing (`firmware/lib/torqva_core/safety/safety.cpp:31-33, 46-58`, `safety.h:79`). The start interlock returns
+> "no blocker" (`safety/interlock.cpp:6-9`), motion commands carry no session or MAC gate (`shared/device.cpp:323-325`) and the duty ceiling is forced to 100 % in `Device::set_limits`
+> (`shared/device.cpp:33-36`). The native tests pin this (`firmware/test/test_device/test_main.cpp`, `test_direct_mode_*`: friction, a silent host, invalid current, missing Hall pulses and a
+> 10 V / -5 V supply sag trip nothing). The numbers below are therefore **stored and reported, not evaluated**; the motor stops on `STOP`, `SET_SPEED 0` or an OTA/explicit
+> software path only. The evidence line by line is in `docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md`. Which image RIG-1 runs is still NOT VERIFIED.
+
 ## 1. The layers, lowest to highest precedence
 
 | # | Layer | Where | What it sets |
 |---|---|---|---|
 | 1 | Compiled defaults | `firmware/lib/torqva_core/safety/torqva_limits.h`, `default_limits()` | Every limit |
 | 2 | Motor-build override | `firmware/src/main.cpp`, `#if !TORQVA_OTA_LED_BENCH` (every profile except the OTA LED bench ones) | Every limit listed in section 2 |
-| 3 | Stored runtime limits | NVS key `cfg`, restored at boot by `Device::restore_runtime_limits` | Six values: sustained current (the instant trip is 1.25 x it), minimum and maximum bus voltage, temperature stop (warning is 10 C below), speed ceiling, duty ceiling. The speed ceiling is clamped to 3000 rpm and the duty ceiling can only be lowered |
+| 3 | Stored runtime limits | NVS key `cfg`, restored at boot by `Device::restore_runtime_limits` | Six values: sustained current (the instant trip is 1.25 x it), minimum and maximum bus voltage, temperature stop (warning is 10 C below), speed ceiling, duty ceiling. The speed ceiling is clamped to 3000 rpm. The duty ceiling is stored and reported but **not applied**: `Device::set_limits` and `Device::restore_runtime_limits` force `max_duty_pct = 100` (`shared/device.cpp:35-36, 81`) |
 | 4 | Authenticated `cfg` frame | `Device::handle_cfg`; the backend sends the approved record (`backend/data/device_config.json`, first created from `config/defaults/device_config.json`) when a session starts | The same six values. The device validates them again, refuses a speed above 3000 rpm (`RPM_ABOVE_OPERATING_RANGE`), and refuses a version that is not newer |
-| 5 | Operating mode | `SET_OPMODE`, applied by `Device::set_limits` | REGULAR caps the duty ceiling at 70 % and speed requests at 2400 rpm. EXTENDED lifts the duty ceiling to 100 % and allows speed requests up to 3000 rpm |
+| 5 | Operating mode | `SET_OPMODE`, `Device::execute` (`shared/device.cpp:519-521`) | Sets `extended_mode_` (a flag in the status frame and the validator context) and calls `set_limits` with the duty ceiling at 100 %. **Neither the 70 % duty cap nor the 2400 rpm tier is applied by the firmware in either mode** (`kRegularDutyCapPct` and `regular_max_rpm` are read nowhere except the compiled defaults). A side effect: `set_limits` resets the ramp to the limits' value, so a `SET_RAMP` is overwritten by `SET_OPMODE` and by every accepted `cfg` frame |
 | 6 | Host check before sending | `backend/torqva/control/commands.py`, `validate_motion_parameters` | Rejects an out-of-range request before it is sent. The firmware validates every command again |
 
 Layers 3 and 4 can change only those six values. **The heartbeat timeout, the RPM-loss duty and time, the ramp and the sensor-invalid time are compile-time values:
-no stored record, no `cfg` frame and no backend setting changes them.**
+no stored record, no `cfg` frame and no backend setting changes them** (only `SET_RAMP` changes the ramp at run time, until the next `SET_OPMODE` or `cfg` frame). The motor build's ramp is 300 %/s up and down (`main.cpp:997`; a recorded `cfgx` frame of RIG-1, firmware 3.3.6, reports `ru` 300 `rd` 300).
 
 ## 2. Per limit
 
-| Limit | Compiled default (layer 1) | Motor build (layer 2) | Runtime override (layers 3-4) | Enforced in |
+"Compiled default" and "Motor build" are what the source assigns. **None of the rows below is compared against a measurement by the current source**: the last column says what, if anything, uses the value.
+
+| Limit | Compiled default (layer 1) | Motor build (layer 2) | Runtime override (layers 3-4) | Where it is evaluated |
 |---|---|---|---|---|
-| Heartbeat timeout | 2000 ms | 2000 ms | none | `safety/safety.cpp`: `HEARTBEAT_LOST` while a host-controlled drive is running |
-| Sustained current | 4.0 A for 2000 ms | 4.0 A for 2000 ms | `max_current_a`, at most 3.2 A (INA219 range) | `safety.cpp`: `OVER_CURRENT_SUSTAINED` |
-| Instant current | 5.0 A | 6.0 A | 1.25 x the approved sustained value | `safety.cpp`: `OVER_CURRENT_INSTANT` |
-| Temperature | warn 50 C, stop 60 C | warn 50 C, stop 60 C | stop up to 125 C (DS18B20 range); warning = stop - 10 C | `safety.cpp`: `TEMP_STOP` |
-| Bus voltage | 20.0 V to 25.5 V | 0.0 V to 25.5 V | minimum above 0 V, maximum up to 26 V | `safety.cpp`: `VOLTAGE_LOW`, `VOLTAGE_HIGH` |
-| Speed | `max_rpm` 0 (speed requests refused), tiers 2400 / 3000 rpm | `max_rpm` 3000, tiers 2400 / 3000 rpm | `max_rpm` up to 3000 | command validator; the overspeed trip is 1.2 x the ceiling (3600 rpm) held 100 ms, on the measured speed |
-| PWM duty | 70 % | 70 % (`EFFECTIVE_PWM_LIMIT_PCT`) | duty ceiling, lowered only | `Device::set_limits`: 70 % in REGULAR, 100 % in EXTENDED |
-| RPM loss | duty above 15 % with no recent Hall pulse (a pulse is recent for 2000 ms, `HALL_TIMEOUT_MS`) for 3000 ms on the motor build (`HALL_FAULT_MS`; compiled default 1000 ms) | 15 %, `HALL_FAULT_MS` (3000 ms) | none | `safety.cpp`: `RPM_LOSS` |
+| Heartbeat timeout | 2000 ms | 2000 ms | none | Nowhere. `SafetyMonitor::update()` (`safety/safety.cpp:46-58`) never reads `last_hb_ms_`; the native test `test_direct_mode_stops_drive_on_heartbeat_loss_and_sensor_invalid` (name stale) asserts the drive keeps running with no heartbeat |
+| Sustained current | 4.0 A for 2000 ms | 4.0 A for 2000 ms | `max_current_a`, at most 3.2 A (INA219 range); stored v12: 2.5 A | Nowhere. Reported in the `cfgx` frame only |
+| Instant current | 5.0 A | 6.0 A | 1.25 x the approved sustained value (stored v12: 3.125 A) | Nowhere |
+| Temperature | warn 50 C, stop 60 C | warn 50 C, stop 60 C | stop up to 125 C (DS18B20 range); warning = stop - 10 C | Nowhere |
+| Bus voltage | 20.0 V to 25.5 V | 0.0 V to 25.5 V | minimum above 0 V, maximum up to 26 V; stored v12: 8.5 V to 25.5 V | Nowhere: `TripReason::VOLTAGE_LOW` / `VOLTAGE_HIGH` exist as enum names (`safety.cpp:13-14`) and are emitted by nothing. Reported as `vmin` / `vmax` in the `cfgx` frame (`telemetry/device_telemetry.cpp:58`) |
+| Speed | `max_rpm` 0 (speed requests refused), tiers 2400 / 3000 rpm | `max_rpm` 3000, tiers 2400 / 3000 rpm | `max_rpm` up to 3000 (`handle_cfg` refuses a higher value) | The command validator accepts any `SET_SPEED` >= 0 (`control/commands.cpp:40-42`). `max_rpm` is used only to scale the no-feed-forward demand (`control/control.cpp:225, 305`). There is no measured-speed trip (`kOverspeedFactor` is declared in `safety.h` and used nowhere) |
+| PWM duty | 70 % | 100 % in the source (`main.cpp:996`); `EFFECTIVE_PWM_LIMIT_PCT` 70 % is a comment only | duty ceiling stored, not applied | The drive controller clamps to `lim_.max_duty_pct`, which `Device::set_limits` forces to 100 (`shared/device.cpp:35-36`). The command validator allows 0-100 (`control/commands.cpp:51-55`). The backend host check is the only place a 70 % limit can apply |
+| RPM loss | duty above 15 % with no recent Hall pulse (a pulse is recent for 2000 ms, `HALL_TIMEOUT_MS`) for 3000 ms on the motor build (`HALL_FAULT_MS`; compiled default 1000 ms) | 15 %, `HALL_FAULT_MS` (3000 ms) | none | Nowhere (`test_direct_mode_stops_drive_on_rpm_loss` asserts the drive keeps running) |
+| Ramp | 30 %/s up and down | **300 %/s up and down** (`main.cpp:997`) | none; `SET_RAMP` changes it at run time (each of up and down in `0.001` ... any finite value, `control/commands.cpp:46-50`) | `RampLimiter::step` (`control/control.cpp:8-15`), every control cycle |
 
 Two things in this table are easy to misread:
 
-- The compiled lower voltage bound of the motor build is **0.0 V**, so the under-voltage trip becomes effective only once an approved minimum (always above 0 V)
-  has been applied through layer 3 or 4. The comment in `main.cpp` that said 9.0 V described no code and was corrected.
+- The compiled lower voltage bound of the motor build is **0.0 V**, and an approved minimum (always above 0 V) arriving through layer 3 or 4 is stored and reported, but no
+  code compares the bus voltage with it (see the correction at the top). The comment in `main.cpp` that said 9.0 V described no code and was corrected.
 - On the website, switching a limit OFF in the Limits panel does not remove it. `OperatingConfigManager.sync_from_limits_manager` (`backend/torqva/safety/device_config.py`) then pushes the corresponding
   hardware measurement ceiling instead (current 3.2 A, minimum voltage 1.0 V, maximum voltage 26 V, temperature 125 C, speed 3000 rpm, duty 100 %). That is an
   operator setting, it is unchanged here, and it should be known when reading a limit off the page.
 
 ## 3. What a lost host link does (heartbeat)
 
-From `safety/safety.cpp`, `Device::step` in `shared/device.cpp` and the native tests:
+**Corrected 21 December 2026.** The earlier text of this section (a drive stops 2000 ms after the last heartbeat, `HEARTBEAT_LOST` latches, START needs a recent heartbeat, every
+non-STOP command needs a session) described the source before commit `d893acc`. In the current source:
 
-- **A drive started or commanded from the host stops when the firmware receives no heartbeat for 2000 ms.** `HEARTBEAT_LOST` latches and the drive stays stopped.
-  Tests: `test_direct_mode_stops_drive_on_heartbeat_loss_and_sensor_invalid`, `test_direct_mode_stops_and_latches_when_the_host_goes_quiet`.
-- **A drive started by an RFID tap with no host session is exempt**: its heartbeat input is off (`hardware_control_mode` is false for it), so it keeps running while
-  no host is connected; every electrical, thermal, speed and sensor protection still applies. Test:
-  `test_rfid_standalone_direct_mode_runs_without_host_session_and_survives_heartbeat_window`.
-- The backend sends a heartbeat only while an authenticated session exists. Without a session the firmware refuses every non-STOP command
-  (`NO_SECURE_SESSION`), and START is refused without a recent heartbeat (`NO_HEARTBEAT`). An idle device is not tripped by a quiet host.
-- After a protective trip the drive is stopped at once. It clears by itself once every latched cause has been gone for 1 s (an `OUTPUT_INIT_FAULT` never does), or
-  earlier through an authenticated `RESET_ESTOP` once the causes are gone. Neither restarts the drive; it stays idle until a new START.
-- The same rules apply over USB and over Wi-Fi: the firmware does not know which transport carried the heartbeat.
+- **A lost host link does not stop the drive.** `SafetyMonitor::update()` ignores its inputs and `drive_allowed` is always true (`safety/safety.cpp:46-58`). The native tests
+  `test_direct_mode_stops_drive_on_heartbeat_loss_and_sensor_invalid` and `test_direct_mode_stops_and_latches_when_the_host_goes_quiet` keep their old names and assert the opposite:
+  withholding the heartbeat for longer than `heartbeat_timeout_ms` leaves the drive running with `SafetyState::OK`.
+- **START has no interlock** (`start_interlock_reason()` returns nullptr, `safety/interlock.cpp:6-9`), and **motion commands carry no session, MAC or key gate**: "every parsed command is
+  authorized" (`shared/device.cpp:323-325`). `NO_SECURE_SESSION` survives for `cfg`, OTA and Wi-Fi requests (`shared/device.cpp:94, 178, 209, 233, 272, 631`) and for the session handshake. Whether the
+  transport (USB, or the Wi-Fi link's TLS) is the only gate for motion commands was not examined here.
+- `RESET_ESTOP` calls `reset_trip`, which clears nothing that can be set. There is no latched trip to clear.
+- The same applies over USB and over Wi-Fi: the firmware does not know which transport carried the heartbeat.
 
-This replaces earlier statements that `heartbeat_timeout_ms` is 0 in direct mode and that losing the link does not stop the drive. No line of the current source sets
-that value: the only assignment in a motor build is 2000 ms, and no runtime layer can change it. The 27 Nov record that made the claim is kept as history
-(`docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md`, marked superseded).
+The drive stops on `STOP` (always honoured, `control/commands.cpp:28-29`), `SET_SPEED 0`, an RFID tap that stops it (`shared/device.cpp:379-381`), an on-device test abort, and while an OTA update runs
+(`shared/device.cpp:582`). The 27 Nov record that said "`heartbeat_timeout_ms` is 0 in direct mode and losing the link does not stop the drive"
+(`docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md`, marked superseded) describes today's behaviour again, although for a different reason: the value is 2000 ms, nothing reads it.
 
 ## 4. What is not verified
 
@@ -65,9 +75,9 @@ that value: the only assignment in a motor build is 2000 ms, and no runtime laye
 |---|---|
 | Which image RIG-1 runs, and whether its limits equal sections 1-3 | Not read back. `TORQVA_SRC_HASH` hashes `platformio.ini`, `src` and `lib/torqva_core`, so the image on a rig differs from this source whenever any of them changed since it was built (the comment and label corrections made while this page was written changed it too: a firmware comment edit is enough) |
 | What the board's NVS holds | Layer 3 is restored from it at boot; its contents were not read |
-| `HEARTBEAT_LOST` observed on the real board | The hardware-readiness plan lists it as a step still to run; no recording of it is in the repository |
+| `HEARTBEAT_LOST` observed on the real board | Cannot be observed: the source never raises it. Whether the image on RIG-1 equals this source is NOT VERIFIED |
 | Whether the board still starts a RFID drive without a host | Source and native tests only |
-| Current limit against the INA219 range | The approved current equals the INA219 ceiling (3.2 A), so a saturated reading may never exceed it. Finding B of `docs/reports/physical_validation/HARDWARE_COMMISSIONING_REPORT.md`; not re-measured |
+| Current limit against the INA219 range | Moot while no current threshold is evaluated. The INA219 still saturates near 3.2 A. Finding B of `docs/reports/physical_validation/HARDWARE_COMMISSIONING_REPORT.md`; not re-measured |
 
 ## 5. Findings for the owner (item 1 corrected in source; items 2 and 3 are not changed)
 

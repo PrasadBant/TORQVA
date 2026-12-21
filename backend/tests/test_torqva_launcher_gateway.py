@@ -232,6 +232,14 @@ def test_the_guard_passes_the_commands_own_exit_status_on():
         assert p.wait(timeout=30) == code                                           # the launcher reacts to a child's exit, so the real status must survive the guard
 
 
+@pytest.mark.skipif(os.name != "nt", reason="NTSTATUS exit codes are a Windows behaviour")
+def test_the_guard_passes_a_windows_ntstatus_exit_on_instead_of_crashing():
+    # Seen 21 Dec 2026: Vite ended with an NTSTATUS code above 2**31 - 1 and the guard died with "OverflowError: Python int too large to convert
+    # to C int" in os._exit, so the launcher saw code 1 and the real status was lost.
+    p = run_guard([sys.executable, "-c", "import os; os._exit(-1073741510)"])         # 0xC000013A, STATUS_CONTROL_C_EXIT
+    assert p.wait(timeout=30) == 0xC000013A
+
+
 def test_the_guard_reports_a_missing_command_and_bad_usage():
     p = subprocess.run([sys.executable, str(GUARD), "--"], capture_output=True, text=True, timeout=30)
     assert p.returncode == 2 and "usage" in p.stderr
