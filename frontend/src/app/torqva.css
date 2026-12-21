@@ -745,18 +745,22 @@
 .tq-ev { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .tq-ev-item { --tone: var(--tq-accent); border-left: 2px solid color-mix(in srgb, var(--tone) 55%, var(--tq-border)); }
 .tq-ev-item.tone-crit { --tone: var(--tq-crit); } .tq-ev-item.tone-wait { --tone: var(--tq-learning); }
-.tq-ev-item summary { display: grid; grid-template-columns: 54px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 6px 8px; cursor: pointer; list-style: none; font-size: 13px; border-radius: 0 var(--tq-r-s) var(--tq-r-s) 0; }
+.tq-ev-item summary { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; padding: 6px 8px; cursor: pointer; list-style: none; font-size: 13px; border-radius: 0 var(--tq-r-s) var(--tq-r-s) 0; }
 .tq-ev-item summary::-webkit-details-marker { display: none; }
 .tq-ev-item summary:hover { background: var(--tq-s2); }
 .tq-ev-item summary:focus-visible { outline: none; box-shadow: var(--tq-ring); }
 .tq-ev-t { color: var(--tq-muted); font-size: 12px; }
-.tq-ev-text { min-width: 0; overflow-wrap: anywhere; }
+/* Flex-wrap, not a fixed grid: in a narrow column (Live Monitor side column, 275 px) the text drops to its own line instead of wrapping every few characters. */
+.tq-ev-t { flex: 0 0 54px; }
+.tq-ev-text { flex: 1 1 14ch; min-width: min(14ch, 100%); overflow-wrap: break-word; }
+.tq-ev-inc, .tq-ev-chev { flex: 0 0 auto; }
+.tq-ev-chev { margin-left: auto; }
 .tq-ev-inc { font: 600 11px var(--tq-mono); color: var(--tq-muted); }
 .tq-ev-chev { color: var(--tq-faint); transition: transform .15s var(--tq-ease); }
 .tq-ev-item details[open] .tq-ev-chev { transform: rotate(90deg); }
 .tq-ev-kv { margin: 2px 8px 8px 72px; font-size: 12px; }
 .tq-ev-kv dd { overflow-wrap: anywhere; min-width: 0; }
-@media (max-width: 640px) { .tq-ev-item summary { grid-template-columns: 44px minmax(0, 1fr) auto; } .tq-ev-inc { display: none; } .tq-ev-kv { margin-left: 8px; } }
+@media (max-width: 640px) { .tq-ev-t { flex-basis: 44px; } .tq-ev-inc { display: none; } .tq-ev-kv { margin-left: 8px; } }
 
 .tq-story-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
 .tq-story-col { --tone: var(--tq-accent); display: grid; gap: 4px; align-content: start; min-width: 0; padding: 12px 14px; border-radius: var(--tq-r); background: var(--tq-s2);

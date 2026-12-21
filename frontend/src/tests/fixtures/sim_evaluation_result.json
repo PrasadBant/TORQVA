@@ -1,0 +1,906 @@
+{
+ "label": "SIMULATION PERFORMANCE \u2014 not physical validation",
+ "provenance": "SIMULATED",
+ "schema": "torqva.sim.evaluation/1",
+ "dataset_id": "simds_73901a59aa05",
+ "results": {
+  "as_deployed": {
+   "n_experiments_by_class": {
+    "bearing_degradation": 1,
+    "cooling_degradation": 1,
+    "excess_friction": 1,
+    "healthy": 1,
+    "mechanical_looseness": 1,
+    "rotor_imbalance": 1,
+    "sensor_drift": 1,
+    "supply_fluctuation": 1
+   },
+   "window_level": {
+    "tp": 233,
+    "fp": 212,
+    "fn": 0,
+    "tn": 0,
+    "precision": 0.5235955056179775,
+    "recall": 1.0,
+    "f1": 0.6873156342182891,
+    "fpr": 1.0,
+    "fnr": 0.0,
+    "scored_windows": 445,
+    "unscored_fault_windows": 281,
+    "excluded_link_fault_windows": 0,
+    "excluded_grace_windows": 0,
+    "definition": "positives = windows with a plant or sensor fault active; negatives = windows with no fault and not within 10 s of one; link-fault windows and the grace period are excluded; only windows the detector scored count"
+   },
+   "per_fault_kind_window_recall": {
+    "cooling_degradation": {
+     "scored": 82,
+     "flagged": 82,
+     "recall": 1.0
+    },
+    "excess_friction": {
+     "scored": 1,
+     "flagged": 1,
+     "recall": 1.0
+    },
+    "mechanical_looseness": {
+     "scored": 77,
+     "flagged": 77,
+     "recall": 1.0
+    },
+    "rotor_imbalance": {
+     "scored": 68,
+     "flagged": 68,
+     "recall": 1.0
+    },
+    "supply_fluctuation": {
+     "scored": 5,
+     "flagged": 5,
+     "recall": 1.0
+    }
+   },
+   "event_level": {
+    "events": 7,
+    "detected": 0,
+    "missed": 7,
+    "event_recall": 0.0,
+    "event_fnr": 1.0,
+    "alarm_episodes": 5,
+    "true_alarm_episodes": 0,
+    "false_alarm_episodes": 5,
+    "alarm_episode_precision": 0.0,
+    "alarm_episode_f1": 0.0,
+    "false_alarm_episodes_per_healthy_hour": 84.9056603773585,
+    "healthy_scored_hours": 0.058888888888888886,
+    "episodes_during_link_faults_only": 0,
+    "missed_with_a_false_alarm_already_open_at_onset": 5,
+    "detection_only_unmapped_kinds": {
+     "events": 1,
+     "detected": 0
+    },
+    "confirm_run": 5
+   },
+   "detection_latency_s": {
+    "n": 0,
+    "median": null,
+    "mean": null,
+    "p90": null,
+    "by_fault_kind": {},
+    "definition": "time of the window that confirmed the first alarm (existing 5-in-a-row rule) minus the fault onset; an alarm confirmed before the onset is a false alarm, not a detection"
+   },
+   "classification": {
+    "events_scored": 6,
+    "scope": "events with exactly one mapped hypothesis and no unmapped fault kind",
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ]
+     ]
+    },
+    "confident_decisions": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 6,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "abstention_rate": 0.0,
+    "per_class_recall_confident": {
+     "imbalance": 0.0,
+     "looseness": 0.0,
+     "overload": 0.0,
+     "cooling_failure": 0.0,
+     "supply_voltage": 0.0,
+     "sensor_fault": 0.0
+    },
+    "multi_fault_events": {
+     "events": 0,
+     "top2_hits": 0,
+     "top1_hits": 0,
+     "decided": 0
+    },
+    "unmapped_kinds_assigned_hypothesis": {},
+    "note": "abstained = decided but not 'confident' (ambiguous/unfamiliar/...); not_decided = fewer than 8 flagged windows; both counted apart from errors. Fault kinds without a mapped hypothesis are scored for detection only; the hypothesis the model gave them is listed, not scored."
+   },
+   "recovery": {
+    "eligible_runs": 0,
+    "returned_to_normal": 0,
+    "fraction_returned": null,
+    "never_cleared": 0,
+    "time_to_normal_s": {
+     "n": 0,
+     "median": null,
+     "mean": null,
+     "p90": null
+    },
+    "definition": "detected events whose fault was removed with >= 70 s of run left; normal = 10 consecutive scored unflagged windows"
+   },
+   "forecast": {
+    "forecaster": "analysis.prediction.InterventionPredictor, action CONTINUE_MONITORING, horizon 30 s, origins every 30 s",
+    "baseline": "persistence (the last 10-window mean held constant)",
+    "interval_target": null,
+    "intervals_calibrated": true,
+    "groups": {
+     "all": {
+      "origins": 16,
+      "rpm": {
+       "model": {
+        "n": 480,
+        "mae": 21.98857162583333,
+        "rmse": 66.3407785845526,
+        "coverage": 0.6854166666666667,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 21.98857162583329,
+        "rmse": 66.34077858455258,
+        "coverage": null
+       }
+      },
+      "vib_rms": {
+       "model": {
+        "n": 480,
+        "mae": 0.008164201666666666,
+        "rmse": 0.022321400075021428,
+        "coverage": 0.8395833333333333,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 0.008164201666666666,
+        "rmse": 0.022321400075021428,
+        "coverage": null
+       }
+      },
+      "current": {
+       "model": {
+        "n": 480,
+        "mae": 0.06401821291666662,
+        "rmse": 0.2440850360111914,
+        "coverage": 0.8583333333333333,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 0.06401821291666666,
+        "rmse": 0.2440850360111914,
+        "coverage": null
+       }
+      },
+      "housing": {
+       "model": {
+        "n": 480,
+        "mae": 1.8322617578496116,
+        "rmse": 2.0734228282847273,
+        "coverage": 0.0,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 1.9444010416666666,
+        "rmse": 2.249283559257907,
+        "coverage": null
+       }
+      }
+     },
+     "healthy_origin": {
+      "origins": 8,
+      "rpm": {
+       "model": {
+        "n": 240,
+        "mae": 34.963137111666626,
+        "rmse": 91.60809384269356,
+        "coverage": 0.6208333333333333,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 34.96313711166661,
+        "rmse": 91.60809384269356,
+        "coverage": null
+       }
+      },
+      "vib_rms": {
+       "model": {
+        "n": 240,
+        "mae": 0.014446318333333335,
+        "rmse": 0.031192249893910614,
+        "coverage": 0.725,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.014446318333333335,
+        "rmse": 0.031192249893910614,
+        "coverage": null
+       }
+      },
+      "current": {
+       "model": {
+        "n": 240,
+        "mae": 0.11247213416666667,
+        "rmse": 0.344364271159672,
+        "coverage": 0.8333333333333334,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.11247213416666667,
+        "rmse": 0.344364271159672,
+        "coverage": null
+       }
+      },
+      "housing": {
+       "model": {
+        "n": 240,
+        "mae": 1.6581210570918972,
+        "rmse": 1.9093285299645537,
+        "coverage": 0.0,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 1.7190104166666662,
+        "rmse": 1.997773011432563,
+        "coverage": null
+       }
+      }
+     },
+     "faulty_origin": {
+      "origins": 8,
+      "rpm": {
+       "model": {
+        "n": 240,
+        "mae": 9.014006140000026,
+        "rmse": 20.252282560677283,
+        "coverage": 0.75,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 9.01400613999997,
+        "rmse": 20.25228256067724,
+        "coverage": null
+       }
+      },
+      "vib_rms": {
+       "model": {
+        "n": 240,
+        "mae": 0.0018820849999999995,
+        "rmse": 0.004851118342626435,
+        "coverage": 0.9541666666666667,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.0018820849999999988,
+        "rmse": 0.004851118342626435,
+        "coverage": null
+       }
+      },
+      "current": {
+       "model": {
+        "n": 240,
+        "mae": 0.015564291666666587,
+        "rmse": 0.023838170186427327,
+        "coverage": 0.8833333333333333,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.01556429166666663,
+        "rmse": 0.023838170186427463,
+        "coverage": null
+       }
+      },
+      "housing": {
+       "model": {
+        "n": 240,
+        "mae": 2.006402458607327,
+        "rmse": 2.2254502947421386,
+        "coverage": 0.0,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 2.1697916666666672,
+        "rmse": 2.4753698823988914,
+        "coverage": null
+       }
+      }
+     }
+    },
+    "not_evaluated": "intelligence/prediction.py (Holt / AR / thermal-RC forecaster of the live Prediction page) is bound to live page state and is not evaluated here"
+   },
+   "label": "SIMULATION PERFORMANCE \u2014 not physical validation",
+   "provenance": "SIMULATED",
+   "schema": "torqva.sim.evaluation/1",
+   "mode": "as_deployed",
+   "split": "test",
+   "dataset_id": "simds_73901a59aa05",
+   "engine": {
+    "calibrated_to_physical_rig": false,
+    "engine": "bench_12v",
+    "engine_version": "physics-2.0.0",
+    "param_hash": "c4d71711ab670a0bb622e6ff0dad82bc3630231db7852692a68cf389c9c1b5c1",
+    "physics_dt_s": 0.01
+   },
+   "n_experiments": 8,
+   "n_windows": 960,
+   "fit": {
+    "fitted_on": "compat_24v engine (analysis.evaluation.build_models)",
+    "healthy_windows": 450,
+    "hypothesis_samples": {
+     "imbalance": 320,
+     "looseness": 320,
+     "overload": 320,
+     "cooling_failure": 320,
+     "supply_voltage": 294,
+     "sensor_fault": 320
+    },
+    "c2_calibration_cases": 216,
+    "detector_version": 1,
+    "hypothesis_version": 1
+   },
+   "wall_s": 7.36,
+   "mode_definition": "live models fitted on compat_24v applied unchanged (transfer test)"
+  },
+  "engine_fitted": {
+   "n_experiments_by_class": {
+    "bearing_degradation": 1,
+    "cooling_degradation": 1,
+    "excess_friction": 1,
+    "healthy": 1,
+    "mechanical_looseness": 1,
+    "rotor_imbalance": 1,
+    "sensor_drift": 1,
+    "supply_fluctuation": 1
+   },
+   "window_level": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 0,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "fpr": null,
+    "fnr": null,
+    "scored_windows": 0,
+    "unscored_fault_windows": 514,
+    "excluded_link_fault_windows": 0,
+    "excluded_grace_windows": 0,
+    "definition": "positives = windows with a plant or sensor fault active; negatives = windows with no fault and not within 10 s of one; link-fault windows and the grace period are excluded; only windows the detector scored count"
+   },
+   "per_fault_kind_window_recall": {},
+   "event_level": {
+    "events": 7,
+    "detected": 0,
+    "missed": 7,
+    "event_recall": 0.0,
+    "event_fnr": 1.0,
+    "alarm_episodes": 0,
+    "true_alarm_episodes": 0,
+    "false_alarm_episodes": 0,
+    "alarm_episode_precision": null,
+    "alarm_episode_f1": null,
+    "false_alarm_episodes_per_healthy_hour": null,
+    "healthy_scored_hours": 0.0,
+    "episodes_during_link_faults_only": 0,
+    "missed_with_a_false_alarm_already_open_at_onset": 0,
+    "detection_only_unmapped_kinds": {
+     "events": 1,
+     "detected": 0
+    },
+    "confirm_run": 5
+   },
+   "detection_latency_s": {
+    "n": 0,
+    "median": null,
+    "mean": null,
+    "p90": null,
+    "by_fault_kind": {},
+    "definition": "time of the window that confirmed the first alarm (existing 5-in-a-row rule) minus the fault onset; an alarm confirmed before the onset is a false alarm, not a detection"
+   },
+   "classification": {
+    "events_scored": 6,
+    "scope": "events with exactly one mapped hypothesis and no unmapped fault kind",
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ]
+     ]
+    },
+    "confident_decisions": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 6,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "abstention_rate": 0.0,
+    "per_class_recall_confident": {
+     "imbalance": 0.0,
+     "looseness": 0.0,
+     "overload": 0.0,
+     "cooling_failure": 0.0,
+     "supply_voltage": 0.0,
+     "sensor_fault": 0.0
+    },
+    "multi_fault_events": {
+     "events": 0,
+     "top2_hits": 0,
+     "top1_hits": 0,
+     "decided": 0
+    },
+    "unmapped_kinds_assigned_hypothesis": {},
+    "note": "abstained = decided but not 'confident' (ambiguous/unfamiliar/...); not_decided = fewer than 8 flagged windows; both counted apart from errors. Fault kinds without a mapped hypothesis are scored for detection only; the hypothesis the model gave them is listed, not scored."
+   },
+   "recovery": {
+    "eligible_runs": 0,
+    "returned_to_normal": 0,
+    "fraction_returned": null,
+    "never_cleared": 0,
+    "time_to_normal_s": {
+     "n": 0,
+     "median": null,
+     "mean": null,
+     "p90": null
+    },
+    "definition": "detected events whose fault was removed with >= 70 s of run left; normal = 10 consecutive scored unflagged windows"
+   },
+   "forecast": {
+    "forecaster": "analysis.prediction.InterventionPredictor, action CONTINUE_MONITORING, horizon 30 s, origins every 30 s",
+    "baseline": "persistence (the last 10-window mean held constant)",
+    "interval_target": null,
+    "intervals_calibrated": true,
+    "groups": {
+     "all": {
+      "origins": 16,
+      "rpm": {
+       "model": {
+        "n": 480,
+        "mae": 21.98857162583336,
+        "rmse": 66.34077858455261,
+        "coverage": 0.6854166666666667,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 21.98857162583329,
+        "rmse": 66.34077858455258,
+        "coverage": null
+       }
+      },
+      "vib_rms": {
+       "model": {
+        "n": 480,
+        "mae": 0.008164201666666666,
+        "rmse": 0.022321400075021428,
+        "coverage": 0.8395833333333333,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 0.008164201666666666,
+        "rmse": 0.022321400075021428,
+        "coverage": null
+       }
+      },
+      "current": {
+       "model": {
+        "n": 480,
+        "mae": 0.06401821291666664,
+        "rmse": 0.24408503601119136,
+        "coverage": 0.8583333333333333,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 0.06401821291666666,
+        "rmse": 0.2440850360111914,
+        "coverage": null
+       }
+      },
+      "housing": {
+       "model": {
+        "n": 480,
+        "mae": 1.827919482986978,
+        "rmse": 2.068390033536557,
+        "coverage": 0.0,
+        "coverage_n": 480
+       },
+       "persistence": {
+        "n": 480,
+        "mae": 1.9444010416666666,
+        "rmse": 2.249283559257907,
+        "coverage": null
+       }
+      }
+     },
+     "healthy_origin": {
+      "origins": 8,
+      "rpm": {
+       "model": {
+        "n": 240,
+        "mae": 34.96313711166669,
+        "rmse": 91.6080938426936,
+        "coverage": 0.6208333333333333,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 34.96313711166661,
+        "rmse": 91.60809384269356,
+        "coverage": null
+       }
+      },
+      "vib_rms": {
+       "model": {
+        "n": 240,
+        "mae": 0.014446318333333335,
+        "rmse": 0.031192249893910614,
+        "coverage": 0.725,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.014446318333333335,
+        "rmse": 0.031192249893910614,
+        "coverage": null
+       }
+      },
+      "current": {
+       "model": {
+        "n": 240,
+        "mae": 0.1124721341666667,
+        "rmse": 0.344364271159672,
+        "coverage": 0.8333333333333334,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.11247213416666667,
+        "rmse": 0.344364271159672,
+        "coverage": null
+       }
+      },
+      "housing": {
+       "model": {
+        "n": 240,
+        "mae": 1.6552856709990407,
+        "rmse": 1.9057753176566588,
+        "coverage": 0.0,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 1.7190104166666662,
+        "rmse": 1.997773011432563,
+        "coverage": null
+       }
+      }
+     },
+     "faulty_origin": {
+      "origins": 8,
+      "rpm": {
+       "model": {
+        "n": 240,
+        "mae": 9.014006140000022,
+        "rmse": 20.252282560677283,
+        "coverage": 0.75,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 9.01400613999997,
+        "rmse": 20.25228256067724,
+        "coverage": null
+       }
+      },
+      "vib_rms": {
+       "model": {
+        "n": 240,
+        "mae": 0.0018820849999999978,
+        "rmse": 0.004851118342626432,
+        "coverage": 0.9541666666666667,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.0018820849999999988,
+        "rmse": 0.004851118342626435,
+        "coverage": null
+       }
+      },
+      "current": {
+       "model": {
+        "n": 240,
+        "mae": 0.015564291666666582,
+        "rmse": 0.023838170186427324,
+        "coverage": 0.8833333333333333,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 0.01556429166666663,
+        "rmse": 0.023838170186427463,
+        "coverage": null
+       }
+      },
+      "housing": {
+       "model": {
+        "n": 240,
+        "mae": 2.000553294974915,
+        "rmse": 2.219120343802332,
+        "coverage": 0.0,
+        "coverage_n": 240
+       },
+       "persistence": {
+        "n": 240,
+        "mae": 2.1697916666666672,
+        "rmse": 2.4753698823988914,
+        "coverage": null
+       }
+      }
+     }
+    },
+    "not_evaluated": "intelligence/prediction.py (Holt / AR / thermal-RC forecaster of the live Prediction page) is bound to live page state and is not evaluated here"
+   },
+   "label": "SIMULATION PERFORMANCE \u2014 not physical validation",
+   "provenance": "SIMULATED",
+   "schema": "torqva.sim.evaluation/1",
+   "mode": "engine_fitted",
+   "split": "test",
+   "dataset_id": "simds_73901a59aa05",
+   "engine": {
+    "calibrated_to_physical_rig": false,
+    "engine": "bench_12v",
+    "engine_version": "physics-2.0.0",
+    "param_hash": "c4d71711ab670a0bb622e6ff0dad82bc3630231db7852692a68cf389c9c1b5c1",
+    "physics_dt_s": 0.01
+   },
+   "n_experiments": 8,
+   "n_windows": 960,
+   "fit": {
+    "engine": "bench_12v",
+    "fit_source": "dataset",
+    "train_experiments": 8,
+    "healthy_sequences": 1,
+    "healthy_windows": 120,
+    "thermal_tracker_fitted": false,
+    "detector_bins": {},
+    "hypotheses_fitted": true,
+    "hypothesis_train_events": 6,
+    "z_samples": {
+     "imbalance": 0,
+     "looseness": 0,
+     "overload": 0,
+     "cooling_failure": 0,
+     "supply_voltage": 0,
+     "sensor_fault": 0
+    },
+    "hypotheses_without_enough_samples": [
+     "imbalance",
+     "looseness",
+     "overload",
+     "cooling_failure",
+     "supply_voltage",
+     "sensor_fault"
+    ],
+    "temperature_calibration": {
+     "validation_cases": 0
+    },
+    "fitted_on": "simulation only (bench_12v); never on a physical rig",
+    "train_split_seeds_available": 8,
+    "forecaster": "deployed structure; thermal tracker re-fitted; interval half-widths re-calibrated on the validation split"
+   },
+   "wall_s": 0.18,
+   "mode_definition": "same classes re-fitted on bench_12v runs seeded from the train split; test split untouched"
+  }
+ },
+ "comparison": {
+  "as_deployed": {
+   "window_f1": 0.6873156342182891,
+   "window_fpr": 1.0,
+   "event_recall": 0.0,
+   "median_latency_s": null,
+   "accuracy_when_confident": null,
+   "abstention_rate": 0.0,
+   "recovery_fraction": null
+  },
+  "engine_fitted": {
+   "window_f1": null,
+   "window_fpr": null,
+   "event_recall": 0.0,
+   "median_latency_s": null,
+   "accuracy_when_confident": null,
+   "abstention_rate": 0.0,
+   "recovery_fraction": null
+  }
+ }
+}

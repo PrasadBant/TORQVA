@@ -5,6 +5,7 @@ import { TrendLines } from '../../shared/lazyCharts.jsx';
 import { C2C4Validation } from './c2c4.jsx';
 import { isPhysOf, samplesOf } from './simdata.js';
 import { EventTimeline } from './events.jsx';
+import { SensorTiles, AccelCard, GroundTruthPanel } from './liveSensors.jsx';
 import { CopySummaryButton } from '../../shared/recording.jsx';
 import { TelemetryWindowControl, windowName } from '../../shared/windows.jsx';
 import { useAlarmContext, RpmAlarmBanner } from '../../safety/alarmContext.jsx';
@@ -157,6 +158,19 @@ export function LivePage({ d, role, actions, running, setRunning, busy, error, s
           </Card>
         </div>
       </div>
+      {!isPhys && (
+        <>
+          {/* Virtual sensors (measurements, as the sensor chain delivers them) and, beside them, the simulator's hidden ground truth. Never mixed. */}
+          <div className="tq-sx-live" data-testid="live-sim-sensors">
+            <div className="tq-stack">
+              <Card title="Virtual sensors" id="c-sim-sensors" icon={Gauge} right={<ProvBadge kind="SIMULATED" />} sub="Hall, INA219, ADXL345, DS18B20, INMP441 and RC522, with their validity">
+                <SensorTiles d={d} stale={stale} />
+              </Card>
+              <AccelCard active={s.t !== undefined && s.t !== null && !stale} tick={s.t} />
+            </div>
+            <div className="tq-stack"><GroundTruthPanel d={d} /></div>
+          </div>
+        </>)}
     </>
   );
 }

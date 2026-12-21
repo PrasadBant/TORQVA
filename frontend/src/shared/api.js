@@ -58,6 +58,7 @@ async function send(path, { method = 'GET', body } = {}) {
     const text = typeof d === 'string' ? d : d && typeof d.message === 'string' ? d.message : d ? JSON.stringify(d) : `HTTP ${res.status}`;
     const apiErr = new ApiError(res.status, VERBATIM.test(path) ? text : plainText(text));
     if (d && typeof d === 'object' && typeof d.code === 'string') apiErr.code = d.code;
+    apiErr.detail = d;                                                     // the structured detail (a FastAPI 422 is a list of {loc, msg}), for callers that list the fields
     throw apiErr;
   }
   // Prose from the backend is shown in product language (no internal layer ids). Decision summaries are kept exactly as recorded:
@@ -220,8 +221,29 @@ export const api = {
   rfidCancel: () => req('/device/rfid/cancel', { method: 'POST' }),
   rfidRemove: (slot) => req('/device/rfid/remove', { method: 'POST', body: { slot } }),
   audit: () => req('/audit'),
-  start: (body) => req('/simulation/start', { method: 'POST', body }),
-  step: (seconds) => req('/simulation/step', { method: 'POST', body: { seconds } }),
+  // Simulation Engine V2 (docs/architecture/SIMULATION_ENGINE.md section 7). Simulation only: nothing here reaches /device/* or a serial port.
+  // Virtual time is advanced by the backend clock; the browser sends clock actions and never steps time itself.
+  simEngine: () => req('/simulation/engine'),
+  simClock: (body) => req('/simulation/clock', { method: 'POST', body }),                    // {action: run|pause|step|reset, rate?, steps?}
+  simDrive: (body) => req('/simulation/drive', { method: 'POST', body }),                    // {command: START|SET_PWM|SET_SPEED|SET_RAMP|STOP, duty_pct?, rpm?, ramp_up?, ramp_down?}
+  simFaults: () => req('/simulation/faults'),
+  simFaultAdd: (body) => req('/simulation/faults', { method: 'POST', body }),
+  simFaultRemove: (id) => req(`/simulation/faults/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  simSamples: (sensor, last = 1) => req(`/simulation/samples?sensor=${encodeURIComponent(sensor)}&last=${Number(last)}`),
+  simGroundTruth: (last = 60) => req(`/simulation/ground-truth?last=${Number(last)}`),
+  simScenarios: () => req('/simulation/scenarios'),
+  simScenarioSave: (body) => req('/simulation/scenarios', { method: 'POST', body }),
+  simScenarioDuplicate: (id) => req(`/simulation/scenarios/${encodeURIComponent(id)}/duplicate`, { method: 'POST' }),
+  simScenarioDelete: (id) => req(`/simulation/scenarios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  simScenarioImport: (body) => req('/simulation/scenarios/import', { method: 'POST', body }),
+  simScenarioExport: (id) => download(`/simulation/scenarios/${encodeURIComponent(id)}/export`),   // raw text: an export is saved byte for byte
+  simScenarioRun: (id) => req(`/simulation/scenarios/${encodeURIComponent(id)}/run`, { method: 'POST' }),
+  simJobStart: (kind, spec) => req('/simulation/jobs', { method: 'POST', body: { kind, spec } }),   // kind: sweep | dataset | evaluation
+  simJobs: () => req('/simulation/jobs'),
+  simJob: (id) => req(`/simulation/jobs/${encodeURIComponent(id)}`),
+  simJobCancel: (id) => req(`/simulation/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  simDatasets: () => req('/simulation/datasets'),
+  simDatasetExport: (id, format = 'csv') => downloadBlob(`/simulation/datasets/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`),   // a Blob (zip is binary)
   // Analyst workbench: simulation only (the backend refuses these without a software simulation; nothing here reaches a device).
   wbPlan: () => req('/simulation/workbench/plan'),
   wbSequence: (body) => req('/simulation/workbench/sequence', { method: 'POST', body }),

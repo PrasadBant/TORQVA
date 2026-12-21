@@ -5,9 +5,12 @@ Every datum served from here is provenance SIMULATED; the API adds that tag and 
 from __future__ import annotations
 
 import copy
-from dataclasses import asdict, replace
+from collections import deque
+from dataclasses import asdict, fields as _dc_fields, replace
+import json
 import os
 import re
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -19,14 +22,52 @@ from torqva.analysis.pipeline import Orchestrator, PipelineConfig
 from torqva.telemetry.recording import recorder
 from torqva.models.schemas import Hypothesis, Mode, Role
 from torqva.simulation.scenarios import SCENARIO_PRESETS, build_sim_params
-from torqva.simulation.sim import MotorSim, SimParams, SimPeripherals
+from torqva.simulation.clock import SimClock
+from torqva.simulation.sim import MotorSim, SimParams, SimPeripherals, Window
 from torqva.simulation.simdevice import SimDevice
 from torqva.shared.store import Store
 from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 
 DEFAULT_LIMITS = SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0)
+_NOT_MEASURED = frozenset({"load_torque_nm", "vib_spectrum", "provenance"})     # Window fields that are not served as measurements
+
+
+def _plain(o: Any) -> Any:
+    """numpy arrays and scalars to plain JSON values (the sensor sample buffers are numpy)."""
+    import numpy as np
+    if isinstance(o, dict):
+        return {str(k): _plain(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_plain(v) for v in o]
+    if isinstance(o, np.ndarray):
+        return np.round(o.astype(float), 6).tolist() if o.dtype.kind == "f" else o.tolist()
+    if isinstance(o, np.generic):
+        return o.item()
+    return o
+
+
+def _engine_version() -> Optional[str]:
+    from torqva.simulation import sim as _sim_module
+    return getattr(_sim_module, "ENGINE_VERSION", None)
 
 from torqva.analysis import lab as _lab
+
+
+# The supervisor's mandatory-stop rules (incident_pipeline/supervisor.py) are a policy of the SIMULATED incident pipeline: the deployed firmware evaluates
+# no threshold (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md), and current and temperature keep DEFAULT_LIMITS. The 12 V bench needs its own
+# voltage floor because the 24 V default (20 V) would stop every bench run. No evidence-based floor exists yet:
+#   - the operator-approved window the device reports (vmin 8.5 V) is stored and reported by the firmware, never evaluated;
+#   - used here it would stop every simulated start: the model's start-up sag is deeper than the recorded one (FIRMWARE_AUDIT.md section 5), and the
+#     lowest driven window across the 13 templates is 6.62 V (measured 21 Dec 2026, physics-2.1.0, ramp 300 %/s);
+#   - history: git HEAD used 9.0 V; Phase 1 lowered it to 6.0 V citing the voltage-compensation minimum (ClosedLoopConfig.v_comp_min_v), which is
+#     NOT an undervoltage protection, so that justification is withdrawn. 6.0 V is kept only because 9.0 V or 8.5 V would stop every start of this
+#     model (a model artefact, not rig behaviour). Known limit: an EXTENDED 100 % start from rest dips to 5.05 V, which stops the run if an incident is
+#     open at that moment (with none open, nothing happens). OWNER DECISION, open.
+BENCH_SUPERVISOR_VOLT_MIN_V = 6.0
+
+
+def _bench_supervisor_limits(lim):
+    return replace(lim, volt_min_v=BENCH_SUPERVISOR_VOLT_MIN_V, volt_max_v=25.5)
 
 
 class SimulationService:
@@ -103,6 +144,26 @@ class SimulationService:
         # second inside step(), never for a whole multi-second step, so a STOP is never queued behind a long run.
         self.lock = threading.RLock()
         self._models_lock = threading.Lock()   # separate from `lock`: a model build (~2 s) never delays a STOP or a state read
+        # Physics Engine V2 (docs/architecture/SIMULATION_ENGINE.md): the central virtual clock, the loaded scenario timeline, the ground-truth
+        # channel (kept apart from every model input) and the background experiment jobs. All of it is SIMULATED and never reaches the bridge.
+        self.clock = SimClock(self.step, pass_generation=True)
+        self.timeline = None
+        self.scenario_spec: Optional[Dict[str, Any]] = None
+        self._gt: deque = deque(maxlen=3600)                 # ground-truth rows of the live run (hidden from AI), bounded
+        self._samples: Optional[Dict[str, Any]] = None       # high-rate sensor samples of the most recent window only
+        self._drive_log: deque = deque(maxlen=50)
+        self._cmd_id = 1_000_000                            # operator-drive / stage command ids: never collide with the dispatcher's ids
+        self._bench_models = None                           # (det, tt, info) fitted on the physics engine's healthy runs
+        self._jobs = None
+        self._sim_datasets_dir: Optional[Path] = Path(os.environ["TORQVA_SIM_DATASETS_DIR"]) if os.environ.get("TORQVA_SIM_DATASETS_DIR") else (
+            None if "PYTEST_CURRENT_TEST" in os.environ else _data / "sim_datasets")       # under pytest: a temporary directory, created on first use
+
+    @property
+    def sim_datasets_dir(self) -> Path:
+        """Synthetic datasets live apart from physical recordings (never backend/data/recordings)."""
+        if self._sim_datasets_dir is None:
+            self._sim_datasets_dir = Path(tempfile.mkdtemp(prefix="torqva-sim-datasets-"))
+        return self._sim_datasets_dir
 
     def _laptop_committed(self, address: str) -> None:
         """A coordinated switch was committed: this computer's address on the board's new network is now the one the device-facing URLs use."""
@@ -131,6 +192,23 @@ class SimulationService:
                 self._models = build_models(self.c2_variant)
             return self._models
 
+    def _models_for(self, mode: str):
+        """The model set for a run on `mode`. compat_24v: the research models (build_models). bench_12v (Physics Engine V2): the baseline detector and
+        thermal tracker are fitted on the physics engine's own healthy runs (their design: a per-operating-point healthy reference); the hypothesis,
+        diagnostics and intervention models are the research set, applied in z-space and labelled as transferred (the Engineering Lab evaluation
+        measures how well that transfer holds; nothing here claims it does)."""
+        det, tt, hm, dm, pred, sizes = self._ensure_models()
+        if mode != "bench_12v":
+            return det, tt, hm, dm, pred, {"engine": mode, "detector_fitted_on": "compat_24v", "hypotheses_fitted_on": "compat_24v"}
+        with self._models_lock:
+            if self._bench_models is None:
+                from torqva.analysis.sim_evaluation import fit_engine_models
+                bdet, btt, _hm, info = fit_engine_models(hypotheses=False)
+                self._bench_models = (bdet, btt, info)
+            bdet, btt, info = self._bench_models
+        return bdet, btt, hm, dm, pred, {"engine": mode, "detector_fitted_on": "bench_12v", "detector_fit": info,
+                                          "hypotheses_fitted_on": "compat_24v (transferred in z-space; see the Engineering Lab evaluation)"}
+
     def warm_up(self) -> threading.Thread:
         """Build the simulation models in the background so the first simulation start does not wait for them."""
         t = threading.Thread(target=self._ensure_models, name="torqva-model-warmup", daemon=True)
@@ -143,13 +221,347 @@ class SimulationService:
               ambient_c: Optional[float] = None, load_torque_nm: float = 0.0,
               cooling_factor: Optional[float] = None, noise_scale: float = 1.0,
               params_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        det, tt, hm, dm, pred, sizes = self._ensure_models()
+        mode = str((params_override or {}).get("bus_voltage_mode") or SimParams().bus_voltage_mode)
+        det, tt, hm, dm, pred, model_info = self._models_for(mode)
+        self._start_args = ((fault, severity, clears_below_rpm, seed, setpoint_rpm, inject_after_s, hardware_like_approval),
+                            {"ambient_c": ambient_c, "load_torque_nm": load_torque_nm, "cooling_factor": cooling_factor, "noise_scale": noise_scale,
+                             "params_override": copy.deepcopy(params_override)})      # the clock's Reset replays exactly this start
         with self.lock:
-            return self._start_locked(
+            sc = self._start_locked(
                 det, tt, hm, dm, pred, fault, severity, clears_below_rpm, seed, setpoint_rpm,
                 inject_after_s, hardware_like_approval, ambient_c=ambient_c, load_torque_nm=load_torque_nm,
                 cooling_factor=cooling_factor, noise_scale=noise_scale, params_override=params_override,
             )
+            self._model_info = model_info
+            self.timeline, self.scenario_spec = None, None
+            self._reset_run_channels()
+            self.clock.attach()
+            return sc
+
+    def _reset_run_channels(self) -> None:
+        self._gt.clear()
+        self._samples = None
+        self._drive_log.clear()
+
+    # ---------------- Physics Engine V2: scenarios, clock, operator drive, faults, ground truth ----------------
+    def load_scenario(self, spec: Dict[str, Any], hardware_like_approval: bool = False) -> Dict[str, Any]:
+        """Load a validated scenario (torqva.sim.scenario/1) into the live run. Virtual time restarts at 0 with the clock paused; stages and fault
+        onsets are applied at their exact virtual times by the same Timeline the headless runner uses."""
+        from torqva.simulation.experiments import Timeline, build_sim, validate_scenario
+        sc = validate_scenario(spec)
+        det, tt, hm, dm, pred, model_info = self._models_for(sc.get("engine", "bench_12v"))
+        self._start_args = None
+        with self.lock:
+            self._n += 1
+            sim, dev = build_sim(sc, heartbeat_timeout_s=2.0)      # the live run has a host link, so the device watchdog is armed
+            lim = DEFAULT_LIMITS
+            if sim.p.bus_voltage_mode == "bench_12v":
+                lim = _bench_supervisor_limits(lim)
+            if hardware_like_approval:
+                lim = replace(lim, auto_approve_in_simulation=False)
+            self.orch = Orchestrator(dev, copy.deepcopy(det), copy.deepcopy(tt), copy.deepcopy(hm), dm, copy.deepcopy(pred),
+                                     SafetySupervisor(lim), self.store, PipelineConfig(), mode=Mode.SIMULATION, role=Role.OPERATOR,
+                                     session=f"S{self._n}")
+            self.timeline = Timeline(sc)
+            self.timeline.install(sim, dev, send=self._send_sim_command)
+            self.scenario_spec = sc
+            self._model_info = model_info
+            self.scenario = {"scenario_id": sc.get("id"), "name": sc.get("name"), "template": sc.get("template"), "seed": sc.get("seed"),
+                             "duration_s": sc.get("duration_s"), "bus_voltage_mode": sim.p.bus_voltage_mode, "fault": None, "severity": 0.0,
+                             "clears_below_rpm": None, "inject_after_s": 0, "human_approval_required": hardware_like_approval,
+                             "ambient_c": sim.ambient_c, "load_torque_nm": sim.load_torque_nm, "cooling_factor": sim.cooling_factor,
+                             "noise_scale": sim.noise_scale, "setpoint_rpm": sim.setpoint}
+            self._injected = True
+            self.running = True
+            self._reset_run_channels()
+            self.clock.attach()
+            recorder.notify_drive_command("SIMULATION", "SCENARIO", {"scenario": sc.get("id")}, config=self.scenario)
+            return {"scenario": sc, "state": self._state_locked()}
+
+    def _send_sim_command(self, fw_type: str, p: float = 0.0, p2: float = 0.0, p3: float = 0.0) -> Dict[str, Any]:
+        """Send one line to the SIMULATED device through its firmware-mirroring validator and return its final ack. The sequence number comes from
+        the orchestrator dispatcher's counter (the device rejects any seq at or below the last accepted one); acks of other commands are kept."""
+        with self.lock:
+            if self.orch is None:
+                raise RuntimeError("no simulation running")
+            dev = self.orch.dev
+            seq = self.orch.disp.reserve_seq(getattr(dev, "last_seq", 0))
+            self._cmd_id += 1
+            cid = self._cmd_id
+            dev.send_line(json.dumps({"id": cid, "type": fw_type, "p": float(p), "p2": float(p2), "p3": float(p3), "ttl": 5000, "age": 0,
+                                      "seq": seq, "k": dev.key}, separators=(",", ":")))
+            mine, others = [], []
+            for line in dev.poll_lines():
+                try:
+                    m = json.loads(line)
+                except ValueError:
+                    m = None
+                if isinstance(m, dict) and m.get("t") == "ack" and m.get("id") == cid:
+                    mine.append(m)
+                else:
+                    others.append(line)                       # another command's ack or telemetry: left for the orchestrator's next step
+            dev.out = others + dev.out
+            if not mine:
+                return {"id": cid, "type": fw_type, "status": "NO_ACK", "reason": "no acknowledgement from the simulated device (link fault active?)"}
+            final = dict(mine[-1])
+            final["type"] = fw_type
+            final["history"] = [m.get("status") for m in mine]
+            return final
+
+    DRIVE_COMMANDS = ("START", "SET_PWM", "SET_SPEED", "SET_RAMP", "SET_OPMODE", "STOP")
+
+    def drive(self, command: str, params: Dict[str, Any], user: str = "operator") -> Dict[str, Any]:
+        """Operator drive of the SIMULATED motor (the simulation counterpart of direct manual control). Backend validation is the same numeric
+        validation the physical path uses; the simulated device then applies the firmware's own rules. Never reaches the bridge."""
+        from torqva.control.commands import validate_motion_parameters
+        cmd = str(command).upper()
+        if cmd not in self.DRIVE_COMMANDS:
+            raise ValueError(f"unknown command '{command}'")
+        err = None if cmd == "STOP" else validate_motion_parameters(cmd, params)
+        if err:
+            raise ValueError(err)
+        p = p2 = 0.0
+        if cmd in ("START", "SET_PWM"):
+            p = float(params["duty_pct"])
+        elif cmd == "SET_SPEED":
+            p = float(params["rpm"])
+        elif cmd == "SET_RAMP":
+            p, p2 = float(params["ramp_up"]), float(params["ramp_down"])
+        elif cmd == "SET_OPMODE":
+            p = 1.0 if params.get("mode") == "EXTENDED" else 0.0
+        with self.lock:
+            ack = self._send_sim_command(cmd, p, p2)
+            sim = self.orch.dev.sim
+            if ack.get("status") in ("ACCEPTED", "COMPLETED"):
+                self.scenario["setpoint_rpm"] = sim.setpoint
+            rec = {"t": self.orch.now, "command": cmd, "params": dict(params), "user": user, "status": ack.get("status"), "reason": ack.get("reason"),
+                   "provenance": "SIMULATED"}
+            self._drive_log.append(rec)
+            recorder.notify_drive_command("SIMULATION", cmd, dict(params), config=self.scenario)
+            return {"ack": ack, "record": rec, "drive": self._drive_state(sim)}
+
+    @staticmethod
+    def _drive_state(sim) -> Optional[Dict[str, Any]]:
+        fn = getattr(sim, "drive_state", None)
+        return fn() if callable(fn) else None
+
+    def add_fault(self, spec: Dict[str, Any]) -> Dict[str, Any]:
+        from torqva.simulation.faults import FaultSpec
+        with self.lock:
+            if self.orch is None:
+                raise RuntimeError("no simulation running")
+            sim = self.orch.dev.sim
+            if sim.p.bus_voltage_mode != "bench_12v":
+                raise ValueError("scheduled faults need the physics engine (bench_12v); the research baseline uses the single-fault controls")
+            fs = FaultSpec.from_dict(spec) if hasattr(FaultSpec, "from_dict") else FaultSpec(**spec)
+            fid = sim.add_fault(fs)
+            if recorder.is_active():
+                recorder.record_event("SIMULATION_FAULT", "INFO", f"SIMULATED fault scheduled: {fs.kind} severity={fs.severity} start={fs.start_s}")
+            return {"id": fid, "faults": self._faults_locked()}
+
+    def remove_fault(self, fid: str) -> Dict[str, Any]:
+        with self.lock:
+            if self.orch is None:
+                raise RuntimeError("no simulation running")
+            sim = self.orch.dev.sim
+            if not hasattr(sim, "remove_fault"):
+                raise ValueError("scheduled faults need the physics engine (bench_12v)")
+            ok = sim.remove_fault(fid)
+            if ok is False:
+                raise KeyError(fid)
+            return {"removed": fid, "faults": self._faults_locked()}
+
+    def faults(self) -> List[Dict[str, Any]]:
+        with self.lock:
+            return self._faults_locked()
+
+    def _faults_locked(self) -> List[Dict[str, Any]]:
+        if self.orch is None:
+            return []
+        sim = self.orch.dev.sim
+        sched = getattr(sim, "faults", None)
+        if sched is None or sim.p.bus_voltage_mode != "bench_12v":
+            return []
+        out = []
+        for d in sched.to_list():
+            d = dict(d)
+            spec = next((s for s in getattr(sched, "specs", []) if getattr(s, "id", None) == d.get("id")), None)
+            if spec is not None:
+                d["level"] = spec.level(sim.t)
+            out.append(d)
+        return out
+
+    def ground_truth(self, last: int = 1) -> List[Dict[str, Any]]:
+        with self.lock:
+            return list(self._gt)[-max(1, min(int(last), len(self._gt) or 1)):]
+
+    def samples(self, sensor: Optional[str] = None) -> Dict[str, Any]:
+        with self.lock:
+            s = self._samples or {}
+            return _plain({sensor: s.get(sensor)} if sensor else dict(s))
+
+    def clock_command(self, action: str, rate: Optional[float] = None, steps: int = 1) -> Dict[str, Any]:
+        a = str(action).lower()
+        if a == "run":
+            if self.orch is None:
+                raise RuntimeError("no simulation running")
+            self.clock.run(rate)
+        elif a == "pause":
+            self.clock.pause()
+        elif a == "rate":
+            self.clock.set_rate(float(rate if rate is not None else 1.0))
+        elif a == "step":
+            if self.orch is None:
+                raise RuntimeError("no simulation running")
+            self.clock.pause()
+            self.clock.step(max(1, min(int(steps), 600)))
+        elif a == "reset":
+            self.clock.pause()
+            if self.scenario_spec is not None:
+                self.load_scenario(self.scenario_spec, bool(self.scenario.get("human_approval_required")))
+            elif getattr(self, "_start_args", None):
+                a, kw = self._start_args
+                self.start(*a, **kw)
+            else:
+                raise RuntimeError("no simulation to reset")
+        else:
+            raise ValueError("action must be run, pause, rate, step or reset")
+        return self.clock_status()
+
+    def engine_info(self) -> Dict[str, Any]:
+        """What the Physics Engine V2 is: equations, every parameter with its provenance label, the fault and sensor catalogues and the templates."""
+        from torqva.simulation import faults as _faults, sensors as _sensors, sim as _sim_module
+        from torqva.simulation.experiments import TEMPLATES
+        assumptions = SimParams.assumptions()
+        params = [{"name": k, **v} for k, v in (assumptions.get("parameters") or {}).items()]
+        faults = [{"kind": k, **{kk: (vv.value if hasattr(vv, "value") else vv) for kk, vv in v.items()}} for k, v in _faults.FAULT_KINDS.items()]
+        sensor_text = {"hall": "A3144 Hall: pulse times from shaft-angle crossings, firmware-style RPM, jitter, missed pulses",
+                       "ina219": "INA219: bus voltage and current at its conversion interval, LSB quantisation, noise, invalid readings",
+                       "adxl345": "ADXL345: 800 Hz 3-axis samples (gravity, orders, bearing impulses, noise), 4 mg/LSB, clipping, dropout",
+                       "ds18b20": "DS18B20: first-order lag, 750 ms conversion, 0.0625 degC resolution, missing readings",
+                       "inmp441": "INMP441: synthetic audio summarised as uncalibrated dBFS features (never dB SPL)"}
+        return {
+            "version": getattr(_sim_module, "ENGINE_VERSION", None),
+            "modes": {"bench_12v": "Physics engine (12 V bench): DC-motor ODEs, fixed-step exact discretisation, sampled virtual sensors",
+                      "compat_24v": "Research baseline (24 V kinematic): the original model the C1-C6 studies were run on; frozen"},
+            "equations": [
+                {"name": "electrical", "text": "L di/dt = D*V_bus - R_a(T)*i - K_e*w"},
+                {"name": "supply", "text": "V_bus = V_s - R_path*I_bus,  I_bus = D*i"},
+                {"name": "mechanical", "text": "J dw/dt = K_t*i - B*w - T_c*sgn(w) - T_load  (static friction holds the shaft while K_t*i <= T_c + T_load)"},
+                {"name": "thermal", "text": "C_th dT/dt = P_loss - (T - T_amb)/R_th"},
+                {"name": "integration", "text": "exact zero-order-hold discretisation of (i, w) over each 10 ms control period; exact exponential thermal update"},
+            ],
+            "parameters": params,
+            "assumptions": assumptions,
+            "fault_catalogue": faults,
+            "sensor_catalogue": [{"name": n, "description": sensor_text.get(n, "")} for n in _faults.SENSOR_NAMES]
+                                + [{"name": "rc522", "description": "RC522: simulated RFID taps in the existing event format"}],
+            "mounts": list(_sensors.MOUNTS),
+            "templates": [{"id": k, "name": v.get("name"), "description": v.get("description")} for k, v in TEMPLATES.items()],
+            "calibrated_to_physical_rig": False,
+            "caveat": "Simulation model. Fitted parameters come from a few recorded operating points; assumed ones have no source. Not a calibration.",
+        }
+
+    # ---------------- scenario library (templates are read-only; saved scenarios live in the Store as SIMULATED) ----------------
+    def scenarios(self) -> Dict[str, Any]:
+        from torqva.simulation.experiments import TEMPLATES
+        saved = [d for d in self.store.list("sim_scenario") if not d.get("deleted")]
+        for d in saved:
+            d.pop("_provenance", None)
+        return {"templates": [dict(t, kind="template") for t in TEMPLATES.values()], "saved": [dict(d, kind="saved") for d in saved],
+                "provenance": "SIMULATED"}
+
+    def scenario_get(self, sid: str) -> Optional[Dict[str, Any]]:
+        from torqva.simulation.experiments import TEMPLATES
+        name = sid[4:] if isinstance(sid, str) and sid.startswith("tpl_") else sid     # the library lists a template as id "tpl_<name>"
+        if name in TEMPLATES:
+            return copy.deepcopy(TEMPLATES[name])
+        d = self.store.get("sim_scenario", sid)
+        if d is None or d.get("deleted"):
+            return None
+        d.pop("_provenance", None)
+        return d
+
+    def scenario_save(self, spec: Dict[str, Any], user: str) -> Dict[str, Any]:
+        from torqva.simulation.experiments import TEMPLATES, validate_scenario
+        sc = validate_scenario(spec)
+        sid = str(sc.get("id") or "")
+        if not sid or sid in TEMPLATES or self.store.get("sim_scenario", sid) is None and not re.fullmatch(r"SC-\d{4,}", sid):
+            sid = self._next_scenario_id()                  # a template id, or a foreign id, becomes a new saved scenario
+        sc["id"] = sid
+        self.store.put("sim_scenario", sid, sc, "SIMULATED")
+        return sc
+
+    def _next_scenario_id(self) -> str:
+        n = len(self.store.list("sim_scenario")) + 1
+        while self.store.get("sim_scenario", f"SC-{n:04d}") is not None:
+            n += 1
+        return f"SC-{n:04d}"
+
+    def scenario_duplicate(self, sid: str, user: str) -> Dict[str, Any]:
+        src = self.scenario_get(sid)
+        if src is None:
+            raise KeyError(sid)
+        src = copy.deepcopy(src)
+        src["id"] = None
+        src["template"] = src.get("template") or (sid if src.get("kind") == "template" else None)
+        src["name"] = f"{src.get('name', sid)} (copy)"
+        return self.scenario_save(src, user)
+
+    def scenario_delete(self, sid: str, user: str) -> None:
+        from torqva.simulation.experiments import TEMPLATES
+        if sid in TEMPLATES:
+            raise ValueError("templates cannot be deleted")
+        d = self.store.get("sim_scenario", sid)
+        if d is None or d.get("deleted"):
+            raise KeyError(sid)
+        self.store.put("sim_scenario", sid, {"id": sid, "deleted": True, "deleted_by": user}, "SIMULATED")
+
+    # ---------------- background experiments (sweeps, datasets, evaluation): never the live run, never the bridge ----------------
+    @property
+    def jobs(self):
+        if self._jobs is None:
+            from torqva.simulation.jobs import JobManager
+            self._jobs = JobManager()
+        return self._jobs
+
+    def submit_job(self, kind: str, spec: Dict[str, Any], user: str) -> Dict[str, Any]:
+        from torqva.simulation import experiments as _exp
+        k = str(kind).lower()
+        if k == "sweep":
+            if isinstance(spec, dict) and isinstance(spec.get("base"), str):     # a template id or a saved scenario id (SC-nnnn) from the library
+                base = self.scenario_get(spec["base"])
+                if base is None:
+                    raise KeyError(f"no scenario {spec['base']!r}")
+                spec = {**spec, "base": base}
+            job_fn = lambda cancel, progress: _exp.run_sweep(spec, cancel=cancel, progress=progress)
+        elif k == "dataset":
+            from torqva.simulation import datasets as _ds
+            out_dir = self.sim_datasets_dir
+            job_fn = lambda cancel, progress: _ds.generate_dataset(_ds.DatasetSpec.from_dict(spec) if hasattr(_ds.DatasetSpec, "from_dict") else _ds.DatasetSpec(**spec),
+                                                                 out_dir, cancel=cancel, progress=progress, forbidden=self._recordings_dirs())
+        elif k == "evaluation":
+            from torqva.analysis import sim_evaluation as _ev
+            out_dir = self.sim_datasets_dir
+            job_fn = lambda cancel, progress: _ev.run_evaluation(spec, datasets_dir=out_dir, cancel=cancel, progress=progress,
+                                                                 forbidden=self._recordings_dirs())
+        else:
+            raise ValueError("kind must be sweep, dataset or evaluation")
+        jid = self.jobs.submit(k, job_fn, spec)
+        self.store.audit("simulation_job", user, {"job": jid, "kind": k})
+        return {"job_id": jid}
+
+    @staticmethod
+    def _recordings_dirs() -> List[Path]:
+        """Physical (and simulated) session recordings: a synthetic dataset is never written into or over them."""
+        return [Path(recorder.base_dir).resolve()]
+
+    def clock_status(self) -> Dict[str, Any]:
+        st = self.clock.status()
+        with self.lock:
+            st["t"] = self.orch.now if self.orch is not None else None
+            st["duration_s"] = self.scenario_spec.get("duration_s") if self.scenario_spec else None
+        return st
 
     def _start_locked(self, det, tt, hm, dm, pred, fault, severity, clears_below_rpm, seed, setpoint_rpm,
                       inject_after_s, hardware_like_approval, ambient_c: Optional[float] = None,
@@ -166,10 +578,10 @@ class SimulationService:
         if noise_scale != 1.0:
             params.noise_scale = max(0.0, float(noise_scale))
         sim = MotorSim(seed, params=params)
-        dev = SimDevice(sim)
+        dev = SimDevice(sim)                                # the bench device evaluates no threshold, as the deployed firmware
         lim = DEFAULT_LIMITS
         if params.bus_voltage_mode == "bench_12v":
-            lim = replace(lim, volt_min_v=9.0, volt_max_v=25.5)
+            lim = _bench_supervisor_limits(lim)
         if hardware_like_approval:
             lim = replace(lim, auto_approve_in_simulation=False)    # exercise the human-approval path in the UI
         self.orch = Orchestrator(dev, copy.deepcopy(det), copy.deepcopy(tt), copy.deepcopy(hm), dm, copy.deepcopy(pred),
@@ -191,20 +603,37 @@ class SimulationService:
         recorder.notify_drive_command("SIMULATION", "SET_SPEED", {"target_rpm": setpoint_rpm}, config=self.scenario)
         return self.scenario
 
-    def step(self, n: int = 1) -> int:
+    # Every live run ends: a scenario at its duration_s (at most experiments.MAX_DURATION_S), a run without one at MAX_RUN_S. The orchestrator
+    # and the simulated device keep every window of the run (their indices are used by the incident pipeline), so this cap bounds their memory.
+    MAX_RUN_S = 6 * 3600
+
+    def step(self, n: int = 1, generation: Optional[int] = None) -> int:
+        """Advance `n` windows. The clock passes the run `generation` it scheduled for: checked under the same lock that start/load take to
+        attach a new run, so time scheduled for an earlier run is never spent on a newly loaded one."""
         if self.orch is None:
             raise RuntimeError("no simulation")
         done = 0
         for _ in range(max(0, min(n, 600))):
             with self.lock:                                           # one simulated second at a time (see __init__)
-                if self.orch is None:
+                if self.orch is None or (generation is not None and generation != self.clock.generation):
                     break
+                sim = self.orch.dev.sim
+                if self.timeline is not None:
+                    if self.timeline.done(sim):
+                        break                                         # the scenario's duration is reached: the run stays loaded, time stops
+                    self.timeline.apply_due(sim, self.orch.dev, send=self._send_sim_command)
+                elif self.orch.now >= self.MAX_RUN_S:
+                    break                                             # a run without a scenario stops at the same 6 h cap (bounded history)
                 if not self._injected and self.scenario.get("fault") and self.orch.now >= self.scenario["inject_after_s"]:
-                    self.orch.dev.sim.inject(Hypothesis(self.scenario["fault"]), self.scenario["severity"],
-                                             self.scenario["clears_below_rpm"])
+                    sim.inject(Hypothesis(self.scenario["fault"]), self.scenario["severity"],
+                               self.scenario["clears_below_rpm"])
                     self._injected = True
                 self.orch.step()
                 done += 1
+                if sim.p.bus_voltage_mode == "bench_12v":
+                    gt = sim.ground_truth()                           # hidden from every model: stored only in this channel
+                    self._gt.append({**gt, "t": sim.t, "hidden_from_ai": True, "provenance": "SIMULATED"})
+                    self._samples = sim.samples()
                 if self.orch.buf and recorder.active_mode == "SIMULATION":      # simulator rows go only into a simulation recording, never a physical one
                     w = self.orch.buf[-1]
                     sim = self.orch.dev.sim
@@ -391,25 +820,11 @@ class SimulationService:
         sim = o.dev.sim
         last_win = None
         if w is not None:
-            last_win = {
-                "t": w.t, "rpm": w.rpm, "setpoint": w.setpoint, "driven": w.driven,
-                "duty": w.duty, "voltage": w.voltage, "current": w.current, "power": w.power,
-                "housing": w.housing, "ambient": w.ambient, "vib_rms": w.vib_rms,
-                "v1x": w.v1x, "v2x": w.v2x, "v3x": w.v3x, "vhf": w.vhf, "valid": w.valid,
-                "accel_x": w.accel_x, "accel_y": w.accel_y, "accel_z": w.accel_z,
-                "accel_mag": w.accel_mag, "dyn_accel": w.dyn_accel,
-                "vib_peak": w.vib_peak, "vib_crest": w.vib_crest, "vib_dom_freq": w.vib_dom_freq,
-                "vib_fs": w.vib_fs, "vib_spectrum": list(w.vib_spectrum),
-                "sound_dbfs": w.sound_dbfs, "sound_rms": w.sound_rms, "sound_peak": w.sound_peak,
-                "sound_crest": w.sound_crest, "sound_dom_freq": w.sound_dom_freq,
-                "sound_centroid": w.sound_centroid,
-                "sound_band_low_pct": w.sound_band_low_pct,
-                "sound_band_mid_pct": w.sound_band_mid_pct,
-                "sound_band_high_pct": w.sound_band_high_pct,
-                "sound_clipping": w.sound_clipping, "sound_valid": w.sound_valid,
-                "sound_quality": w.sound_quality, "fault_sensor_dropout": w.fault_sensor_dropout,
-                "load_torque_nm": w.load_torque_nm, "provenance": "SIMULATED",
-            }
+            # Every measured Window field (new sensor fields included). Ground truth is not a Window field and is served in its own block below;
+            # the configured load torque is an experiment input with no sensor on the rig, so it lives there and in `scenario`, never here.
+            last_win = {f.name: getattr(w, f.name) for f in _dc_fields(Window) if f.name not in _NOT_MEASURED}
+            last_win["vib_spectrum"] = list(w.vib_spectrum)
+            last_win["provenance"] = "SIMULATED"
         params = asdict(sim.p)
         params["ambient_c"] = sim.ambient_c
         params["load_torque_nm"] = sim.load_torque_nm
@@ -438,6 +853,14 @@ class SimulationService:
                        "c2_label": "Intervention Outcome Prediction (unvalidated)"
                        if not o.pred.validated_by_experiments else "Counterfactual (validated)"},
             "closed_incidents": len(o.incidents_done),
+            "engine": {"mode": sim.p.bus_voltage_mode, "version": _engine_version() if sim.p.bus_voltage_mode == "bench_12v" else None,
+                       "label": "Physics engine (12 V bench)" if sim.p.bus_voltage_mode == "bench_12v" else "Research baseline (24 V kinematic)"},
+            "clock": {**self.clock.status(), "t": o.now, "duration_s": self.scenario_spec.get("duration_s") if self.scenario_spec else None},
+            "drive": self._drive_state(sim),
+            "drive_log": list(self._drive_log)[-10:],
+            "faults": self._faults_locked(),
+            "ground_truth": ({**self._gt[-1], "label": "Ground truth (hidden from AI)"} if self._gt else None),
+            "model_set": getattr(self, "_model_info", None),
         }
 
     def telemetry(self, last: int = 300) -> List[Dict[str, Any]]:
@@ -456,7 +879,6 @@ class SimulationService:
                 "vib_peak": w.vib_peak, "vib_crest": w.vib_crest, "vib_dom_freq": w.vib_dom_freq,
                 "sound_dbfs": w.sound_dbfs, "sound_rms": w.sound_rms, "sound_dom_freq": w.sound_dom_freq,
                 "sound_centroid": w.sound_centroid, "sound_clipping": w.sound_clipping, "sound_valid": w.sound_valid,
-                "load_torque_nm": w.load_torque_nm,
                 "score": None if s.value is None else s.value / s.threshold, "score_status": s.status,
                 "provenance": "SIMULATED",
             })

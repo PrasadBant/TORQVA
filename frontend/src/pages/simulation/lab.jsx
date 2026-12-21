@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Beaker, ClipboardList, FlaskConical, ListChecks, Repeat } from 'lucide-react';
 import { Card, Empty, ErrorBox, Pill, ProvBadge, PosteriorBars, fmt, canControl, Disclosure, StepTracker, StatGrid, StatTile, DataTable } from '../../components/components.jsx';
 import { api } from '../../shared/api.js';
+import { EngineeringLab } from './engineLab.jsx';
 
 const FAULTS = ['imbalance', 'looseness', 'overload', 'cooling_failure', 'supply_voltage', 'sensor_fault'];
 const PURPOSES = ['commissioning', 'fault_run', 'experiment', 'evaluation'];
@@ -222,6 +223,7 @@ export default function Lab({ role, isPhys = false }) {
           </div>
         </Card>)}
 
+      {!isPhys && <EngineeringLab role={role} />}
     </div>
   );
 }

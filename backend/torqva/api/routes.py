@@ -352,7 +352,12 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     def sim_step(body: StepRequest, p: Principal = Depends(need(Role.OPERATOR))):
         if service.orch is None:
             raise HTTPException(409, "no simulation running")
-        n = service.step(body.seconds)
+        # Through the clock, not around it: a step while the backend clock is RUNNING is then counted (steps_total) and re-anchored, so the clock does not
+        # skip ahead to "catch up". Both paths serialise per simulated second on service.lock, so no window is ever run twice.
+        try:
+            n = service.clock.step(body.seconds)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
         return {"stepped": n, "state": service.state()}
 
     # ---------------- analyst workbench (simulation only) ----------------

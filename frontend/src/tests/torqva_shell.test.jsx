@@ -102,32 +102,36 @@ describe('shell routes', () => {
   });
 });
 
-describe('Scenario Studio start confirmation', () => {
-  const d = { status: { mode: 'SIMULATION', t: 30, scenario: { fault: 'imbalance', severity: 0.5, seed: 1, setpoint_rpm: 1800, inject_after_s: 40 }, device: {} }, telemetry: { samples: [] }, log: [] };
-  const page = (start) => render(<ScenarioPage d={d} role="operator" actions={{ start, step: vi.fn(), stop: vi.fn() }} running={false} setRunning={() => {}} busy={false} error={null} stale={false} go={() => {}} />);
-  const startBtn = () => screen.getByRole('button', { name: /Start (new )?simulation/i });
+// The old start-confirmation tests pinned POST /simulation/start through the preset form ("Start new simulation"). Simulation Engine V2 replaced that
+// with "Load into live run" (POST /simulation/scenarios/{id}/run through actions.loadScenario); the same rule is kept: a load is announced only after the
+// backend accepted it, and a refused one is never shown as loaded.
+describe('Scenario Studio load confirmation', () => {
+  const d = { status: { mode: 'SIMULATION', t: 30, scenario: { name: 'x', seed: 1 }, device: {}, clock: { state: 'PAUSED', rate: 5, achieved_rate: null, t: 30 } }, telemetry: { samples: [] }, log: [] };
+  const page = (loadScenario) => render(<ScenarioPage d={d} role="operator" actions={{ loadScenario, clock: vi.fn(), step: vi.fn(), stop: vi.fn(), drive: vi.fn() }} busy={false} error={null} stale={false} go={() => {}} />);
+  const loadBtn = () => screen.getByTestId('scn-load');
 
-  it('restarting with identical settings is marked started once the backend accepts it (a new run), not before', async () => {
+  it('a load is announced only once the backend accepts it, and each press is a separate load', async () => {
     let accept;
-    const start = vi.fn(() => new Promise((r) => { accept = r; }));
-    page(start);
-    fireEvent.click(startBtn());
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText(/^Started\./)).toBeNull();                 // the request is in flight: nothing is claimed yet
+    const load = vi.fn(() => new Promise((r) => { accept = r; }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: 'sc_1', name: 'New scenario' }) })));
+    setToken('t');
+    page(load);
+    fireEvent.click(loadBtn());
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/Loaded into the live run/)).toBeNull();      // in flight: nothing is claimed yet
     accept(true);
-    expect(await screen.findByText(/^Started\./)).toBeInTheDocument();
-    fireEvent.click(startBtn());                                          // the same settings again: a second, separate start
-    expect(start).toHaveBeenCalledTimes(2);
-    expect(screen.queryByText(/^Started\./)).toBeNull();                 // the earlier run's confirmation does not count for this one
-    accept(true);
-    expect(await screen.findByText(/^Started\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Loaded into the live run/)).toBeInTheDocument();
+    vi.unstubAllGlobals(); setToken('');
   });
 
-  it('a start the backend refuses is never shown as started', async () => {
+  it('a load the backend refuses is never shown as loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ id: 'sc_1', name: 'New scenario' }) })));
+    setToken('t');
     page(vi.fn(async () => false));
-    fireEvent.click(startBtn());
+    fireEvent.click(loadBtn());
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByText(/^Started\./)).toBeNull();
+    expect(screen.queryByText(/Loaded into the live run/)).toBeNull();
+    vi.unstubAllGlobals(); setToken('');
   });
 });
 

@@ -114,7 +114,8 @@ describe('TORQVA workspace', () => {
     expect(screen.queryByRole('button', { name: /Stop motor/ })).toBeNull();
     expect(screen.getByTestId('live-to-studio')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Scenario Studio/ }));
-    expect(screen.getByRole('button', { name: 'Start new simulation' })).toBeDisabled();
+    // Simulation Engine V2: a run starts only through the scenario editor's load button (the old "Start new simulation" form was replaced).
+    expect(screen.getByTestId('scn-load')).toBeDisabled();
     expect(screen.getByRole('button', { name: /Stop motor/ })).toBeEnabled();
   });
 

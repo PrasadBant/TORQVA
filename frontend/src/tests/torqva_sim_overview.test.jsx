@@ -1,10 +1,10 @@
 // Simulation Overview, Scenario Studio, C1–C6 pipeline and incident story: states come only from the simulator's records,
-// scenario controls map onto the existing StartSimulation / step / stop routes, and ground truth is kept apart from TORQVA's diagnosis.
+// scenario controls map onto the backend clock, drive and scenario routes, and ground truth is kept apart from TORQVA's diagnosis.
 import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { lifecycle, pipelineStages } from '../pages/simulation/pipeline.js';
-import { ScenarioStudio, ScenarioPage } from '../pages/simulation/scenario.jsx';
+import { ScenarioPage } from '../pages/simulation/scenario.jsx';
 import { SimOverview } from '../pages/simulation/overview.jsx';
 import { IncidentStory } from '../pages/simulation/story.jsx';
 
@@ -20,13 +20,10 @@ const LOG = [
   { t: 71, kind: 'gate', incident: 'INC-1', verdict: 'ACT', reason: 'confident and supported', test: null },
 ];
 const noop = () => {};
-// Clicking the real submit button, so the browser's own constraint validation is part of the test (a step/min mismatch once blocked every start).
-const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Start new simulation' }));
-const forceSubmit = () => fireEvent.submit(screen.getByRole('form', { name: 'Configure a new scenario' }));
 const actions = (o = {}) => ({ start: vi.fn(), stop: vi.fn(), step: vi.fn(), approve: noop, reject: noop, ...o });
 
 describe('simulation lifecycle', () => {
-  it('reports only states the backend and the stepping loop substantiate', () => {
+  it('reports only states the backend and its clock substantiate', () => {
     expect(lifecycle({ status: { mode: 'SIMULATION', simulation: null } }, false, false).key).toBe('idle');
     expect(lifecycle(base({ status: { ...STATUS, t: 0 } }), false, false).key).toBe('ready');
     expect(lifecycle(base(), true, false).key).toBe('running');
@@ -65,71 +62,9 @@ describe('pipeline stages', () => {
   });
 });
 
-describe('Scenario Studio', () => {
-  it('the default form is valid for the browser, so Start actually submits', () => {
-    const a = actions();
-    render(<ScenarioStudio d={base()} role="operator" actions={a} running={false} setRunning={noop} busy={false} />);
-    expect(screen.getByRole('form', { name: 'Configure a new scenario' }).checkValidity()).toBe(true);
-    submit();
-    expect(a.start).toHaveBeenCalledTimes(1);
-  });
-  it('starts a run with the existing StartSimulation fields', () => {
-    const a = actions();
-    render(<ScenarioStudio d={base()} role="operator" actions={a} running={false} setRunning={noop} busy={false} />);
-    fireEvent.change(screen.getByLabelText('Setpoint (rpm)'), { target: { value: '1500' } });
-    fireEvent.change(screen.getByLabelText('Inject fault at (s)'), { target: { value: '20' } });
-    expect(screen.getByRole('button', { name: 'Start new simulation' })).toBeEnabled();
-    submit();
-    expect(a.start).toHaveBeenCalledWith({ fault: 'imbalance', severity: 0.5, seed: 1, clears_below_rpm: 1500, require_human_approval: false, setpoint_rpm: 1500, inject_after_s: 20 });
-  });
-  it('a preset only fills the form (nothing starts) and the run it starts uses exactly the preset values', () => {
-    const a = actions();
-    render(<ScenarioStudio d={base()} role="operator" actions={a} running={false} setRunning={noop} busy={false} />);
-    fireEvent.click(screen.getByTestId('preset-persistent'));
-    expect(a.start).not.toHaveBeenCalled();
-    expect(screen.getByTestId('preset-persistent')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText('Injected fault')).toHaveValue('overload');
-    submit();
-    expect(a.start).toHaveBeenCalledWith({ fault: 'overload', severity: 0.6, seed: 1, clears_below_rpm: null, require_human_approval: false, setpoint_rpm: 1800, inject_after_s: 40 });
-    fireEvent.click(screen.getByTestId('preset-review'));
-    submit();
-    expect(a.start.mock.calls[1][0]).toMatchObject({ fault: 'imbalance', require_human_approval: true, clears_below_rpm: 1500 });
-  });
-  it('a viewer cannot use the presets', () => {
-    render(<ScenarioStudio d={base()} role="viewer" actions={actions()} running={false} setRunning={noop} busy={false} />);
-    expect(screen.getByTestId('preset-healthy')).toBeDisabled();
-  });
-  it('a healthy run sends no fault and no injection time; an invalid setpoint blocks the start', () => {
-    const a = actions();
-    render(<ScenarioStudio d={base()} role="operator" actions={a} running={false} setRunning={noop} busy={false} />);
-    fireEvent.change(screen.getByLabelText('Injected fault'), { target: { value: 'none' } });
-    expect(screen.getByLabelText('Inject fault at (s)')).toBeDisabled();
-    submit();
-    expect(a.start.mock.calls[0][0]).toMatchObject({ fault: null, clears_below_rpm: null });
-    expect(a.start.mock.calls[0][0]).not.toHaveProperty('inject_after_s');
-    fireEvent.change(screen.getByLabelText('Setpoint (rpm)'), { target: { value: '5000' } });
-    expect(screen.getByRole('button', { name: 'Start new simulation' })).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent(/setpoint/);
-    forceSubmit();
-    expect(a.start).toHaveBeenCalledTimes(1);                                        // an invalid form is never sent
-  });
-  it('Step is available only while paused, and STOP is labelled as the simulated motor', () => {
-    const a = actions();
-    const { rerender } = render(<ScenarioStudio d={base()} role="operator" actions={a} running={false} setRunning={noop} busy={false} />);
-    fireEvent.click(screen.getByRole('button', { name: /Step 5 s/ }));
-    expect(a.step).toHaveBeenCalledTimes(1);
-    rerender(<ScenarioStudio d={base()} role="operator" actions={a} running setRunning={noop} busy={false} />);
-    expect(screen.getByRole('button', { name: /Step 5 s/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Stop motor \(coast\) in the simulator/ })).toHaveTextContent('STOP SIMULATED MOTOR');
-  });
-  it('a viewer can press STOP but cannot start, step or run', () => {
-    render(<ScenarioStudio d={base()} role="viewer" actions={actions()} running={false} setRunning={noop} busy={false} />);
-    expect(screen.getByRole('button', { name: 'Start new simulation' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Step/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Stop motor/ })).toBeEnabled();
-  });
-});
+// The old Scenario Studio tests (preset form, StartSimulation fields, browser-driven Step) pinned a design that Simulation Engine V2 replaced on purpose:
+// a run now starts only through "Load into live run" and time is advanced by the backend clock. Their behaviour is covered, against the new design, in
+// torqva_sim_engine.test.jsx (editor, clock bodies, drive panel, errors).
 
 describe('Simulation Overview', () => {
   const view = (d, o = {}) => render(<SimOverview d={d} role="operator" go={o.go || noop} actions={actions()} running={false} setRunning={noop} busy={false} stale={!!o.stale} stepSeconds={5} />);

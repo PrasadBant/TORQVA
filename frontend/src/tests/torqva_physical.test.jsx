@@ -69,7 +69,7 @@ describe('physical-device-first application', () => {
     expect(screen.queryByTestId('sim-banner')).toBeNull();
     const kpis = screen.getByTestId('phys-kpis');
     expect(kpis).toHaveTextContent('UNAVAILABLE'); expect(kpis).not.toHaveTextContent(/1500|24\.0|40\.0/);
-    expect(calls.filter((c) => ['/status', '/telemetry', '/incidents', '/simulation/start', '/simulation/step'].includes(c))).toEqual([]);        // the simulator is never touched
+    expect(calls.filter((c) => ['/status', '/telemetry', '/incidents', '/simulation/start', '/simulation/step', '/simulation/clock', '/simulation/drive', '/simulation/scenarios', '/simulation/engine'].includes(c))).toEqual([]);        // the simulator is never touched
     expect(screen.queryByText(/NORMAL/)).toBeNull();
   });
 
@@ -121,7 +121,7 @@ describe('physical-device-first application', () => {
     await waitFor(() => expect(document.querySelector('[data-page="interventions"]')).toHaveAttribute('data-mode', 'PHYSICAL'));
     fireEvent.click(screen.getByRole('button', { name: /^Recovery Verification/ }));
     await waitFor(() => expect(document.querySelector('[data-page="recovery"]')).toHaveAttribute('data-mode', 'PHYSICAL'));
-    expect(calls.filter((c) => ['/status', '/telemetry', '/incidents', '/simulation/start', '/simulation/step'].includes(c))).toEqual([]);
+    expect(calls.filter((c) => ['/status', '/telemetry', '/incidents', '/simulation/start', '/simulation/step', '/simulation/clock', '/simulation/drive', '/simulation/scenarios', '/simulation/engine'].includes(c))).toEqual([]);
   });
 
   it('a stale device reports a telemetry timeout', async () => {

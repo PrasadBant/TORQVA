@@ -1,0 +1,226 @@
+{
+ "start": {
+  "mode": "SIMULATION",
+  "provenance": "SIMULATED",
+  "ack": {
+   "t": "ack",
+   "id": 1000034,
+   "status": "ACCEPTED",
+   "reason": "OK",
+   "type": "START",
+   "history": [
+    "ACCEPTED"
+   ]
+  },
+  "record": {
+   "t": 5.0,
+   "command": "START",
+   "params": {
+    "duty_pct": 20.0
+   },
+   "user": "reviewer",
+   "status": "ACCEPTED",
+   "reason": "OK",
+   "provenance": "SIMULATED"
+  },
+  "drive": {
+   "mode": "OPEN",
+   "requested_rpm": 0.0,
+   "requested_duty": 20.0,
+   "applied_duty": 68.81806777164887,
+   "ramp_up": 300.0,
+   "ramp_down": 300.0,
+   "operating_mode": "REGULAR",
+   "duty_cap": 70.0,
+   "pwm_saturated": false,
+   "supply_v": 12.0
+  }
+ },
+ "speed": {
+  "mode": "SIMULATION",
+  "provenance": "SIMULATED",
+  "ack": {
+   "t": "ack",
+   "id": 1000035,
+   "status": "ACCEPTED",
+   "reason": "OK",
+   "type": "SET_SPEED",
+   "history": [
+    "ACCEPTED"
+   ]
+  },
+  "record": {
+   "t": 5.0,
+   "command": "SET_SPEED",
+   "params": {
+    "rpm": 1500.0
+   },
+   "user": "reviewer",
+   "status": "ACCEPTED",
+   "reason": "OK",
+   "provenance": "SIMULATED"
+  },
+  "drive": {
+   "mode": "CLOSED",
+   "requested_rpm": 1500.0,
+   "requested_duty": 0.0,
+   "applied_duty": 68.81806777164887,
+   "ramp_up": 300.0,
+   "ramp_down": 300.0,
+   "operating_mode": "REGULAR",
+   "duty_cap": 70.0,
+   "pwm_saturated": false,
+   "supply_v": 12.0
+  }
+ },
+ "ramp": {
+  "mode": "SIMULATION",
+  "provenance": "SIMULATED",
+  "ack": {
+   "t": "ack",
+   "id": 1000036,
+   "status": "COMPLETED",
+   "reason": "SETPOINT_APPLIED",
+   "type": "SET_RAMP",
+   "history": [
+    "ACCEPTED",
+    "COMPLETED"
+   ]
+  },
+  "record": {
+   "t": 5.0,
+   "command": "SET_RAMP",
+   "params": {
+    "ramp_up": 30.0,
+    "ramp_down": 30.0
+   },
+   "user": "reviewer",
+   "status": "COMPLETED",
+   "reason": "SETPOINT_APPLIED",
+   "provenance": "SIMULATED"
+  },
+  "drive": {
+   "mode": "CLOSED",
+   "requested_rpm": 1500.0,
+   "requested_duty": 0.0,
+   "applied_duty": 68.81806777164887,
+   "ramp_up": 30.0,
+   "ramp_down": 30.0,
+   "operating_mode": "REGULAR",
+   "duty_cap": 70.0,
+   "pwm_saturated": false,
+   "supply_v": 12.0
+  }
+ },
+ "opmode": {
+  "mode": "SIMULATION",
+  "provenance": "SIMULATED",
+  "ack": {
+   "t": "ack",
+   "id": 1000037,
+   "status": "COMPLETED",
+   "reason": "OPMODE_APPLIED",
+   "type": "SET_OPMODE",
+   "history": [
+    "ACCEPTED",
+    "COMPLETED"
+   ]
+  },
+  "record": {
+   "t": 5.0,
+   "command": "SET_OPMODE",
+   "params": {
+    "mode": "EXTENDED"
+   },
+   "user": "reviewer",
+   "status": "COMPLETED",
+   "reason": "OPMODE_APPLIED",
+   "provenance": "SIMULATED"
+  },
+  "drive": {
+   "mode": "CLOSED",
+   "requested_rpm": 1500.0,
+   "requested_duty": 0.0,
+   "applied_duty": 68.81806777164887,
+   "ramp_up": 300.0,
+   "ramp_down": 300.0,
+   "operating_mode": "EXTENDED",
+   "duty_cap": 100.0,
+   "pwm_saturated": false,
+   "supply_v": 12.0
+  }
+ },
+ "bad": {
+  "mode": "SIMULATION",
+  "provenance": "SIMULATED",
+  "ack": {
+   "t": "ack",
+   "id": 1000038,
+   "status": "REJECTED",
+   "reason": "RPM_OUT_OF_RANGE",
+   "type": "SET_SPEED",
+   "history": [
+    "REJECTED"
+   ]
+  },
+  "record": {
+   "t": 5.0,
+   "command": "SET_SPEED",
+   "params": {
+    "rpm": 99999.0
+   },
+   "user": "reviewer",
+   "status": "REJECTED",
+   "reason": "RPM_OUT_OF_RANGE",
+   "provenance": "SIMULATED"
+  },
+  "drive": {
+   "mode": "CLOSED",
+   "requested_rpm": 1500.0,
+   "requested_duty": 0.0,
+   "applied_duty": 68.81806777164887,
+   "ramp_up": 300.0,
+   "ramp_down": 300.0,
+   "operating_mode": "EXTENDED",
+   "duty_cap": 100.0,
+   "pwm_saturated": false,
+   "supply_v": 12.0
+  }
+ },
+ "stop": {
+  "mode": "SIMULATION",
+  "provenance": "SIMULATED",
+  "ack": {
+   "t": "ack",
+   "id": 1000039,
+   "status": "COMPLETED",
+   "reason": "STOPPED",
+   "type": "STOP",
+   "history": [
+    "ACCEPTED",
+    "COMPLETED"
+   ]
+  },
+  "record": {
+   "t": 5.0,
+   "command": "STOP",
+   "params": {},
+   "user": "reviewer",
+   "status": "COMPLETED",
+   "reason": "STOPPED",
+   "provenance": "SIMULATED"
+  },
+  "drive": {
+   "mode": "IDLE",
+   "requested_rpm": 0.0,
+   "requested_duty": 0.0,
+   "applied_duty": 0.0,
+   "ramp_up": 300.0,
+   "ramp_down": 300.0,
+   "operating_mode": "EXTENDED",
+   "duty_cap": 100.0,
+   "pwm_saturated": false,
+   "supply_v": 12.0
+  }
+ }
+}

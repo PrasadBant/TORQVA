@@ -9,20 +9,21 @@ const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v) ? 'â
 const lastWhere = (xs, f) => { for (let i = (xs || []).length - 1; i >= 0; i--) if (f(xs[i])) return xs[i]; return null; };
 export const hasSimOf = (s) => !!s && s.t !== undefined && s.t !== null;
 
-/** Lifecycle of the software simulation, from what the backend reports plus whether this browser is advancing simulation time. */
+/** Lifecycle of the software simulation, from what the backend reports. `running` is the backend clock's state (status.clock.state === 'RUNNING'). */
 export function lifecycle(d, running, stale) {
   const s = d?.status || {};
   if (stale) return { key: 'unknown', tone: 'crit', label: 'State unknown', detail: 'The backend is not answering; the values shown are the last ones received.' };
   if (!d?.status) return { key: 'loading', tone: 'off', label: 'Loading', detail: 'Waiting for the simulator state.' };
   if (!hasSimOf(s)) return { key: 'idle', tone: 'off', label: 'No simulation', detail: 'Configure a scenario and start it.' };
   if (s.pending_approval) return { key: 'approval', tone: 'wait', label: 'Awaiting human approval', detail: `Proposed: ${title(s.pending_approval.action)}.` };
-  if (running) return { key: 'running', tone: 'ok', label: 'Running', detail: 'Simulation time advances while this page is open.' };
+  if (running) return { key: 'running', tone: 'ok', label: 'Running', detail: 'Simulation time advances on the backend clock.' };
   if (s.t === 0) return { key: 'ready', tone: 'info', label: 'Ready', detail: 'Started at t = 0 s; press Run or Step to advance time.' };
   return { key: 'paused', tone: 'wait', label: 'Paused', detail: 'Simulation time is not advancing.' };
 }
 
 export function scenarioText(sc) {
   if (!sc || !Object.keys(sc).length) return 'none';
+  if (sc.name) return sc.name;                                    // a Simulation Engine V2 scenario names itself
   if (!sc.fault) return 'Healthy run (no fault scheduled)';
   return `${title(sc.fault)} Â· severity ${fmt(sc.severity, 2)}`;
 }

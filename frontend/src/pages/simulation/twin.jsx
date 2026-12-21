@@ -13,14 +13,29 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const SIM_TRIP_PART = { TEMP_STOP: 'temp', OVER_CURRENT_INSTANT: 'ina', VOLTAGE: 'ina', HEARTBEAT_LOST: 'controller' };
 // Where the simulator applies each injectable fault (sim.py): the component the scenario's ground truth refers to.
 const FAULT_PART = { imbalance: ['shaft', 'mass imbalance on the rotating disc'], looseness: ['base', 'loose mounting'], overload: ['shaft', 'extra load on the output'],
-  cooling_failure: ['motor', 'reduced cooling of the motor'], supply_voltage: ['psu', 'a supply-voltage fault'], sensor_fault: ['accel', 'noise on the vibration channels'] };
+  cooling_failure: ['motor', 'reduced cooling of the motor'], supply_voltage: ['psu', 'a supply-voltage fault'], sensor_fault: ['accel', 'noise on the vibration channels'],
+  // Simulation Engine V2 fault kinds (SIMULATION_ENGINE.md section 4). The sensor faults follow the sensor they act on (SENSOR_PART).
+  rotor_imbalance: ['shaft', 'mass imbalance on the rotating disc'], mechanical_looseness: ['base', 'loose mounting'], bearing_degradation: ['shaft', 'bearing wear'],
+  excess_friction: ['shaft', 'extra friction'], mechanical_overload: ['shaft', 'extra load on the output'], shaft_misalignment: ['shaft', 'shaft misalignment'],
+  thermal_degradation: ['motor', 'rising winding resistance'], cooling_degradation: ['motor', 'reduced cooling of the motor'], supply_fluctuation: ['psu', 'supply sag and ripple'],
+  sensor_drift: ['accel', 'a drifting sensor'], sensor_frozen: ['accel', 'a frozen sensor'], sensor_dropout: ['accel', 'a sensor that returns nothing'],
+  telemetry_corruption: ['controller', 'corrupted telemetry on the link'], comm_latency: ['controller', 'late telemetry on the link'], packet_loss: ['controller', 'lost telemetry on the link'],
+  device_disconnect: ['controller', 'a disconnected device'] };
+const SENSOR_PART = { hall: 'hall', ina219: 'ina', adxl345: 'accel', ds18b20: 'temp', inmp441: 'mic' };
+/** The part an active ground-truth fault applies to: a sensor fault follows its sensor (from the fault's own record or the schedule), every other kind has one part. */
+export function faultPart(f, schedule = []) {
+  const base = FAULT_PART[f?.kind] || FAULT_PART[f?.hypothesis];
+  if (!base) return null;
+  const sensor = f.sensor || (Array.isArray(schedule) ? schedule.find((x) => x.id && x.id === f.id)?.sensor : null);
+  return { part: /^sensor_/.test(f.kind || '') && SENSOR_PART[sensor] ? SENSOR_PART[sensor] : base[0], what: base[1] };
+}
 // "View details" for each component: the page that shows its data. Sensors and the driver -> the simulated telemetry; the controller is the simulator
 // itself -> Scenario Studio; mechanical and power parts carry the scenario's fault and TORQVA's diagnosis -> AI Diagnostics.
 const LINKS = { hall: ['live', 'Live Monitor'], temp: ['live', 'Live Monitor'], ina: ['live', 'Live Monitor'], accel: ['live', 'Live Monitor'], driver: ['live', 'Live Monitor'],
   controller: ['scenario', 'Scenario Studio'], rfid: ['scenario', 'Scenario Studio'], rfidKey: ['scenario', 'Scenario Studio'], mic: ['scenario', 'Scenario Studio'], leds: ['scenario', 'Scenario Studio'], oled: ['scenario', 'Scenario Studio'], buzzer: ['scenario', 'Scenario Studio'], motor: ['diagnostics', 'Anomaly Detection'], shaft: ['diagnostics', 'Anomaly Detection'], base: ['diagnostics', 'Anomaly Detection'],
   psu: ['diagnostics', 'Anomaly Detection'], harness: ['live', 'Live Monitor'] };
 
-/** Pure mapping, exported for tests. `running` = the browser is auto-advancing simulation time; `stale` = the backend stopped answering. */
+/** Pure mapping, exported for tests. `running` = the backend clock is advancing simulation time; `stale` = the backend stopped answering. */
 export function simTwin(d, { running = false, stale = false } = {}) {
   const st = d?.status;
   if (!st) return { source: 'SIMULATION', loading: !stale, ...(stale ? noData('Backend unreachable', 'No simulator state has been received.') : {}) };
@@ -66,7 +81,9 @@ export function simTwin(d, { running = false, stale = false } = {}) {
     { id: 'accel', name: 'Vibration', short: 'Vibration · ADXL345', part: 'ADXL345 accelerometer position', iface: 'Simulated 800 Hz 3-axis / order vibration channel',
       readings: accelReadings,
       ...(w && finite(w.v1x) ? { orders: { o1: w.v1x, o2: w.v2x, o3: w.v3x } } : {}),
-      ...(w && Array.isArray(w.vib_spectrum) && w.vib_spectrum.length ? { spectrum: { first_hz: 0, step_hz: 100, rms_mg: w.vib_spectrum.map((x) => x * 1000) } } : {}),
+      // Only the physics engine's spectrum is frequency bands (8 x 50 Hz from 0 Hz, computed from the 800 Hz samples). The research baseline's
+      // 8 values are order components (floor, 1x, 2x, 3x, ...), not frequency bins, so they are not drawn as a spectrum.
+      ...(w && st.engine?.mode === 'bench_12v' && Array.isArray(w.vib_spectrum) && w.vib_spectrum.length ? { spectrum: { first_hz: 0, step_hz: 50, rms_mg: w.vib_spectrum.map((x) => x * 1000) } } : {}),
       notes: ['SIMULATED ADXL345 vibration model (1×/2×/3× orders, VHF, crest factor, 3-axis + 1 g Z gravity).'] },
     { id: 'driver', name: 'Motor driver', short: 'Drive · BTS7960', part: 'BTS7960 / IBT-2 driver', iface: 'Simulated PI drive command',
       readings: [rd('duty', 'Drive duty', '%', 1, w?.duty)],
@@ -116,16 +133,25 @@ export function simTwin(d, { running = false, stale = false } = {}) {
   }
   const facts = [
     ['Origin', 'Backend software simulator (deterministic; seeded)'],
-    ['Scenario', !hasRun ? 'none' : sc.fault ? `${title(sc.fault)} at severity ${fmt(sc.severity, 2)}, scheduled from t = ${sc.inject_after_s} s${sc.clears_below_rpm ? ` (the simulator clears it below ${sc.clears_below_rpm} rpm)` : ''}` : 'healthy run (no fault scheduled)'],
+    ['Scenario', !hasRun ? 'none' : sc.name ? sc.name : sc.fault ? `${title(sc.fault)} at severity ${fmt(sc.severity, 2)}, scheduled from t = ${sc.inject_after_s} s${sc.clears_below_rpm ? ` (the simulator clears it below ${sc.clears_below_rpm} rpm)` : ''}` : 'healthy run (no fault scheduled)'],
     ['Seed', hasRun && sc.seed !== undefined ? String(sc.seed) : '—'],
     ['Scenario ground truth', 'Shown because this is a simulation; it is not a diagnosis.'],
+    ['Engine', st.engine ? `${st.engine.label || st.engine.mode}${st.engine.version ? ` v${st.engine.version}` : ''}` : 'not reported'],
     ['Telemetry window', `${samples.length} sample(s), 1 per simulated second`],
   ];
 
   // Component-level evidence only: a simulated trip names the sensor whose reading tripped it, and the scenario's injected fault is ground truth
   // the simulation itself defines. An invalid window is system-wide, so it marks no single part. Nothing is inferred from scores or hypotheses.
   const alerts = [];
-  if (hasRun && !stale) {
+  const gtFaults = Array.isArray(st.ground_truth?.active_faults) ? st.ground_truth.active_faults.filter((f) => finite(f.level) ? f.level > 0 : true) : [];
+  if (hasRun && !stale && gtFaults.length) {
+    // Engine V2: the simulator's ground truth names every fault active in this window. Shown because this is a simulation; it is not a diagnosis.
+    for (const f of gtFaults) {
+      const fp = faultPart(f, st.faults);
+      if (fp) alerts.push({ part: fp.part, tone: 'sim', kind: 'truth', label: `Active fault: ${title(f.kind)}`,
+        detail: `The simulator's ground truth has ${fp.what} at level ${finite(f.level) ? fmt(f.level, 2) : '—'} in this window. Shown because this is a simulation; TORQVA did not detect or diagnose it.` });
+    }
+  } else if (hasRun && !stale) {
     const fp = sc.fault && FAULT_PART[sc.fault];
     if (fp && finite(st.t) && finite(sc.inject_after_s) && st.t >= sc.inject_after_s) alerts.push({ part: fp[0], tone: 'sim', kind: 'truth', label: `Injected fault: ${title(sc.fault)}`,
       detail: `The scenario injects ${fp[1]} at severity ${fmt(sc.severity, 2)} from t = ${sc.inject_after_s} s${sc.clears_below_rpm ? ` (the simulator clears it below ${sc.clears_below_rpm} rpm)` : ''}. Shown because this is a simulation; TORQVA did not detect or diagnose it.` });
@@ -133,7 +159,7 @@ export function simTwin(d, { running = false, stale = false } = {}) {
 
   return {
     source: 'SIMULATION', loading: false, state, sourceTag: stale ? 'STALE' : hasRun ? 'SIMULATED' : 'UNKNOWN', hypotheses, links: LINKS,
-    clock: !hasRun ? { tone: 'off', label: 'not started' } : running ? { tone: 'ok', label: 'advancing' } : { tone: 'wait', label: 'paused' },
+    clock: !hasRun ? { tone: 'off', label: 'not started' } : running ? { tone: 'ok', label: finite(st.clock?.rate) && st.clock.rate > 0 ? `advancing at ${st.clock.rate}x` : st.clock?.rate === 0 ? 'advancing (max rate)' : 'advancing' } : { tone: 'wait', label: 'paused' },
     connection: stale ? { tone: 'crit', label: 'backend unreachable' } : { tone: 'ok', label: 'backend connected' },
     freshness: stale ? (hasRun && w ? 'stale' : 'none') : hasRun && w ? 'live' : 'none',
     updated: stale ? `${when} (stale)` : when,

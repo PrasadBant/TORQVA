@@ -297,9 +297,11 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   // Analyst workbench state (simulation): the selected action, the last test run and a test to pre-add. Never carried across modes or runs.
   const [wb, setWb] = useState({ selection: null, run: null, prefill: null, lastRequest: null });
   const [error, setError] = useState(null);
-  const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
-  const changeMode = useCallback((m) => { setAppMode(m); storeMode(m); setRunning(false); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); resetAnalysisContext(); }, []);
+  // Whether simulated time is advancing is the BACKEND clock's state (status.clock, Simulation Engine V2). The browser never steps time and never keeps
+  // its own "running" flag: a reload, a second browser or a pause from another tab all show the same truth.
+  const running = d.status?.clock?.state === 'RUNNING';
+  const changeMode = useCallback((m) => { setAppMode(m); storeMode(m); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); resetAnalysisContext(); }, []);
   const [lastOk, setLastOk] = useState(null);
   const [offline, setOffline] = useState(false);
   const [evalState, setEvalState] = useState({ run: null, error: null });
@@ -323,7 +325,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
 
   const reqSeq = useRef(0);               // responses can arrive out of order: only the newest request may update the screen
   const applied = useRef(0);
-  const ticking = useRef(false);          // never start a second simulation step while the previous one is still running
+  const ticking = useRef(false);          // never start a second refresh while the previous one is still running
   const refresh = useCallback(async () => {
     const mine = ++reqSeq.current;
     try {
@@ -343,7 +345,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
     autoStarted.current = true;
     const fresh = d.status.t === undefined || d.status.t === null || (d.status.t === 0 && !(d.telemetry?.samples || []).length);
     if (fresh && canStart(user.role)) {
-      api.start({ fault: null, severity: 0.5, seed: 1, clears_below_rpm: null, require_human_approval: false }).then(() => { setRunning(true); refresh(); }).catch(() => { });
+      api.simScenarioRun('healthy_baseline').then(() => api.simClock({ action: 'run', rate: 5 })).then(() => refresh()).catch(() => { });
     }
   }, [user, physicalMode, d.status, d.telemetry, refresh]);
 
@@ -354,12 +356,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       if (typeof document !== 'undefined' && document.hidden) return;
       if (ticking.current) return;
       ticking.current = true;
-      try {
-        if (!physicalMode && running) {
-          try { await api.step(stepSeconds); } catch (e) { setError(e); setRunning(false); }
-        }
-        await refresh();
-      } finally { ticking.current = false; }
+      try { await refresh(); } finally { ticking.current = false; }      // refresh only: the backend clock advances simulated time
     }, pollMs);
     const onVis = () => {
       if (typeof document !== 'undefined' && !document.hidden) refresh();
@@ -369,7 +366,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       clearInterval(id);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
     };
-  }, [user, running, refresh, pollMs, stepSeconds, physicalMode]);
+  }, [user, refresh, pollMs, physicalMode]);
 
   useEffect(() => {
     if (!user) return;
@@ -396,11 +393,16 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       try { await fn(...a); setError(null); return true; } catch (e) { setError(e); return false; } finally { setBusy(false); refresh(); }
     };
     return {
-      start: act(async (body) => { await api.start(body); setRunning(false); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); resetAnalysisContext('SIMULATION'); }),
+      // The one way to start a run: load a saved scenario or template into the live run (the clock waits paused at t = 0).
+      loadScenario: act(async (id) => { await api.simScenarioRun(id); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); resetAnalysisContext('SIMULATION'); }),
       approve: act(() => api.approve()),
       reject: act(() => api.reject()),
       stop: act(() => api.stop()),
-      step: act(() => api.step(stepSeconds)),           // one manual step while paused (the button is disabled while time advances on its own)
+      // Backend clock: {action: run|pause|step|reset, rate?, steps?}. A Step is stepSeconds one-second windows.
+      clock: act((body) => api.simClock(body)),
+      step: act(() => api.simClock({ action: 'step', steps: stepSeconds })),
+      // Simulated drive command. Not wrapped in act(): the caller (Direct Manual Control in Simulation mode) shows the device's ack or the rejection itself.
+      drive: async (body) => { try { return await api.simDrive(body); } finally { refresh(); } },
     };
   }, [refresh, stepSeconds]);
 
@@ -417,12 +419,12 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   );
   const deviceCard = useMemo(() => <DeviceCard stream={device} go={go} />, [device, go]);
   const deviceLive = useMemo(() => <DeviceLive stream={device} />, [device]);
-  const signOut = useCallback(() => { setToken(''); setUser(null); setRunning(false); }, []);
+  const signOut = useCallback(() => { setToken(''); setUser(null); }, []);
   const openNav = useCallback(() => setNavOpen(true), []);
   const closeNav = useCallback(() => setNavOpen(false), []);
   if (!user) return <Login onLogin={onLogin} error={loginError} theme={theme === 'light' ? 'light' : 'dark'} />;
   const mode = physicalMode ? 'PHYSICAL' : (d.status?.mode || 'SIMULATION');
-  const ctx = { d, role: user.role, user, actions, running, setRunning, busy, error, stale, go, wb, setWb, ctl: canStart(user.role), device, physicalMode, isPhys, deviceCard, deviceLive };
+  const ctx = { d, role: user.role, user, actions, running, busy, error, stale, go, wb, setWb, ctl: canStart(user.role), device, physicalMode, isPhys, deviceCard, deviceLive };
   // Hardware Manager: four tabs. The device stream is the same one every page reads; the registry and the evidence come from the backend.
   const hardwareManager = (simMode) => (
     <Suspense fallback={pageFallback}>

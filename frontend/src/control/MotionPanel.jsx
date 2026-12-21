@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Octagon, Play, SlidersHorizontal } from 'lucide-react';
 import { api } from '../shared/api.js';
-import { Card, ErrorBox, Pill, fmt, title } from '../components/components.jsx';
+import { Card, ErrorBox, Pill, ProvBadge, fmt, title } from '../components/components.jsx';
 import { STATE_TONE, ago, getOperatingMode, readingOf, transportOf } from '../telemetry/devicePresentation.js';
+import { fromSimResponse, toSimBody } from './simDriveAdapter.js';
+import { simErrorText } from '../pages/simulation/simErrors.js';
 
 // Plain wording for any remaining error codes.
 const REASON_TEXT = {
@@ -14,11 +16,17 @@ const REASON_TEXT = {
 };
 export const reasonText = (r) => REASON_TEXT[r] || r;
 
-/** Motor Control: the ONLY physical control surface. Connection and STOP first, followed by state and operating controls.
- *  Every request goes to /device/commands -> firmware; fully direct operator control. */
-export function MotionPanel({ stream, role }) {
+/** Direct Manual Control: the ONE manual motor-control surface, in both modes. Connection and STOP first, followed by state and operating controls.
+ *  Physical mode (default): every request goes to /device/commands -> firmware; fully direct operator control.
+ *  Simulation mode (`mode="SIMULATION"`): every request goes to POST /simulation/drive -> the simulated device and never to /device/*; `stream.snap`
+ *  is then the simulation snapshot built by simSnapshot(). The transport is chosen from the explicit mode AT SEND TIME (modeRef), a command is sent
+ *  once and never retried or queued, and a result that arrives after the mode changed is not shown against the other mode. */
+export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, simStop = null }) {
   const { snap, commands } = stream;
-  const [duty, setDuty] = useState('0');
+  const simulated = mode === 'SIMULATION';
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const [duty, setDuty] = useState(mode === 'SIMULATION' ? '20' : '0');
   const [rpm, setRpm] = useState('1200');
   const [modeBusy, setModeBusy] = useState(false);
   const [rampUp, setRampUp] = useState('');
@@ -42,11 +50,19 @@ export function MotionPanel({ stream, role }) {
     : 'Direct';
   const targetTierTone = targetTierLabel === 'Direct' ? 'ok' : 'off';
 
+  // The single transport switch. `body` is always the physical shape; the simulation branch translates it at the adapter seam.
+  const dispatch = async (body) => {
+    const via = modeRef.current;
+    if (via === 'SIMULATION') return { ...fromSimResponse(await (simDrive || api.simDrive)(toSimBody(body)), body), _via: via };
+    const res = await api.deviceCommand(body);
+    return res ? { ...res, _via: via } : res;
+  };
+
   const send = (body) => async () => {
     setBusy(true);
     setErr(null);
     try {
-      setLast(await api.deviceCommand(body));
+      setLast(await dispatch(body));
     } catch (e) {
       setErr(e);
     } finally {
@@ -61,7 +77,7 @@ export function MotionPanel({ stream, role }) {
     setModeBusy(true);
     setErr(null);
     try {
-      const res = await api.deviceCommand({ action: 'SET_OPMODE', mode });
+      const res = await dispatch({ action: 'SET_OPMODE', mode });
       setLast(res);
       if (!res?.state || !['REJECTED', 'FAILED'].includes(res.state)) setLocalMode(mode);
     } catch (e) {
@@ -76,7 +92,8 @@ export function MotionPanel({ stream, role }) {
     setStopBusy(true);
     setErr(null);
     try {
-      setLast(await api.deviceCommand({ action: 'STOP' }));
+      // A viewer may not use the operator drive route; their STOP goes through the existing stop route (simulation only).
+      if (modeRef.current === 'SIMULATION' && !operator && simStop) { await simStop(); setLast(null); } else setLast(await dispatch({ action: 'STOP' }));
     } catch (e) {
       setErr(e);
     } finally {
@@ -85,7 +102,8 @@ export function MotionPanel({ stream, role }) {
     }
   };
 
-  const rec = (last && (commands || []).find((c) => c.id === last.id)) || last;
+  const lastHere = last && last._via === mode ? last : null;       // a result from the other transport is never shown here
+  const rec = (lastHere && (commands || []).find((c) => c.id === lastHere.id)) || lastHere;
   const cmdSt = snap?.command_status || null;
   const rfidNewer = !!(cmdSt && cmdSt.channel === 'rfid' && (!rec || (cmdSt.updated_unix || 0) >= (rec.created_unix || 0)));
   const shownCmd = rfidNewer ? {
@@ -98,7 +116,7 @@ export function MotionPanel({ stream, role }) {
     requested_rpm: cmdSt.requested_rpm,
   } : rec;
   const vals = snap?.values || {};
-  const motor = stream.unreachable ? 'BACKEND UNREACHABLE' : snap?.connection === 'CONNECTING' ? 'CONNECTING' : !connected ? 'DEVICE OFFLINE'
+  const motor = stream.unreachable ? 'BACKEND UNREACHABLE' : snap?.connection === 'CONNECTING' ? 'CONNECTING' : !connected ? (simulated ? 'NO SIMULATION LOADED' : 'DEVICE OFFLINE')
     : !fresh ? 'TELEMETRY TIMEOUT' : snap.drive === 'IDLE' ? 'STOPPED' : snap.drive ? 'DRIVE ACTIVE' : 'UNKNOWN';
   const running = motor === 'DRIVE ACTIVE';
   const rpmMeasured = fresh && !vals.rpm?.stale ? readingOf(vals.rpm) : null;
@@ -147,14 +165,15 @@ export function MotionPanel({ stream, role }) {
   );
 
   return (
-    <Card title="Direct Manual Control" id="p-motion" icon={SlidersHorizontal} className="tq-mon-motion" sub="Direct operator motor control."
-      right={<Pill tone={running ? 'ok' : motor === 'STOPPED' ? 'info' : 'off'}>{motor}</Pill>}>
+    <Card title="Direct Manual Control" id="p-motion" icon={SlidersHorizontal} className="tq-mon-motion" testid={simulated ? 'sim-manual-control' : undefined}
+      sub={simulated ? 'Direct operator control of the SIMULATED motor. No physical motor is commanded.' : 'Direct operator motor control.'}
+      right={<>{simulated && <ProvBadge kind="SIMULATED" />}<Pill tone={running ? 'ok' : motor === 'STOPPED' ? 'info' : 'off'}>{motor}</Pill></>}>
       {/* Connection status precedes the primary controls. */}
       <div className="tq-row tq-small">
         <Pill tone={stream.unreachable ? 'crit' : stream.ws === 'open' ? 'ok' : 'off'}>
           {stream.unreachable ? 'Backend unreachable' : stream.ws === 'open' ? 'Backend live stream' : stream.ws === 'connecting' ? 'Connecting to backend stream' : 'Backend status checks'}
         </Pill>
-        <Pill tone={fresh ? 'ok' : 'off'}>{transportOf(snap) || 'ESP32 link unavailable'}</Pill>
+        <Pill tone={fresh ? 'ok' : 'off'}>{simulated ? (connected ? 'Simulated device (software only)' : 'No simulation loaded') : (transportOf(snap) || 'ESP32 link unavailable')}</Pill>
         {fresh && snap.last_rx_unix != null && <span>Last received {ago(snap.last_rx_unix)}</span>}
       </div>
       {/* Operating mode: minimal segmented control. Switching is configuration only; it never starts or accelerates the motor. */}
@@ -187,8 +206,10 @@ export function MotionPanel({ stream, role }) {
           <span>STOP MOTOR</span>
         </button>
       </div>
-      {connected ? <p className="tq-stop-note">STOP is available to all signed-in roles while the device is connected.</p>
-        : <p className="tq-stop-note">STOP cannot be delivered: device is disconnected.</p>}
+      {simulated
+        ? <p className="tq-stop-note">{connected ? 'STOP stops the simulated motor only. It is available to all signed-in roles.' : 'STOP cannot be delivered: no simulation is loaded.'}</p>
+        : connected ? <p className="tq-stop-note">STOP is available to all signed-in roles while the device is connected.</p>
+          : <p className="tq-stop-note">STOP cannot be delivered: device is disconnected.</p>}
 
       <div className="tq-motor-state-box" data-testid="motor-state">
         <div className="tq-motor-state-header">
@@ -260,7 +281,12 @@ export function MotionPanel({ stream, role }) {
 
       {motor === 'STOPPED' && snap.stop_reason && snap.stop_reason !== 'NONE' && <p>Stopped by {title(snap.stop_reason)}</p>}
       {/* Information only: the controls stay enabled. A command sent now is refused by the backend ("device not connected", shown below) and is never queued or replayed. */}
-      {!connected && operator && (
+      {!connected && operator && simulated && (
+        <p className="tq-muted tq-small" role="status" data-testid="motion-offline-note">
+          No simulation is loaded. A command sent now is refused by the backend and nothing is queued: load a scenario in Scenario Studio first.
+        </p>
+      )}
+      {!connected && operator && !simulated && (
         <p className="tq-muted tq-small" role="status" data-testid="motion-offline-note">
           No device is connected. A command sent now is not delivered, and nothing is queued: it will not run when the device reconnects.
         </p>
@@ -371,7 +397,7 @@ export function MotionPanel({ stream, role }) {
         </div>
       </div>
       {!operator && <p className="tq-muted tq-small">Your role ({role}) can request STOP only.</p>}
-      <ErrorBox error={err} />
+      <ErrorBox error={simulated && err ? simErrorText(err, { what: 'Driving the simulated motor' }) : err} />
       {shownCmd && (
         <div className="tq-callout" data-testid="last-command">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>

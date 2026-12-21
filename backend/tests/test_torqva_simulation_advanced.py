@@ -132,10 +132,31 @@ def test_simulation_routes_controls_rfid_and_rbac():
     assert body["state"]["sim_hardware"]["provenance"] == "SIMULATED"
     st_after = client.post(f"{P}/simulation/step", json={"seconds": 2}, headers=H("o"))
     assert st_after.status_code == 200
-    assert st_after.json()["state"]["last_window"]["load_torque_nm"] == 0.08
+    # The configured load torque is an experiment input with no sensor on the rig: since Physics Engine V2 it is served only in the scenario and
+    # the ground-truth channel (hidden from every model), never as a measured last_window field (docs/architecture/SIMULATION_ENGINE.md section 5).
+    st_json = st_after.json()["state"]
+    assert "load_torque_nm" not in st_json["last_window"]
+    assert st_json["scenario"]["load_torque_nm"] == 0.08
+    assert st_json["ground_truth"]["load_torque_nm"] == 0.08
 
     # Virtual RFID tap toggles setpoint to STOP then 1500 RPM
     t1 = client.post(f"{P}/simulation/rfid/tap", json={"authorized": True}, headers=H("o"))
     assert t1.status_code == 200 and t1.json()["event"]["action"] == "STOP"
     t2 = client.post(f"{P}/simulation/rfid/tap", json={"authorized": True}, headers=H("o"))
     assert t2.status_code == 200 and t2.json()["event"]["action"] == "START" and t2.json()["event"]["target_rpm"] == 1500.0
+
+
+def test_legacy_step_route_goes_through_the_backend_clock_while_it_is_running():
+    # POST /simulation/step used to call service.step() directly, around the clock: steps taken while the clock RAN were not counted, so steps_total fell behind the
+    # virtual time (t) and the clock's schedule was not re-anchored. Through SimClock.step every window is counted exactly once, whoever ran it.
+    svc, client = _make_client()
+    try:
+        assert client.post(f"{P}/simulation/start", json={"seed": 3, "setpoint_rpm": 1200}, headers=H("o")).status_code == 200
+        svc.clock.run(1.0)                                              # RUNNING at 1x: the background thread steps about once a second
+        r = client.post(f"{P}/simulation/step", json={"seconds": 3}, headers=H("o"))
+        assert r.status_code == 200 and r.json()["stepped"] == 3
+        svc.clock.pause()
+        assert svc.orch.now == svc.clock.status()["steps_total"] >= 3   # every window counted once; none run twice
+        assert svc.orch.now == len(svc.orch.dev.windows)
+    finally:
+        svc.clock.shutdown()
