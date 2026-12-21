@@ -688,6 +688,7 @@ class AnomalyEngine:
             "overall": overall,
             "summary": summary,
             "multivariate": multivariate,
+            "authority": self._authority(mode, stat_signals, multivariate, online=True),
             "reference": {k: v for k, v in ref_status.items() if k not in ("summary", "page7_model")},
             "reference_model": {k: v for k, v in (ref_status.get("page7_model") or {}).items() if not k.startswith("_")},
             "healthy_reference_gate": {
@@ -2292,6 +2293,34 @@ class AnomalyEngine:
             "limitations": sensor_quality.get("limitations", []),
         }
 
+    @staticmethod
+    def _authority(mode: str, stat_signals: Dict[str, Any], multivariate: Dict[str, Any], *, online: bool) -> Dict[str, Any]:
+        """Which detector produced this page's result, so the page never presents two unexplained answers. Descriptive only: it changes no finding and no threshold.
+
+        PHYSICAL: this engine (Layers A to D) is the only anomaly detector. The C1 hypothesis stack does not run on physical telemetry, so Layer B (rolling median/MAD, EWMA, CUSUM) is not a
+        duplicate there; it is part of the product's physical detector.
+        SIMULATION: the simulation's C1 detector scores the run (the multivariate score and its `anomalous` flag are C1's). Layer B reuses C1's per-feature z-scores when C1 has learned the speed
+        bin (basis `simulation_c1_bin`) and otherwise falls back to a rolling median/MAD; the two are not independent when C1 is present.
+        """
+        bases: Dict[str, int] = {}
+        for sig in (stat_signals or {}).values():
+            b = (sig or {}).get("z_basis")
+            if b:
+                bases[str(b)] = bases.get(str(b), 0) + 1
+        c1 = mode == "SIMULATION" and bool(multivariate and multivariate.get("available"))
+        if mode == "PHYSICAL":
+            what = "In PHYSICAL mode the four detection layers on this page are the only anomaly detector: the simulation detector does not run on physical telemetry."
+            detector = "page2_layers_a_to_d"
+        elif c1:
+            what = ("The several-readings score and flag are the simulation detector's. The statistical layer reuses its per-signal deviations where it has learned the speed bin and "
+                    "falls back to a rolling median and MAD otherwise, so its findings can add to the simulation detector's result but are not independent of it.")
+            detector = "simulation_c1_with_layers_a_to_d"
+        else:
+            what = "The simulation detector has no score yet, so this page's findings come from the four detection layers alone (the statistical layer on a rolling median and MAD)."
+            detector = "page2_layers_a_to_d"
+        return {"mode": mode, "online": bool(online), "detector": detector, "multivariate_source": ("simulation_c1" if c1 else ("physical_reference" if (multivariate or {}).get("available") else None)),
+                "layer_b_bases": bases, "explanation": what, "evidence": "docs/reports/ai-intelligence-v2/REPORT.md section 3.1 (simulation evaluation of the Layer B statistical layer, not physical validation)"}
+
     def _offline_payload(
         self,
         mode: str,
@@ -2324,6 +2353,7 @@ class AnomalyEngine:
                 ),
                 "limitations": sensor_quality.get("limitations", []),
             },
+            "authority": self._authority(mode, {}, {}, online=False),
             "multivariate": {
                 "available": False,
                 "method": "Waiting for telemetry",

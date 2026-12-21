@@ -1,0 +1,217 @@
+{
+ "schema": "torqva.p2.selection/1",
+ "responsibility": "recovery",
+ "candidate_id": "rec_c5_unchanged_p6_criteria_v2",
+ "label": "SIMULATION PERFORMANCE - not physical validation",
+ "selected_on": "dev (recovery2/dev manifest, seeds 58000+) on the FIXED live bench detector; no frozen-test episode was opened",
+ "factory": "p2_applied_final_run:main",
+ "factory_kwargs": {},
+ "construct": {
+  "c5": "analysis/recovery.py assess, unchanged",
+  "page6_criteria_variant": "v2",
+  "how": "RecoveryVerificationEngine.criteria_variant = 'v2' (SIMULATION rig only; default 'shipped'): a pass that only means 'nothing was abnormal' (current remained normal; speed at nominal and unchanged) is not counted as an improvement toward PARTIAL_RECOVERY"
+ },
+ "baseline": {
+  "c5": "unchanged",
+  "page6_criteria_variant": "shipped"
+ },
+ "artifacts": [],
+ "dev_results": {
+  "c5": {
+   "final_accuracy": {
+    "k": 34,
+    "n": 64,
+    "value": 0.53125,
+    "ci95": [
+     0.41072086960446175,
+     0.6482401266058189
+    ]
+   },
+   "false_recovery": {
+    "k": 0,
+    "n": 56,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.06419393766646092
+    ]
+   },
+   "missed_recovery": {
+    "k": 2,
+    "n": 8,
+    "value": 0.25,
+    "ci95": [
+     0.07147921209795555,
+     0.5907245720727483
+    ]
+   },
+   "wrong_confident_on_trap": {
+    "k": 0,
+    "n": 24,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.13797620655132792
+    ]
+   },
+   "mean_verdict_flips_per_episode": 0.3125
+  },
+  "page6_shipped": {
+   "final_accuracy": {
+    "k": 20,
+    "n": 64,
+    "value": 0.3125,
+    "ci95": [
+     0.2123106647207225,
+     0.43392335801759396
+    ]
+   },
+   "false_recovery": {
+    "k": 0,
+    "n": 56,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.06419393766646092
+    ]
+   },
+   "missed_recovery": {
+    "k": 8,
+    "n": 8,
+    "value": 1.0,
+    "ci95": [
+     0.6755924316585924,
+     1.0
+    ]
+   },
+   "wrong_confident_on_trap": {
+    "k": 8,
+    "n": 24,
+    "value": 0.3333333333333333,
+    "ci95": [
+     0.1797219023644938,
+     0.5329368331526154
+    ]
+   },
+   "mean_verdict_flips_per_episode": 0.4375
+  },
+  "page6_v2": {
+   "final_accuracy": {
+    "k": 22,
+    "n": 64,
+    "value": 0.34375,
+    "ci95": [
+     0.23923142006738501,
+     0.4659635988812119
+    ]
+   },
+   "false_recovery": {
+    "k": 0,
+    "n": 56,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.06419393766646092
+    ]
+   },
+   "missed_recovery": {
+    "k": 8,
+    "n": 8,
+    "value": 1.0,
+    "ci95": [
+     0.6755924316585924,
+     1.0
+    ]
+   },
+   "wrong_confident_on_trap": {
+    "k": 8,
+    "n": 24,
+    "value": 0.3333333333333333,
+    "ci95": [
+     0.1797219023644938,
+     0.5329368331526154
+    ]
+   },
+   "mean_verdict_flips_per_episode": 0.671875
+  },
+  "page6_v2_per_class": {
+   "full": {
+    "PARTIAL": 4,
+    "ABSTAIN": 4
+   },
+   "none": {
+    "FAILED": 6,
+    "ABSTAIN": 2
+   },
+   "partial": {
+    "FAILED": 4,
+    "ABSTAIN": 4
+   },
+   "worse": {
+    "FAILED": 2,
+    "ABSTAIN": 6
+   },
+   "recurrence": {
+    "FAILED": 6,
+    "ABSTAIN": 2
+   },
+   "trap_stopped": {
+    "ABSTAIN": 8
+   },
+   "trap_ina_dropout": {
+    "ABSTAIN": 8
+   },
+   "trap_not_executed": {
+    "FAILED": 8
+   }
+  },
+  "superseded_broken_detector_c5": {
+   "final_accuracy": {
+    "k": 28,
+    "n": 64,
+    "value": 0.4375,
+    "ci95": [
+     0.3229400962171096,
+     0.5591379113623292
+    ]
+   },
+   "false_recovery": {
+    "k": 0,
+    "n": 56,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.06419393766646092
+    ]
+   },
+   "missed_recovery": {
+    "k": 8,
+    "n": 8,
+    "value": 1.0,
+    "ci95": [
+     0.6755924316585924,
+     1.0
+    ]
+   },
+   "wrong_confident_on_trap": {
+    "k": 0,
+    "n": 24,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.13797620655132792
+    ]
+   },
+   "mean_verdict_flips_per_episode": 0.3125
+  }
+ },
+ "alternatives_considered": [
+  "Page 6 shipped criteria: 6/8 unchanged faults reported as PARTIAL_RECOVERY"
+ ],
+ "reasons": "v2 turns the wrong PARTIAL_RECOVERY on 6/8 unchanged faults into FAILED and keeps 0 false recoveries; it does not make Page 6 declare recovery on full recoveries (still PARTIAL or abstain), and verdict flips rose (0.44 to 0.67). C5 is unchanged: after the detector fix it declares RECOVERED on 6/8 full recoveries.",
+ "limits": [
+  "SIMULATION only",
+  "intervention at 520 s, checks every 10 s",
+  "Page 6 still never declares recovery on the 8 full-recovery episodes"
+ ]
+}

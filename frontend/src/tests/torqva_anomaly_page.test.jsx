@@ -207,3 +207,27 @@ describe('Page 2 — AnomalyDetectionPage', () => {
     expect(pageText).toContain('sound_dom_freq (uncalibrated)');
   });
 });
+
+describe('Page 2 — which detector the result came from', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('shows the backend authority explanation and no internal stage codes', async () => {
+    const authority = { mode: 'PHYSICAL', online: true, detector: 'page2_layers_a_to_d', explanation: 'In PHYSICAL mode the four detection layers on this page are the only anomaly detector: the simulation detector does not run on physical telemetry.' };
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/anomaly/state')) return ok(sampleState({ authority }));
+      if (u.includes('/diagnostics/sessions')) return ok([]);
+      return ok({});
+    }));
+    render(
+      <CopilotProvider mode="PHYSICAL" device="RIG-1" page="diagnostics">
+        <AnomalyDetectionPage mode="PHYSICAL" stream={{ snap: { handshake: true, origin: 'physical_device', telemetry_fresh: true, last_rx_unix: 100 } }} role="operator" go={() => {}} />
+      </CopilotProvider>
+    );
+    const note = await screen.findByTestId('an2-authority');
+    expect(note).toHaveTextContent(/only anomaly detector/);
+    expect(note).toHaveTextContent(/draws it/);
+    expect(note.getAttribute('data-detector')).toBe('page2_layers_a_to_d');
+    expect(screen.getByTestId('anomaly-page').textContent).not.toMatch(/\bC[1-6]\b/);
+  });
+});

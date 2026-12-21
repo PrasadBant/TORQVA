@@ -1,0 +1,395 @@
+{
+ "schema": "torqva.p2.selection/1",
+ "responsibility": "investigation",
+ "candidate_id": "inv_shipped_unchanged",
+ "label": "SIMULATION PERFORMANCE - not physical validation",
+ "selected_on": "dev (investigation/dev manifest, seeds 51000+) on the FIXED live bench detector (ROOT_CAUSE.md section 7); no frozen-test episode was opened",
+ "factory": "p2_applied_final_run:main",
+ "factory_kwargs": {},
+ "construct": {
+  "dm": "shipped",
+  "policy": "info_gain",
+  "how": "the shipped C4 gate and outcome model, unchanged"
+ },
+ "baseline": {
+  "dm": "shipped",
+  "policy": "info_gain",
+  "how": "the shipped C4 gate (gain >= 0.15 nats, confidence rule) with outcome signatures learned on compat_24v"
+ },
+ "artifacts": [
+  {
+   "path": "C:\\Users\\vishu\\Downloads\\Torqva-data\\phase2\\applied\\work\\models_bench12v_v2.pkl",
+   "sha256": "8990ff3c11060eea8b4fa003964400fccef88175be4b7adf5ac6a9a22901bd79"
+  }
+ ],
+ "dev_results": {
+  "shipped_info_gain": {
+   "n": 90,
+   "top1_before": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "top1_after": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "false_confident_before": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "false_confident_after": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "mean_logscore_true_before": 0.0,
+   "mean_logscore_true_after": 0.0,
+   "tests_run_total": 0,
+   "unnecessary_investigations": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   }
+  },
+  "shipped_fixed_order": {
+   "n": 90,
+   "top1_before": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "top1_after": {
+    "k": 82,
+    "n": 90,
+    "value": 0.9111111111111111,
+    "ci95": [
+     0.8342945329953153,
+     0.9542695076981025
+    ]
+   },
+   "false_confident_before": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "false_confident_after": {
+    "k": 8,
+    "n": 90,
+    "value": 0.08888888888888889,
+    "ci95": [
+     0.04573049230189741,
+     0.1657054670046847
+    ]
+   },
+   "mean_logscore_true_before": 0.0,
+   "mean_logscore_true_after": 0.32157038037118024,
+   "tests_run_total": 103,
+   "unnecessary_investigations": {
+    "k": 30,
+    "n": 90,
+    "value": 0.3333333333333333,
+    "ci95": [
+     0.24453505217061955,
+     0.4357768232239406
+    ]
+   }
+  },
+  "shipped_gain2": {
+   "n": 90,
+   "top1_before": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "top1_after": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "false_confident_before": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "false_confident_after": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "mean_logscore_true_before": 0.0,
+   "mean_logscore_true_after": 1.3621187093830793e-07,
+   "tests_run_total": 180,
+   "unnecessary_investigations": {
+    "k": 69,
+    "n": 90,
+    "value": 0.7666666666666667,
+    "ci95": [
+     0.6694829427144493,
+     0.8420180566542543
+    ]
+   }
+  },
+  "bench_dm_info_gain_gate": {
+   "n": 90,
+   "top1_before": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "top1_after": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "false_confident_before": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "false_confident_after": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "mean_logscore_true_before": 0.0,
+   "mean_logscore_true_after": 0.0,
+   "tests_run_total": 0,
+   "unnecessary_investigations": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   }
+  },
+  "bench_dm_fixed_order": {
+   "n": 90,
+   "top1_before": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "top1_after": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "false_confident_before": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "false_confident_after": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "mean_logscore_true_before": 0.0,
+   "mean_logscore_true_after": 1.1963565940478858e-12,
+   "tests_run_total": 51,
+   "unnecessary_investigations": {
+    "k": 30,
+    "n": 90,
+    "value": 0.3333333333333333,
+    "ci95": [
+     0.24453505217061955,
+     0.4357768232239406
+    ]
+   }
+  },
+  "bench_dm_gain2": {
+   "n": 90,
+   "top1_before": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "top1_after": {
+    "k": 90,
+    "n": 90,
+    "value": 1.0,
+    "ci95": [
+     0.9590643738163189,
+     0.9999999999999998
+    ]
+   },
+   "false_confident_before": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "false_confident_after": {
+    "k": 0,
+    "n": 90,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.04093562618368095
+    ]
+   },
+   "mean_logscore_true_before": 0.0,
+   "mean_logscore_true_after": 2.3640028209600987e-11,
+   "tests_run_total": 180,
+   "unnecessary_investigations": {
+    "k": 69,
+    "n": 90,
+    "value": 0.7666666666666667,
+    "ci95": [
+     0.6694829427144493,
+     0.8420180566542543
+    ]
+   }
+  },
+  "superseded_broken_detector_shipped_info_gain": {
+   "n": 145,
+   "top1_before": {
+    "k": 128,
+    "n": 145,
+    "value": 0.8827586206896552,
+    "ci95": [
+     0.8202613660636409,
+     0.9254985911034324
+    ]
+   },
+   "top1_after": {
+    "k": 128,
+    "n": 145,
+    "value": 0.8827586206896552,
+    "ci95": [
+     0.8202613660636409,
+     0.9254985911034324
+    ]
+   },
+   "false_confident_before": {
+    "k": 6,
+    "n": 145,
+    "value": 0.041379310344827586,
+    "ci95": [
+     0.01910028063630942,
+     0.08733148239773794
+    ]
+   },
+   "false_confident_after": {
+    "k": 6,
+    "n": 145,
+    "value": 0.041379310344827586,
+    "ci95": [
+     0.01910028063630942,
+     0.08733148239773794
+    ]
+   },
+   "mean_logscore_true_before": 2.2633448868484933,
+   "mean_logscore_true_after": 2.261506358846078,
+   "tests_run_total": 7,
+   "unnecessary_investigations": {
+    "k": 0,
+    "n": 145,
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.025809064961931336
+    ]
+   }
+  }
+ },
+ "alternatives_considered": [
+  "bench_12v-fitted outcome model with two forced tests: 90/90 before and after, 180 tests, 69/90 unnecessary: no gain over the shipped policy once the detector is fixed",
+  "fixed order or random order with the shipped model: top-1 falls (82/90 and 88/90)",
+  "ood_sticky: no measurable effect (dev, broken detector)"
+ ],
+ "reasons": "On the fixed detector the posterior is already 90/90 correct on every flagged fault episode, so there is nothing for tests to improve; the earlier 128/145 and the gain of the bench-fitted candidate came from the broken detector's flagged windows. No variant is selected.",
+ "limits": [
+  "SIMULATION only",
+  "the weakness left is detection: 90 of 180 fault episodes are never flagged (cooling_failure 0/30, sensor_fault 0/30, overload 15/30, supply_voltage 15/30)",
+  "tests run on a plant copy: no physical test is commanded"
+ ]
+}

@@ -22,6 +22,7 @@ import {
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Expand, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import RecoveryAssessments from './RecoveryAssessments.jsx';
+import RecoveryAuthority from './RecoveryAuthority.jsx';
 import { COMMANDED_NOTE, OUTCOME_WORD, nextStep } from './outcome.js';
 import '../../app/styles/recovery.css';
 
@@ -703,6 +704,8 @@ export function RecoveryVerificationPage({
           <Measure testid="rec6-tile-duration" label="Observed after action" value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
             note={rec ? `${rec.post_n_samples} post samples` : 'Observation duration'} />
         </MeasureGrid>
+
+        <RecoveryAuthority overall={overall} authority={state?.authority} closure={state?.incident_closure} />
 
         <RecoveryAssessments intervention={selectedInt} baRows={baRows} verdict={overall.verdict} comparability={rec?.comparability} p7={p7} />
 

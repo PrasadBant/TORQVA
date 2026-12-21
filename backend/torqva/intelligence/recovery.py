@@ -25,6 +25,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from torqva.analysis import recovery_evidence as RE
+from torqva.analysis.recovery_evidence import clamp as _clamp, finite as _fin, percentile as _percentile, signal_stats as _signal_stats          # the one shared implementation (names kept for this module and its tests)
 from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import (
@@ -120,8 +122,8 @@ WINDOW_POLICY = {
     "demand_shift_pp": 15.0,
     "demand_shift_rel_pct": 20.0,
     "voltage_shift_v": 2.5,
-    "flatline_min_samples": 15,
-    "flatline_min_span_s": 15.0,
+    "flatline_min_samples": RE.FLATLINE_MIN_SAMPLES,
+    "flatline_min_span_s": RE.FLATLINE_MIN_SPAN_S,
 }
 
 
@@ -137,16 +139,8 @@ def _now() -> float:
     return time.time()
 
 
-def _fin(x: Any) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
-
-
 def _r(x: Any, d: int = 3) -> Optional[float]:
     return round(float(x), d) if _fin(x) else None
-
-
-def _clamp(v: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, float(v)))
 
 
 def _sig_digest(obj: Any) -> str:
@@ -157,116 +151,6 @@ def _sig_digest(obj: Any) -> str:
 def _sig_label(sk: str) -> str:
     lbl = M.LABELS.get(sk, sk)
     return str(lbl[0]) if isinstance(lbl, (tuple, list)) and lbl else str(lbl)
-
-
-def _percentile(sorted_xs: Sequence[float], q: float) -> Optional[float]:
-    if not sorted_xs:
-        return None
-    if len(sorted_xs) == 1:
-        return float(sorted_xs[0])
-    pos = _clamp(q, 0.0, 1.0) * (len(sorted_xs) - 1)
-    lo = int(math.floor(pos))
-    hi = min(len(sorted_xs) - 1, lo + 1)
-    frac = pos - lo
-    return float(sorted_xs[lo]) * (1.0 - frac) + float(sorted_xs[hi]) * frac
-
-
-def _lag1_autocorr(xs: Sequence[float]) -> float:
-    n = len(xs)
-    if n < 5:
-        return 0.0
-    m = sum(xs) / n
-    num = sum((xs[i] - m) * (xs[i - 1] - m) for i in range(1, n))
-    den = sum((x - m) ** 2 for x in xs)
-    if den <= 1e-12:
-        return 0.0
-    return _clamp(num / den, -0.95, 0.95)
-
-
-def _signal_stats(rows: Sequence[Tuple[float, float]]) -> Optional[Dict[str, Any]]:
-    """Robust time-series aware statistics on valid (t, value) pairs with irregular-dt, duplicate-ts & flatline guards."""
-    raw_pts = [(float(t), float(v)) for t, v in rows if _fin(t) and _fin(v)]
-    if not raw_pts:
-        return None
-    raw_pts.sort(key=lambda p: p[0])
-    # Deduplicate identical timestamps (keeping latest observation) while tracking duplicate ratio
-    pts: List[Tuple[float, float]] = []
-    for t, v in raw_pts:
-        if pts and abs(t - pts[-1][0]) < 1e-6:
-            pts[-1] = (t, v)
-        else:
-            pts.append((t, v))
-    dup_frac = (len(raw_pts) - len(pts)) / max(1, len(raw_pts))
-    n = len(pts)
-    ts = [p[0] for p in pts]
-    xs = [p[1] for p in pts]
-    s_xs = sorted(xs)
-    mean = sum(xs) / n
-    med = _percentile(s_xs, 0.5)
-    q25 = _percentile(s_xs, 0.25)
-    q75 = _percentile(s_xs, 0.75)
-    iqr = (q75 - q25) if (q75 is not None and q25 is not None) else 0.0
-    var = sum((x - mean) ** 2 for x in xs) / n
-    std = math.sqrt(max(0.0, var))
-    mad = _percentile(sorted(abs(x - med) for x in xs), 0.5) if med is not None else 0.0
-    scaled_mad = (mad * 1.4826) if mad is not None else 0.0
-    span_s = max(0.0, ts[-1] - ts[0]) if n > 1 else 0.0
-    cv_pct = (100.0 * std / abs(mean)) if abs(mean) > 1e-6 else None
-
-    dts = [ts[i] - ts[i - 1] for i in range(1, n) if ts[i] > ts[i - 1]]
-    med_dt = _percentile(sorted(dts), 0.5) if dts else None
-    max_gap = max(dts) if dts else 0.0
-    dt_mean = (sum(dts) / len(dts)) if dts else None
-    dt_cv = (math.sqrt(sum((d - dt_mean) ** 2 for d in dts) / len(dts)) / dt_mean) if (dt_mean and dt_mean > 1e-6 and len(dts) >= 3) else 0.0
-    eff_hz = (1.0 / med_dt) if (med_dt and med_dt > 1e-6) else None
-
-    r1 = _lag1_autocorr(xs)
-    # Bartlett-like effective sample size adjustment: negative r1 never inflates n_eff beyond n
-    n_eff = max(1.0, min(float(n), n * (1.0 - max(0.0, r1)) / (1.0 + max(0.0, r1))))
-    se_eff = (std / math.sqrt(n_eff)) if n_eff > 0.0 else std
-    ci95_hw = 1.96 * se_eff
-
-    diffs = [abs(xs[i] - xs[i - 1]) for i in range(1, n) if abs(xs[i] - xs[i - 1]) > 1e-9]
-    res_step = min(diffs) if diffs else 0.0
-    flatlined = bool(n >= WINDOW_POLICY["flatline_min_samples"] and span_s >= WINDOW_POLICY["flatline_min_span_s"] and std <= 1e-9)
-
-    slope_per_min = None
-    if n >= 4 and span_s >= 2.0:
-        t0 = ts[0]
-        rel_t = [(t - t0) / 60.0 for t in ts]
-        tm = sum(rel_t) / n
-        den_t = sum((t - tm) ** 2 for t in rel_t)
-        if den_t > 1e-9:
-            slope_per_min = sum((t - tm) * (x - mean) for t, x in zip(rel_t, xs)) / den_t
-
-    return {
-        "n": n,
-        "n_eff": round(n_eff, 2),
-        "span_s": round(span_s, 2),
-        "t_start": round(ts[0], 3),
-        "t_end": round(ts[-1], 3),
-        "mean": round(mean, 4),
-        "median": round(med, 4) if med is not None else None,
-        "std": round(std, 4),
-        "mad": round(scaled_mad, 4),
-        "iqr": round(iqr, 4),
-        "min": round(s_xs[0], 4),
-        "max": round(s_xs[-1], 4),
-        "q25": round(q25, 4) if q25 is not None else None,
-        "q75": round(q75, 4) if q75 is not None else None,
-        "cv_pct": round(cv_pct, 2) if cv_pct is not None else None,
-        "lag1_r": round(r1, 3),
-        "se_eff": round(se_eff, 4),
-        "ci95_halfwidth": round(ci95_hw, 4),
-        "slope_per_min": round(slope_per_min, 4) if slope_per_min is not None else None,
-        "median_dt_s": round(med_dt, 3) if med_dt is not None else None,
-        "max_gap_s": round(max_gap, 2),
-        "dt_cv": round(dt_cv, 3),
-        "effective_hz": round(eff_hz, 2) if eff_hz is not None else None,
-        "duplicate_ts_frac": round(dup_frac, 3),
-        "resolution_step_min": round(res_step, 5),
-        "flatlined": flatlined,
-    }
 
 
 def _extract_series(rows: Sequence[Dict[str, Any]], key: str) -> List[Tuple[float, float]]:
@@ -415,16 +299,19 @@ class RecoveryVerificationEngine:
         self._mu = threading.RLock()
         self._modes: Dict[str, _ModeRecStore] = {"PHYSICAL": _ModeRecStore(), "SIMULATION": _ModeRecStore()}
         self._idempotency: Dict[str, Dict[str, Any]] = {}
+        # Phase 2 (applied): SIMULATION-mode criteria variant. "shipped" (default, and the only value PHYSICAL ever uses) reproduces the current verdicts exactly.
+        # "v2": a criterion that passed only because nothing was abnormal (no-op pass) is not counted as an improvement toward PARTIAL_RECOVERY, and a speed at
+        # nominal is not reported as depressed. Selected by the benchmark rig only.
+        self.criteria_variant = "shipped"
 
         env_p = os.environ.get("TORQVA_RECOVERY_FILE")
         if store_path is not None:
             self.store_path: Optional[Path] = Path(store_path)
         elif env_p:
             self.store_path = Path(env_p)
-        elif "PYTEST_CURRENT_TEST" not in os.environ:
-            self.store_path = Path(__file__).resolve().parents[2] / "data" / "recovery_verifications.json"
         else:
-            self.store_path = None
+            from torqva.storage_paths import default_store      # no persistence unless the composition root registered a data directory
+            self.store_path = default_store("recovery_verifications.json")
         self._load()
 
     # ------------------------------------------------------------------ Persistence & Helpers
@@ -579,6 +466,7 @@ class RecoveryVerificationEngine:
             "attribution_scope": r.get("attribution_scope"),
             "comparability": {"classification": comp.get("classification"), "comparable": comp.get("comparable")},
             "verdict": r.get("verdict"),
+            "assessment": RE.assessment_of_page6(r.get("verdict")),                          # derived on read: a stored record keeps its own verdict string
             "verdict_reason": r.get("verdict_reason"),
             "evidence_digest": r.get("evidence_digest"),
             "created_at": r.get("created_at"),
@@ -1572,6 +1460,8 @@ class RecoveryVerificationEngine:
                 # Check recovery of depressed speed OR failure to restore depressed speed
                 if b is not None and b < 1500.0 and a - b >= 80.0:
                     return ("PASSED" if not comp["demand_changed"] else "INCONCLUSIVE", f"Shaft speed recovered {b:.0f} → {a:.0f} rpm.", 80.0)
+                if getattr(self, "criteria_variant", "shipped") == "v2" and b is not None and a >= 1455.0 and abs(a - b) < 80.0:
+                    return ("PASSED", f"Shaft speed at nominal and unchanged ({b:.0f} → {a:.0f} rpm).", 80.0)
                 if b is not None and b < 1500.0 and a < 1500.0 and (a - b) < 80.0:
                     return ("FAILED", f"Shaft speed remained depressed ({b:.0f} → {a:.0f} rpm; failed to restore nominal speed).", 80.0)
                 if b is not None and a < b - 120.0 and not comp["demand_changed"]:
@@ -1921,6 +1811,8 @@ class RecoveryVerificationEngine:
                 "early_monitoring",
             )
 
+        if getattr(self, "criteria_variant", "shipped") == "v2":
+            passed_m = [c for c in passed_m if not str(c.get("rationale") or c.get("detail") or "").startswith(("Current remained normal", "Shaft speed at nominal and unchanged"))]
         if failed_m and passed_m:
             return (
                 "PARTIAL_RECOVERY",
@@ -2282,6 +2174,8 @@ class RecoveryVerificationEngine:
                     "operating_classification": op_class,
                     "overall": {
                         "verdict": "WAITING_FOR_INTERVENTION",
+                        "assessment": RE.NOT_EVALUATED,
+                        "assessment_label": RE.ASSESSMENT_WORD[RE.NOT_EVALUATED],
                         "label": "Waiting for recorded intervention — passive monitoring active",
                         "tone": op_class["tone"] if op_class["tier"] in ("WARNING", "CRITICAL") else ("info" if online else "off"),
                         "severity_tier": op_class["tier"],
@@ -2293,6 +2187,8 @@ class RecoveryVerificationEngine:
                         "changed": "Observational baseline statistics active without intervention attribution.",
                         "next": "Record a planned or performed corrective option in Action Recommendations or inspect past records.",
                     },
+                    "authority": RE.engine_comparison(mode, "WAITING_FOR_INTERVENTION", None),
+                    "incident_closure": {"implies_recovery": False, "note": "Closing an incident ends its workflow. It is not evidence that the fault recovered."},
                     "selected_intervention_id": None,
                     "interventions": ivs,
                     "current_record": None,
@@ -2641,6 +2537,8 @@ class RecoveryVerificationEngine:
                 "operating_classification": op_class,
                 "overall": {
                     "verdict": verdict,
+                    "assessment": RE.assessment_of_page6(verdict),
+                    "assessment_label": RE.ASSESSMENT_WORD[RE.assessment_of_page6(verdict)],
                     "label": verdict_reason,
                     "tone": tone_map.get(verdict, "info"),
                     "severity_tier": sev_tier,
@@ -2660,6 +2558,8 @@ class RecoveryVerificationEngine:
                     ),
                     "comparability": comp["classification"],
                 },
+                "authority": RE.engine_comparison(mode, verdict, ((iv or {}).get("handover_contract") or {}).get("c5_outcome")),
+                "incident_closure": {"implies_recovery": False, "note": "Closing an incident ends its workflow. It is not evidence that the fault recovered; the assessment above is."},
                 "selected_intervention_id": iid,
                 "selected_intervention": iv,
                 "interventions": ivs,

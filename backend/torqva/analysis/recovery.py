@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 from torqva.analysis.detection import BaselineDetector, ThermalTracker
+from torqva.analysis.recovery_evidence import ols_slope, window_problem
 from torqva.incident_pipeline.dispatch import CommandRecord
 from torqva.models.schemas import ActionType, CommandStatus, RecoveryOutcome
 from torqva.simulation.sim import Window
@@ -60,13 +61,9 @@ def assess(cmd: CommandRecord, post_ack: Sequence[Window], det: BaselineDetector
 
     valid = [w for w in fresh if w.valid]
     span = fresh[-1].t - fresh[0].t
-    if len(valid) < cfg.min_fresh_samples or span < cfg.min_fresh_seconds:
-        return RecoveryAssessment(RecoveryOutcome.INCONCLUSIVE,
-                                  [f"insufficient_fresh_window:{len(valid)}/{cfg.min_fresh_samples} samples, {span:.0f}/{cfg.min_fresh_seconds:.0f}s"],
-                                  n_fresh=len(valid), fresh_since=t0)
-    gaps = np.diff([w.t for w in valid])
-    if len(gaps) and gaps.max() > cfg.max_valid_gap_s:
-        return RecoveryAssessment(RecoveryOutcome.INCONCLUSIVE, ["gap_in_fresh_window"], n_fresh=len(valid), fresh_since=t0)
+    problem = window_problem([w.t for w in valid], span_s=span, min_samples=cfg.min_fresh_samples, min_span_s=cfg.min_fresh_seconds, max_gap_s=cfg.max_valid_gap_s)
+    if problem:                                                       # the shared missing-data rule (analysis/recovery_evidence.py)
+        return RecoveryAssessment(RecoveryOutcome.INCONCLUSIVE, [problem], n_fresh=len(valid), fresh_since=t0)
 
     # 2. After STOP the criterion is safety, not anomaly score (the motor is not running).
     if cmd.action == ActionType.STOP:
@@ -89,7 +86,7 @@ def assess(cmd: CommandRecord, post_ack: Sequence[Window], det: BaselineDetector
         return RecoveryAssessment(RecoveryOutcome.INCONCLUSIVE, ["operating_point_not_learned"], n_fresh=len(valid), fresh_since=t0)
     ratio = np.array([s.value / s.threshold for s in scores])
     in_band = float(np.mean(ratio <= 1.0))
-    slope = float(np.polyfit(np.arange(len(ratio)), ratio, 1)[0] * 60.0)
+    slope = float((ols_slope(range(len(ratio)), [float(x) for x in ratio]) or 0.0) * 60.0)      # one least-squares trend estimator, shared with Page 6
     crit = {"in_learned_band": in_band >= cfg.frac_in_band,
             "trend_not_worsening": slope <= cfg.worsening_slope_per_min}
     obs = {"frac_in_band": in_band, "score_over_threshold_mean": float(ratio.mean()), "trend_per_min": slope,

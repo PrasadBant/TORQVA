@@ -98,15 +98,19 @@ class DiagnosticsModel:
     def __init__(self):
         self.models: Dict[str, OutcomeModel] = {}
         self.version = 0
+        # SIMULATION-mode variant switch (Phase 2, applied). False = the shipped behaviour: the OOD flag of a posterior is recomputed from the latest
+        # test outcome alone. True = an OOD flag already on the posterior (evidence unlike every learned signature) is kept after a test.
+        self.ood_sticky = False
+        self.fitted_on = "compat_24v"
 
     def learn(self, tracker: ThermalTracker, setpoint: float = 1800.0, severities=(0.4, 0.7, 0.9),
-              seeds=(1, 2, 3), tests: Sequence[str] = TESTS) -> None:
+              seeds=(1, 2, 3), tests: Sequence[str] = TESTS, sim_factory: Optional[Callable[[int], MotorSim]] = None) -> None:
         for test in tests:
             samples: Dict[Hypothesis, List[np.ndarray]] = {h: [] for h in HYPS}
             for h in HYPS:
                 for sev in severities:
                     for seed in seeds:
-                        sim = MotorSim(1000 + seed)
+                        sim = sim_factory(1000 + seed) if sim_factory is not None else MotorSim(1000 + seed)
                         sim.set_setpoint(setpoint)
                         sim.run(60 if test != "T3" else 200)          # reach steady state (and warm up for T3)
                         sim.inject(h, sev)
@@ -127,6 +131,8 @@ class DiagnosticsModel:
         lp -= lp.max()
         p = np.exp(lp); p /= p.sum()
         ood = bool(m.ood_thr is not None and max(m.loglik(h, obs) for h in HYPS) < m.ood_thr)
+        if getattr(self, "ood_sticky", False) and post.ood:
+            ood = True
         return Posterior({h: float(x) for h, x in zip(HYPS, p)}, post.n_windows, ood)
 
     def expected_info_gain(self, post: Posterior, test: str, n_mc: int = 200, seed: int = 0) -> float:

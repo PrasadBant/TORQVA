@@ -520,6 +520,12 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
           <span data-testid="an2-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="an2-why">{summary.why}</span>
         </Assessment>
 
+        {state?.authority?.explanation && (
+          <p className="dv2-sub" data-testid="an2-authority" data-detector={state.authority.detector}>
+            <strong>Which detector this is:</strong> {state.authority.explanation} Every result on this page is the backend&apos;s; the page only draws it.
+          </p>
+        )}
+
         {physical && !online && (
           <AlertPanel
             tone="off"
