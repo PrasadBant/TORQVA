@@ -263,6 +263,34 @@ def test_job_done_progress_and_result():
     jm.shutdown()
 
 
+def test_a_finished_job_is_never_observed_without_its_finish_time():
+    """Race found in the Phase 2 final regression (failed once under load): the worker set DONE in one locked section and `finished` in a later one, so
+    wait() could return a DONE job with finished=None. Terminal status and finish time are now set together; a poller must never see one without the other."""
+    import threading
+    jm = JobManager()
+    bad, stop = [], threading.Event()
+    ids = []                                                          # the queue holds at most 20: submit in rounds
+
+    def poll():
+        while not stop.is_set():
+            for jid in list(ids):
+                j = jm.get(jid)
+                if j and j["status"] in jobs.FINISHED and j["finished"] is None:
+                    bad.append(jid)
+    t = threading.Thread(target=poll, daemon=True)
+    t.start()
+    for r in range(4):
+        batch = [jm.submit("sweep", lambda cancel, progress: {"ok": 1}, {"r": r, "i": i}) for i in range(15)]
+        ids.extend(batch)
+        for jid in batch:
+            j = jm.wait(jid, 10)
+            assert j["status"] == jobs.DONE and j["finished"] is not None and j["created"] <= j["started"] <= j["finished"]
+    stop.set()
+    t.join(5)
+    jm.shutdown()
+    assert bad == []
+
+
 def test_job_failure_is_contained_and_worker_survives():
     jm = JobManager()
     bad = jm.submit("dataset", lambda cancel, progress: 1 / 0, {})

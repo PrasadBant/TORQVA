@@ -156,15 +156,17 @@ class JobManager:
                         job.status, job.message = CANCELLED, "cancelled"
                     else:
                         job.status, job.result, job.progress, job.message = DONE, res, 1.0, "done"
+                    job.finished = time.time()            # with the terminal status, under the same lock: no reader sees a finished job without its finish time
             except Cancelled:
                 with self._mu:
-                    job.status, job.message = CANCELLED, "cancelled"
+                    job.status, job.message, job.finished = CANCELLED, "cancelled", time.time()
             except Exception as exc:                                   # a failing job never kills its worker
                 with self._mu:
-                    job.status, job.error, job.message = FAILED, f"{type(exc).__name__}: {exc}", "failed"
+                    job.status, job.error, job.message, job.finished = FAILED, f"{type(exc).__name__}: {exc}", "failed", time.time()
             finally:
                 with self._mu:
-                    job.finished = time.time()
+                    if job.finished is None:
+                        job.finished = time.time()
                     job.fn = None
                     self._trim()
                     self._mu.notify_all()
