@@ -1,0 +1,254 @@
+{
+ "engine_version": "physics-2.1.0",
+ "python": "3.13.12",
+ "cpu_count": 12,
+ "on_battery": false,
+ "resets": {
+  "cycles": 50,
+  "windows_per_cycle": 30,
+  "wall_s": 29.97,
+  "snapshots": [
+   {
+    "tag": "after 5 warm-up cycles",
+    "traced_mb": 1.942,
+    "rss_mb": 133.207,
+    "threads": 1
+   },
+   {
+    "tag": "after 10 cycles",
+    "traced_mb": 1.961,
+    "rss_mb": 130.91,
+    "threads": 1
+   },
+   {
+    "tag": "after 20 cycles",
+    "traced_mb": 1.962,
+    "rss_mb": 131.035,
+    "threads": 1
+   },
+   {
+    "tag": "after 30 cycles",
+    "traced_mb": 1.96,
+    "rss_mb": 131.125,
+    "threads": 1
+   },
+   {
+    "tag": "after 40 cycles",
+    "traced_mb": 1.973,
+    "rss_mb": 130.863,
+    "threads": 1
+   },
+   {
+    "tag": "after 50 cycles",
+    "traced_mb": 1.968,
+    "rss_mb": 131.148,
+    "threads": 1
+   }
+  ],
+  "traced_growth_mb": 0.026,
+  "rss_growth_mb": -2.06,
+  "thread_delta": 0
+ },
+ "templates": {
+  "count": 13,
+  "rows": [
+   {
+    "template": "healthy_baseline",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.584,
+    "traced_mb": 2.796
+   },
+   {
+    "template": "speed_sweep",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.373,
+    "traced_mb": 2.697
+   },
+   {
+    "template": "load_variation",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.588,
+    "traced_mb": 3.444
+   },
+   {
+    "template": "startup_shutdown",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.329,
+    "traced_mb": 3.985
+   },
+   {
+    "template": "rotor_imbalance",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.595,
+    "traced_mb": 3.878
+   },
+   {
+    "template": "bearing_degradation",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.584,
+    "traced_mb": 4.633
+   },
+   {
+    "template": "increasing_friction",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.587,
+    "traced_mb": 4.063
+   },
+   {
+    "template": "thermal_response",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.581,
+    "traced_mb": 4.813
+   },
+   {
+    "template": "sensor_failure",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.608,
+    "traced_mb": 4.828
+   },
+   {
+    "template": "communication_failure",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.592,
+    "traced_mb": 5.573
+   },
+   {
+    "template": "progressive_degradation",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.582,
+    "traced_mb": 5.616
+   },
+   {
+    "template": "multiple_faults",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.589,
+    "traced_mb": 6.236
+   },
+   {
+    "template": "recovery_evaluation",
+    "stepped": 30,
+    "buf": 30,
+    "t": 30.0,
+    "state": "PAUSED",
+    "error": null,
+    "wall_s": 0.593,
+    "traced_mb": 6.373
+   }
+  ],
+  "wall_s": 7.19,
+  "thread_delta": 0
+ },
+ "release": {
+  "windows": 1200,
+  "traced_mb_before_run": 1.986,
+  "traced_mb_after_1200_windows": 9.101,
+  "traced_mb_after_reset": 1.983,
+  "kb_per_window": 6.07,
+  "fraction_released": 1.0004,
+  "rss_after_run_mb": 136.91,
+  "rss_after_reset_mb": 131.266
+ },
+ "rates": {
+  "live": {
+   "step": {
+    "windows": 40,
+    "hash": "b248e998b5f3dd37",
+    "hash_first_6": "a40ce63094acfcf8",
+    "wall_s": 0.15
+   },
+   "burst": {
+    "windows": 40,
+    "hash": "b248e998b5f3dd37",
+    "hash_first_6": "a40ce63094acfcf8",
+    "wall_s": 0.15
+   },
+   "10": {
+    "windows": 40,
+    "hash": "b248e998b5f3dd37",
+    "hash_first_6": "a40ce63094acfcf8",
+    "wall_s": 4.17
+   },
+   "50": {
+    "windows": 40,
+    "hash": "b248e998b5f3dd37",
+    "hash_first_6": "a40ce63094acfcf8",
+    "wall_s": 0.94
+   },
+   "0": {
+    "windows": 40,
+    "hash": "b248e998b5f3dd37",
+    "hash_first_6": "a40ce63094acfcf8",
+    "wall_s": 0.45
+   },
+   "1": {
+    "windows": 6,
+    "hash": "a40ce63094acfcf8",
+    "hash_first_6": "a40ce63094acfcf8",
+    "wall_s": 6.05
+   }
+  },
+  "headless_rpm_vib_housing_match_live_burst": true
+ },
+ "jobs": {
+  "threads_before": 2,
+  "threads_while_running": 3,
+  "threads_after_cancel": 3,
+  "threads_after_manager_shutdown": 2,
+  "progress_at_cancel": 0.0303,
+  "cancel_to_finished_s": 0.003,
+  "status": "CANCELLED",
+  "queued_job_status": "CANCELLED",
+  "files_left_in_dataset_dir": [],
+  "new_threads_still_alive": []
+ },
+ "clock_thread_alive_after_shutdown": false,
+ "bridge_calls": 0
+}

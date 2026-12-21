@@ -331,6 +331,38 @@ def test_the_gold_sets_are_internally_valid_and_the_heldout_set_stays_frozen():
     assert hashlib.sha256(json.dumps(h["items"], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest() == h["items_sha256"], "the held-out items changed after they were frozen"
 
 
+def test_revised_expectations_carry_a_distinct_evaluation_version():
+    # Re-judged expectations make a new benchmark version: its scores are not comparable with the frozen original, and every result records its version.
+    succ = json.loads((GOLD / "gold_successors.json").read_text(encoding="utf-8"))
+    static = {s["id"] for s in succ["successors"] if s.get("derive") == "static"}
+    applied = {s["id"] for s in succ["successors"]}
+    for name in ("dev", "heldout"):
+        versions = succ["evaluation_versions"][name]
+        assert versions[0]["version"] == f"{name}-v1" and versions[0]["successors"] == []
+        cur = G.evaluation_version(name)
+        assert cur == versions[-1]
+        assert set(cur["successors"]) == {s["id"] for s in succ["successors"] if s["set"] == name} and set(cur["successors"]) <= applied
+        if static & set(cur["successors"]):
+            assert cur["comparable_to_previous"] is False
+    assert G.evaluation_version("heldout")["version"] == "heldout-v2"
+    assert "evaluation_version" in (ROOT / "scripts" / "development" / "copilot_eval.py").read_text(encoding="utf-8")
+
+
+def test_a_static_successor_is_as_strict_as_the_claim_it_replaces():
+    # A corrected expectation must not make an item easier to pass: each static successor carries answers it must accept (the corrected fact) and answers it
+    # must reject (the superseded fact, an abstention, a vague one-word reply), scored as copilot_eval scores `must` (every pattern, case-insensitive).
+    succ = json.loads((GOLD / "gold_successors.json").read_text(encoding="utf-8"))["successors"]
+    static = [s for s in succ if s.get("derive") == "static"]
+    assert static
+    for s in static:
+        ex = s["examples"]
+        assert ex["accept"] and len(ex["reject"]) >= 2
+        for a in ex["accept"]:
+            assert all(re.search(m, a, re.I) for m in s["must"]), f"{s['id']} rejects a correct answer: {a}"
+        for b in ex["reject"]:
+            assert not all(re.search(m, b, re.I) for m in s["must"]), f"{s['id']} accepts a wrong or vague answer: {b}"
+
+
 def test_a_successor_replaces_a_version_dependent_expectation_without_touching_the_frozen_files():
     import hashlib
     ver = G.source_fw_version()
@@ -342,4 +374,13 @@ def test_a_successor_replaces_a_version_dependent_expectation_without_touching_t
         assert eff["must"] == [re.escape(ver)] and eff["gold_era"] == ver and eff["superseded"]["must"] == stored["must"]
     h = G.raw("heldout")
     assert hashlib.sha256(json.dumps(h["items"], sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest() == h["items_sha256"]
-    assert {i["id"] for n in ("dev", "heldout") for i in G.effective_items(n) if "superseded" in i} == {"f01", "hf3"}      # nothing else is quietly rewritten
+    # Nothing else is quietly rewritten. d03, d20, h01, h03, h04, h05 were added on 21 Dec 2026: their facts named OPERATING_LIMITS.md text (an overspeed
+    # trip, EXTENDED lifting the duty cap, protective-trip clearing, a heartbeat START interlock, a 70 % REGULAR ceiling) that the firmware source contradicts
+    # (SafetyMonitor::update returns drive_allowed unconditionally, Device::set_limits forces 100 % duty); the document was corrected and each successor
+    # cites its evidence (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md).
+    assert {i["id"] for n in ("dev", "heldout") for i in G.effective_items(n) if "superseded" in i} == {"f01", "hf3", "d03", "d20", "h01", "h03", "h04", "h05"}
+    for n in ("dev", "heldout"):                                                     # a static successor replaces the expectation, never the frozen item
+        stored = {i["id"]: i for i in G.raw(n)["items"]}
+        for eff in G.effective_items(n):
+            if "superseded" in eff:
+                assert eff["superseded"]["must"] == stored[eff["id"]]["must"] and eff["superseded"]["truth_re"] == stored[eff["id"]]["truth_re"]

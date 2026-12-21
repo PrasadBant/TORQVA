@@ -2,7 +2,8 @@
 
 The frozen files (gold_dev.json, gold_heldout.json) are read as they are. For an item named in docs/eval/copilot/gold_successors.json whose expected answer is the
 firmware version in the source tree, the successor's `must` and `truth_re` are derived from the CURRENT value of TORQVA_FW_VERSION and replace the stored ones for
-the evaluation only. The original is kept on the item as `superseded` so a report can show both.
+the evaluation only. A successor with derive=static carries its own `must`, `truth` and `truth_re` (a documented fact that was corrected against the source,
+with the evidence in its `reason`). The original is kept on the item as `superseded` so a report can show both.
 """
 from __future__ import annotations
 
@@ -34,6 +35,14 @@ def successors(name: str) -> Dict[str, Dict[str, Any]]:
     return {s["id"]: s for s in json.loads(p.read_text(encoding="utf-8"))["successors"] if s.get("set") == name}
 
 
+def evaluation_version(name: str) -> Dict[str, Any]:
+    """The evaluation version the current successors define for a set (gold_successors.json `evaluation_versions`, the last entry). A result scored under
+    one version is not comparable with a result under an earlier version whose entry says comparable_to_previous = false."""
+    p = GOLD_DIR / "gold_successors.json"
+    versions = json.loads(p.read_text(encoding="utf-8")).get("evaluation_versions", {}).get(name, []) if p.exists() else []
+    return dict(versions[-1]) if versions else {"version": f"{name}-v1", "successors": []}
+
+
 def effective_items(name: str, repo: Path = REPO) -> List[Dict[str, Any]]:
     """The items to evaluate: stored items, with each successor's derived expectation applied."""
     items = [dict(i) for i in raw(name)["items"]]
@@ -42,6 +51,11 @@ def effective_items(name: str, repo: Path = REPO) -> List[Dict[str, Any]]:
     for it in items:
         s = succ.get(it["id"])
         if not s:
+            continue
+        if s.get("derive") == "static":
+            it["superseded"] = {"must": it["must"], "truth": it.get("truth"), "truth_re": it["truth_re"], "reason": s.get("reason", "")}
+            it["must"], it["truth"], it["truth_re"] = list(s["must"]), s["truth"], s["truth_re"]
+            it["gold_era"] = s.get("valid_from", "")
             continue
         if s.get("derive") != "source_fw_version" or not ver:
             continue                                            # nothing derivable: the stored expectation stays and the validity check reports it

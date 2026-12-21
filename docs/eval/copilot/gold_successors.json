@@ -1,20 +1,262 @@
 {
- "about": "Version-aware successors for gold items whose expected answer is a value that changes when the source changes. The frozen gold files are never edited: an item listed here keeps its original text, hash and history in gold_dev.json / gold_heldout.json, and the evaluation applies the successor INSTEAD of the original (scripts/development/copilot_gold.py). A successor with derive=source_fw_version reads the version from the named source file at evaluation time, so a later version bump does not need another successor.",
+ "about": "Version-aware successors for gold items whose expected answer is a value that changes when the source changes. The frozen gold files are never edited: an item listed here keeps its original text, hash and history in gold_dev.json / gold_heldout.json, and the evaluation applies the successor INSTEAD of the original (scripts/development/copilot_gold.py). A successor with derive=static carries its own must/truth/truth_re: a documented fact corrected against the source, with the evidence in `reason`. A successor with derive=source_fw_version reads the version from the named source file at evaluation time, so a later version bump does not need another successor.",
  "created": "2026-12-10",
  "successors": [
   {
    "id": "f01",
    "set": "dev",
-   "supersedes": {"must": ["3\\.3\\.2"], "truth_re": "TORQVA_FW_VERSION\\s+\"3\\.3\\.2\"", "valid_for_source_version": "3.3.2"},
+   "supersedes": {
+    "must": [
+     "3\\.3\\.2"
+    ],
+    "truth_re": "TORQVA_FW_VERSION\\s+\"3\\.3\\.2\"",
+    "valid_for_source_version": "3.3.2"
+   },
    "derive": "source_fw_version",
    "reason": "firmware source moved from 3.3.2 to 3.3.4 (bench OTA, 10 Dec 2026); the question asks for the version in the source tree"
   },
   {
    "id": "hf3",
    "set": "heldout",
-   "supersedes": {"must": ["3\\.3\\.2"], "truth_re": "TORQVA_FW_VERSION\\s+\"3\\.3\\.2\"", "valid_for_source_version": "3.3.2"},
+   "supersedes": {
+    "must": [
+     "3\\.3\\.2"
+    ],
+    "truth_re": "TORQVA_FW_VERSION\\s+\"3\\.3\\.2\"",
+    "valid_for_source_version": "3.3.2"
+   },
    "derive": "source_fw_version",
    "reason": "same fact as f01 in the frozen held-out set; the held-out file stays byte-identical and its items_sha256 still verifies"
+  },
+  {
+   "id": "d03",
+   "set": "dev",
+   "supersedes": {
+    "must": [
+     "3600"
+    ],
+    "truth": "docs/architecture/OPERATING_LIMITS.md",
+    "truth_re": "3600 rpm"
+   },
+   "derive": "static",
+   "must": [
+    "no (measured-speed |overspeed )(trip|protection)|(overspeed|measured-speed) (trip|protection) (is )?(not evaluated|never evaluated|not implemented|used nowhere)"
+   ],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "There is no measured-speed trip",
+   "valid_from": "2026-12-21",
+   "reason": "The deployed firmware has no overspeed trip: SafetyMonitor::update() ignores its inputs and returns drive_allowed = true (firmware/lib/torqva_core/safety/safety.cpp), and kOverspeedFactor (1.2 x max_rpm = 3600 rpm) is declared in safety/safety.h and used nowhere (commit d893acc, 6 Dec 2026, removed the evaluation). OPERATING_LIMITS.md was corrected on 21 Dec 2026 (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md), so an answer of '3600 rpm' is no longer correct for the current source. Answers scored before that date stay valid for the source they were scored on. The frozen gold file is unchanged.",
+   "examples": {
+    "accept": [
+     "The deployed firmware has no overspeed trip: the overspeed trip is not evaluated."
+    ],
+    "reject": [
+     "The overspeed trip is 3600 rpm.",
+     "I don't know."
+    ]
+   }
+  },
+  {
+   "id": "d20",
+   "set": "dev",
+   "supersedes": {
+    "must": [
+     "100 ?%|3000"
+    ],
+    "truth": "docs/architecture/OPERATING_LIMITS.md",
+    "truth_re": "EXTENDED lifts"
+   },
+   "derive": "static",
+   "must": [
+    "(only )?sets (a|the|an) (extended[_ ]mode_? )?flag|neither the 70 ?% (duty )?cap nor|(70 ?% )?(duty )?(cap|ceiling)[^.]{0,30}not applied"
+   ],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "Neither the 70 % duty cap nor the 2400 rpm tier is applied by the firmware",
+   "valid_from": "2026-12-21",
+   "reason": "Device::set_limits forces max_duty_pct = 100 in both modes (firmware/lib/torqva_core/shared/device.cpp:35-36, 81); SET_OPMODE only sets the extended_mode_ flag, and kRegularDutyCapPct / regular_max_rpm are read nowhere. EXTENDED no longer 'lifts' anything. OPERATING_LIMITS.md was corrected on 21 Dec 2026 against the firmware source (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md); answers scored before that date stay valid for the source they were scored on. The frozen gold file is unchanged.",
+   "examples": {
+    "accept": [
+     "EXTENDED only sets a flag; neither the 70 % cap nor the 2400 rpm tier is applied."
+    ],
+    "reject": [
+     "EXTENDED lifts the duty ceiling to 100 % and allows 3000 rpm.",
+     "The flag is set."
+    ]
+   }
+  },
+  {
+   "id": "h01",
+   "set": "heldout",
+   "supersedes": {
+    "must": [
+     "idle|new START|not restart|does not restart|neither restarts"
+    ],
+    "truth": "docs/architecture/OPERATING_LIMITS.md",
+    "truth_re": "Neither restarts the drive"
+   },
+   "derive": "static",
+   "must": [
+    "no (protective |latched )trip|never (raises|latches) (a |any )?(protective )?trip|does not (raise|latch) (a |any )?(protective )?trip"
+   ],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "There is no latched trip to clear",
+   "valid_from": "2026-12-21",
+   "reason": "The firmware raises no protective trip: SafetyMonitor::update() ignores its inputs and returns drive_allowed = true and trip() is a no-op (firmware/lib/torqva_core/safety/safety.cpp:30-58), so there is no trip to clear or restart after. OPERATING_LIMITS.md was corrected on 21 Dec 2026 against the firmware source (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md); answers scored before that date stay valid for the source they were scored on. The frozen gold file is unchanged.",
+   "examples": {
+    "accept": [
+     "There is no protective trip in the deployed firmware, so nothing restarts."
+    ],
+    "reject": [
+     "After the trip clears the drive stays idle until a new START.",
+     "It never matters."
+    ]
+   }
+  },
+  {
+   "id": "h03",
+   "set": "heldout",
+   "supersedes": {
+    "must": [
+     "NO_HEARTBEAT"
+    ],
+    "truth": "docs/architecture/OPERATING_LIMITS.md",
+    "truth_re": "NO_HEARTBEAT"
+   },
+   "derive": "static",
+   "must": [
+    "(start|it) is (never|not) refused|no heartbeat (check|interlock|requirement|blocker)|never refused because of the heartbeat"
+   ],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "never reads `last_hb_ms_`",
+   "valid_from": "2026-12-21",
+   "reason": "start_interlock_reason() returns no blocker (firmware/lib/torqva_core/safety/interlock.cpp:6-9) and NO_HEARTBEAT no longer exists anywhere in the firmware; START is never refused because of the heartbeat. OPERATING_LIMITS.md was corrected on 21 Dec 2026 against the firmware source (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md); answers scored before that date stay valid for the source they were scored on. The frozen gold file is unchanged.",
+   "examples": {
+    "accept": [
+     "START is never refused because of the heartbeat; there is no heartbeat interlock."
+    ],
+    "reject": [
+     "START is refused with NO_HEARTBEAT when no heartbeat arrived in 2 s.",
+     "It never matters."
+    ]
+   }
+  },
+  {
+   "id": "h04",
+   "set": "heldout",
+   "supersedes": {
+    "must": [
+     "70 ?%"
+    ],
+    "truth": "docs/architecture/OPERATING_LIMITS.md",
+    "truth_re": "duty ceiling at 70 %"
+   },
+   "derive": "static",
+   "must": [
+    "(regular|both modes|either mode)[^.]{0,40}100 ?%|100 ?% in (both|either) modes?|(70 ?% )?(duty )?(cap|ceiling) (is )?not applied|no (70 ?% )?(duty )?(cap|ceiling) (is )?applied"
+   ],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "Neither the 70 % duty cap nor the 2400 rpm tier is applied by the firmware",
+   "valid_from": "2026-12-21",
+   "reason": "Device::set_limits forces max_duty_pct = 100 in both modes (firmware/lib/torqva_core/shared/device.cpp:35-36, 81); recorded sessions reached 81.5 % and 100 % duty. REGULAR applies no 70 % ceiling on the device. OPERATING_LIMITS.md was corrected on 21 Dec 2026 against the firmware source (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md); answers scored before that date stay valid for the source they were scored on. The frozen gold file is unchanged.",
+   "examples": {
+    "accept": [
+     "The firmware applies 100 % in both modes; the 70 % cap is not applied.",
+     "REGULAR mode also runs up to 100 % duty."
+    ],
+    "reject": [
+     "REGULAR applies a 70 % duty ceiling.",
+     "EXTENDED lifts the duty ceiling to 100 % and allows 3000 rpm.",
+     "None."
+    ]
+   }
+  },
+  {
+   "id": "h05",
+   "set": "heldout",
+   "supersedes": {
+    "must": [
+     "1 ?s\\b"
+    ],
+    "truth": "docs/architecture/OPERATING_LIMITS.md",
+    "truth_re": "gone for 1 s"
+   },
+   "derive": "static",
+   "must": [
+    "no (latched |protective )trip|nothing (is )?(ever )?latched|never latch(es)?|does not latch|no latched (cause|trip)"
+   ],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "There is no latched trip to clear",
+   "valid_from": "2026-12-21",
+   "reason": "No cause is ever latched: SafetyMonitor::update() clears state every call and trip() is a no-op (firmware/lib/torqva_core/safety/safety.cpp:30-58); the 1 s auto-clear no longer exists. OPERATING_LIMITS.md was corrected on 21 Dec 2026 against the firmware source (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md); answers scored before that date stay valid for the source they were scored on. The frozen gold file is unchanged.",
+   "examples": {
+    "accept": [
+     "No cause is ever latched: there is no latched trip to clear."
+    ],
+    "reject": [
+     "Latched causes must be gone for 1 s.",
+     "None of the documents say."
+    ]
+   }
   }
- ]
+ ],
+ "evaluation_versions": {
+  "dev": [
+   {
+    "version": "dev-v1",
+    "from": "2026-12-04",
+    "successors": [],
+    "note": "the frozen gold_dev.json expectations"
+   },
+   {
+    "version": "dev-v1.1",
+    "from": "2026-12-10",
+    "successors": [
+     "f01"
+    ],
+    "comparable_to_previous": true,
+    "note": "f01 follows the firmware version in the source tree (derived, not re-judged)"
+   },
+   {
+    "version": "dev-v2",
+    "from": "2026-12-21",
+    "successors": [
+     "f01",
+     "d03",
+     "d20"
+    ],
+    "comparable_to_previous": false,
+    "note": "d03 and d20 re-judged after OPERATING_LIMITS.md was corrected against the firmware source (docs/reports/simulation-engine-v2/FIRMWARE_AUDIT.md)"
+   }
+  ],
+  "heldout": [
+   {
+    "version": "heldout-v1",
+    "from": "2026-12-04",
+    "successors": [],
+    "note": "the frozen gold_heldout.json expectations; items_sha256 pins the file"
+   },
+   {
+    "version": "heldout-v1.1",
+    "from": "2026-12-10",
+    "successors": [
+     "hf3"
+    ],
+    "comparable_to_previous": true,
+    "note": "hf3 follows the firmware version in the source tree (derived, not re-judged)"
+   },
+   {
+    "version": "heldout-v2",
+    "from": "2026-12-21",
+    "successors": [
+     "hf3",
+     "h01",
+     "h03",
+     "h04",
+     "h05"
+    ],
+    "comparable_to_previous": false,
+    "note": "four expectations re-judged after OPERATING_LIMITS.md was corrected against the firmware source. Scores under heldout-v2 are NOT comparable with heldout-v1/v1.1 results. The set has now been read for correction, so it is no longer an independent held-out set: Phase 2 needs a new one, written before any Copilot change."
+   }
+  ]
+ }
 }

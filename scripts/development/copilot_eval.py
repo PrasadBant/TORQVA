@@ -97,7 +97,8 @@ def rescore(a):
         r["correct"], r["abstained"], r["must_ok"], r["bad"] = grade(gold[r["id"]], r["text"])
         if "/" in r["path"] or r["path"].endswith((".md", ".py", ".h")):          # rows written by the first runner build had the answer path overwritten by a source path
             r["path"] = "fallback" if r["fallback"] else "model"
-    out = {**{k: stored[k] for k in ("set", "model_used", "items_sha256", "invalid_gold_items")}, "aggregate": aggregate(rows, stored["set"]), "rescored_from": a.rescore}
+    out = {**{k: stored[k] for k in ("set", "model_used", "items_sha256", "invalid_gold_items")}, "evaluation_version": copilot_gold.evaluation_version(stored["set"])["version"],
+           "aggregate": aggregate(rows, stored["set"]), "rescored_from": a.rescore}
     if a.out:
         Path(a.out).write_text(json.dumps({**out, "rows": rows}, indent=1, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(out, indent=1, ensure_ascii=False))
@@ -217,7 +218,7 @@ def main():
                      "cited": cited, "citation_supported": support, "source_rank": rank, "fact_rank": fact_rank, "fallback": bool((final or {}).get("fallback")),
                      "validation_ok": ((final or {}).get("validation") or {}).get("ok"), "text": text, "q": it["q"]})
 
-    out = {"set": a.set, "model_used": a.model, "items_sha256": gold.get("items_sha256"), "invalid_gold_items": invalid, "aggregate": aggregate(rows, a.set),
+    out = {"set": a.set, "evaluation_version": copilot_gold.evaluation_version(a.set)["version"], "model_used": a.model, "items_sha256": gold.get("items_sha256"), "invalid_gold_items": invalid, "aggregate": aggregate(rows, a.set),
            "cold_first_model_answer_ms": next((r["total_ms"] for r in rows if r["cold"]), None), "cold_first_token_ms": next((r["first_token_ms"] for r in rows if r["cold"]), None)}
     if a.out:
         Path(a.out).write_text(json.dumps({**out, "rows": rows}, indent=1, ensure_ascii=False), encoding="utf-8")

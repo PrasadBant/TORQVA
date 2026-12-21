@@ -1,0 +1,126 @@
+{
+ "schema": "torqva.sim.benchmark/1",
+ "provenance": "SIMULATED",
+ "machine": {
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.13.12",
+  "cpu_count": 12
+ },
+ "engine": {
+  "engine": "bench_12v",
+  "engine_version": "physics-2.1.0",
+  "param_hash": "3981d5c23fe4d34405ed667f94c31745fdce307f3708daf9487fe4940038768e",
+  "physics_dt_s": 0.01,
+  "calibrated_to_physical_rig": false
+ },
+ "quick": false,
+ "single_run": {
+  "healthy_baseline": {
+   "virtual_s": 600,
+   "wall_s": 1.416,
+   "acceleration_x": 423.6
+  },
+  "multiple_faults": {
+   "virtual_s": 600,
+   "wall_s": 1.993,
+   "acceleration_x": 301.1
+  }
+ },
+ "batch": {
+  "scenarios": 8,
+  "virtual_s_total": 2400,
+  "sequential": {
+   "wall_s": 7.157,
+   "acceleration_x": 335.3
+  },
+  "processes": {
+   "workers": 2,
+   "wall_s": 4.415,
+   "acceleration_x": 543.6,
+   "identical_to_sequential": true
+  }
+ },
+ "determinism": {
+  "repeats": 3,
+  "virtual_s": 300,
+  "hashes": [
+   "31c4db71c224aa0f584c83782e69161bf8043dc18a3b91c523930e684619fc38"
+  ],
+  "identical": true
+ },
+ "dataset": {
+  "experiments": 12,
+  "duration_s": 180,
+  "wall_s": 6.228,
+  "experiments_per_s": 1.927,
+  "windows_per_s": 346.8,
+  "virtual_s_per_wall_s": 346.8,
+  "dataset_bytes": 540080
+ },
+ "memory": {
+  "virtual_hours": 6.0,
+  "virtual_s": 21600,
+  "wall_s": 281.16,
+  "acceleration_x": 76.8,
+  "tracemalloc_enabled": true,
+  "tracemalloc_peak_mb": 1.51,
+  "rss_start_mb": 55.8,
+  "rss_end_mb": 56.6,
+  "rss_growth_mb": 0.9,
+  "rows_streamed": 21600,
+  "labels_streamed": 21600,
+  "checkpoints": [
+   {
+    "virtual_s": 2160,
+    "rss_mb": 57.8,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 4320,
+    "rss_mb": 57.8,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 6480,
+    "rss_mb": 57.8,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 8640,
+    "rss_mb": 57.7,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 10800,
+    "rss_mb": 57.7,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 12960,
+    "rss_mb": 57.7,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 15119,
+    "rss_mb": 57.7,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 17280,
+    "rss_mb": 57.7,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 19440,
+    "rss_mb": 57.7,
+    "tracemalloc_mb": 0.68
+   },
+   {
+    "virtual_s": 21600,
+    "rss_mb": 57.8,
+    "tracemalloc_mb": 0.68
+   }
+  ],
+  "note": "rows were streamed to a counter and not retained; with tracemalloc on the run is slower than the acceleration measured without it"
+ }
+}

@@ -1,0 +1,2406 @@
+{
+ "meta": {
+  "dataset_id": "simds_d4fef4421254",
+  "engine": {
+   "calibrated_to_physical_rig": false,
+   "engine": "bench_12v",
+   "engine_version": "physics-2.1.0",
+   "param_hash": "3981d5c23fe4d34405ed667f94c31745fdce307f3708daf9487fe4940038768e",
+   "physics_dt_s": 0.01
+  },
+  "n_experiments": 200,
+  "spec": {
+   "ambient_range": [
+    20.0,
+    25.0
+   ],
+   "base_seed": 4242,
+   "class_distribution": null,
+   "duration_s": 300,
+   "fault_classes": [
+    "rotor_imbalance",
+    "mechanical_looseness",
+    "excess_friction",
+    "cooling_degradation",
+    "supply_fluctuation",
+    "sensor_drift",
+    "bearing_degradation"
+   ],
+   "fault_ramp_s": 10.0,
+   "load_range": [
+    0.0,
+    0.03
+   ],
+   "n_experiments": 200,
+   "noise_profiles": {
+    "noisy": 2.0,
+    "nominal": 1.0
+   },
+   "recovery_fraction": 0.4,
+   "seeds": null,
+   "severity_range": [
+    0.3,
+    0.9
+   ],
+   "speed_range": [
+    600.0,
+    2000.0
+   ],
+   "split_fractions": [
+    0.6,
+    0.2,
+    0.2
+   ],
+   "supply_v": 12.0
+  },
+  "engine_version_in_this_tree": "physics-2.1.0",
+  "labelled": "SIMULATION PERFORMANCE - not physical validation",
+  "analysis_wall_s": 16.3
+ },
+ "domain_mismatch_deployed_tracker_on_bench": {
+  "per_bin": {
+   "2": {
+    "bin_rpm": [
+     600,
+     900
+    ],
+    "compat_n": 0,
+    "bench_n": 888,
+    "features": {}
+   },
+   "3": {
+    "bin_rpm": [
+     900,
+     1200
+    ],
+    "compat_n": 90,
+    "bench_n": 1771,
+    "features": {
+     "vib_rms": {
+      "compat_mean": 0.02152,
+      "compat_std": 0.00132,
+      "bench_mean": 0.02748,
+      "bench_std": 0.00409,
+      "shift_in_compat_std": 4.5,
+      "compat_std_is_zero": false,
+      "ks": 0.845
+     },
+     "v1x": {
+      "compat_mean": 0.01793,
+      "compat_std": 0.00119,
+      "bench_mean": 0.02507,
+      "bench_std": 0.00303,
+      "shift_in_compat_std": 6.0,
+      "compat_std_is_zero": false,
+      "ks": 0.978
+     },
+     "v2x": {
+      "compat_mean": 0.00438,
+      "compat_std": 0.00069,
+      "bench_mean": 0.00639,
+      "bench_std": 0.00097,
+      "shift_in_compat_std": 2.91,
+      "compat_std_is_zero": false,
+      "ks": 0.78
+     },
+     "v3x": {
+      "compat_mean": 0.00211,
+      "compat_std": 0.00075,
+      "bench_mean": 0.0033,
+      "bench_std": 0.00067,
+      "shift_in_compat_std": 1.59,
+      "compat_std_is_zero": false,
+      "ks": 0.619
+     },
+     "vhf": {
+      "compat_mean": 0.00986,
+      "compat_std": 0.00081,
+      "bench_mean": 0.01607,
+      "bench_std": 0.00337,
+      "shift_in_compat_std": 7.63,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "i_per_krpm": {
+      "compat_mean": 0.94492,
+      "compat_std": 0.02328,
+      "bench_mean": 0.66327,
+      "bench_std": 0.19816,
+      "shift_in_compat_std": -12.1,
+      "compat_std_is_zero": false,
+      "ks": 0.968
+     },
+     "duty": {
+      "compat_mean": 19.96526,
+      "compat_std": 0.16535,
+      "bench_mean": 43.7482,
+      "bench_std": 5.47185,
+      "shift_in_compat_std": 143.83,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "thermal_resid": {
+      "compat_mean": -0.01958,
+      "compat_std": 0.0293,
+      "bench_mean": 8.39517,
+      "bench_std": 4.03019,
+      "shift_in_compat_std": 287.2,
+      "compat_std_is_zero": false,
+      "ks": 0.999
+     },
+     "voltage": {
+      "compat_mean": 23.74521,
+      "compat_std": 0.02898,
+      "bench_mean": 10.27079,
+      "bench_std": 0.54143,
+      "shift_in_compat_std": -464.98,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "power": {
+      "compat_mean": 20.18325,
+      "compat_std": 0.0,
+      "bench_mean": 7.16612,
+      "bench_std": 1.93525,
+      "shift_in_compat_std": null,
+      "compat_std_is_zero": true,
+      "ks": 1.0
+     }
+    }
+   },
+   "4": {
+    "bin_rpm": [
+     1200,
+     1500
+    ],
+    "compat_n": 90,
+    "bench_n": 1484,
+    "features": {
+     "vib_rms": {
+      "compat_mean": 0.03445,
+      "compat_std": 0.00167,
+      "bench_mean": 0.03621,
+      "bench_std": 0.00442,
+      "shift_in_compat_std": 1.05,
+      "compat_std_is_zero": false,
+      "ks": 0.457
+     },
+     "v1x": {
+      "compat_mean": 0.0315,
+      "compat_std": 0.00178,
+      "bench_mean": 0.03995,
+      "bench_std": 0.00552,
+      "shift_in_compat_std": 4.74,
+      "compat_std_is_zero": false,
+      "ks": 0.715
+     },
+     "v2x": {
+      "compat_mean": 0.00789,
+      "compat_std": 0.00096,
+      "bench_mean": 0.01009,
+      "bench_std": 0.00153,
+      "shift_in_compat_std": 2.3,
+      "compat_std_is_zero": false,
+      "ks": 0.61
+     },
+     "v3x": {
+      "compat_mean": 0.00366,
+      "compat_std": 0.00076,
+      "bench_mean": 0.00498,
+      "bench_std": 0.00089,
+      "shift_in_compat_std": 1.74,
+      "compat_std_is_zero": false,
+      "ks": 0.588
+     },
+     "vhf": {
+      "compat_mean": 0.01012,
+      "compat_std": 0.00086,
+      "bench_mean": 0.01656,
+      "bench_std": 0.00352,
+      "shift_in_compat_std": 7.5,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "i_per_krpm": {
+      "compat_mean": 0.85155,
+      "compat_std": 0.01537,
+      "bench_mean": 0.59743,
+      "bench_std": 0.19744,
+      "shift_in_compat_std": -16.54,
+      "compat_std_is_zero": false,
+      "ks": 0.799
+     },
+     "duty": {
+      "compat_mean": 26.66072,
+      "compat_std": 0.22501,
+      "bench_mean": 53.11401,
+      "bench_std": 6.82436,
+      "shift_in_compat_std": 117.57,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "thermal_resid": {
+      "compat_mean": -0.02415,
+      "compat_std": 0.0326,
+      "bench_mean": 9.75878,
+      "bench_std": 4.67825,
+      "shift_in_compat_std": 300.06,
+      "compat_std_is_zero": false,
+      "ks": 0.995
+     },
+     "voltage": {
+      "compat_mean": 23.69559,
+      "compat_std": 0.02531,
+      "bench_mean": 10.04228,
+      "bench_std": 0.65977,
+      "shift_in_compat_std": -539.5,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "power": {
+      "compat_mean": 24.08992,
+      "compat_std": 0.0,
+      "bench_mean": 7.87809,
+      "bench_std": 2.00785,
+      "shift_in_compat_std": null,
+      "compat_std_is_zero": true,
+      "ks": 1.0
+     }
+    }
+   },
+   "5": {
+    "bin_rpm": [
+     1500,
+     1800
+    ],
+    "compat_n": 90,
+    "bench_n": 1486,
+    "features": {
+     "vib_rms": {
+      "compat_mean": 0.05276,
+      "compat_std": 0.00252,
+      "bench_mean": 0.04588,
+      "bench_std": 0.00247,
+      "shift_in_compat_std": -2.72,
+      "compat_std_is_zero": false,
+      "ks": 0.834
+     },
+     "v1x": {
+      "compat_mean": 0.04974,
+      "compat_std": 0.00258,
+      "bench_mean": 0.05527,
+      "bench_std": 0.0046,
+      "shift_in_compat_std": 2.14,
+      "compat_std_is_zero": false,
+      "ks": 0.715
+     },
+     "v2x": {
+      "compat_mean": 0.0126,
+      "compat_std": 0.00103,
+      "bench_mean": 0.01387,
+      "bench_std": 0.00132,
+      "shift_in_compat_std": 1.23,
+      "compat_std_is_zero": false,
+      "ks": 0.429
+     },
+     "v3x": {
+      "compat_mean": 0.00585,
+      "compat_std": 0.0009,
+      "bench_mean": 0.0068,
+      "bench_std": 0.00081,
+      "shift_in_compat_std": 1.05,
+      "compat_std_is_zero": false,
+      "ks": 0.423
+     },
+     "vhf": {
+      "compat_mean": 0.00983,
+      "compat_std": 0.00091,
+      "bench_mean": 0.01657,
+      "bench_std": 0.00352,
+      "shift_in_compat_std": 7.41,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "i_per_krpm": {
+      "compat_mean": 0.78791,
+      "compat_std": 0.01294,
+      "bench_mean": 0.58349,
+      "bench_std": 0.06936,
+      "shift_in_compat_std": -15.8,
+      "compat_std_is_zero": false,
+      "ks": 0.999
+     },
+     "duty": {
+      "compat_mean": 33.32016,
+      "compat_std": 0.19067,
+      "bench_mean": 62.31987,
+      "bench_std": 3.3775,
+      "shift_in_compat_std": 152.09,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "thermal_resid": {
+      "compat_mean": -0.03661,
+      "compat_std": 0.02837,
+      "bench_mean": 12.10871,
+      "bench_std": 5.81902,
+      "shift_in_compat_std": 428.15,
+      "compat_std_is_zero": false,
+      "ks": 0.994
+     },
+     "voltage": {
+      "compat_mean": 23.6463,
+      "compat_std": 0.03128,
+      "bench_mean": 9.74844,
+      "bench_std": 0.2671,
+      "shift_in_compat_std": -444.34,
+      "compat_std_is_zero": false,
+      "ks": 1.0
+     },
+     "power": {
+      "compat_mean": 27.97992,
+      "compat_std": 0.0,
+      "bench_mean": 8.97086,
+      "bench_std": 0.81403,
+      "shift_in_compat_std": null,
+      "compat_std_is_zero": true,
+      "ks": 1.0
+     }
+    }
+   },
+   "6": {
+    "bin_rpm": [
+     1800,
+     2100
+    ],
+    "compat_n": 90,
+    "bench_n": 0,
+    "features": {}
+   },
+   "7": {
+    "bin_rpm": [
+     2100,
+     2400
+    ],
+    "compat_n": 90,
+    "bench_n": 0,
+    "features": {}
+   }
+  },
+  "engine_levels_driven_windows": {
+   "compat_24v_training": {
+    "n": 450,
+    "voltage": {
+     "min": 23.4734,
+     "median": 23.6468,
+     "max": 23.8137
+    },
+    "current": {
+     "min": 0.8042,
+     "median": 1.1829,
+     "max": 1.5758
+    },
+    "duty": {
+     "min": 19.5261,
+     "median": 33.3296,
+     "max": 47.1195
+    },
+    "power": {
+     "min": 20.1833,
+     "median": 27.9799,
+     "max": 35.7099
+    },
+    "rpm": {
+     "min": 893.9077,
+     "median": 1499.9509,
+     "max": 2105.2005
+    },
+    "setpoint": {
+     "min": 900.0,
+     "median": 1500.0,
+     "max": 2100.0
+    },
+    "housing": {
+     "min": 22.0128,
+     "median": 24.331,
+     "max": 28.1428
+    },
+    "ambient": {
+     "min": 22.0,
+     "median": 22.0,
+     "max": 22.0
+    },
+    "vib_rms": {
+     "min": 0.0189,
+     "median": 0.0528,
+     "max": 0.1114
+    }
+   },
+   "bench_12v_healthy": {
+    "n": 7500,
+    "voltage": {
+     "min": 6.3603,
+     "median": 9.9438,
+     "max": 11.5397
+    },
+    "current": {
+     "min": 0.185,
+     "median": 0.8471,
+     "max": 2.3148
+    },
+    "duty": {
+     "min": 26.6055,
+     "median": 54.2969,
+     "max": 70.0195
+    },
+    "power": {
+     "min": 2.1216,
+     "median": 8.4373,
+     "max": 14.5654
+    },
+    "rpm": {
+     "min": 500.885,
+     "median": 1399.2569,
+     "max": 1838.4987
+    },
+    "setpoint": {
+     "min": 770.0,
+     "median": 1430.0,
+     "max": 1910.0
+    },
+    "housing": {
+     "min": 21.9375,
+     "median": 33.0625,
+     "max": 47.875
+    },
+    "ambient": {
+     "min": 20.0,
+     "median": 22.15,
+     "max": 24.87
+    },
+    "vib_rms": {
+     "min": 0.0176,
+     "median": 0.0371,
+     "max": 0.058
+    }
+   }
+  }
+ },
+ "as_deployed": {
+  "training_data_reproduced_exactly": true,
+  "deployed_detector_bins": {
+   "3": {
+    "n_train": 90,
+    "anchor_rpm": 900.0,
+    "threshold": 24.99
+   },
+   "4": {
+    "n_train": 90,
+    "anchor_rpm": 1200.0,
+    "threshold": 25.52
+   },
+   "5": {
+    "n_train": 90,
+    "anchor_rpm": 1500.0,
+    "threshold": 21.68
+   },
+   "6": {
+    "n_train": 90,
+    "anchor_rpm": 1800.0,
+    "threshold": 21.54
+   },
+   "7": {
+    "n_train": 90,
+    "anchor_rpm": 2100.0,
+    "threshold": 21.9
+   }
+  },
+  "healthy_negative_windows_by_status": {
+   "TRANSIENT": 1348,
+   "OK": 4547,
+   "UNLEARNED_BIN": 763
+  },
+  "healthy_scored_windows": 4547,
+  "score_over_threshold": {
+   "min": 505.48,
+   "p5": 589.65,
+   "median": 1014.45,
+   "p95": 2526.39,
+   "max": 3042.85,
+   "fraction_above_1": 1.0
+  },
+  "flag_rate_by_bin": {
+   "3": {
+    "flagged": 619,
+    "scored": 619,
+    "rate": 1.0
+   },
+   "4": {
+    "flagged": 1846,
+    "scored": 1846,
+    "rate": 1.0
+   },
+   "5": {
+    "flagged": 2082,
+    "scored": 2082,
+    "rate": 1.0
+   }
+  },
+  "median_abs_z_by_feature_on_bench_healthy": {
+   "vib_rms": 3.95,
+   "v1x": 0.27,
+   "v2x": 0.48,
+   "v3x": 0.51,
+   "vhf": 4.86,
+   "i_per_krpm": 5.24,
+   "duty": 29.92,
+   "thermal_resid": 29.11,
+   "voltage": 20.03,
+   "power": 21.4
+  },
+  "deployed_thermal_tracker": {
+   "a": 0.012032901714876235,
+   "b": 0.001488143659148909
+  }
+ },
+ "engine_fitted": {
+  "fit_info": {
+   "train_experiments": 120,
+   "healthy_sequences": 120,
+   "healthy_windows": 15403,
+   "thermal_tracker_fitted": false,
+   "detector_bins": {
+    "2": 3204,
+    "3": 2728,
+    "4": 2313,
+    "5": 1206
+   }
+  },
+  "tracker": {
+   "a": null,
+   "b": null,
+   "engine_r_th_c_per_w": 3.8,
+   "engine_c_th_j_per_c": 55.0,
+   "engine_cooling_rate_1_over_RC_per_s": 0.004784688995215311
+  },
+  "bins": {
+   "2": {
+    "n_train": 3204,
+    "anchor_rpm": 783.6,
+    "threshold": 24.35
+   },
+   "3": {
+    "n_train": 2728,
+    "anchor_rpm": 1055.4,
+    "threshold": 20.73
+   },
+   "4": {
+    "n_train": 2313,
+    "anchor_rpm": 1329.8,
+    "threshold": 25.66
+   },
+   "5": {
+    "n_train": 1206,
+    "anchor_rpm": 1595.3,
+    "threshold": 20.75
+   }
+  },
+  "healthy_fpr": {
+   "train": {
+    "negative_windows": 19647,
+    "scored": 14106,
+    "flagged": 737,
+    "fpr": 0.0522,
+    "by_phase_and_noise_scale": {
+     "healthy_experiment | noise 1.0": {
+      "flagged": 1,
+      "scored": 1777,
+      "fpr": 0.001
+     },
+     "healthy_experiment | noise 2.0": {
+      "flagged": 0,
+      "scored": 887,
+      "fpr": 0.0
+     },
+     "post_fault | noise 1.0": {
+      "flagged": 0,
+      "scored": 1980,
+      "fpr": 0.0
+     },
+     "post_fault | noise 2.0": {
+      "flagged": 99,
+      "scored": 1539,
+      "fpr": 0.064
+     },
+     "pre_onset | noise 1.0": {
+      "flagged": 3,
+      "scored": 3757,
+      "fpr": 0.001
+     },
+     "pre_onset | noise 2.0": {
+      "flagged": 634,
+      "scored": 4166,
+      "fpr": 0.152
+     }
+    },
+    "by_phase": {
+     "healthy_experiment": {
+      "flagged": 1,
+      "scored": 2664,
+      "fpr": 0.0
+     },
+     "post_fault": {
+      "flagged": 99,
+      "scored": 3519,
+      "fpr": 0.028
+     },
+     "pre_onset": {
+      "flagged": 637,
+      "scored": 7923,
+      "fpr": 0.08
+     }
+    }
+   },
+   "train_score_over_threshold_percentiles": {
+    "50": 0.186,
+    "90": 0.481,
+    "95": 1.071,
+    "99": 17.413,
+    "99.5": 19.542
+   },
+   "val": {
+    "negative_windows": 6533,
+    "scored": 5262,
+    "flagged": 604,
+    "fpr": 0.1148,
+    "by_phase_and_noise_scale": {
+     "healthy_experiment | noise 1.0": {
+      "flagged": 1,
+      "scored": 886,
+      "fpr": 0.001
+     },
+     "healthy_experiment | noise 2.0": {
+      "flagged": 75,
+      "scored": 593,
+      "fpr": 0.126
+     },
+     "post_fault | noise 1.0": {
+      "flagged": 0,
+      "scored": 527,
+      "fpr": 0.0
+     },
+     "post_fault | noise 2.0": {
+      "flagged": 94,
+      "scored": 323,
+      "fpr": 0.291
+     },
+     "pre_onset | noise 1.0": {
+      "flagged": 1,
+      "scored": 1321,
+      "fpr": 0.001
+     },
+     "pre_onset | noise 2.0": {
+      "flagged": 433,
+      "scored": 1612,
+      "fpr": 0.269
+     }
+    },
+    "by_phase": {
+     "healthy_experiment": {
+      "flagged": 76,
+      "scored": 1479,
+      "fpr": 0.051
+     },
+     "post_fault": {
+      "flagged": 94,
+      "scored": 850,
+      "fpr": 0.111
+     },
+     "pre_onset": {
+      "flagged": 434,
+      "scored": 2933,
+      "fpr": 0.148
+     }
+    }
+   },
+   "test": {
+    "negative_windows": 6658,
+    "scored": 5310,
+    "flagged": 1104,
+    "fpr": 0.2079,
+    "by_phase_and_noise_scale": {
+     "healthy_experiment | noise 1.0": {
+      "flagged": 0,
+      "scored": 891,
+      "fpr": 0.0
+     },
+     "healthy_experiment | noise 2.0": {
+      "flagged": 594,
+      "scored": 595,
+      "fpr": 0.998
+     },
+     "post_fault | noise 1.0": {
+      "flagged": 0,
+      "scored": 410,
+      "fpr": 0.0
+     },
+     "post_fault | noise 2.0": {
+      "flagged": 208,
+      "scored": 662,
+      "fpr": 0.314
+     },
+     "pre_onset | noise 1.0": {
+      "flagged": 0,
+      "scored": 1476,
+      "fpr": 0.0
+     },
+     "pre_onset | noise 2.0": {
+      "flagged": 302,
+      "scored": 1276,
+      "fpr": 0.237
+     }
+    },
+    "by_phase": {
+     "healthy_experiment": {
+      "flagged": 594,
+      "scored": 1486,
+      "fpr": 0.4
+     },
+     "post_fault": {
+      "flagged": 208,
+      "scored": 1072,
+      "fpr": 0.194
+     },
+     "pre_onset": {
+      "flagged": 302,
+      "scored": 2752,
+      "fpr": 0.11
+     }
+    }
+   },
+   "test_breakdown": {
+    "by_noise_scale": {
+     "1.0": {
+      "flagged": 0,
+      "scored": 2777,
+      "fpr": 0.0
+     },
+     "2.0": {
+      "flagged": 1104,
+      "scored": 2533,
+      "fpr": 0.436
+     }
+    },
+    "by_bin": {
+     "2": {
+      "flagged": 0,
+      "scored": 763,
+      "fpr": 0.0
+     },
+     "3": {
+      "flagged": 1,
+      "scored": 619,
+      "fpr": 0.002
+     },
+     "4": {
+      "flagged": 116,
+      "scored": 1846,
+      "fpr": 0.063
+     },
+     "5": {
+      "flagged": 987,
+      "scored": 2082,
+      "fpr": 0.474
+     }
+    },
+    "by_load_nm_tercile": {
+     "0.01<load<=0.02": {
+      "flagged": 393,
+      "scored": 1874,
+      "fpr": 0.21
+     },
+     "load<=0.01": {
+      "flagged": 594,
+      "scored": 1753,
+      "fpr": 0.339
+     },
+     "load>0.02": {
+      "flagged": 117,
+      "scored": 1683,
+      "fpr": 0.07
+     }
+    },
+    "by_time_in_run_s": {
+     "0-30 s": {
+      "flagged": 131,
+      "scored": 816,
+      "fpr": 0.161
+     },
+     "120-200 s": {
+      "flagged": 165,
+      "scored": 528,
+      "fpr": 0.312
+     },
+     "200-end s": {
+      "flagged": 405,
+      "scored": 1529,
+      "fpr": 0.265
+     },
+     "30-60 s": {
+      "flagged": 152,
+      "scored": 960,
+      "fpr": 0.158
+     },
+     "60-120 s": {
+      "flagged": 251,
+      "scored": 1477,
+      "fpr": 0.17
+     }
+    },
+    "by_class_of_experiment": {
+     "faulty_pre_onset_or_post_removal": {
+      "flagged": 510,
+      "scored": 3824,
+      "fpr": 0.133
+     },
+     "healthy": {
+      "flagged": 594,
+      "scored": 1486,
+      "fpr": 0.4
+     }
+    },
+    "by_experiment_top10": {
+     "exp_00032": {
+      "flagged": 297,
+      "scored": 298,
+      "fpr": 0.997
+     },
+     "exp_00072": {
+      "flagged": 297,
+      "scored": 297,
+      "fpr": 1.0
+     },
+     "exp_00138": {
+      "flagged": 197,
+      "scored": 197,
+      "fpr": 1.0
+     },
+     "exp_00178": {
+      "flagged": 196,
+      "scored": 196,
+      "fpr": 1.0
+     },
+     "exp_00036": {
+      "flagged": 92,
+      "scored": 94,
+      "fpr": 0.979
+     },
+     "exp_00016": {
+      "flagged": 23,
+      "scored": 196,
+      "fpr": 0.117
+     },
+     "exp_00004": {
+      "flagged": 1,
+      "scored": 100,
+      "fpr": 0.01
+     },
+     "exp_00154": {
+      "flagged": 1,
+      "scored": 74,
+      "fpr": 0.014
+     },
+     "exp_00009": {
+      "flagged": 0,
+      "scored": 197,
+      "fpr": 0.0
+     },
+     "exp_00013": {
+      "flagged": 0,
+      "scored": 127,
+      "fpr": 0.0
+     }
+    },
+    "experiments_with_any_scored_negative": 32,
+    "largest_abs_z_feature_of_false_flags": {
+     "vhf": 1090,
+     "voltage": 8,
+     "duty": 4,
+     "i_per_krpm": 2
+    },
+    "median_abs_z_of_false_flags": {
+     "vib_rms": 1.5,
+     "v1x": 0.16,
+     "v2x": 0.48,
+     "v3x": 0.72,
+     "vhf": 8.26,
+     "i_per_krpm": 0.63,
+     "duty": 0.62,
+     "thermal_resid": 0.0,
+     "voltage": 0.65,
+     "power": 0.65
+    },
+    "score_over_threshold_percentiles": {
+     "50": 0.32,
+     "90": 5.16,
+     "95": 9.855,
+     "99": 20.83,
+     "99.5": 22.239
+    },
+    "by_setpoint_100rpm_band": {
+     "1000": {
+      "flagged": 1,
+      "scored": 295,
+      "fpr": 0.003
+     },
+     "1100": {
+      "flagged": 0,
+      "scored": 324,
+      "fpr": 0.0
+     },
+     "1200": {
+      "flagged": 0,
+      "scored": 196,
+      "fpr": 0.0
+     },
+     "1300": {
+      "flagged": 0,
+      "scored": 808,
+      "fpr": 0.0
+     },
+     "1400": {
+      "flagged": 116,
+      "scored": 842,
+      "fpr": 0.138
+     },
+     "1500": {
+      "flagged": 790,
+      "scored": 1389,
+      "fpr": 0.569
+     },
+     "1600": {
+      "flagged": 197,
+      "scored": 396,
+      "fpr": 0.497
+     },
+     "1700": {
+      "flagged": 0,
+      "scored": 297,
+      "fpr": 0.0
+     },
+     "600": {
+      "flagged": 0,
+      "scored": 278,
+      "fpr": 0.0
+     },
+     "700": {
+      "flagged": 0,
+      "scored": 414,
+      "fpr": 0.0
+     },
+     "800": {
+      "flagged": 0,
+      "scored": 71,
+      "fpr": 0.0
+     }
+    },
+    "by_setpoint_band_and_noise": {
+     "1000 | noise 2.0": {
+      "flagged": 1,
+      "scored": 295,
+      "fpr": 0.003
+     },
+     "1100 | noise 1.0": {
+      "flagged": 0,
+      "scored": 195,
+      "fpr": 0.0
+     },
+     "1100 | noise 2.0": {
+      "flagged": 0,
+      "scored": 129,
+      "fpr": 0.0
+     },
+     "1200 | noise 2.0": {
+      "flagged": 0,
+      "scored": 196,
+      "fpr": 0.0
+     },
+     "1300 | noise 1.0": {
+      "flagged": 0,
+      "scored": 611,
+      "fpr": 0.0
+     },
+     "1300 | noise 2.0": {
+      "flagged": 0,
+      "scored": 197,
+      "fpr": 0.0
+     },
+     "1400 | noise 1.0": {
+      "flagged": 0,
+      "scored": 478,
+      "fpr": 0.0
+     },
+     "1400 | noise 2.0": {
+      "flagged": 116,
+      "scored": 364,
+      "fpr": 0.319
+     },
+     "1500 | noise 1.0": {
+      "flagged": 0,
+      "scored": 598,
+      "fpr": 0.0
+     },
+     "1500 | noise 2.0": {
+      "flagged": 790,
+      "scored": 791,
+      "fpr": 0.999
+     },
+     "1600 | noise 1.0": {
+      "flagged": 0,
+      "scored": 199,
+      "fpr": 0.0
+     },
+     "1600 | noise 2.0": {
+      "flagged": 197,
+      "scored": 197,
+      "fpr": 1.0
+     },
+     "1700 | noise 1.0": {
+      "flagged": 0,
+      "scored": 297,
+      "fpr": 0.0
+     },
+     "600 | noise 1.0": {
+      "flagged": 0,
+      "scored": 82,
+      "fpr": 0.0
+     },
+     "600 | noise 2.0": {
+      "flagged": 0,
+      "scored": 196,
+      "fpr": 0.0
+     },
+     "700 | noise 1.0": {
+      "flagged": 0,
+      "scored": 317,
+      "fpr": 0.0
+     },
+     "700 | noise 2.0": {
+      "flagged": 0,
+      "scored": 97,
+      "fpr": 0.0
+     },
+     "800 | noise 2.0": {
+      "flagged": 0,
+      "scored": 71,
+      "fpr": 0.0
+     }
+    },
+    "experiments_with_fpr_over_0.9": [
+     {
+      "eid": "exp_00032",
+      "class": "healthy",
+      "setpoint": 1500.0,
+      "noise_scale": 2.0,
+      "load_nm": 0.0068,
+      "ambient_c": 21.64,
+      "flagged": 297,
+      "scored": 298,
+      "fpr": 0.997
+     },
+     {
+      "eid": "exp_00036",
+      "class": "cooling_degradation",
+      "setpoint": 1490.0,
+      "noise_scale": 2.0,
+      "load_nm": 0.022,
+      "ambient_c": 20.3,
+      "flagged": 92,
+      "scored": 94,
+      "fpr": 0.979
+     },
+     {
+      "eid": "exp_00072",
+      "class": "healthy",
+      "setpoint": 1580.0,
+      "noise_scale": 2.0,
+      "load_nm": 0.01,
+      "ambient_c": 24.57,
+      "flagged": 297,
+      "scored": 297,
+      "fpr": 1.0
+     },
+     {
+      "eid": "exp_00138",
+      "class": "mechanical_looseness",
+      "setpoint": 1610.0,
+      "noise_scale": 2.0,
+      "load_nm": 0.0119,
+      "ambient_c": 24.65,
+      "flagged": 197,
+      "scored": 197,
+      "fpr": 1.0
+     },
+     {
+      "eid": "exp_00178",
+      "class": "bearing_degradation",
+      "setpoint": 1560.0,
+      "noise_scale": 2.0,
+      "load_nm": 0.0171,
+      "ambient_c": 20.87,
+      "flagged": 196,
+      "scored": 196,
+      "fpr": 1.0
+     }
+    ],
+    "thermal_resid_by_time_in_run_mean_std": {
+     "0-30 s": [
+      0.0,
+      0.0
+     ],
+     "120-200 s": [
+      0.0,
+      0.0
+     ],
+     "200-end s": [
+      0.0,
+      0.0
+     ],
+     "30-60 s": [
+      0.0,
+      0.0
+     ],
+     "60-120 s": [
+      0.0,
+      0.0
+     ]
+    },
+    "fit_window_share_by_time_in_run": {
+     "0-30 s": 0.226,
+     "120-200 s": 0.089,
+     "200-end s": 0.098,
+     "30-60 s": 0.234,
+     "60-120 s": 0.353
+    },
+    "median_abs_z_by_feature_by_bin_and_noise": {
+     "bin 2 | noise 1.0": {
+      "vib_rms": 1.2,
+      "v1x": 0.9,
+      "v2x": 0.85,
+      "v3x": 0.76,
+      "vhf": 0.97,
+      "i_per_krpm": 0.66,
+      "duty": 0.24,
+      "thermal_resid": 0.0,
+      "voltage": 0.93,
+      "power": 0.94
+     },
+     "bin 2 | noise 2.0": {
+      "vib_rms": 0.82,
+      "v1x": 1.36,
+      "v2x": 0.8,
+      "v3x": 0.72,
+      "vhf": 1.0,
+      "i_per_krpm": 1.22,
+      "duty": 1.9,
+      "thermal_resid": 0.0,
+      "voltage": 1.36,
+      "power": 1.38
+     },
+     "bin 3 | noise 1.0": {
+      "vib_rms": 1.16,
+      "v1x": 0.16,
+      "v2x": 0.35,
+      "v3x": 0.43,
+      "vhf": 1.08,
+      "i_per_krpm": 1.44,
+      "duty": 1.21,
+      "thermal_resid": 0.0,
+      "voltage": 1.4,
+      "power": 1.39
+     },
+     "bin 3 | noise 2.0": {
+      "vib_rms": 0.7,
+      "v1x": 0.15,
+      "v2x": 0.48,
+      "v3x": 0.67,
+      "vhf": 0.92,
+      "i_per_krpm": 0.84,
+      "duty": 0.58,
+      "thermal_resid": 0.0,
+      "voltage": 0.75,
+      "power": 0.79
+     },
+     "bin 4 | noise 1.0": {
+      "vib_rms": 1.18,
+      "v1x": 0.11,
+      "v2x": 0.33,
+      "v3x": 0.46,
+      "vhf": 1.02,
+      "i_per_krpm": 0.99,
+      "duty": 1.16,
+      "thermal_resid": 0.0,
+      "voltage": 1.07,
+      "power": 1.09
+     },
+     "bin 4 | noise 2.0": {
+      "vib_rms": 1.12,
+      "v1x": 0.14,
+      "v2x": 0.47,
+      "v3x": 0.66,
+      "vhf": 1.5,
+      "i_per_krpm": 1.88,
+      "duty": 1.85,
+      "thermal_resid": 0.0,
+      "voltage": 2.0,
+      "power": 1.87
+     },
+     "bin 5 | noise 1.0": {
+      "vib_rms": 0.33,
+      "v1x": 0.23,
+      "v2x": 0.58,
+      "v3x": 0.68,
+      "vhf": 0.58,
+      "i_per_krpm": 0.78,
+      "duty": 0.36,
+      "thermal_resid": 0.0,
+      "voltage": 0.47,
+      "power": 0.48
+     },
+     "bin 5 | noise 2.0": {
+      "vib_rms": 1.53,
+      "v1x": 0.17,
+      "v2x": 0.47,
+      "v3x": 0.73,
+      "vhf": 9.57,
+      "i_per_krpm": 0.59,
+      "duty": 0.6,
+      "thermal_resid": 0.0,
+      "voltage": 0.63,
+      "power": 0.6
+     }
+    },
+    "median_score_over_threshold_by_bin_and_noise": {
+     "bin 2 | noise 1.0": 0.244,
+     "bin 2 | noise 2.0": 0.246,
+     "bin 3 | noise 1.0": 0.254,
+     "bin 3 | noise 2.0": 0.205,
+     "bin 4 | noise 1.0": 0.341,
+     "bin 4 | noise 2.0": 0.453,
+     "bin 5 | noise 1.0": 0.193,
+     "bin 5 | noise 2.0": 6.426
+    },
+    "held_out_vhf_mean_by_bin_and_noise": {
+     "bin 2 | noise 1.0": [
+      399,
+      0.01372,
+      0.00037
+     ],
+     "bin 2 | noise 2.0": [
+      364,
+      0.02082,
+      0.00052
+     ],
+     "bin 3 | noise 1.0": [
+      195,
+      0.01371,
+      0.00033
+     ],
+     "bin 3 | noise 2.0": [
+      424,
+      0.02084,
+      0.00051
+     ],
+     "bin 4 | noise 1.0": [
+      1089,
+      0.01371,
+      0.00035
+     ],
+     "bin 4 | noise 2.0": [
+      757,
+      0.02084,
+      0.00056
+     ],
+     "bin 5 | noise 1.0": [
+      1094,
+      0.01372,
+      0.00035
+     ],
+     "bin 5 | noise 2.0": [
+      988,
+      0.02084,
+      0.00051
+     ]
+    },
+    "held_out_negative_share_by_time_in_run": {
+     "0-30 s": 0.154,
+     "120-200 s": 0.099,
+     "200-end s": 0.288,
+     "30-60 s": 0.181,
+     "60-120 s": 0.278
+    }
+   }
+  },
+  "fit_detail": {
+   "outlier_trim_by_bin": {
+    "2": {
+     "steady_fit_windows": 3205,
+     "removed_by_4_MAD_trim": 1,
+     "trim_applied": true,
+     "by_noise_scale": {
+      "1.0": {
+       "windows": 1625,
+       "removed": 0
+      },
+      "2.0": {
+       "windows": 1580,
+       "removed": 1
+      }
+     },
+     "fitted_bin_n_train": 3204
+    },
+    "3": {
+     "steady_fit_windows": 2729,
+     "removed_by_4_MAD_trim": 1,
+     "trim_applied": true,
+     "by_noise_scale": {
+      "1.0": {
+       "windows": 1232,
+       "removed": 1
+      },
+      "2.0": {
+       "windows": 1497,
+       "removed": 0
+      }
+     },
+     "fitted_bin_n_train": 2728
+    },
+    "4": {
+     "steady_fit_windows": 2888,
+     "removed_by_4_MAD_trim": 575,
+     "trim_applied": true,
+     "by_noise_scale": {
+      "1.0": {
+       "windows": 1471,
+       "removed": 384
+      },
+      "2.0": {
+       "windows": 1417,
+       "removed": 191
+      }
+     },
+     "fitted_bin_n_train": 2313
+    },
+    "5": {
+     "steady_fit_windows": 1765,
+     "removed_by_4_MAD_trim": 559,
+     "trim_applied": true,
+     "by_noise_scale": {
+      "1.0": {
+       "windows": 1206,
+       "removed": 0
+      },
+      "2.0": {
+       "windows": 559,
+       "removed": 559
+      }
+     },
+     "fitted_bin_n_train": 1206
+    },
+    "6": {
+     "steady_fit_windows": 16,
+     "removed_by_4_MAD_trim": 0,
+     "trim_applied": false,
+     "by_noise_scale": {
+      "1.0": {
+       "windows": 16,
+       "removed": 0
+      }
+     },
+     "fitted_bin_n_train": null
+    }
+   },
+   "steady_fit_windows_and_vhf_by_bin_and_noise": {
+    "bin 2 | noise 1.0": {
+     "fit_windows": 1625,
+     "vhf_mean": 0.01371,
+     "vhf_std": 0.00035,
+     "vib_rms_mean": 0.02011,
+     "vib_rms_std": 0.00066
+    },
+    "bin 2 | noise 2.0": {
+     "fit_windows": 1580,
+     "vhf_mean": 0.02083,
+     "vhf_std": 0.00053,
+     "vib_rms_mean": 0.02805,
+     "vib_rms_std": 0.0008
+    },
+    "bin 3 | noise 1.0": {
+     "fit_windows": 1232,
+     "vhf_mean": 0.01371,
+     "vhf_std": 0.00035,
+     "vib_rms_mean": 0.02422,
+     "vib_rms_std": 0.00172
+    },
+    "bin 3 | noise 2.0": {
+     "fit_windows": 1497,
+     "vhf_mean": 0.02081,
+     "vhf_std": 0.00052,
+     "vib_rms_mean": 0.03238,
+     "vib_rms_std": 0.00143
+    },
+    "bin 4 | noise 1.0": {
+     "fit_windows": 1471,
+     "vhf_mean": 0.01371,
+     "vhf_std": 0.00037,
+     "vib_rms_mean": 0.03404,
+     "vib_rms_std": 0.00295
+    },
+    "bin 4 | noise 2.0": {
+     "fit_windows": 1417,
+     "vhf_mean": 0.02082,
+     "vhf_std": 0.00055,
+     "vib_rms_mean": 0.03823,
+     "vib_rms_std": 0.00242
+    },
+    "bin 5 | noise 1.0": {
+     "fit_windows": 1206,
+     "vhf_mean": 0.01372,
+     "vhf_std": 0.00035,
+     "vib_rms_mean": 0.04431,
+     "vib_rms_std": 0.00267
+    },
+    "bin 5 | noise 2.0": {
+     "fit_windows": 559,
+     "vhf_mean": 0.02084,
+     "vhf_std": 0.00052,
+     "vib_rms_mean": 0.04829,
+     "vib_rms_std": 0.00278
+    },
+    "bin 6 | noise 1.0": {
+     "fit_windows": 16,
+     "vhf_mean": 0.01383,
+     "vhf_std": 0.0003,
+     "vib_rms_mean": 0.05691,
+     "vib_rms_std": 0.00031
+    }
+   },
+   "train_experiments_by_setpoint_bin_and_noise_scale": {
+    "2": {
+     "2.0": 14,
+     "1.0": 12
+    },
+    "3": {
+     "2.0": 14,
+     "1.0": 11
+    },
+    "4": {
+     "2.0": 13,
+     "1.0": 10
+    },
+    "5": {
+     "1.0": 15,
+     "2.0": 13
+    },
+    "6": {
+     "2.0": 10,
+     "1.0": 8
+    }
+   },
+   "min_train_windows_per_bin_rule": 30,
+   "percentile_rule": "99.5th percentile of the training Mahalanobis scores x 1.5",
+   "covariance_shrinkage": 0.1
+  }
+ },
+ "faults": {
+  "events": [
+   {
+    "eid": "exp_00004",
+    "kinds": [
+     "cooling_degradation"
+    ],
+    "detected": false,
+    "onset": 105.0,
+    "end": 300.0,
+    "setpoint": 1060.0,
+    "sev": 0.639,
+    "sensor": null,
+    "windows_in_event": 196,
+    "scored_in_event": 196,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00005",
+    "kinds": [
+     "excess_friction"
+    ],
+    "detected": false,
+    "onset": 76.0,
+    "end": 300.0,
+    "setpoint": 1660.0,
+    "sev": 0.37,
+    "sensor": null,
+    "windows_in_event": 225,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 225
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00009",
+    "kinds": [
+     "bearing_degradation"
+    ],
+    "detected": false,
+    "onset": 124.0,
+    "end": 213.0,
+    "setpoint": 1440.0,
+    "sev": 0.721,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 3,
+    "unscored_reasons": {
+     "TRANSIENT": 87
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00013",
+    "kinds": [
+     "sensor_drift"
+    ],
+    "detected": false,
+    "onset": 132.0,
+    "end": 300.0,
+    "setpoint": 750.0,
+    "sev": 0.797,
+    "sensor": "inmp441",
+    "windows_in_event": 169,
+    "scored_in_event": 169,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00014",
+    "kinds": [
+     "cooling_degradation"
+    ],
+    "detected": false,
+    "onset": 76.0,
+    "end": 300.0,
+    "setpoint": 870.0,
+    "sev": 0.771,
+    "sensor": null,
+    "windows_in_event": 225,
+    "scored_in_event": 225,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00016",
+    "kinds": [
+     "rotor_imbalance"
+    ],
+    "detected": true,
+    "onset": 76.0,
+    "end": 165.0,
+    "setpoint": 1440.0,
+    "sev": 0.618,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": 4.0
+   },
+   {
+    "eid": "exp_00022",
+    "kinds": [
+     "supply_fluctuation"
+    ],
+    "detected": true,
+    "onset": 102.0,
+    "end": 300.0,
+    "setpoint": 760.0,
+    "sev": 0.606,
+    "sensor": null,
+    "windows_in_event": 199,
+    "scored_in_event": 199,
+    "unscored_reasons": {},
+    "latency": 7.0
+   },
+   {
+    "eid": "exp_00033",
+    "kinds": [
+     "mechanical_looseness"
+    ],
+    "detected": false,
+    "onset": 123.0,
+    "end": 300.0,
+    "setpoint": 1840.0,
+    "sev": 0.39,
+    "sensor": null,
+    "windows_in_event": 178,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 178
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00034",
+    "kinds": [
+     "excess_friction"
+    ],
+    "detected": false,
+    "onset": 114.0,
+    "end": 203.0,
+    "setpoint": 1380.0,
+    "sev": 0.339,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 4,
+    "unscored_reasons": {
+     "TRANSIENT": 86
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00036",
+    "kinds": [
+     "cooling_degradation"
+    ],
+    "detected": false,
+    "onset": 99.0,
+    "end": 300.0,
+    "setpoint": 1490.0,
+    "sev": 0.689,
+    "sensor": null,
+    "windows_in_event": 202,
+    "scored_in_event": 202,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00038",
+    "kinds": [
+     "excess_friction"
+    ],
+    "detected": false,
+    "onset": 108.0,
+    "end": 197.0,
+    "setpoint": 1280.0,
+    "sev": 0.761,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 1,
+    "unscored_reasons": {
+     "TRANSIENT": 89
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00047",
+    "kinds": [
+     "cooling_degradation"
+    ],
+    "detected": false,
+    "onset": 101.0,
+    "end": 190.0,
+    "setpoint": 1890.0,
+    "sev": 0.815,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 90
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00053",
+    "kinds": [
+     "mechanical_looseness"
+    ],
+    "detected": true,
+    "onset": 130.0,
+    "end": 300.0,
+    "setpoint": 1620.0,
+    "sev": 0.677,
+    "sensor": null,
+    "windows_in_event": 171,
+    "scored_in_event": 171,
+    "unscored_reasons": {},
+    "latency": 4.0
+   },
+   {
+    "eid": "exp_00055",
+    "kinds": [
+     "sensor_drift"
+    ],
+    "detected": false,
+    "onset": 76.0,
+    "end": 165.0,
+    "setpoint": 1470.0,
+    "sev": 0.552,
+    "sensor": "ds18b20",
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00070",
+    "kinds": [
+     "rotor_imbalance"
+    ],
+    "detected": true,
+    "onset": 109.0,
+    "end": 198.0,
+    "setpoint": 650.0,
+    "sev": 0.322,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": 8.0
+   },
+   {
+    "eid": "exp_00077",
+    "kinds": [
+     "rotor_imbalance"
+    ],
+    "detected": true,
+    "onset": 92.0,
+    "end": 300.0,
+    "setpoint": 700.0,
+    "sev": 0.466,
+    "sensor": null,
+    "windows_in_event": 209,
+    "scored_in_event": 209,
+    "unscored_reasons": {},
+    "latency": 6.0
+   },
+   {
+    "eid": "exp_00079",
+    "kinds": [
+     "rotor_imbalance"
+    ],
+    "detected": true,
+    "onset": 132.0,
+    "end": 221.0,
+    "setpoint": 1320.0,
+    "sev": 0.358,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": 5.0
+   },
+   {
+    "eid": "exp_00085",
+    "kinds": [
+     "excess_friction"
+    ],
+    "detected": false,
+    "onset": 107.0,
+    "end": 300.0,
+    "setpoint": 1920.0,
+    "sev": 0.716,
+    "sensor": null,
+    "windows_in_event": 194,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 194
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00087",
+    "kinds": [
+     "supply_fluctuation"
+    ],
+    "detected": true,
+    "onset": 77.0,
+    "end": 300.0,
+    "setpoint": 1650.0,
+    "sev": 0.323,
+    "sensor": null,
+    "windows_in_event": 224,
+    "scored_in_event": 11,
+    "unscored_reasons": {
+     "TRANSIENT": 213
+    },
+    "latency": 10.0
+   },
+   {
+    "eid": "exp_00097",
+    "kinds": [
+     "bearing_degradation"
+    ],
+    "detected": false,
+    "onset": 120.0,
+    "end": 209.0,
+    "setpoint": 1650.0,
+    "sev": 0.574,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 90
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00107",
+    "kinds": [
+     "sensor_drift"
+    ],
+    "detected": false,
+    "onset": 83.0,
+    "end": 172.0,
+    "setpoint": 1670.0,
+    "sev": 0.664,
+    "sensor": "ds18b20",
+    "windows_in_event": 90,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 90
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00108",
+    "kinds": [
+     "rotor_imbalance"
+    ],
+    "detected": true,
+    "onset": 124.0,
+    "end": 213.0,
+    "setpoint": 1060.0,
+    "sev": 0.889,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": 5.0
+   },
+   {
+    "eid": "exp_00109",
+    "kinds": [
+     "supply_fluctuation"
+    ],
+    "detected": true,
+    "onset": 87.0,
+    "end": 300.0,
+    "setpoint": 640.0,
+    "sev": 0.664,
+    "sensor": null,
+    "windows_in_event": 214,
+    "scored_in_event": 214,
+    "unscored_reasons": {},
+    "latency": 7.0
+   },
+   {
+    "eid": "exp_00113",
+    "kinds": [
+     "supply_fluctuation"
+    ],
+    "detected": false,
+    "onset": 117.0,
+    "end": 206.0,
+    "setpoint": 1590.0,
+    "sev": 0.805,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 90
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00121",
+    "kinds": [
+     "sensor_drift"
+    ],
+    "detected": false,
+    "onset": 108.0,
+    "end": 300.0,
+    "setpoint": 1590.0,
+    "sev": 0.689,
+    "sensor": "inmp441",
+    "windows_in_event": 193,
+    "scored_in_event": 193,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00131",
+    "kinds": [
+     "sensor_drift"
+    ],
+    "detected": false,
+    "onset": 134.0,
+    "end": 223.0,
+    "setpoint": 1550.0,
+    "sev": 0.514,
+    "sensor": "ds18b20",
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00138",
+    "kinds": [
+     "mechanical_looseness"
+    ],
+    "detected": false,
+    "onset": 102.0,
+    "end": 191.0,
+    "setpoint": 1610.0,
+    "sev": 0.327,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00139",
+    "kinds": [
+     "mechanical_looseness"
+    ],
+    "detected": true,
+    "onset": 120.0,
+    "end": 300.0,
+    "setpoint": 1300.0,
+    "sev": 0.383,
+    "sensor": null,
+    "windows_in_event": 181,
+    "scored_in_event": 181,
+    "unscored_reasons": {},
+    "latency": 4.0
+   },
+   {
+    "eid": "exp_00154",
+    "kinds": [
+     "supply_fluctuation"
+    ],
+    "detected": false,
+    "onset": 78.0,
+    "end": 300.0,
+    "setpoint": 1400.0,
+    "sev": 0.675,
+    "sensor": null,
+    "windows_in_event": 223,
+    "scored_in_event": 3,
+    "unscored_reasons": {
+     "TRANSIENT": 220
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00155",
+    "kinds": [
+     "excess_friction"
+    ],
+    "detected": true,
+    "onset": 108.0,
+    "end": 300.0,
+    "setpoint": 730.0,
+    "sev": 0.416,
+    "sensor": null,
+    "windows_in_event": 193,
+    "scored_in_event": 191,
+    "unscored_reasons": {
+     "TRANSIENT": 2
+    },
+    "latency": 14.0
+   },
+   {
+    "eid": "exp_00156",
+    "kinds": [
+     "mechanical_looseness"
+    ],
+    "detected": true,
+    "onset": 135.0,
+    "end": 300.0,
+    "setpoint": 1180.0,
+    "sev": 0.818,
+    "sensor": null,
+    "windows_in_event": 166,
+    "scored_in_event": 166,
+    "unscored_reasons": {},
+    "latency": 4.0
+   },
+   {
+    "eid": "exp_00171",
+    "kinds": [
+     "cooling_degradation"
+    ],
+    "detected": false,
+    "onset": 129.0,
+    "end": 218.0,
+    "setpoint": 1170.0,
+    "sev": 0.569,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 90,
+    "unscored_reasons": {},
+    "latency": null
+   },
+   {
+    "eid": "exp_00178",
+    "kinds": [
+     "bearing_degradation"
+    ],
+    "detected": false,
+    "onset": 112.0,
+    "end": 201.0,
+    "setpoint": 1560.0,
+    "sev": 0.374,
+    "sensor": null,
+    "windows_in_event": 90,
+    "scored_in_event": 3,
+    "unscored_reasons": {
+     "TRANSIENT": 87
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00187",
+    "kinds": [
+     "bearing_degradation"
+    ],
+    "detected": false,
+    "onset": 88.0,
+    "end": 300.0,
+    "setpoint": 1460.0,
+    "sev": 0.712,
+    "sensor": null,
+    "windows_in_event": 213,
+    "scored_in_event": 3,
+    "unscored_reasons": {
+     "TRANSIENT": 210
+    },
+    "latency": null
+   },
+   {
+    "eid": "exp_00194",
+    "kinds": [
+     "bearing_degradation"
+    ],
+    "detected": false,
+    "onset": 134.0,
+    "end": 300.0,
+    "setpoint": 1860.0,
+    "sev": 0.537,
+    "sensor": null,
+    "windows_in_event": 167,
+    "scored_in_event": 0,
+    "unscored_reasons": {
+     "TRANSIENT": 167
+    },
+    "latency": null
+   }
+  ],
+  "per_kind": {
+   "cooling_degradation": {
+    "events": 5,
+    "detected": 0,
+    "events_with_zero_scored_windows": 1,
+    "events_with_under_half_scored": 1
+   },
+   "excess_friction": {
+    "events": 5,
+    "detected": 1,
+    "events_with_zero_scored_windows": 2,
+    "events_with_under_half_scored": 4
+   },
+   "bearing_degradation": {
+    "events": 5,
+    "detected": 0,
+    "events_with_zero_scored_windows": 2,
+    "events_with_under_half_scored": 5
+   },
+   "sensor_drift": {
+    "events": 5,
+    "detected": 0,
+    "events_with_zero_scored_windows": 1,
+    "events_with_under_half_scored": 1
+   },
+   "rotor_imbalance": {
+    "events": 5,
+    "detected": 5,
+    "events_with_zero_scored_windows": 0,
+    "events_with_under_half_scored": 0
+   },
+   "supply_fluctuation": {
+    "events": 5,
+    "detected": 3,
+    "events_with_zero_scored_windows": 1,
+    "events_with_under_half_scored": 3
+   },
+   "mechanical_looseness": {
+    "events": 5,
+    "detected": 3,
+    "events_with_zero_scored_windows": 1,
+    "events_with_under_half_scored": 1
+   }
+  },
+  "miss_split": {
+   "missed": 23,
+   "missed_with_zero_scored_windows_during_event": 8,
+   "missed_with_some_scored_windows": 15
+  },
+  "test_windows_by_fault_state_and_scoring": {
+   "fault_active|TRANSIENT": 2118,
+   "fault_active|scored": 3064,
+   "no_fault|TRANSIENT": 1397,
+   "no_fault|scored": 5421
+  },
+  "sensor_drift_events_by_sensor_detected_of_total": {
+   "inmp441": [
+    0,
+    2
+   ],
+   "ds18b20": [
+    0,
+    3
+   ]
+  },
+  "episode_totals": {
+   "episodes": 17
+  }
+ },
+ "leakage": {
+  "splits_pairwise_disjoint": true,
+  "split_sizes": {
+   "test": 40,
+   "train": 120,
+   "val": 40
+  },
+  "split_unit": "experiment",
+  "seeds_all_distinct": true,
+  "train_test_seed_overlap": 0,
+  "stratified_class_counts": {
+   "bearing_degradation": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   },
+   "cooling_degradation": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   },
+   "excess_friction": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   },
+   "healthy": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   },
+   "mechanical_looseness": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   },
+   "rotor_imbalance": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   },
+   "sensor_drift": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   },
+   "supply_fluctuation": {
+    "test": 5,
+    "train": 15,
+    "val": 5
+   }
+  },
+  "telemetry_header_has_label_or_split_columns": [],
+  "row_to_window_reads_only_telemetry_keys": [
+   "ambient",
+   "current",
+   "driven",
+   "duty",
+   "housing",
+   "power",
+   "rpm",
+   "setpoint",
+   "sound_dbfs",
+   "sound_valid",
+   "t",
+   "v1x",
+   "v2x",
+   "v3x",
+   "valid",
+   "vhf",
+   "vib_crest",
+   "vib_dom_freq",
+   "vib_rms",
+   "voltage"
+  ],
+  "fit_from_dataset_reads_experiments_of": {
+   "train": 120,
+   "val": 40,
+   "test": 0
+  },
+  "fit_label_rows_kept_for_ids_outside_train_val": 0,
+  "evaluate_dataset_run_models_experiments_are_exactly_the_test_split": true,
+  "evaluate_dataset_call_order": [
+   "read_telemetry",
+   "group_rows",
+   "run_models",
+   "read_labels"
+  ],
+  "labels_read_after_run_models": true,
+  "note_val_split": "the validation split IS read by the fit (temperature calibration and forecaster interval half-widths); the test split is not"
+ },
+ "preprocessing": {
+  "window_seconds_compat": 1.0,
+  "window_seconds_bench": 1.0,
+  "detector_feature_vector": [
+   "vib_rms",
+   "v1x",
+   "v2x",
+   "v3x",
+   "vhf",
+   "i_per_krpm",
+   "duty",
+   "thermal_resid",
+   "voltage",
+   "power"
+  ],
+  "feature_definition_shared": "Window.features() for both engines (same code path)",
+  "i_per_krpm": "current / max(rpm, 1) * 1000 for both engines",
+  "thermal_resid": "set by ThermalTracker.update on both; tracker reset to the measured housing at the start of every experiment/sequence",
+  "csv_round_trip": {
+   "vib_rms": {
+    "median": 0.037144,
+    "p1": 0.019257,
+    "max_relative_rounding_error_at_p1": 2.6e-05
+   },
+   "v1x": {
+    "median": 0.028685,
+    "p1": 0.011817,
+    "max_relative_rounding_error_at_p1": 4.2e-05
+   },
+   "v2x": {
+    "median": 0.009853,
+    "p1": 0.002661,
+    "max_relative_rounding_error_at_p1": 0.000188
+   },
+   "v3x": {
+    "median": 0.004408,
+    "p1": 0.00128,
+    "max_relative_rounding_error_at_p1": 0.000391
+   },
+   "vhf": {
+    "median": 0.020238,
+    "p1": 0.013046,
+    "max_relative_rounding_error_at_p1": 3.8e-05
+   },
+   "current": {
+    "median": 0.946853,
+    "p1": 0.25051,
+    "max_relative_rounding_error_at_p1": 2e-06
+   },
+   "voltage": {
+    "median": 9.66904,
+    "p1": 7.322072,
+    "max_relative_rounding_error_at_p1": 0.0
+   },
+   "power": {
+    "median": 9.143344,
+    "p1": 2.846529,
+    "max_relative_rounding_error_at_p1": 0.0
+   }
+  },
+  "feature_columns_in_csv": [
+   "t",
+   "rpm",
+   "setpoint",
+   "driven",
+   "duty",
+   "voltage",
+   "current",
+   "power",
+   "housing",
+   "ambient",
+   "vib_rms",
+   "v1x",
+   "v2x",
+   "v3x",
+   "vhf",
+   "valid",
+   "vib_crest",
+   "vib_dom_freq",
+   "sound_dbfs",
+   "sound_valid"
+  ],
+  "not_in_csv_so_default_on_reload": [],
+  "detector_uses_these_window_fields": [
+   "vib_rms",
+   "v1x",
+   "v2x",
+   "v3x",
+   "vhf",
+   "current",
+   "rpm",
+   "duty",
+   "thermal_resid(housing, ambient)",
+   "voltage",
+   "power"
+  ],
+  "detector_does_not_use": [
+   "vib_crest",
+   "vib_dom_freq",
+   "sound_dbfs",
+   "sound_valid",
+   "rpm_measurement_noise"
+  ]
+ },
+ "reachability_of_setpoints_healthy": {
+  "2": {
+   "healthy_experiments": 3,
+   "steady_window_fraction": 0.987,
+   "mean_rpm_over_setpoint_t_ge_100s": 0.996,
+   "max_rpm_seen": 1015.6
+  },
+  "3": {
+   "healthy_experiments": 6,
+   "steady_window_fraction": 0.984,
+   "mean_rpm_over_setpoint_t_ge_100s": 0.997,
+   "max_rpm_seen": 1308.2
+  },
+  "4": {
+   "healthy_experiments": 6,
+   "steady_window_fraction": 0.824,
+   "mean_rpm_over_setpoint_t_ge_100s": 0.989,
+   "max_rpm_seen": 1496.1
+  },
+  "5": {
+   "healthy_experiments": 7,
+   "steady_window_fraction": 0.708,
+   "mean_rpm_over_setpoint_t_ge_100s": 0.965,
+   "max_rpm_seen": 1707.5
+  },
+  "6": {
+   "healthy_experiments": 3,
+   "steady_window_fraction": 0.0,
+   "mean_rpm_over_setpoint_t_ge_100s": 0.932,
+   "max_rpm_seen": 1838.5
+  }
+ }
+}
