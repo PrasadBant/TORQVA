@@ -405,10 +405,9 @@ class PredictionEngine:
             self.store_path: Optional[Path] = Path(store_path)
         elif env_p:
             self.store_path = Path(env_p)
-        elif "PYTEST_CURRENT_TEST" in os.environ:
-            self.store_path = None
         else:
-            self.store_path = Path(__file__).resolve().parents[2] / "data" / "prediction_history.json"
+            from torqva.storage_paths import default_store      # no persistence unless the composition root registered a data directory
+            self.store_path = default_store("prediction_history.json")
         self._last_flush = 0.0
         self._load()
 
@@ -1509,7 +1508,7 @@ class PredictionEngine:
             if post is None:
                 from torqva.analysis.hypotheses import HYPS, Posterior
                 uni = {h: 1.0 / len(HYPS) for h in HYPS}
-                post = Posterior(uni, "uncertain", HYPS[0], uni[HYPS[0]], 0.0, len(o.buf))
+                post = Posterior(uni, len(o.buf))
             pred_res = o.pred.predict(post, st_sum, "CONTINUE_MONITORING", 0.0, min(120, max(30, horizon_s)))
             sig_map = {}
             for sig in ("housing", "current", "rpm", "vib_rms"):
@@ -1532,7 +1531,7 @@ class PredictionEngine:
                         "model_version": f"c2-sim-v{getattr(o.pred, 'version', 1)}",
                     }
             return {"available": bool(sig_map), "signals": sig_map}
-        except Exception:  # noqa: BLE001
+        except (AttributeError, KeyError, IndexError, ValueError):  # a wrong call signature (TypeError) must surface, not hide the predictor
             return None
 
     def _session_id(self, mode: str) -> Optional[str]:

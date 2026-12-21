@@ -247,6 +247,8 @@ class AdaptiveBaselineDetector(BaselineDetector):
         if m is None:
             return Score(None, None, False, b, status)
         x = w.features()
+        if not np.all(np.isfinite(x)):               # missing data is not a score: same rule as BaselineDetector.score
+            return Score(None, None, False, b, "INVALID_INPUT")
         mean, scale = m.mean, m.scale
         if ref is not None:
             mean = mean.copy(); mean[VIB_IDX] = mean[VIB_IDX] * ref.gain

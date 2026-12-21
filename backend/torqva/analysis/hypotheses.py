@@ -93,6 +93,8 @@ class HypothesisModel:
         return self.version
 
     def rollback(self) -> int:
+        if not self._hist:
+            raise RuntimeError("no earlier version")
         mu, var, pr = self._hist.pop()
         self.mu, self.var, self.prior = mu, var, pr
         self.version += 1

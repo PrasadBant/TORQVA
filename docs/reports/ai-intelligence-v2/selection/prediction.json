@@ -1,0 +1,235 @@
+{
+ "schema": "torqva.p2.selection/1",
+ "responsibility": "prediction",
+ "selected_on": "val",
+ "calibrated_on": "cal",
+ "candidate_id": "p2:prediction:persistence-conformal",
+ "factory": "torqva.analysis.candidates.selection:prediction_factory",
+ "factory_kwargs": {
+  "base": "persistence",
+  "alpha": 0.1
+ },
+ "artifacts": [
+  {
+   "path": "backend/torqva/analysis/candidates/anomaly.py",
+   "sha256": "c6a9db84d5c52488a2f8529e0a1c18ad595097f3ac232782255397bd16e8b0ed"
+  },
+  {
+   "path": "backend/torqva/analysis/candidates/selection.py",
+   "sha256": "fcb3a763bc3c489e61ed086cee69a835d80e94a82b96ad01bac0a5bbfe365668"
+  },
+  {
+   "path": "backend/torqva/analysis/candidates/forecast.py",
+   "sha256": "a50b766038bcfd9cfb4fb1e2131066b1b852d72de607c44023b619b406bce726"
+  }
+ ],
+ "val_results": {
+  "housing_mae_by_horizon": {
+   "1-5": [
+    0.486,
+    "existing 0.490"
+   ],
+   "21-30": [
+    1.86,
+    "existing 1.89"
+   ]
+  },
+  "rpm_vib_current": "existing forecaster mean is identical to persistence",
+  "coverage_target": 0.9,
+  "coverage_range_rpm_vib_current": [
+   0.885,
+   0.9
+  ],
+  "coverage_housing": [
+   0.934,
+   0.941
+  ],
+  "CI": "cluster bootstrap over experiments, seed 20250101, 1000 resamples (scripts/simulation/p2_core_forecast_ci.py)",
+  "existing_vs_persistence_paired_diff": {
+   "housing|1-5": {
+    "mae_diff": {
+     "value": 0.00417,
+     "ci95": [
+      0.00134,
+      0.00712
+     ]
+    },
+    "rmse_diff": {
+     "value": -0.00545,
+     "ci95": [
+      -0.00917,
+      -0.00176
+     ]
+    }
+   },
+   "housing|6-10": {
+    "mae_diff": {
+     "value": 0.01146,
+     "ci95": [
+      0.00429,
+      0.01898
+     ]
+    },
+    "rmse_diff": {
+     "value": -0.01273,
+     "ci95": [
+      -0.0217,
+      -0.00311
+     ]
+    }
+   },
+   "housing|11-20": {
+    "mae_diff": {
+     "value": 0.02236,
+     "ci95": [
+      0.00781,
+      0.03568
+     ]
+    },
+    "rmse_diff": {
+     "value": -0.02318,
+     "ci95": [
+      -0.04035,
+      -0.00602
+     ]
+    }
+   },
+   "housing|21-30": {
+    "mae_diff": {
+     "value": 0.03698,
+     "ci95": [
+      0.0119,
+      0.06039
+     ]
+    },
+    "rmse_diff": {
+     "value": -0.03575,
+     "ci95": [
+      -0.06554,
+      -0.00614
+     ]
+    }
+   },
+   "rpm_vib_rms_current": "exactly 0: the existing mean equals persistence"
+  },
+  "coverage_ci_persistence_conformal": {
+   "rpm|1-5": {
+    "value": 0.89267,
+    "ci95": [
+     0.86841,
+     0.91513
+    ]
+   },
+   "rpm|6-10": {
+    "value": 0.88932,
+    "ci95": [
+     0.86147,
+     0.91371
+    ]
+   },
+   "rpm|11-20": {
+    "value": 0.88737,
+    "ci95": [
+     0.85907,
+     0.91144
+    ]
+   },
+   "rpm|21-30": {
+    "value": 0.89574,
+    "ci95": [
+     0.87032,
+     0.91903
+    ]
+   },
+   "vib_rms|1-5": {
+    "value": 0.89728,
+    "ci95": [
+     0.87263,
+     0.92248
+    ]
+   },
+   "vib_rms|6-10": {
+    "value": 0.88472,
+    "ci95": [
+     0.85603,
+     0.90922
+    ]
+   },
+   "vib_rms|11-20": {
+    "value": 0.88618,
+    "ci95": [
+     0.86093,
+     0.91242
+    ]
+   },
+   "vib_rms|21-30": {
+    "value": 0.88569,
+    "ci95": [
+     0.86128,
+     0.90991
+    ]
+   },
+   "current|1-5": {
+    "value": 0.90021,
+    "ci95": [
+     0.87862,
+     0.92018
+    ]
+   },
+   "current|6-10": {
+    "value": 0.89826,
+    "ci95": [
+     0.8755,
+     0.9177
+    ]
+   },
+   "current|11-20": {
+    "value": 0.89302,
+    "ci95": [
+     0.87234,
+     0.91257
+    ]
+   },
+   "current|21-30": {
+    "value": 0.89819,
+    "ci95": [
+     0.87722,
+     0.91843
+    ]
+   },
+   "housing|1-5": {
+    "value": 0.93357,
+    "ci95": [
+     0.91557,
+     0.95026
+    ]
+   },
+   "housing|6-10": {
+    "value": 0.93468,
+    "ci95": [
+     0.91656,
+     0.95266
+    ]
+   },
+   "housing|11-20": {
+    "value": 0.93378,
+    "ci95": [
+     0.91487,
+     0.95008
+    ]
+   },
+   "housing|21-30": {
+    "value": 0.93622,
+    "ci95": [
+     0.91754,
+     0.95361
+    ]
+   }
+  }
+ },
+ "alternatives": {
+  "existing + conformal (cal blocks)": "housing MAE 0.49-1.89 vs persistence 0.486-1.86; housing bias negative for both (-0.5 to -1.9 C)"
+ },
+ "reasons": "The existing forecaster never beat persistence on val (MAE equal for rpm, vib_rms, current; slightly worse for housing). Simplest model chosen. Not an RUL claim. Housing: the existing forecaster has significantly WORSE MAE (CI excludes 0) and significantly BETTER RMSE than persistence; target coverage 0.90 sits inside the CI for rpm, vib_rms and current and below the CI for housing (over-covering, 0.92-0.96).",
+ "physical_mode": "Simulation only (evaluated on simulator output)."
+}

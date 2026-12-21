@@ -1,0 +1,119 @@
+{
+ "schema": "torqva.p2.selection/1",
+ "responsibility": "diagnosis",
+ "selected_on": "val",
+ "calibrated_on": "cal",
+ "candidate_id": "p2:diagnosis:full-cov-unknown-novhf",
+ "factory": "torqva.analysis.candidates.selection:diagnosis_factory",
+ "factory_kwargs": {
+  "full": true,
+  "ood_q": 0.05,
+  "cal_temperature": true,
+  "gate": "transient_aware",
+  "noise": false,
+  "cal_q": 0.999,
+  "drop_features": [
+   "vhf"
+  ],
+  "tag": "p2:diagnosis:full-cov-unknown-novhf"
+ },
+ "artifacts": [
+  {
+   "path": "backend/torqva/analysis/candidates/anomaly.py",
+   "sha256": "c6a9db84d5c52488a2f8529e0a1c18ad595097f3ac232782255397bd16e8b0ed"
+  },
+  {
+   "path": "backend/torqva/analysis/candidates/selection.py",
+   "sha256": "fcb3a763bc3c489e61ed086cee69a835d80e94a82b96ad01bac0a5bbfe365668"
+  },
+  {
+   "path": "backend/torqva/analysis/candidates/diagnosis.py",
+   "sha256": "a561f27e6aa1f8f449ce4f003a1220bf2f7cd29e6fac5e788a29d9ef24ae2faa"
+  }
+ ],
+ "val_results": {
+  "registered_config": {
+   "detected": 110,
+   "confident": 66,
+   "abstained": 8,
+   "not_decided": 11,
+   "accuracy_when_confident": 1.0,
+   "accuracy_all_events": 0.3235,
+   "macro_f1": 0.4575,
+   "coverage": 0.3235294117647059,
+   "coverage_ci95": [
+    0.2631065631882065,
+    0.39047554508057164
+   ],
+   "ece": 0.05196259354243287,
+   "fpr_all_healthy": {
+    "value": 0.0010306536338852317,
+    "ci95": [
+     0.0006917108187588167,
+     0.0013961675025001496
+    ]
+   }
+  },
+  "existing": {
+   "confident": 59,
+   "accuracy_when_confident": 1.0,
+   "accuracy_all_events": 0.289,
+   "macro_f1": 0.426,
+   "coverage_ci95": [
+    0.231,
+    0.355
+   ]
+  },
+  "caveats": [
+   "val has no unseen-class or multi-fault experiments, so the unknown outcome was exercised only through the cal-quantile floor (it abstained on 5 known-class events); behaviour on genuinely unseen faults is NOT VERIFIED",
+   "accuracy_when_confident 1.0 on 66 events: ECE ~0 is trivial because probabilities saturate (all in the 0.9-1.0 bin)",
+   "cooling_failure has 3 train z-samples and is never classified; 120 of 204 events are missed by the detector, which bounds all-event accuracy"
+  ],
+  "registered_config_with_vhf": {
+   "detected": 109,
+   "confident": 66,
+   "abstained": 5,
+   "not_decided": 13,
+   "accuracy_when_confident": 1.0,
+   "accuracy_all_events": 0.3235,
+   "macro_f1": 0.4575,
+   "coverage": 0.3235294117647059,
+   "coverage_ci95": [
+    0.2631065631882065,
+    0.39047554508057164
+   ],
+   "ece": 0.03623347413527608,
+   "fpr_all_healthy": {
+    "value": 0.0008976660682226212,
+    "ci95": [
+     0.0005924936882295569,
+     0.0012360681678156029
+    ]
+   },
+   "event_recall": {
+    "value": 0.43775100401606426,
+    "ci95": [
+     0.34137896413239166,
+     0.5388087530404922
+    ]
+   }
+  }
+ },
+ "alternatives": {
+  "diag covariance": {
+   "confident": 45,
+   "macro_f1": 0.33,
+   "ece": 0.15
+  },
+  "full, no unknown outcome": {
+   "confident": 65,
+   "macro_f1": 0.453
+  },
+  "existing": {
+   "confident": 59,
+   "macro_f1": 0.426
+  }
+ },
+ "reasons": "Diagonal Gaussians were clearly worse (macro-F1 0.33 vs 0.43, ECE 0.15). Full covariance matches the existing model within CI; its only added value is the explicit unknown/insufficient outcome. Gains over existing are NOT significant. The no-vhf variant is registered: it matches the vhf variant (66 confident, accuracy 1.0, macro-F1 0.458 both; abstained 8 vs 5, ECE 0.052 vs 0.036).",
+ "physical_mode": "Reads no sim-only column, but NOT VERIFIED on physical data; simulation candidate."
+}

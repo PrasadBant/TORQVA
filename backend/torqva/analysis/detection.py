@@ -67,11 +67,11 @@ class BaselineDetector:
         self._history.append(copy.deepcopy(self.bins))
         groups: Dict[int, List[np.ndarray]] = {}
         for w in windows:
-            if self.steady(w):
+            if self.steady(w) and np.all(np.isfinite(w.features())):      # a non-finite window would turn the bin mean and threshold into NaN
                 groups.setdefault(self.bin_of(w.setpoint), []).append(w.features())
         anchors: Dict[int, float] = {}
         for w in windows:
-            if self.steady(w):
+            if self.steady(w) and np.all(np.isfinite(w.features())):
                 anchors.setdefault(self.bin_of(w.setpoint), []).append(w.setpoint)
         for b, rows in groups.items():
             if len(rows) >= self.min_train and not (b in self.bins and self.bins[b].frozen):
