@@ -16,7 +16,8 @@ KINDS = ("incident", "decision", "prediction", "command", "outcome", "case",
          "lab_session", "experiment", "attestation_candidate", "reference_state", "prediction_check",
          "diagnostic_run", "counterfactual", "decision_receipt",           # simulation-only analyst workbench records
          "workflow",                                                         # unified diagnostic workflow (workflow.py), either mode
-         "telemetry_history")
+         "telemetry_history",
+         "sim_scenario")                                                     # saved Physics Engine V2 scenarios (simulation only)
 
 
 class StaleRevision(Exception):
