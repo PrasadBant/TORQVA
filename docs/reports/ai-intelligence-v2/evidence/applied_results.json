@@ -1,0 +1,1391 @@
+{
+ "schema": "torqva.p2.applied.results/1",
+ "label": "SIMULATION PERFORMANCE - not physical validation",
+ "provenance": {
+  "suite": "torqva-ai-bench-v1 (frozen test and out-of-distribution roles, opened once in the final run)",
+  "engine": "bench_12v (physics-2.1.0)",
+  "role": "test (final, single access)",
+  "manifests": [
+   {
+    "name": "core results FINAL_core_v1.json",
+    "n_episodes": 400,
+    "sha256": "9c32cdd532baac1d6f2dce1c48197efcaf7f2e2edcc099fb33802a436234030d"
+   },
+   {
+    "name": "applied results FINAL_applied_v1.json",
+    "n_episodes": 64,
+    "sha256": "20a3fe065b41ea4b69fdddbe6bd11bd1b52706dec10a8e960186948ae7132f23"
+   }
+  ]
+ },
+ "models": [
+  {
+   "name": "anomaly detector (experimental, not promoted)",
+   "version": "p2:anomaly:regime-transient-aware-novhf",
+   "fitted_on": "suite train, threshold on cal"
+  },
+  {
+   "name": "fault diagnosis (experimental, not promoted)",
+   "version": "p2:diagnosis:full-cov-unknown-novhf",
+   "fitted_on": "suite train, temperature and unknown-outcome floor on cal"
+  },
+  {
+   "name": "forecast intervals (experimental, not promoted)",
+   "version": "p2:prediction:persistence-conformal",
+   "fitted_on": "conformal on cal"
+  },
+  {
+   "name": "live service detector (ACTIVE runtime in Simulation)",
+   "version": "fit_live_bench_models",
+   "fitted_on": "healthy scenario runs at the run's supply"
+  },
+  {
+   "name": "hypothesis model in the live service",
+   "version": "1",
+   "fitted_on": "compat_24v (transferred)"
+  }
+ ],
+ "inference_latency": {
+  "median_ms": 0.0116,
+  "p90_ms": 0.0121,
+  "n": 120,
+  "where": "experimental detector, per window, HOST laptop (not ESP32-S3)"
+ },
+ "benchmarks": [
+  {
+   "id": "detection",
+   "title": "Anomaly detection on the frozen held-out test set",
+   "question": "Are genuine faults detected, and how often does a healthy motor raise an alarm?",
+   "arms": [
+    {
+     "name": "existing detector (suite-fitted)",
+     "role": "baseline",
+     "version": "existing",
+     "fitted_on": "suite train",
+     "metrics": [
+      {
+       "key": "fpr_all_healthy",
+       "label": "Healthy-window false-positive rate (all healthy windows)",
+       "value": 0.0018684848882187112,
+       "lower_is_better": true,
+       "ci95": [
+        0.0005067730017134988,
+        0.003976048453079078
+       ]
+      },
+      {
+       "key": "event_recall",
+       "label": "Event detection rate (all events)",
+       "value": 0.425764192139738,
+       "lower_is_better": false,
+       "ci95": [
+        0.35932337244613755,
+        0.494910831304999
+       ],
+       "k": 195,
+       "n": 458
+      },
+      {
+       "key": "window_recall",
+       "label": "Window recall (scored fault windows)",
+       "value": 0.6053379658875553,
+       "lower_is_better": false,
+       "ci95": [
+        0.549768339876622,
+        0.6639965000498942
+       ]
+      },
+      {
+       "key": "not_assessable",
+       "label": "Events with no scored window (not assessable)",
+       "value": 41,
+       "n": 458,
+       "lower_is_better": true
+      },
+      {
+       "key": "alarm_precision",
+       "label": "Alarm-episode precision",
+       "value": 0.9949238578680203,
+       "lower_is_better": false
+      },
+      {
+       "key": "false_alarms_per_hour",
+       "label": "False-alarm episodes per healthy hour",
+       "value": 0.06759928645197634,
+       "lower_is_better": true
+      },
+      {
+       "key": "healthy_transient_fpr",
+       "label": "Healthy-transient false-positive rate",
+       "value": 0.004134509371554576,
+       "lower_is_better": true,
+       "ci95": [
+        0.0028977158278389436,
+        0.005896065585003871
+       ],
+       "k": 30,
+       "n": 7256
+      }
+     ]
+    },
+    {
+     "name": "live service detector as shipped (ce3be2e)",
+     "role": "baseline",
+     "version": "fit_engine_models small",
+     "fitted_on": "bare engine 13.4 V",
+     "metrics": [
+      {
+       "key": "fpr_all_healthy",
+       "label": "Healthy-window false-positive rate (all healthy windows)",
+       "value": 0.5502524093620927,
+       "lower_is_better": true,
+       "ci95": [
+        0.5014620354156635,
+        0.5980771898355953
+       ]
+      },
+      {
+       "key": "event_recall",
+       "label": "Event detection rate (all events)",
+       "value": 0.017467248908296942,
+       "lower_is_better": false,
+       "ci95": [
+        0.006437423606069239,
+        0.030975168259325392
+       ],
+       "k": 8,
+       "n": 458
+      },
+      {
+       "key": "window_recall",
+       "label": "Window recall (scored fault windows)",
+       "value": 1.0,
+       "lower_is_better": false,
+       "ci95": [
+        1.0,
+        1.0
+       ]
+      },
+      {
+       "key": "not_assessable",
+       "label": "Events with no scored window (not assessable)",
+       "value": 220,
+       "n": 458,
+       "lower_is_better": true
+      },
+      {
+       "key": "alarm_precision",
+       "label": "Alarm-episode precision",
+       "value": 0.03418803418803419,
+       "lower_is_better": false
+      },
+      {
+       "key": "false_alarms_per_hour",
+       "label": "False-alarm episodes per healthy hour",
+       "value": 24.23448111521506,
+       "lower_is_better": true
+      },
+      {
+       "key": "healthy_transient_fpr",
+       "label": "Healthy-transient false-positive rate",
+       "value": 1.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.9991373016720291,
+        0.9999999999999998
+       ],
+       "k": 4449,
+       "n": 4449
+      }
+     ]
+    },
+    {
+     "name": "live service detector after the Phase 2 fix (ACTIVE runtime in Simulation)",
+     "role": "baseline",
+     "version": "fit_live_bench_models",
+     "fitted_on": "healthy scenario runs, 12.0 V, nominal motor",
+     "metrics": [
+      {
+       "key": "fpr_all_healthy",
+       "label": "Healthy-window false-positive rate (all healthy windows)",
+       "value": 0.755441552481479,
+       "lower_is_better": true,
+       "ci95": [
+        0.7139469133803392,
+        0.7961752778635565
+       ]
+      },
+      {
+       "key": "event_recall",
+       "label": "Event detection rate (all events)",
+       "value": 0.028384279475982533,
+       "lower_is_better": false,
+       "ci95": [
+        0.01538293216630197,
+        0.044307313642756675
+       ],
+       "k": 13,
+       "n": 458
+      },
+      {
+       "key": "window_recall",
+       "label": "Window recall (scored fault windows)",
+       "value": 0.995181296290788,
+       "lower_is_better": false,
+       "ci95": [
+        0.9873203871778962,
+        0.9997585357214702
+       ]
+      },
+      {
+       "key": "not_assessable",
+       "label": "Events with no scored window (not assessable)",
+       "value": 74,
+       "n": 458,
+       "lower_is_better": true
+      },
+      {
+       "key": "alarm_precision",
+       "label": "Alarm-episode precision",
+       "value": 0.03869047619047619,
+       "lower_is_better": false
+      },
+      {
+       "key": "false_alarms_per_hour",
+       "label": "False-alarm episodes per healthy hour",
+       "value": 24.48360811066894,
+       "lower_is_better": true
+      },
+      {
+       "key": "healthy_transient_fpr",
+       "label": "Healthy-transient false-positive rate",
+       "value": 0.9648148148148148,
+       "lower_is_better": true,
+       "ci95": [
+        0.9600462761661986,
+        0.9690325790467978
+       ],
+       "k": 6252,
+       "n": 6480
+      }
+     ]
+    },
+    {
+     "name": "transient-aware regime detector (experimental, not promoted)",
+     "role": "candidate",
+     "version": "p2:anomaly:regime-transient-aware-novhf",
+     "fitted_on": "suite train; threshold on cal",
+     "metrics": [
+      {
+       "key": "fpr_all_healthy",
+       "label": "Healthy-window false-positive rate (all healthy windows)",
+       "value": 0.0015734609584999672,
+       "lower_is_better": true,
+       "ci95": [
+        0.0008290340079706223,
+        0.002721608765121726
+       ]
+      },
+      {
+       "key": "event_recall",
+       "label": "Event detection rate (all events)",
+       "value": 0.49563318777292575,
+       "lower_is_better": false,
+       "ci95": [
+        0.4253943311195446,
+        0.5745723684210526
+       ],
+       "k": 227,
+       "n": 458
+      },
+      {
+       "key": "window_recall",
+       "label": "Window recall (scored fault windows)",
+       "value": 0.5329751971653903,
+       "lower_is_better": false,
+       "ci95": [
+        0.4794088690475119,
+        0.5858572365572924
+       ]
+      },
+      {
+       "key": "not_assessable",
+       "label": "Events with no scored window (not assessable)",
+       "value": 0,
+       "n": 458,
+       "lower_is_better": true
+      },
+      {
+       "key": "alarm_precision",
+       "label": "Alarm-episode precision",
+       "value": 1.0,
+       "lower_is_better": false
+      },
+      {
+       "key": "false_alarms_per_hour",
+       "label": "False-alarm episodes per healthy hour",
+       "value": 0.0,
+       "lower_is_better": true
+      },
+      {
+       "key": "healthy_transient_fpr",
+       "label": "Healthy-transient false-positive rate",
+       "value": 0.004860267314702308,
+       "lower_is_better": true,
+       "ci95": [
+        0.0036679985382205554,
+        0.006437574440538673
+       ],
+       "k": 48,
+       "n": 9876
+      },
+      {
+       "key": "paired_recall_gain",
+       "label": "Paired event-recall gain over the existing detector",
+       "value": 0.06986899563318777,
+       "ci95": [
+        0.03981105406014526,
+        0.10234669323782583
+       ],
+       "n": 458,
+       "lower_is_better": false
+      }
+     ]
+    }
+   ],
+   "per_fault": [
+    {
+     "fault": "bearing_degradation",
+     "existing: detected": {
+      "k": 24,
+      "n": 74,
+      "value": 0.32432432432432434
+     },
+     "selected: detected": {
+      "k": 31,
+      "n": 74,
+      "value": 0.4189189189189189
+     }
+    },
+    {
+     "fault": "cooling_degradation",
+     "existing: detected": {
+      "k": 3,
+      "n": 93,
+      "value": 0.03225806451612903
+     },
+     "selected: detected": {
+      "k": 4,
+      "n": 93,
+      "value": 0.043010752688172046
+     }
+    },
+    {
+     "fault": "excess_friction",
+     "existing: detected": {
+      "k": 25,
+      "n": 57,
+      "value": 0.43859649122807015
+     },
+     "selected: detected": {
+      "k": 30,
+      "n": 57,
+      "value": 0.5263157894736842
+     }
+    },
+    {
+     "fault": "mechanical_looseness",
+     "existing: detected": {
+      "k": 69,
+      "n": 82,
+      "value": 0.8414634146341463
+     },
+     "selected: detected": {
+      "k": 80,
+      "n": 82,
+      "value": 0.975609756097561
+     }
+    },
+    {
+     "fault": "rotor_imbalance",
+     "existing: detected": {
+      "k": 50,
+      "n": 56,
+      "value": 0.8928571428571429
+     },
+     "selected: detected": {
+      "k": 53,
+      "n": 56,
+      "value": 0.9464285714285714
+     }
+    },
+    {
+     "fault": "sensor_drift",
+     "existing: detected": {
+      "k": 13,
+      "n": 65,
+      "value": 0.2
+     },
+     "selected: detected": {
+      "k": 14,
+      "n": 65,
+      "value": 0.2153846153846154
+     }
+    },
+    {
+     "fault": "supply_fluctuation",
+     "existing: detected": {
+      "k": 36,
+      "n": 66,
+      "value": 0.5454545454545454
+     },
+     "selected: detected": {
+      "k": 43,
+      "n": 66,
+      "value": 0.6515151515151515
+     }
+    }
+   ],
+   "latency": {
+    "median": 8.0,
+    "p90": 59.400000000000006,
+    "n": 227,
+    "unit": "s"
+   },
+   "limitations": [
+    "paired over the same 458 events: the selected detector found 38 events the existing one missed and missed 6 it found",
+    "cooling degradation is detected in very few events by every detector (thermal faults are slow and the thermal tracker fit is rejected)",
+    "the live-service rows score the product's own detector on the suite: the fixed live detector is fitted on the nominal motor at zero load and does not generalise to the suite's motor, load and noise variation",
+    "simulation only (bench_12v engine); no physical-rig result exists"
+   ]
+  },
+  {
+   "id": "detection_ood",
+   "title": "Anomaly detection out of distribution (unseen motors, operating ranges, fault mixes)",
+   "question": "Does detection hold when the motor, the operating range or the fault mix was never seen in training?",
+   "arms": [
+    {
+     "name": "existing detector (suite-fitted)",
+     "role": "baseline",
+     "version": "existing:engine_fitted|thermal=fit",
+     "fitted_on": "suite train",
+     "metrics": [
+      {
+       "key": "fpr_ood_motor",
+       "label": "ood_motor: healthy-window FPR",
+       "value": 0.24606599537945165,
+       "lower_is_better": true,
+       "ci95": [
+        0.1803297720429523,
+        0.3111443929597014
+       ]
+      },
+      {
+       "key": "recall_ood_motor",
+       "label": "ood_motor: event detection rate",
+       "value": 0.17582417582417584,
+       "lower_is_better": false,
+       "ci95": [
+        0.10232558139534884,
+        0.26752905640554203
+       ],
+       "k": 32,
+       "n": 182
+      },
+      {
+       "key": "fpr_ood_operating",
+       "label": "ood_operating: healthy-window FPR",
+       "value": 0.4294850218781555,
+       "lower_is_better": true,
+       "ci95": [
+        0.3659690996147982,
+        0.49916682031927695
+       ]
+      },
+      {
+       "key": "recall_ood_operating",
+       "label": "ood_operating: event detection rate",
+       "value": 0.42105263157894735,
+       "lower_is_better": false,
+       "ci95": [
+        0.33756404043201327,
+        0.5174887169568021
+       ],
+       "k": 64,
+       "n": 152
+      },
+      {
+       "key": "fpr_ood_faults",
+       "label": "ood_faults: healthy-window FPR",
+       "value": 0.0007599803299208727,
+       "lower_is_better": true,
+       "ci95": [
+        0.00044033565381607916,
+        0.0011325376099984709
+       ]
+      },
+      {
+       "key": "recall_ood_faults",
+       "label": "ood_faults: event detection rate",
+       "value": 0.48823529411764705,
+       "lower_is_better": false,
+       "ci95": [
+        0.3684210526315789,
+        0.6000473933649288
+       ],
+       "k": 83,
+       "n": 170
+      },
+      {
+       "key": "fpr_ood",
+       "label": "ood: healthy-window FPR",
+       "value": 0.47750032798355707,
+       "lower_is_better": true,
+       "ci95": [
+        0.4114606401163593,
+        0.5378775925469097
+       ]
+      },
+      {
+       "key": "recall_ood",
+       "label": "ood: event detection rate",
+       "value": 0.24096385542168675,
+       "lower_is_better": false,
+       "ci95": [
+        0.1685337634887084,
+        0.3310446009389671
+       ],
+       "k": 40,
+       "n": 166
+      }
+     ]
+    },
+    {
+     "name": "transient-aware regime detector (experimental, not promoted)",
+     "role": "candidate",
+     "version": "p2:anomaly:regime-transient-aware-novhf",
+     "fitted_on": "suite train",
+     "metrics": [
+      {
+       "key": "fpr_ood_motor",
+       "label": "ood_motor: healthy-window FPR",
+       "value": 0.26524563009459046,
+       "lower_is_better": true,
+       "ci95": [
+        0.20005487851934237,
+        0.3347617858562174
+       ]
+      },
+      {
+       "key": "recall_ood_motor",
+       "label": "ood_motor: event detection rate",
+       "value": 0.41208791208791207,
+       "lower_is_better": false,
+       "ci95": [
+        0.3124764447236181,
+        0.5263397129186602
+       ],
+       "k": 75,
+       "n": 182
+      },
+      {
+       "key": "fpr_ood_operating",
+       "label": "ood_operating: healthy-window FPR",
+       "value": 0.4920060585661393,
+       "lower_is_better": true,
+       "ci95": [
+        0.42872410638592656,
+        0.556726667774133
+       ]
+      },
+      {
+       "key": "recall_ood_operating",
+       "label": "ood_operating: event detection rate",
+       "value": 0.5460526315789473,
+       "lower_is_better": false,
+       "ci95": [
+        0.4545331695331695,
+        0.6525434522025771
+       ],
+       "k": 83,
+       "n": 152
+      },
+      {
+       "key": "fpr_ood_faults",
+       "label": "ood_faults: healthy-window FPR",
+       "value": 0.0012070275828155036,
+       "lower_is_better": true,
+       "ci95": [
+        0.0006942288192768384,
+        0.001812254638601691
+       ]
+      },
+      {
+       "key": "recall_ood_faults",
+       "label": "ood_faults: event detection rate",
+       "value": 0.5411764705882353,
+       "lower_is_better": false,
+       "ci95": [
+        0.4217602040816327,
+        0.6546744697616389
+       ],
+       "k": 92,
+       "n": 170
+      },
+      {
+       "key": "fpr_ood",
+       "label": "ood: healthy-window FPR",
+       "value": 0.6088249442427953,
+       "lower_is_better": true,
+       "ci95": [
+        0.5431653220119083,
+        0.6722112396237846
+       ]
+      },
+      {
+       "key": "recall_ood",
+       "label": "ood: event detection rate",
+       "value": 0.3614457831325301,
+       "lower_is_better": false,
+       "ci95": [
+        0.2679341599838264,
+        0.47183098591549294
+       ],
+       "k": 60,
+       "n": 166
+      }
+     ]
+    }
+   ],
+   "limitations": [
+    "every detector's false-positive rate rises to 0.25-0.61 on unseen motor parameters and operating ranges: neither is usable there without refitting",
+    "the out-of-distribution sets are a deliberate stress test, not the expected operating envelope"
+   ]
+  },
+  {
+   "id": "diagnosis",
+   "title": "Fault diagnosis on the frozen held-out test set",
+   "question": "When a fault is detected, is it named correctly, and does the model say when it does not know?",
+   "arms": [
+    {
+     "name": "existing hypothesis model",
+     "role": "baseline",
+     "version": "existing:engine_fitted|thermal=fit",
+     "fitted_on": "suite train; temperature on val",
+     "metrics": [
+      {
+       "key": "confident",
+       "label": "Confident decisions",
+       "value": 136,
+       "n": 355
+      },
+      {
+       "key": "acc_conf",
+       "label": "Accuracy when confident",
+       "value": 0.9779411764705882,
+       "n": 136
+      },
+      {
+       "key": "coverage",
+       "label": "Coverage (confident decisions, of all scored events)",
+       "value": 0.38309859154929576,
+       "ci95": [
+        0.3340354063445395,
+        0.4346646756951554
+       ],
+       "n": 355
+      },
+      {
+       "key": "abstained",
+       "label": "Abstained (unknown or insufficient evidence)",
+       "value": 6,
+       "n": 355
+      },
+      {
+       "key": "missed",
+       "label": "Not reached (event not detected)",
+       "value": 205,
+       "n": 355,
+       "lower_is_better": true
+      },
+      {
+       "key": "macro_f1",
+       "label": "Macro F1",
+       "value": 0.5124636184141963
+      },
+      {
+       "key": "balanced_accuracy",
+       "label": "Balanced accuracy",
+       "value": 0.4170352664702947
+      },
+      {
+       "key": "ece",
+       "label": "Expected calibration error",
+       "value": 0.02928320401317446,
+       "n": 142,
+       "lower_is_better": true
+      }
+     ]
+    },
+    {
+     "name": "full-covariance model with an unknown outcome (experimental, not promoted)",
+     "role": "candidate",
+     "version": "p2:diagnosis:full-cov-unknown-novhf",
+     "fitted_on": "suite train; temperature and unknown-outcome floor on cal",
+     "metrics": [
+      {
+       "key": "confident",
+       "label": "Confident decisions",
+       "value": 137,
+       "n": 355
+      },
+      {
+       "key": "acc_conf",
+       "label": "Accuracy when confident",
+       "value": 0.9927007299270073,
+       "n": 137
+      },
+      {
+       "key": "coverage",
+       "label": "Coverage (confident decisions, of all scored events)",
+       "value": 0.38591549295774646,
+       "ci95": [
+        0.3367537207107786,
+        0.43751985332795973
+       ],
+       "n": 355
+      },
+      {
+       "key": "abstained",
+       "label": "Abstained (unknown or insufficient evidence)",
+       "value": 25,
+       "n": 355
+      },
+      {
+       "key": "missed",
+       "label": "Not reached (event not detected)",
+       "value": 183,
+       "n": 355,
+       "lower_is_better": true
+      },
+      {
+       "key": "macro_f1",
+       "label": "Macro F1",
+       "value": 0.5228828299247775
+      },
+      {
+       "key": "balanced_accuracy",
+       "label": "Balanced accuracy",
+       "value": 0.42762486519548665
+      },
+      {
+       "key": "ece",
+       "label": "Expected calibration error",
+       "value": 0.03144510337690547,
+       "n": 162,
+       "lower_is_better": true
+      }
+     ]
+    }
+   ],
+   "confusion": {
+    "row_labels": [
+     "imbalance",
+     "looseness",
+     "overload",
+     "cooling_failure",
+     "supply_voltage",
+     "sensor_fault"
+    ],
+    "col_labels": [
+     "imbalance",
+     "looseness",
+     "overload",
+     "cooling_failure",
+     "supply_voltage",
+     "sensor_fault",
+     "abstain",
+     "not_decided",
+     "missed"
+    ],
+    "matrix": [
+     [
+      43,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2
+     ],
+     [
+      0,
+      44,
+      0,
+      0,
+      0,
+      0,
+      10,
+      9,
+      2
+     ],
+     [
+      0,
+      0,
+      18,
+      0,
+      0,
+      0,
+      4,
+      0,
+      23
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      87
+     ],
+     [
+      0,
+      0,
+      0,
+      1,
+      26,
+      0,
+      8,
+      1,
+      23
+     ],
+     [
+      0,
+      0,
+      0,
+      0,
+      0,
+      5,
+      3,
+      0,
+      46
+     ]
+    ]
+   },
+   "calibration": {
+    "ece": 0.03144510337690547,
+    "n": 162,
+    "bins": [
+     {
+      "lo": 0.4,
+      "hi": 0.5,
+      "n": 6,
+      "confidence": 0.4570951920450305,
+      "accuracy": 0.5
+     },
+     {
+      "lo": 0.5,
+      "hi": 0.6000000000000001,
+      "n": 1,
+      "confidence": 0.5309599314831995,
+      "accuracy": 1.0
+     },
+     {
+      "lo": 0.6000000000000001,
+      "hi": 0.7000000000000001,
+      "n": 4,
+      "confidence": 0.6380897854379532,
+      "accuracy": 1.0
+     },
+     {
+      "lo": 0.7000000000000001,
+      "hi": 0.8,
+      "n": 7,
+      "confidence": 0.7673043676490499,
+      "accuracy": 1.0
+     },
+     {
+      "lo": 0.8,
+      "hi": 0.9,
+      "n": 8,
+      "confidence": 0.862969445249745,
+      "accuracy": 1.0
+     },
+     {
+      "lo": 0.9,
+      "hi": 1.0,
+      "n": 136,
+      "confidence": 0.9940800228537147,
+      "accuracy": 0.9926470588235294
+     }
+    ],
+    "what": "top-label confidence of the selected model against observed accuracy"
+   },
+   "limitations": [
+    "scope: events with exactly one mapped hypothesis; most diagnostic errors are upstream (the event was never detected)",
+    "probabilities concentrate above 0.9, so the calibration error is dominated by one bin"
+   ]
+  },
+  {
+   "id": "prediction",
+   "title": "Forecast intervals (persistence + conformal, 90 % target) on the frozen test set",
+   "question": "Do the prediction intervals contain the future value as often as they claim?",
+   "arms": [],
+   "per_fault": [
+    {
+     "fault": "rpm",
+     "1-5 s coverage": 0.9000347826086956,
+     "1-5 s MAE": 6.857947519130433,
+     "6-10 s coverage": 0.9031652173913044,
+     "6-10 s MAE": 8.532066050886955,
+     "11-20 s coverage": 0.9026434782608695,
+     "11-20 s MAE": 11.54526169062261,
+     "21-30 s coverage": 0.9070956521739131,
+     "21-30 s MAE": 15.534691977120003
+    },
+    {
+     "fault": "vib_rms",
+     "1-5 s coverage": 0.9028173913043478,
+     "1-5 s MAE": 0.0017303844104347827,
+     "6-10 s coverage": 0.8955130434782609,
+     "6-10 s MAE": 0.0021739312904347826,
+     "11-20 s coverage": 0.8973217391304348,
+     "11-20 s MAE": 0.0030307842921739126,
+     "21-30 s coverage": 0.8986434782608695,
+     "21-30 s MAE": 0.004011751819130435
+    },
+    {
+     "fault": "current",
+     "1-5 s coverage": 0.8986434782608695,
+     "1-5 s MAE": 0.031297379248695655,
+     "6-10 s coverage": 0.8935652173913043,
+     "6-10 s MAE": 0.03901081351652174,
+     "11-20 s coverage": 0.8875478260869565,
+     "11-20 s MAE": 0.05246766351304348,
+     "21-30 s coverage": 0.8964869565217392,
+     "21-30 s MAE": 0.06848540340173913
+    },
+    {
+     "fault": "housing",
+     "1-5 s coverage": 0.9172173913043479,
+     "1-5 s MAE": 0.49217004362434785,
+     "6-10 s coverage": 0.9168,
+     "6-10 s MAE": 0.8095615438956522,
+     "11-20 s coverage": 0.9172869565217391,
+     "11-20 s MAE": 1.2787152145391305,
+     "21-30 s coverage": 0.9163826086956521,
+     "21-30 s MAE": 1.8818004895652174
+    }
+   ],
+   "limitations": [
+    "the point forecast is persistence: the existing forecaster equalled persistence for rpm, vibration and current on validation and was marginally worse for housing temperature",
+    "rows are signals, not faults; housing coverage falls to about 0.54 on unseen motor parameters (ood_motor, ood)",
+    "no remaining-useful-life claim is made"
+   ]
+  },
+  {
+   "id": "recovery",
+   "title": "Recovery verification on frozen test episodes",
+   "question": "After an intervention, is the verdict right, and is recovery never declared falsely?",
+   "arms": [
+    {
+     "name": "incident-pipeline verdict (C5)",
+     "role": "baseline",
+     "version": "shipped",
+     "fitted_on": "live service",
+     "metrics": [
+      {
+       "key": "final_accuracy",
+       "label": "Final verdict equals the truth",
+       "value": 0.53125,
+       "lower_is_better": false,
+       "ci95": [
+        0.41072086960446175,
+        0.6482401266058189
+       ],
+       "k": 34,
+       "n": 64
+      },
+      {
+       "key": "false_recovery",
+       "label": "False recovery declared",
+       "value": 0.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.0,
+        0.06419393766646092
+       ],
+       "k": 0,
+       "n": 56
+      },
+      {
+       "key": "missed_recovery",
+       "label": "Missed recovery (truly recovered)",
+       "value": 0.25,
+       "lower_is_better": true,
+       "ci95": [
+        0.07147921209795555,
+        0.5907245720727483
+       ],
+       "k": 2,
+       "n": 8
+      },
+      {
+       "key": "wrong_confident_on_trap",
+       "label": "Confident verdict where abstaining is correct",
+       "value": 0.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.0,
+        0.13797620655132792
+       ],
+       "k": 0,
+       "n": 24
+      },
+      {
+       "key": "flips",
+       "label": "Verdict flips per episode",
+       "value": 0.3125,
+       "lower_is_better": true
+      }
+     ]
+    },
+    {
+     "name": "Recovery page verdict (Page 6, shipped criteria)",
+     "role": "baseline",
+     "version": "shipped",
+     "fitted_on": "live service",
+     "metrics": [
+      {
+       "key": "final_accuracy",
+       "label": "Final verdict equals the truth",
+       "value": 0.3125,
+       "lower_is_better": false,
+       "ci95": [
+        0.2123106647207225,
+        0.43392335801759396
+       ],
+       "k": 20,
+       "n": 64
+      },
+      {
+       "key": "false_recovery",
+       "label": "False recovery declared",
+       "value": 0.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.0,
+        0.06419393766646092
+       ],
+       "k": 0,
+       "n": 56
+      },
+      {
+       "key": "missed_recovery",
+       "label": "Missed recovery (truly recovered)",
+       "value": 1.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.6755924316585924,
+        1.0
+       ],
+       "k": 8,
+       "n": 8
+      },
+      {
+       "key": "wrong_confident_on_trap",
+       "label": "Confident verdict where abstaining is correct",
+       "value": 0.3333333333333333,
+       "lower_is_better": true,
+       "ci95": [
+        0.1797219023644938,
+        0.5329368331526154
+       ],
+       "k": 8,
+       "n": 24
+      },
+      {
+       "key": "flips",
+       "label": "Verdict flips per episode",
+       "value": 0.390625,
+       "lower_is_better": true
+      }
+     ]
+    },
+    {
+     "name": "Recovery page, criteria v2 (not recommended)",
+     "role": "candidate",
+     "version": "criteria v2",
+     "fitted_on": "live service",
+     "metrics": [
+      {
+       "key": "final_accuracy",
+       "label": "Final verdict equals the truth",
+       "value": 0.34375,
+       "lower_is_better": false,
+       "ci95": [
+        0.23923142006738501,
+        0.4659635988812119
+       ],
+       "k": 22,
+       "n": 64
+      },
+      {
+       "key": "false_recovery",
+       "label": "False recovery declared",
+       "value": 0.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.0,
+        0.06419393766646092
+       ],
+       "k": 0,
+       "n": 56
+      },
+      {
+       "key": "missed_recovery",
+       "label": "Missed recovery (truly recovered)",
+       "value": 1.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.6755924316585924,
+        1.0
+       ],
+       "k": 8,
+       "n": 8
+      },
+      {
+       "key": "wrong_confident_on_trap",
+       "label": "Confident verdict where abstaining is correct",
+       "value": 0.3333333333333333,
+       "lower_is_better": true,
+       "ci95": [
+        0.1797219023644938,
+        0.5329368331526154
+       ],
+       "k": 8,
+       "n": 24
+      },
+      {
+       "key": "flips",
+       "label": "Verdict flips per episode",
+       "value": 0.625,
+       "lower_is_better": true
+      }
+     ]
+    }
+   ],
+   "per_fault": [
+    {
+     "fault": "full",
+     "C5 correct": {
+      "k": 6,
+      "n": 8,
+      "value": 0.75
+     },
+     "Page 6 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     }
+    },
+    {
+     "fault": "none",
+     "C5 correct": {
+      "k": 4,
+      "n": 8,
+      "value": 0.5
+     },
+     "Page 6 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     }
+    },
+    {
+     "fault": "partial",
+     "C5 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     },
+     "Page 6 correct": {
+      "k": 4,
+      "n": 8,
+      "value": 0.5
+     }
+    },
+    {
+     "fault": "worse",
+     "C5 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     },
+     "Page 6 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     }
+    },
+    {
+     "fault": "recurrence",
+     "C5 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     },
+     "Page 6 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     }
+    },
+    {
+     "fault": "trap_stopped",
+     "C5 correct": {
+      "k": 8,
+      "n": 8,
+      "value": 1.0
+     },
+     "Page 6 correct": {
+      "k": 8,
+      "n": 8,
+      "value": 1.0
+     }
+    },
+    {
+     "fault": "trap_ina_dropout",
+     "C5 correct": {
+      "k": 8,
+      "n": 8,
+      "value": 1.0
+     },
+     "Page 6 correct": {
+      "k": 8,
+      "n": 8,
+      "value": 1.0
+     }
+    },
+    {
+     "fault": "trap_not_executed",
+     "C5 correct": {
+      "k": 8,
+      "n": 8,
+      "value": 1.0
+     },
+     "Page 6 correct": {
+      "k": 0,
+      "n": 8,
+      "value": 0.0
+     }
+    }
+   ],
+   "limitations": [
+    "rows are scenario classes (full, none, partial, worse, recurrence, three traps), 8 episodes each",
+    "criteria v2 gains the unchanged-fault class but loses the partial class and flips more; the shipped criteria stay the default",
+    "neither engine recognises a worsening or a recurrence on the test episodes"
+   ]
+  },
+  {
+   "id": "investigation",
+   "title": "Investigation (information-gain test selection) on frozen test episodes",
+   "question": "Does running a diagnostic test improve the diagnosis?",
+   "arms": [
+    {
+     "name": "shipped investigation engine",
+     "role": "baseline",
+     "version": "shipped",
+     "fitted_on": "compat_24v",
+     "metrics": [
+      {
+       "key": "top1_before",
+       "label": "Top-1 correct before any test",
+       "value": 1.0,
+       "lower_is_better": false,
+       "ci95": [
+        0.9590643738163189,
+        0.9999999999999998
+       ],
+       "k": 90,
+       "n": 90
+      },
+      {
+       "key": "top1_after",
+       "label": "Top-1 correct after investigation",
+       "value": 1.0,
+       "lower_is_better": false,
+       "ci95": [
+        0.9590643738163189,
+        0.9999999999999998
+       ],
+       "k": 90,
+       "n": 90
+      },
+      {
+       "key": "false_confident_after",
+       "label": "Confident and wrong after investigation",
+       "value": 0.0,
+       "lower_is_better": true,
+       "ci95": [
+        0.0,
+        0.04093562618368095
+       ],
+       "k": 0,
+       "n": 90
+      },
+      {
+       "key": "tests_run",
+       "label": "Tests run",
+       "value": 0,
+       "n": 90
+      }
+     ]
+    }
+   ],
+   "per_fault": [
+    {
+     "fault": "overload",
+     "top-1 after": {
+      "k": 15,
+      "n": 15,
+      "value": 1.0
+     }
+    },
+    {
+     "fault": "imbalance",
+     "top-1 after": {
+      "k": 30,
+      "n": 30,
+      "value": 1.0
+     }
+    },
+    {
+     "fault": "looseness",
+     "top-1 after": {
+      "k": 30,
+      "n": 30,
+      "value": 1.0
+     }
+    },
+    {
+     "fault": "supply_voltage",
+     "top-1 after": {
+      "k": 15,
+      "n": 15,
+      "value": 1.0
+     }
+    }
+   ],
+   "limitations": [
+    "ceiling effect: every detected episode was already identified before any test, so the value of a test is not measurable here",
+    "only 90 of 190 fault episodes were detected and so reached investigation; cooling and sensor faults never did"
+   ]
+  }
+ ]
+}

@@ -912,6 +912,24 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
     def p8_state(mode: str = Query(...), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         return _p8(lambda: bench.state(_mode(mode)))
 
+    @r.get("/evaluation/applied")
+    def p8_applied(p: Principal = Depends(need(Role.VIEWER))) -> Optional[Dict[str, Any]]:
+        """Phase 2 applied-intelligence benchmark results (SIMULATION ONLY, read-only): the file TORQVA_P2_APPLIED_RESULTS names, else the committed
+        evidence copy docs/reports/ai-intelligence-v2/evidence/applied_results.json. null when neither exists; a file of another schema is refused."""
+        import os
+        from pathlib import Path
+        env = os.environ.get("TORQVA_P2_APPLIED_RESULTS")
+        f = Path(env) if env else Path(__file__).resolve().parents[3] / "docs" / "reports" / "ai-intelligence-v2" / "evidence" / "applied_results.json"
+        if not f.is_file():
+            return None
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise HTTPException(500, {"code": "BAD_RESULTS_FILE", "message": f"applied results file is not readable JSON: {e}"})
+        if not (isinstance(data, dict) and str(data.get("schema", "")).startswith("torqva.p2.applied.results/")):
+            raise HTTPException(500, {"code": "BAD_RESULTS_FILE", "message": "applied results file has an unexpected schema"})
+        return data
+
     @r.post("/evaluation/runs")
     def p8_start(body: Optional[BenchmarkIn] = None, mode: str = Query(...), p: Principal = Depends(need(Role.OPERATOR))) -> Dict[str, Any]:
         m = _mode(mode)

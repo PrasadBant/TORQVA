@@ -1,0 +1,9037 @@
+{
+ "schema": "torqva.p2.final.summary/1",
+ "label": "SIMULATION PERFORMANCE - not physical validation",
+ "source": "FINAL_core_v1.json",
+ "source_sha256": "9c32cdd532baac1d6f2dce1c48197efcaf7f2e2edcc099fb33802a436234030d",
+ "suite": {
+  "checked": 54,
+  "skipped_guarded_in_dry_run": 0,
+  "suite_id": "torqva-ai-bench-v1",
+  "manifest_sha256": "1ad2688c4c441ddb5642c281a732417cebb7fb2e331f84cb20944cb5a8fb5e21",
+  "sums_sha256": "1a4c3ce9a6d4e58fc22a60c98d54afcf95c76cbb2e227ca64f6dc3f7ea64e306"
+ },
+ "access_log_lines": [
+  {
+   "candidate": "*existing:as_deployed,existing:engine_fitted|thermal=fit,existing:engine_fitted|thermal=engine,product:live_shipped,product:live_fixed,p2:anomaly:regime-transient-aware-novhf,p2:diagnosis:full-cov-unknown-novhf,p2:prediction:persistence-conformal",
+   "dataset_id": "simds_114e560a4162",
+   "n_experiments": 400,
+   "pid": 31360,
+   "purpose": "Phase 2 final benchmark: existing models, product live arms and pre-registered candidates; single access per guarded role",
+   "repeat": false,
+   "role": "test",
+   "suite": "torqva-ai-bench-v1",
+   "unix": 1797864785.568
+  },
+  {
+   "candidate": "*existing:as_deployed,existing:engine_fitted|thermal=fit,existing:engine_fitted|thermal=engine,product:live_shipped,product:live_fixed,p2:anomaly:regime-transient-aware-novhf,p2:diagnosis:full-cov-unknown-novhf,p2:prediction:persistence-conformal",
+   "dataset_id": "simds_6d00684c7839",
+   "n_experiments": 150,
+   "pid": 31360,
+   "purpose": "Phase 2 final benchmark: existing models, product live arms and pre-registered candidates; single access per guarded role",
+   "repeat": false,
+   "role": "ood_motor",
+   "suite": "torqva-ai-bench-v1",
+   "unix": 1797864851.298
+  },
+  {
+   "candidate": "*existing:as_deployed,existing:engine_fitted|thermal=fit,existing:engine_fitted|thermal=engine,product:live_shipped,product:live_fixed,p2:anomaly:regime-transient-aware-novhf,p2:diagnosis:full-cov-unknown-novhf,p2:prediction:persistence-conformal",
+   "dataset_id": "simds_5a28db8beedd",
+   "n_experiments": 150,
+   "pid": 31360,
+   "purpose": "Phase 2 final benchmark: existing models, product live arms and pre-registered candidates; single access per guarded role",
+   "repeat": false,
+   "role": "ood_operating",
+   "suite": "torqva-ai-bench-v1",
+   "unix": 1797864875.529
+  },
+  {
+   "candidate": "*existing:as_deployed,existing:engine_fitted|thermal=fit,existing:engine_fitted|thermal=engine,product:live_shipped,product:live_fixed,p2:anomaly:regime-transient-aware-novhf,p2:diagnosis:full-cov-unknown-novhf,p2:prediction:persistence-conformal",
+   "dataset_id": "simds_a6d26309c1b6",
+   "n_experiments": 150,
+   "pid": 31360,
+   "purpose": "Phase 2 final benchmark: existing models, product live arms and pre-registered candidates; single access per guarded role",
+   "repeat": false,
+   "role": "ood_faults",
+   "suite": "torqva-ai-bench-v1",
+   "unix": 1797864897.611
+  },
+  {
+   "candidate": "*existing:as_deployed,existing:engine_fitted|thermal=fit,existing:engine_fitted|thermal=engine,product:live_shipped,product:live_fixed,p2:anomaly:regime-transient-aware-novhf,p2:diagnosis:full-cov-unknown-novhf,p2:prediction:persistence-conformal",
+   "dataset_id": "simds_4aa638627c54",
+   "n_experiments": 150,
+   "pid": 31360,
+   "purpose": "Phase 2 final benchmark: existing models, product live arms and pre-registered candidates; single access per guarded role",
+   "repeat": false,
+   "role": "ood",
+   "suite": "torqva-ai-bench-v1",
+   "unix": 1797864925.074
+  }
+ ],
+ "baseline_arms": {
+  "names": [
+   "product:live_shipped",
+   "product:live_fixed"
+  ],
+  "kind": "baselines, not selections: built from the current code and fitted inside this run",
+  "added_after_selection": true,
+  "added_before_any_guarded_access": true,
+  "guarded_accesses_logged_at_start": 0,
+  "hypothesis_model": "none: detection-only arms (no diagnosis, no forecaster)"
+ },
+ "selections": [
+  {
+   "file": "anomaly.json",
+   "sha256": "a23d8586b98c81e81f55e071adf067b10a64ecb58d6dfe4ace55d399fbd55bcd",
+   "candidate_id": "p2:anomaly:regime-transient-aware-novhf",
+   "artifacts": {
+    "backend/torqva/analysis/candidates/anomaly.py": "c6a9db84d5c52488a2f8529e0a1c18ad595097f3ac232782255397bd16e8b0ed",
+    "backend/torqva/analysis/candidates/selection.py": "fcb3a763bc3c489e61ed086cee69a835d80e94a82b96ad01bac0a5bbfe365668"
+   }
+  },
+  {
+   "file": "diagnosis.json",
+   "sha256": "87ecdd12460ebcc331638418e247d43a6e8305c5b73a72120f3c904eb852a7ec",
+   "candidate_id": "p2:diagnosis:full-cov-unknown-novhf",
+   "artifacts": {
+    "backend/torqva/analysis/candidates/anomaly.py": "c6a9db84d5c52488a2f8529e0a1c18ad595097f3ac232782255397bd16e8b0ed",
+    "backend/torqva/analysis/candidates/selection.py": "fcb3a763bc3c489e61ed086cee69a835d80e94a82b96ad01bac0a5bbfe365668",
+    "backend/torqva/analysis/candidates/diagnosis.py": "a561f27e6aa1f8f449ce4f003a1220bf2f7cd29e6fac5e788a29d9ef24ae2faa"
+   }
+  },
+  {
+   "file": "prediction.json",
+   "sha256": "2fcdccd4d34817fb7b5db51d227710c4112dcae0b101d3d1408f66b0a79d50df",
+   "candidate_id": "p2:prediction:persistence-conformal",
+   "artifacts": {
+    "backend/torqva/analysis/candidates/anomaly.py": "c6a9db84d5c52488a2f8529e0a1c18ad595097f3ac232782255397bd16e8b0ed",
+    "backend/torqva/analysis/candidates/selection.py": "fcb3a763bc3c489e61ed086cee69a835d80e94a82b96ad01bac0a5bbfe365668",
+    "backend/torqva/analysis/candidates/forecast.py": "a50b766038bcfd9cfb4fb1e2131066b1b852d72de607c44023b619b406bce726"
+   }
+  }
+ ],
+ "rows": [
+  {
+   "role": "test",
+   "arm": "existing:as_deployed",
+   "fpr_all_healthy": {
+    "value": 0.5502524093620927,
+    "ci95": [
+     0.5014620354156635,
+     0.5980771898355953
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.017467248908296942,
+    "ci95": [
+     0.006437423606069239,
+     0.030975168259325392
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 458,
+   "detected": 8,
+   "not_assessable": 220,
+   "alarm_episode_precision": 0.03418803418803419,
+   "false_alarm_episodes_per_healthy_hour": 24.23448111521506,
+   "latency_median_s": 64.5,
+   "latency_p90_s": 136.29999999999998,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 2
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 1
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 4
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 3
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 6,
+    "not_decided": 0,
+    "missed_detection": 349,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       3,
+       0,
+       42
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       65
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2,
+       0,
+       85
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       59
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       0,
+       53
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 86250,
+     "mae_model": 11.591653484250466,
+     "mae_persistence": 11.591653484250433,
+     "mae_diff": {
+      "value": 3.375077994860476e-14,
+      "ci95": [
+       2.3092638912203256e-14,
+       4.085620730620576e-14
+      ]
+     },
+     "rmse_model": 54.192779378410066,
+     "rmse_persistence": 54.19277937841008,
+     "rmse_diff": {
+      "value": -1.4210854715202004e-14,
+      "ci95": [
+       -2.842170943040401e-14,
+       2.1316282072803006e-14
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 86250,
+     "mae_model": 0.002998231320579712,
+     "mae_persistence": 0.0029982313205797117,
+     "mae_diff": {
+      "value": 4.336808689942018e-19,
+      "ci95": [
+       -8.673617379884035e-19,
+       8.673617379884035e-19
+      ]
+     },
+     "rmse_model": 0.011443058046583757,
+     "rmse_persistence": 0.011443058046583748,
+     "rmse_diff": {
+      "value": 8.673617379884035e-18,
+      "ci95": [
+       -3.469446951953614e-18,
+       6.938893903907228e-18
+      ]
+     }
+    },
+    "current": {
+     "n": 86250,
+     "mae_model": 0.052035721099130426,
+     "mae_persistence": 0.05203572109913043,
+     "mae_diff": {
+      "value": -6.938893903907228e-18,
+      "ci95": [
+       -1.3877787807814457e-17,
+       2.0816681711721685e-17
+      ]
+     },
+     "rmse_model": 0.16599578958195624,
+     "rmse_persistence": 0.1659957895819563,
+     "rmse_diff": {
+      "value": -5.551115123125783e-17,
+      "ci95": [
+       -1.1102230246251565e-16,
+       8.326672684688674e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 86250,
+     "mae_model": 1.3009068123238352,
+     "mae_persistence": 1.2704604992881157,
+     "mae_diff": {
+      "value": 0.03044631303571954,
+      "ci95": [
+       0.01957854778156436,
+       0.040635298030830526
+      ]
+     },
+     "rmse_model": 1.5781352029674165,
+     "rmse_persistence": 1.6016370379436697,
+     "rmse_diff": {
+      "value": -0.023501834976253244,
+      "ci95": [
+       -0.03915995029008286,
+       -0.008146148958627603
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 14375,
+      "bias": 0.4832812773218019,
+      "mae": 6.857947519130464,
+      "rmse": 35.84312562049074,
+      "persistence_mae": 6.857947519130433,
+      "coverage": 0.8892521739130435,
+      "mean_width": 7.002896557085135
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": 1.272294692695715,
+      "mae": 8.532066050886991,
+      "rmse": 41.090790319164086,
+      "persistence_mae": 8.532066050886955,
+      "coverage": 0.8606608695652174,
+      "mean_width": 7.002896557085135
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": 2.1223321199304976,
+      "mae": 11.545261690622644,
+      "rmse": 53.966359442451115,
+      "persistence_mae": 11.54526169062261,
+      "coverage": 0.8069913043478261,
+      "mean_width": 7.002896557085135
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": 3.7804321794087574,
+      "mae": 15.534691977120033,
+      "rmse": 66.41997220075716,
+      "persistence_mae": 15.534691977120003,
+      "coverage": 0.7450086956521739,
+      "mean_width": 7.123514519702655
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 14375,
+      "bias": -0.00032356156521738905,
+      "mae": 0.0017303844104347827,
+      "rmse": 0.006504552797841912,
+      "persistence_mae": 0.0017303844104347827,
+      "coverage": 0.9324521739130435,
+      "mean_width": 0.00837950255477191
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": -0.00045876859130434557,
+      "mae": 0.0021739312904347826,
+      "rmse": 0.008175940874386953,
+      "persistence_mae": 0.0021739312904347826,
+      "coverage": 0.9202782608695652,
+      "mean_width": 0.009943023243218305
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": -0.0008713506782608675,
+      "mae": 0.0030307842921739126,
+      "rmse": 0.0116182181993307,
+      "persistence_mae": 0.0030307842921739126,
+      "coverage": 0.9252173913043479,
+      "mean_width": 0.016404781422356008
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": -0.0013955506782608674,
+      "mae": 0.004011751819130435,
+      "rmse": 0.014257283405491537,
+      "persistence_mae": 0.004011751819130435,
+      "coverage": 0.9286260869565217,
+      "mean_width": 0.02611205746027137
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 14375,
+      "bias": -0.0016648956173912492,
+      "mae": 0.03129737924869565,
+      "rmse": 0.10942167791866239,
+      "persistence_mae": 0.031297379248695655,
+      "coverage": 0.8790956521739131,
+      "mean_width": 0.06594770766657986
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": -0.00334143293913038,
+      "mae": 0.03901081351652174,
+      "rmse": 0.13022735226009483,
+      "persistence_mae": 0.03901081351652174,
+      "coverage": 0.8512695652173913,
+      "mean_width": 0.06594770766657986
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": -0.007897191756521685,
+      "mae": 0.05246766351304348,
+      "rmse": 0.16544573956986258,
+      "persistence_mae": 0.05246766351304348,
+      "coverage": 0.8280695652173913,
+      "mean_width": 0.06824811029067251
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": -0.012876696765217339,
+      "mae": 0.06848540340173914,
+      "rmse": 0.20205291459760566,
+      "persistence_mae": 0.06848540340173913,
+      "coverage": 0.8320695652173913,
+      "mean_width": 0.09880004044977177
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 14375,
+      "bias": -0.4964505492502984,
+      "mae": 0.49803930693539766,
+      "rmse": 0.5791894525749318,
+      "persistence_mae": 0.49217004362434785,
+      "coverage": 0.012034782608695652,
+      "mean_width": 0.10578476083365171
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": -0.8202979111712972,
+      "mae": 0.8252773815118167,
+      "rmse": 0.935419858260024,
+      "persistence_mae": 0.8095615438956522,
+      "coverage": 0.003617391304347826,
+      "mean_width": 0.10955680014366054
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": -1.3057755205034138,
+      "mae": 1.3093522212309516,
+      "rmse": 1.477498206216115,
+      "persistence_mae": 1.2787152145391305,
+      "coverage": 0.0027130434782608698,
+      "mean_width": 0.1621458753522002
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": -1.9268839561058593,
+      "mae": 1.9317098715169483,
+      "rmse": 2.1640923826312415,
+      "persistence_mae": 1.8818004895652174,
+      "coverage": 0.0027130434782608698,
+      "mean_width": 0.2666387218863148
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "test",
+   "arm": "existing:engine_fitted|thermal=fit",
+   "fpr_all_healthy": {
+    "value": 0.0018684848882187112,
+    "ci95": [
+     0.0005067730017134988,
+     0.003976048453079078
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.425764192139738,
+    "ci95": [
+     0.35932337244613755,
+     0.494910831304999
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.6053379658875553,
+    "ci95": [
+     0.549768339876622,
+     0.6639965000498942
+    ]
+   },
+   "events": 458,
+   "detected": 195,
+   "not_assessable": 41,
+   "alarm_episode_precision": 0.9949238578680203,
+   "false_alarm_episodes_per_healthy_hour": 0.06759928645197634,
+   "latency_median_s": 9.0,
+   "latency_p90_s": 62.0,
+   "healthy_transient_fpr": 0.004134509371554576,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 24
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 3
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 25
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 69
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 50
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 13
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 36
+    }
+   },
+   "diagnosis": {
+    "confident": 136,
+    "abstained": 6,
+    "not_decided": 8,
+    "missed_detection": 205,
+    "accuracy_when_confident": 0.9779411764705882,
+    "accuracy_all_events": 0.37464788732394366,
+    "macro_f1": 0.5124636184141963,
+    "balanced_accuracy": 0.4170352664702947,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       41,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       4
+      ],
+      [
+       0,
+       42,
+       1,
+       0,
+       0,
+       0,
+       3,
+       8,
+       11
+      ],
+      [
+       0,
+       0,
+       17,
+       0,
+       0,
+       0,
+       2,
+       0,
+       26
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       87
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       28,
+       0,
+       0,
+       0,
+       30
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       5,
+       1,
+       0,
+       47
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "test",
+   "arm": "existing:engine_fitted|thermal=engine",
+   "fpr_all_healthy": {
+    "value": 0.0031960925719530585,
+    "ci95": [
+     0.0013721908190298632,
+     0.00549901215430771
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.45633187772925765,
+    "ci95": [
+     0.38811733412147187,
+     0.5255843838296023
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.6183143819751526,
+    "ci95": [
+     0.5652068919105501,
+     0.6712158063621781
+    ]
+   },
+   "events": 458,
+   "detected": 209,
+   "not_assessable": 41,
+   "alarm_episode_precision": 1.0,
+   "false_alarm_episodes_per_healthy_hour": 0.0,
+   "latency_median_s": 11.0,
+   "latency_p90_s": 87.80000000000015,
+   "healthy_transient_fpr": 0.008820286659316428,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 26
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 7
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 29
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 68
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 50
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 18
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 36
+    }
+   },
+   "diagnosis": {
+    "confident": 131,
+    "abstained": 22,
+    "not_decided": 9,
+    "missed_detection": 193,
+    "accuracy_when_confident": 0.9541984732824428,
+    "accuracy_all_events": 0.352112676056338,
+    "macro_f1": 0.4861036163130846,
+    "balanced_accuracy": 0.39121532478243953,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       41,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       4
+      ],
+      [
+       0,
+       41,
+       0,
+       0,
+       0,
+       0,
+       4,
+       8,
+       12
+      ],
+      [
+       0,
+       0,
+       16,
+       0,
+       0,
+       2,
+       4,
+       1,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       2,
+       0,
+       0,
+       2,
+       0,
+       83
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       23,
+       0,
+       5,
+       0,
+       30
+      ],
+      [
+       0,
+       0,
+       0,
+       3,
+       0,
+       2,
+       7,
+       0,
+       42
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "test",
+   "arm": "product:live_shipped",
+   "fpr_all_healthy": {
+    "value": 0.5502524093620927,
+    "ci95": [
+     0.5014620354156635,
+     0.5980771898355953
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.017467248908296942,
+    "ci95": [
+     0.006437423606069239,
+     0.030975168259325392
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 458,
+   "detected": 8,
+   "not_assessable": 220,
+   "alarm_episode_precision": 0.03418803418803419,
+   "false_alarm_episodes_per_healthy_hour": 24.23448111521506,
+   "latency_median_s": 64.5,
+   "latency_p90_s": 136.29999999999998,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 2
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 1
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 4
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 3
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 349,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       42
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       65
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       85
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       59
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       53
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "test",
+   "arm": "product:live_fixed",
+   "fpr_all_healthy": {
+    "value": 0.755441552481479,
+    "ci95": [
+     0.7139469133803392,
+     0.7961752778635565
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.028384279475982533,
+    "ci95": [
+     0.01538293216630197,
+     0.044307313642756675
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.995181296290788,
+    "ci95": [
+     0.9873203871778962,
+     0.9997585357214702
+    ]
+   },
+   "events": 458,
+   "detected": 13,
+   "not_assessable": 74,
+   "alarm_episode_precision": 0.03869047619047619,
+   "false_alarm_episodes_per_healthy_hour": 24.48360811066894,
+   "latency_median_s": 60.0,
+   "latency_p90_s": 127.60000000000001,
+   "healthy_transient_fpr": 0.9648148148148148,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 2
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 1
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 2
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 5
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 2
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 2
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 343,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       41
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       63
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       44
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       85
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       58
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       52
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "test",
+   "arm": "p2:anomaly:regime-transient-aware-novhf",
+   "fpr_all_healthy": {
+    "value": 0.0015734609584999672,
+    "ci95": [
+     0.0008290340079706223,
+     0.002721608765121726
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.49563318777292575,
+    "ci95": [
+     0.4253943311195446,
+     0.5745723684210526
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5329751971653903,
+    "ci95": [
+     0.4794088690475119,
+     0.5858572365572924
+    ]
+   },
+   "events": 458,
+   "detected": 227,
+   "not_assessable": 0,
+   "alarm_episode_precision": 1.0,
+   "false_alarm_episodes_per_healthy_hour": 0.0,
+   "latency_median_s": 8.0,
+   "latency_p90_s": 59.400000000000006,
+   "healthy_transient_fpr": 0.004860267314702308,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 31
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 4
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 30
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 80
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 53
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 14
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 43
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 183,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       87
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       46
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "test",
+   "arm": "p2:diagnosis:full-cov-unknown-novhf",
+   "fpr_all_healthy": {
+    "value": 0.0015734609584999672,
+    "ci95": [
+     0.0008290340079706223,
+     0.002721608765121726
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.49563318777292575,
+    "ci95": [
+     0.4253943311195446,
+     0.5745723684210526
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5329751971653903,
+    "ci95": [
+     0.4794088690475119,
+     0.5858572365572924
+    ]
+   },
+   "events": 458,
+   "detected": 227,
+   "not_assessable": 0,
+   "alarm_episode_precision": 1.0,
+   "false_alarm_episodes_per_healthy_hour": 0.0,
+   "latency_median_s": 8.0,
+   "latency_p90_s": 59.400000000000006,
+   "healthy_transient_fpr": 0.004860267314702308,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 31
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 4
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 30
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 80
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 53
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 14
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 43
+    }
+   },
+   "diagnosis": {
+    "confident": 137,
+    "abstained": 25,
+    "not_decided": 10,
+    "missed_detection": 183,
+    "accuracy_when_confident": 0.9927007299270073,
+    "accuracy_all_events": 0.38309859154929576,
+    "macro_f1": 0.5228828299247775,
+    "balanced_accuracy": 0.42762486519548665,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       43,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2
+      ],
+      [
+       0,
+       44,
+       0,
+       0,
+       0,
+       0,
+       10,
+       9,
+       2
+      ],
+      [
+       0,
+       0,
+       18,
+       0,
+       0,
+       0,
+       4,
+       0,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       87
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       26,
+       0,
+       8,
+       1,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       5,
+       3,
+       0,
+       46
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "test",
+   "arm": "p2:prediction:persistence-conformal",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 458,
+   "detected": 0,
+   "not_assessable": 458,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 74,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 93,
+     "detected": 0
+    },
+    "excess_friction": {
+     "events": 57,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 82,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 56,
+     "detected": 0
+    },
+    "sensor_drift": {
+     "events": 65,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 66,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 355,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       65
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       45
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       87
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       59
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       54
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 86250,
+     "mae_model": 11.591653484250433,
+     "mae_persistence": 11.591653484250433,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 54.192779378410066,
+     "rmse_persistence": 54.19277937841008,
+     "rmse_diff": {
+      "value": -1.4210854715202004e-14,
+      "ci95": [
+       -2.859934511434402e-14,
+       2.1316282072803006e-14
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 86250,
+     "mae_model": 0.0029982313205797117,
+     "mae_persistence": 0.0029982313205797117,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.011443058046583757,
+     "rmse_persistence": 0.011443058046583748,
+     "rmse_diff": {
+      "value": 8.673617379884035e-18,
+      "ci95": [
+       -3.469446951953614e-18,
+       6.938893903907228e-18
+      ]
+     }
+    },
+    "current": {
+     "n": 86250,
+     "mae_model": 0.05203572109913043,
+     "mae_persistence": 0.05203572109913043,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.16599578958195624,
+     "rmse_persistence": 0.1659957895819563,
+     "rmse_diff": {
+      "value": -5.551115123125783e-17,
+      "ci95": [
+       -1.1102230246251565e-16,
+       5.551115123125783e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 86250,
+     "mae_model": 1.2704604992881157,
+     "mae_persistence": 1.2704604992881157,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 1.60163703794367,
+     "rmse_persistence": 1.6016370379436697,
+     "rmse_diff": {
+      "value": 2.220446049250313e-16,
+      "ci95": [
+       -6.661338147750939e-16,
+       6.716849298982147e-16
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 14375,
+      "bias": 0.483281277321739,
+      "mae": 6.857947519130433,
+      "rmse": 35.84312562049074,
+      "persistence_mae": 6.857947519130433,
+      "coverage": 0.9000347826086956,
+      "mean_width": 8.09075464000021
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": 1.2722946926956518,
+      "mae": 8.532066050886955,
+      "rmse": 41.090790319164086,
+      "persistence_mae": 8.532066050886955,
+      "coverage": 0.9031652173913044,
+      "mean_width": 11.86868344000004
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": 2.122332119930435,
+      "mae": 11.54526169062261,
+      "rmse": 53.966359442451115,
+      "persistence_mae": 11.54526169062261,
+      "coverage": 0.9026434782608695,
+      "mean_width": 18.44056498000002
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": 3.7804321794086966,
+      "mae": 15.534691977120003,
+      "rmse": 66.41997220075716,
+      "persistence_mae": 15.534691977120003,
+      "coverage": 0.9070956521739131,
+      "mean_width": 32.36146602000006
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 14375,
+      "bias": -0.0003235615652173913,
+      "mae": 0.0017303844104347827,
+      "rmse": 0.006504552797841911,
+      "persistence_mae": 0.0017303844104347827,
+      "coverage": 0.9028173913043478,
+      "mean_width": 0.0063447200000000085
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": -0.0004587685913043479,
+      "mae": 0.0021739312904347826,
+      "rmse": 0.008175940874386953,
+      "persistence_mae": 0.0021739312904347826,
+      "coverage": 0.8955130434782609,
+      "mean_width": 0.008007200000000003
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": -0.0008713506782608695,
+      "mae": 0.0030307842921739126,
+      "rmse": 0.0116182181993307,
+      "persistence_mae": 0.0030307842921739126,
+      "coverage": 0.8973217391304348,
+      "mean_width": 0.011952319999999997
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": -0.0013955506782608695,
+      "mae": 0.004011751819130435,
+      "rmse": 0.014257283405491537,
+      "persistence_mae": 0.004011751819130435,
+      "coverage": 0.8986434782608695,
+      "mean_width": 0.01720952
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 14375,
+      "bias": -0.0016648956173913054,
+      "mae": 0.031297379248695655,
+      "rmse": 0.10942167791866239,
+      "persistence_mae": 0.031297379248695655,
+      "coverage": 0.8986434782608695,
+      "mean_width": 0.077676
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": -0.0033414329391304354,
+      "mae": 0.03901081351652174,
+      "rmse": 0.13022735226009483,
+      "persistence_mae": 0.03901081351652174,
+      "coverage": 0.8935652173913043,
+      "mean_width": 0.10003268000000005
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": -0.007897191756521739,
+      "mae": 0.05246766351304348,
+      "rmse": 0.16544573956986258,
+      "persistence_mae": 0.05246766351304348,
+      "coverage": 0.8875478260869565,
+      "mean_width": 0.15916294000000003
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": -0.01287669676521739,
+      "mae": 0.06848540340173913,
+      "rmse": 0.20205291459760566,
+      "persistence_mae": 0.06848540340173913,
+      "coverage": 0.8964869565217392,
+      "mean_width": 0.33387614000000004
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 14375,
+      "bias": -0.4900213193391304,
+      "mae": 0.49217004362434785,
+      "rmse": 0.5844374621351648,
+      "persistence_mae": 0.49217004362434785,
+      "coverage": 0.9172173913043479,
+      "mean_width": 1.892500000000001
+     },
+     "6-10": {
+      "n": 14375,
+      "bias": -0.8032176569391305,
+      "mae": 0.8095615438956522,
+      "rmse": 0.9476862873884961,
+      "persistence_mae": 0.8095615438956522,
+      "coverage": 0.9168,
+      "mean_width": 3.12
+     },
+     "11-20": {
+      "n": 28750,
+      "bias": -1.2728928294956523,
+      "mae": 1.2787152145391305,
+      "rmse": 1.4993426264510157,
+      "persistence_mae": 1.2787152145391305,
+      "coverage": 0.9172869565217391,
+      "mean_width": 4.933750000000001
+     },
+     "21-30": {
+      "n": 28750,
+      "bias": -1.873218155652174,
+      "mae": 1.8818004895652174,
+      "rmse": 2.1972385098619354,
+      "persistence_mae": 1.8818004895652174,
+      "coverage": 0.9163826086956521,
+      "mean_width": 7.2925
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "existing:as_deployed",
+   "fpr_all_healthy": {
+    "value": 0.18735015910378797,
+    "ci95": [
+     0.13432481349617734,
+     0.25394805373543794
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.02197802197802198,
+    "ci95": [
+     0.004805983412322275,
+     0.04598365557105839
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 182,
+   "detected": 4,
+   "not_assessable": 146,
+   "alarm_episode_precision": 0.1,
+   "false_alarm_episodes_per_healthy_hour": 30.153559795253603,
+   "latency_median_s": 85.0,
+   "latency_p90_s": 98.4,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 1
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 1
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 1
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 1
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 1
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 2,
+    "not_decided": 0,
+    "missed_detection": 146,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       31
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       19
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       0,
+       34
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       0,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 32190,
+     "mae_model": 31.168650317533444,
+     "mae_persistence": 31.168650317533388,
+     "mae_diff": {
+      "value": 5.684341886080802e-14,
+      "ci95": [
+       3.89910326248355e-14,
+       7.114309141797995e-14
+      ]
+     },
+     "rmse_model": 107.5513856585001,
+     "rmse_persistence": 107.55138565850012,
+     "rmse_diff": {
+      "value": -2.842170943040401e-14,
+      "ci95": [
+       -2.842170943040401e-14,
+       4.263256414560601e-14
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 32190,
+     "mae_model": 0.0025947888462195807,
+     "mae_persistence": 0.002505397496116807,
+     "mae_diff": {
+      "value": 8.939135010277389e-05,
+      "ci95": [
+       4.336808689942018e-19,
+       0.00021174780016565818
+      ]
+     },
+     "rmse_model": 0.008796020341006829,
+     "rmse_persistence": 0.008692589170705577,
+     "rmse_diff": {
+      "value": 0.00010343117030125158,
+      "ci95": [
+       0.0,
+       0.000254558468650984
+      ]
+     }
+    },
+    "current": {
+     "n": 32190,
+     "mae_model": 0.05439504779745263,
+     "mae_persistence": 0.054395047797452634,
+     "mae_diff": {
+      "value": -6.938893903907228e-18,
+      "ci95": [
+       -2.0816681711721685e-17,
+       2.0816681711721685e-17
+      ]
+     },
+     "rmse_model": 0.16410645940325222,
+     "rmse_persistence": 0.16410645940325225,
+     "rmse_diff": {
+      "value": -2.7755575615628914e-17,
+      "ci95": [
+       -8.326672684688674e-17,
+       5.551115123125783e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 32190,
+     "mae_model": 2.3915869836439354,
+     "mae_persistence": 2.384229971699286,
+     "mae_diff": {
+      "value": 0.00735701194464955,
+      "ci95": [
+       -0.01675116234895384,
+       0.03273621628067179
+      ]
+     },
+     "rmse_model": 2.7200877458990034,
+     "rmse_persistence": 2.7709474037630435,
+     "rmse_diff": {
+      "value": -0.05085965786404012,
+      "ci95": [
+       -0.0775439701680257,
+       -0.02358912972957907
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 5365,
+      "bias": 3.8081430376515364,
+      "mae": 16.14001031198515,
+      "rmse": 64.72154031335506,
+      "persistence_mae": 16.140010311985087,
+      "coverage": 0.8527493010251631,
+      "mean_width": 7.002896557085176
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": 4.8149093153775375,
+      "mae": 21.95913270460397,
+      "rmse": 85.00118934241829,
+      "persistence_mae": 21.959132704603913,
+      "coverage": 0.7414725069897483,
+      "mean_width": 7.002896557085176
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": 7.6719065247903995,
+      "mae": 31.312098833308536,
+      "rmse": 107.7782519729913,
+      "persistence_mae": 31.312098833308482,
+      "coverage": 0.55834109972041,
+      "mean_width": 7.002896557085178
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": 12.943349771388721,
+      "mae": 43.14428061099726,
+      "rmse": 131.82833567847706,
+      "persistence_mae": 43.1442806109972,
+      "coverage": 0.4325256290773532,
+      "mean_width": 7.1235145197026855
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 5365,
+      "bias": -0.00018715008262839896,
+      "mae": 0.0017071589176703413,
+      "rmse": 0.00631429099209128,
+      "persistence_mae": 0.0016178676234855547,
+      "coverage": 0.9295433364398882,
+      "mean_width": 0.0071811583297716
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": -0.00034154728672905146,
+      "mae": 0.0019475764386395866,
+      "rmse": 0.006662205274390155,
+      "persistence_mae": 0.0018582511463187327,
+      "coverage": 0.9192917054986021,
+      "mean_width": 0.009167747277480818
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": -0.0007346251059275603,
+      "mae": 0.002502402160913585,
+      "rmse": 0.008145204956009532,
+      "persistence_mae": 0.0024130243056849953,
+      "coverage": 0.9253494874184529,
+      "mean_width": 0.016024195468001098
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": -0.0012370285542034226,
+      "mae": 0.0034545966995901925,
+      "rmse": 0.01111925954447314,
+      "persistence_mae": 0.0033651087977632807,
+      "coverage": 0.9311276794035415,
+      "mean_width": 0.025895826636885933
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 5365,
+      "bias": -0.0019405385834108334,
+      "mae": 0.03027417336439888,
+      "rmse": 0.09102019167619084,
+      "persistence_mae": 0.030274173364398888,
+      "coverage": 0.8615097856477166,
+      "mean_width": 0.06594770766657994
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": -0.007616760764212325,
+      "mae": 0.039808610382106244,
+      "rmse": 0.12697274093792038,
+      "persistence_mae": 0.03980861038210625,
+      "coverage": 0.8406337371854613,
+      "mean_width": 0.06594770766657994
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": -0.008095787884435999,
+      "mae": 0.05376508864864865,
+      "rmse": 0.16472245771194144,
+      "persistence_mae": 0.05376508864864865,
+      "coverage": 0.8154706430568499,
+      "mean_width": 0.06824811029067256
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": -0.01015359934762333,
+      "mae": 0.07437866287045668,
+      "rmse": 0.20360728342061363,
+      "persistence_mae": 0.07437866287045668,
+      "coverage": 0.8189189189189189,
+      "mean_width": 0.09880004044977175
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 5365,
+      "bias": -0.923924648617758,
+      "mae": 0.9239587561387191,
+      "rmse": 0.9973477565097555,
+      "persistence_mae": 0.92260042805219,
+      "coverage": 0.0016775396085740913,
+      "mean_width": 0.10983217927392569
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": -1.5219195139323776,
+      "mae": 1.5219195139323776,
+      "rmse": 1.6106009021339327,
+      "persistence_mae": 1.5180566243243243,
+      "coverage": 0.0,
+      "mean_width": 0.12998813257054276
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": -2.410933331088761,
+      "mae": 2.410933331088761,
+      "rmse": 2.5534157104838995,
+      "persistence_mae": 2.403487246132339,
+      "coverage": 0.0,
+      "mean_width": 0.2088213014802276
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": -3.5408884848074975,
+      "mae": 3.5408884848074975,
+      "rmse": 3.7259000709813623,
+      "persistence_mae": 3.5288741427772603,
+      "coverage": 0.0,
+      "mean_width": 0.34286590316862653
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "existing:engine_fitted|thermal=fit",
+   "fpr_all_healthy": {
+    "value": 0.24606599537945165,
+    "ci95": [
+     0.1803297720429523,
+     0.3111443929597014
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.17582417582417584,
+    "ci95": [
+     0.10232558139534884,
+     0.26752905640554203
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.7977513050461785,
+    "ci95": [
+     0.6827048845366418,
+     0.8959222540936969
+    ]
+   },
+   "events": 182,
+   "detected": 32,
+   "not_assessable": 88,
+   "alarm_episode_precision": 0.3950617283950617,
+   "false_alarm_episodes_per_healthy_hour": 14.973262032085561,
+   "latency_median_s": 5.5,
+   "latency_p90_s": 40.60000000000001,
+   "healthy_transient_fpr": 0.4826629680998613,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 3
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 3
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 1
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 7
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 13
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 5
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 3
+    }
+   },
+   "diagnosis": {
+    "confident": 23,
+    "abstained": 3,
+    "not_decided": 1,
+    "missed_detection": 121,
+    "accuracy_when_confident": 0.6956521739130435,
+    "accuracy_all_events": 0.10810810810810811,
+    "macro_f1": 0.15298059964726632,
+    "balanced_accuracy": 0.09758343194251512,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       11,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       20
+      ],
+      [
+       0,
+       3,
+       1,
+       0,
+       0,
+       0,
+       1,
+       0,
+       17
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       1,
+       0,
+       1,
+       0,
+       33
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       1,
+       0,
+       0,
+       1,
+       21
+      ],
+      [
+       0,
+       0,
+       3,
+       0,
+       1,
+       0,
+       1,
+       0,
+       12
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "existing:engine_fitted|thermal=engine",
+   "fpr_all_healthy": {
+    "value": 0.3193409180070616,
+    "ci95": [
+     0.25546940287254766,
+     0.38317238315019153
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.14835164835164835,
+    "ci95": [
+     0.09767158252977878,
+     0.21656818356227459
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9532860393521617,
+    "ci95": [
+     0.9266471403449023,
+     0.9784258217762054
+    ]
+   },
+   "events": 182,
+   "detected": 27,
+   "not_assessable": 88,
+   "alarm_episode_precision": 0.3176470588235294,
+   "false_alarm_episodes_per_healthy_hour": 17.723453017570666,
+   "latency_median_s": 10.0,
+   "latency_p90_s": 62.2,
+   "healthy_transient_fpr": 0.515256588072122,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 3
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 7
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 2
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 5
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 5
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 5
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 3
+    }
+   },
+   "diagnosis": {
+    "confident": 11,
+    "abstained": 10,
+    "not_decided": 1,
+    "missed_detection": 126,
+    "accuracy_when_confident": 0.6363636363636364,
+    "accuracy_all_events": 0.0472972972972973,
+    "macro_f1": 0.07641528997027719,
+    "balanced_accuracy": 0.04200052918219302,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       3,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       28
+      ],
+      [
+       0,
+       1,
+       1,
+       0,
+       0,
+       0,
+       1,
+       0,
+       19
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       1,
+       0,
+       17
+      ],
+      [
+       0,
+       0,
+       0,
+       2,
+       0,
+       0,
+       4,
+       0,
+       29
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       1,
+       1,
+       21
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       1,
+       0,
+       3,
+       0,
+       12
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "product:live_shipped",
+   "fpr_all_healthy": {
+    "value": 0.18735015910378797,
+    "ci95": [
+     0.13432481349617734,
+     0.25394805373543794
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.02197802197802198,
+    "ci95": [
+     0.004805983412322275,
+     0.04598365557105839
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 182,
+   "detected": 4,
+   "not_assessable": 146,
+   "alarm_episode_precision": 0.1,
+   "false_alarm_episodes_per_healthy_hour": 30.153559795253603,
+   "latency_median_s": 85.0,
+   "latency_p90_s": 98.4,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 1
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 1
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 1
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 1
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 1
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 146,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       31
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       19
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       34
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "product:live_fixed",
+   "fpr_all_healthy": {
+    "value": 0.42417505775685455,
+    "ci95": [
+     0.34854221320085094,
+     0.5036350880325813
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.02197802197802198,
+    "ci95": [
+     0.004759679572763686,
+     0.04679050567595458
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 182,
+   "detected": 4,
+   "not_assessable": 98,
+   "alarm_episode_precision": 0.05194805194805195,
+   "false_alarm_episodes_per_healthy_hour": 27.006474154763126,
+   "latency_median_s": 62.0,
+   "latency_p90_s": 89.80000000000001,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 1
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 1
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 1
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 2
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 146,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       30
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       19
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       34
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       24
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "p2:anomaly:regime-transient-aware-novhf",
+   "fpr_all_healthy": {
+    "value": 0.26524563009459046,
+    "ci95": [
+     0.20005487851934237,
+     0.3347617858562174
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.41208791208791207,
+    "ci95": [
+     0.3124764447236181,
+     0.5263397129186602
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5749786635875295,
+    "ci95": [
+     0.49424846166024555,
+     0.6526270184537698
+    ]
+   },
+   "events": 182,
+   "detected": 75,
+   "not_assessable": 0,
+   "alarm_episode_precision": 0.6106870229007634,
+   "false_alarm_episodes_per_healthy_hour": 8.04099329917225,
+   "latency_median_s": 9.0,
+   "latency_p90_s": 65.80000000000003,
+   "healthy_transient_fpr": 0.20519618239660659,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 6
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 4
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 12
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 19
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 23
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 6
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 10
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 83,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       11
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       6
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       8
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       14
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       12
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "p2:diagnosis:full-cov-unknown-novhf",
+   "fpr_all_healthy": {
+    "value": 0.26524563009459046,
+    "ci95": [
+     0.20005487851934237,
+     0.3347617858562174
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.41208791208791207,
+    "ci95": [
+     0.3124764447236181,
+     0.5263397129186602
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5749786635875295,
+    "ci95": [
+     0.49424846166024555,
+     0.6526270184537698
+    ]
+   },
+   "events": 182,
+   "detected": 75,
+   "not_assessable": 0,
+   "alarm_episode_precision": 0.6106870229007634,
+   "false_alarm_episodes_per_healthy_hour": 8.04099329917225,
+   "latency_median_s": 9.0,
+   "latency_p90_s": 65.80000000000003,
+   "healthy_transient_fpr": 0.20519618239660659,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 6
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 4
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 12
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 19
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 23
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 6
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 10
+    }
+   },
+   "diagnosis": {
+    "confident": 19,
+    "abstained": 40,
+    "not_decided": 6,
+    "missed_detection": 83,
+    "accuracy_when_confident": 0.9473684210526315,
+    "accuracy_all_events": 0.12162162162162163,
+    "macro_f1": 0.18567791738523445,
+    "balanced_accuracy": 0.11205405375609111,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       10,
+       0,
+       0,
+       0,
+       0,
+       0,
+       7,
+       3,
+       11
+      ],
+      [
+       0,
+       2,
+       0,
+       0,
+       0,
+       0,
+       14,
+       0,
+       6
+      ],
+      [
+       0,
+       0,
+       2,
+       0,
+       0,
+       0,
+       9,
+       0,
+       8
+      ],
+      [
+       0,
+       0,
+       0,
+       1,
+       0,
+       0,
+       1,
+       1,
+       32
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       3,
+       0,
+       5,
+       2,
+       14
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       4,
+       0,
+       12
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_motor",
+   "arm": "p2:prediction:persistence-conformal",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 182,
+   "detected": 0,
+   "not_assessable": 182,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 28,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 36,
+     "detected": 0
+    },
+    "excess_friction": {
+     "events": 20,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 25,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 35,
+     "detected": 0
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 26,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 148,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       31
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       19
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       35
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       24
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 32190,
+     "mae_model": 31.168650317533388,
+     "mae_persistence": 31.168650317533388,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 107.5513856585001,
+     "rmse_persistence": 107.55138565850012,
+     "rmse_diff": {
+      "value": -2.842170943040401e-14,
+      "ci95": [
+       -2.842170943040401e-14,
+       2.842170943040401e-14
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 32190,
+     "mae_model": 0.002505397496116807,
+     "mae_persistence": 0.002505397496116807,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.008692589170705577,
+     "rmse_persistence": 0.008692589170705577,
+     "rmse_diff": {
+      "value": 0.0,
+      "ci95": [
+       -1.734723475976807e-18,
+       3.469446951953614e-18
+      ]
+     }
+    },
+    "current": {
+     "n": 32190,
+     "mae_model": 0.054395047797452634,
+     "mae_persistence": 0.054395047797452634,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.1641064594032522,
+     "rmse_persistence": 0.16410645940325225,
+     "rmse_diff": {
+      "value": -5.551115123125783e-17,
+      "ci95": [
+       -8.326672684688674e-17,
+       2.7755575615628914e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 32190,
+     "mae_model": 2.384229971699286,
+     "mae_persistence": 2.384229971699286,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 2.770947403763044,
+     "rmse_persistence": 2.7709474037630435,
+     "rmse_diff": {
+      "value": 4.440892098500626e-16,
+      "ci95": [
+       -8.881784197001252e-16,
+       8.881784197001252e-16
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 5365,
+      "bias": 3.8081430376514436,
+      "mae": 16.140010311985087,
+      "rmse": 64.72154031335506,
+      "persistence_mae": 16.140010311985087,
+      "coverage": 0.8630009319664492,
+      "mean_width": 8.090754640000208
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": 4.814909315377445,
+      "mae": 21.959132704603913,
+      "rmse": 85.00118934241826,
+      "persistence_mae": 21.959132704603913,
+      "coverage": 0.8572227399813607,
+      "mean_width": 11.86868344000004
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": 7.671906524790307,
+      "mae": 31.312098833308482,
+      "rmse": 107.77825197299128,
+      "persistence_mae": 31.312098833308482,
+      "coverage": 0.8418452935694315,
+      "mean_width": 18.44056498000002
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": 12.943349771388629,
+      "mae": 43.1442806109972,
+      "rmse": 131.82833567847703,
+      "persistence_mae": 43.1442806109972,
+      "coverage": 0.8201304753028891,
+      "mean_width": 32.36146602000005
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 5365,
+      "bias": -9.681155638397012e-05,
+      "mae": 0.0016178676234855547,
+      "rmse": 0.006180077619917189,
+      "persistence_mae": 0.0016178676234855547,
+      "coverage": 0.9105312208760484,
+      "mean_width": 0.0063447200000000085
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": -0.00025120876048462254,
+      "mae": 0.0018582511463187327,
+      "rmse": 0.006533788122514849,
+      "persistence_mae": 0.0018582511463187327,
+      "coverage": 0.9053122087604846,
+      "mean_width": 0.008007200000000004
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": -0.0006442865796831315,
+      "mae": 0.0024130243056849953,
+      "rmse": 0.008038876457763692,
+      "persistence_mae": 0.0024130243056849953,
+      "coverage": 0.9065237651444548,
+      "mean_width": 0.011952319999999994
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": -0.0011466900279589935,
+      "mae": 0.0033651087977632807,
+      "rmse": 0.011028051117933653,
+      "persistence_mae": 0.0033651087977632807,
+      "coverage": 0.9079217148182666,
+      "mean_width": 0.01720952
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 5365,
+      "bias": -0.0019405385834109924,
+      "mae": 0.030274173364398888,
+      "rmse": 0.09102019167619084,
+      "persistence_mae": 0.030274173364398888,
+      "coverage": 0.8814538676607642,
+      "mean_width": 0.077676
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": -0.007616760764212483,
+      "mae": 0.03980861038210625,
+      "rmse": 0.12697274093792038,
+      "persistence_mae": 0.03980861038210625,
+      "coverage": 0.8864864864864865,
+      "mean_width": 0.10003268000000004
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": -0.008095787884436156,
+      "mae": 0.05376508864864865,
+      "rmse": 0.16472245771194144,
+      "persistence_mae": 0.05376508864864865,
+      "coverage": 0.8825722273998136,
+      "mean_width": 0.15916294
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": -0.010153599347623485,
+      "mae": 0.07437866287045668,
+      "rmse": 0.20360728342061363,
+      "persistence_mae": 0.07437866287045668,
+      "coverage": 0.8852749301025163,
+      "mean_width": 0.3338761400000001
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 5365,
+      "bias": -0.9223790860205032,
+      "mae": 0.92260042805219,
+      "rmse": 1.0079876186633923,
+      "persistence_mae": 0.92260042805219,
+      "coverage": 0.5388630009319665,
+      "mean_width": 1.8925000000000012
+     },
+     "6-10": {
+      "n": 5365,
+      "bias": -1.5178329523765144,
+      "mae": 1.5180566243243243,
+      "rmse": 1.635647253705914,
+      "persistence_mae": 1.5180566243243243,
+      "coverage": 0.5459459459459459,
+      "mean_width": 3.119999999999999
+     },
+     "11-20": {
+      "n": 10730,
+      "bias": -2.4031296040074555,
+      "mae": 2.403487246132339,
+      "rmse": 2.599875802076526,
+      "persistence_mae": 2.403487246132339,
+      "coverage": 0.5443616029822926,
+      "mean_width": 4.933750000000001
+     },
+     "21-30": {
+      "n": 10730,
+      "bias": -3.5282835090400746,
+      "mae": 3.5288741427772603,
+      "rmse": 3.7986055162484567,
+      "persistence_mae": 3.5288741427772603,
+      "coverage": 0.5498602050326188,
+      "mean_width": 7.2924999999999995
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "existing:as_deployed",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 152,
+   "detected": 0,
+   "not_assessable": 152,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 0
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 0
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 120,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       27
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 18840,
+     "mae_model": 3.7336512488747498,
+     "mae_persistence": 3.733651248874736,
+     "mae_diff": {
+      "value": 1.3766765505351941e-14,
+      "ci95": [
+       1.0658141036401503e-14,
+       1.8207657603852567e-14
+      ]
+     },
+     "rmse_model": 16.190347934594122,
+     "rmse_persistence": 16.19034793459412,
+     "rmse_diff": {
+      "value": 3.552713678800501e-15,
+      "ci95": [
+       -3.552713678800501e-15,
+       8.881784197001252e-15
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 18840,
+     "mae_model": 0.0011165619320594481,
+     "mae_persistence": 0.0011165619320594484,
+     "mae_diff": {
+      "value": -2.168404344971009e-19,
+      "ci95": [
+       -4.336808689942018e-19,
+       2.168404344971009e-19
+      ]
+     },
+     "rmse_model": 0.004225278533708799,
+     "rmse_persistence": 0.004225278533708798,
+     "rmse_diff": {
+      "value": 8.673617379884035e-19,
+      "ci95": [
+       -8.673617379884035e-19,
+       1.3118846287074505e-18
+      ]
+     }
+    },
+    "current": {
+     "n": 18840,
+     "mae_model": 0.028762619331210174,
+     "mae_persistence": 0.028762619331210187,
+     "mae_diff": {
+      "value": -1.3877787807814457e-17,
+      "ci95": [
+       -2.0816681711721685e-17,
+       0.0
+      ]
+     },
+     "rmse_model": 0.10643141342903473,
+     "rmse_persistence": 0.10643141342903469,
+     "rmse_diff": {
+      "value": 4.163336342344337e-17,
+      "ci95": [
+       -2.7755575615628914e-17,
+       4.163336342344337e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 18840,
+     "mae_model": 1.2299848792259478,
+     "mae_persistence": 1.2879821878450106,
+     "mae_diff": {
+      "value": -0.057997308619062826,
+      "ci95": [
+       -0.07428687212053307,
+       -0.0417919202773401
+      ]
+     },
+     "rmse_model": 1.4604014559594538,
+     "rmse_persistence": 1.57452060013049,
+     "rmse_diff": {
+      "value": -0.11411914417103608,
+      "ci95": [
+       -0.13557690027488872,
+       -0.09421351032821072
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 3140,
+      "bias": -0.35797600668784946,
+      "mae": 3.497115429044603,
+      "rmse": 17.975291110640292,
+      "persistence_mae": 3.4971154290445865,
+      "coverage": 0.8993630573248408,
+      "mean_width": 7.002896557085251
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": 0.6005125636943162,
+      "mae": 3.351084471337597,
+      "rmse": 13.927461713199007,
+      "persistence_mae": 3.3510844713375807,
+      "coverage": 0.8541401273885351,
+      "mean_width": 7.002896557085251
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": 0.48815047929941163,
+      "mae": 3.716945502356704,
+      "rmse": 14.870896454039668,
+      "persistence_mae": 3.716945502356689,
+      "coverage": 0.847452229299363,
+      "mean_width": 7.002896557085251
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": 0.3199484450637418,
+      "mae": 4.059908294076447,
+      "rmse": 17.512735287225546,
+      "persistence_mae": 4.059908294076434,
+      "coverage": 0.8484076433121019,
+      "mean_width": 7.123514519702747
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 3140,
+      "bias": -4.997324840764023e-05,
+      "mae": 0.0008301980254777068,
+      "rmse": 0.0034165830267340025,
+      "persistence_mae": 0.0008301980254777071,
+      "coverage": 0.9681528662420382,
+      "mean_width": 0.005651328442445653
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": -6.232420382165296e-05,
+      "mae": 0.0008407287261146495,
+      "rmse": 0.0031044647126469427,
+      "persistence_mae": 0.0008407287261146495,
+      "coverage": 0.9703821656050955,
+      "mean_width": 0.008379915111938327
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": -0.00022161544585986954,
+      "mae": 0.0011095404777070063,
+      "rmse": 0.004125985603993676,
+      "persistence_mae": 0.0011095404777070063,
+      "coverage": 0.9722929936305732,
+      "mean_width": 0.01575966847716026
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": -0.00041691735668789514,
+      "mae": 0.0014046819426751591,
+      "rmse": 0.005087220114421983,
+      "persistence_mae": 0.0014046819426751591,
+      "coverage": 0.9711783439490446,
+      "mean_width": 0.02578608295151955
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 3140,
+      "bias": 0.0014518461783440144,
+      "mae": 0.020879209617834384,
+      "rmse": 0.08536798885095671,
+      "persistence_mae": 0.020879209617834394,
+      "coverage": 0.9044585987261147,
+      "mean_width": 0.06594770766657984
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": -0.0011293821656050303,
+      "mae": 0.024607572292993617,
+      "rmse": 0.09239632164077531,
+      "persistence_mae": 0.02460757229299363,
+      "coverage": 0.8812101910828025,
+      "mean_width": 0.06594770766657984
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": -0.006457686464968086,
+      "mae": 0.02830155267515922,
+      "rmse": 0.10222136327668645,
+      "persistence_mae": 0.028301552675159235,
+      "coverage": 0.8659235668789809,
+      "mean_width": 0.06824811029067251
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": -0.010939472292993566,
+      "mae": 0.03524291436305731,
+      "rmse": 0.12498537233116802,
+      "persistence_mae": 0.03524291436305732,
+      "coverage": 0.8934713375796178,
+      "mean_width": 0.0988000404497718
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 3140,
+      "bias": -0.49245721554702016,
+      "mae": 0.49419671063295323,
+      "rmse": 0.5599345872320325,
+      "persistence_mae": 0.5056128030254778,
+      "coverage": 0.006369426751592357,
+      "mean_width": 0.10565788824362804
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": -0.7913895690199727,
+      "mae": 0.7922772887192591,
+      "rmse": 0.8793782300072138,
+      "persistence_mae": 0.8226145151273885,
+      "coverage": 0.003821656050955414,
+      "mean_width": 0.10904580877808309
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": -1.2389950983186628,
+      "mae": 1.2391704200589604,
+      "rmse": 1.373620306284831,
+      "persistence_mae": 1.29742666544586,
+      "coverage": 0.003821656050955414,
+      "mean_width": 0.16113406601748498
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": -1.8072955740821288,
+      "mae": 1.8075472179427774,
+      "rmse": 1.9920010253945104,
+      "persistence_mae": 1.902406239012739,
+      "coverage": 0.0044585987261146496,
+      "mean_width": 0.2648230915099616
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "existing:engine_fitted|thermal=fit",
+   "fpr_all_healthy": {
+    "value": 0.4294850218781555,
+    "ci95": [
+     0.3659690996147982,
+     0.49916682031927695
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.42105263157894735,
+    "ci95": [
+     0.33756404043201327,
+     0.5174887169568021
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9717853398150796,
+    "ci95": [
+     0.933406128999848,
+     0.9969004171625355
+    ]
+   },
+   "events": 152,
+   "detected": 64,
+   "not_assessable": 25,
+   "alarm_episode_precision": 0.4740740740740741,
+   "false_alarm_episodes_per_healthy_hour": 22.043984476067273,
+   "latency_median_s": 72.0,
+   "latency_p90_s": 115.80000000000001,
+   "healthy_transient_fpr": 0.8365206662553979,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 10
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 6
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 11
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 10
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 13
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 12
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 8
+    }
+   },
+   "diagnosis": {
+    "confident": 26,
+    "abstained": 23,
+    "not_decided": 0,
+    "missed_detection": 71,
+    "accuracy_when_confident": 0.6153846153846154,
+    "accuracy_all_events": 0.13333333333333333,
+    "macro_f1": 0.21838383838383835,
+    "balanced_accuracy": 0.14695979401861756,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       6,
+       0,
+       0,
+       0,
+       0,
+       2,
+       3,
+       0,
+       7
+      ],
+      [
+       0,
+       4,
+       0,
+       0,
+       0,
+       0,
+       4,
+       0,
+       10
+      ],
+      [
+       0,
+       0,
+       2,
+       0,
+       0,
+       0,
+       5,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       1,
+       3,
+       0,
+       13
+      ],
+      [
+       0,
+       0,
+       4,
+       0,
+       0,
+       0,
+       3,
+       0,
+       20
+      ],
+      [
+       1,
+       0,
+       1,
+       0,
+       0,
+       4,
+       5,
+       0,
+       6
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "existing:engine_fitted|thermal=engine",
+   "fpr_all_healthy": {
+    "value": 0.43566980814540557,
+    "ci95": [
+     0.3742213339036766,
+     0.5047547776712191
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.4342105263157895,
+    "ci95": [
+     0.34614779874213836,
+     0.5374149659863946
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9738823753693642,
+    "ci95": [
+     0.9438357398978773,
+     0.9955848755888144
+    ]
+   },
+   "events": 152,
+   "detected": 66,
+   "not_assessable": 25,
+   "alarm_episode_precision": 0.49624060150375937,
+   "false_alarm_episodes_per_healthy_hour": 20.802069857697283,
+   "latency_median_s": 70.0,
+   "latency_p90_s": 112.0,
+   "healthy_transient_fpr": 0.8457742134484886,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 11
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 5
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 11
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 12
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 13
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 12
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 8
+    }
+   },
+   "diagnosis": {
+    "confident": 21,
+    "abstained": 29,
+    "not_decided": 0,
+    "missed_detection": 70,
+    "accuracy_when_confident": 0.7619047619047619,
+    "accuracy_all_events": 0.13333333333333333,
+    "macro_f1": 0.22387332649464742,
+    "balanced_accuracy": 0.1458704693998812,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       7,
+       0,
+       0,
+       0,
+       0,
+       0,
+       4,
+       0,
+       7
+      ],
+      [
+       0,
+       5,
+       2,
+       0,
+       0,
+       0,
+       3,
+       0,
+       8
+      ],
+      [
+       0,
+       0,
+       2,
+       0,
+       0,
+       0,
+       5,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       4,
+       0,
+       14
+      ],
+      [
+       0,
+       0,
+       3,
+       0,
+       0,
+       0,
+       4,
+       0,
+       20
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       2,
+       9,
+       0,
+       6
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "product:live_shipped",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 152,
+   "detected": 0,
+   "not_assessable": 152,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 0
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 0
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 120,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       27
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "product:live_fixed",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 152,
+   "detected": 0,
+   "not_assessable": 152,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 0
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 0
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 120,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       27
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "p2:anomaly:regime-transient-aware-novhf",
+   "fpr_all_healthy": {
+    "value": 0.4920060585661393,
+    "ci95": [
+     0.42872410638592656,
+     0.556726667774133
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.5460526315789473,
+    "ci95": [
+     0.4545331695331695,
+     0.6525434522025771
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9281107738998483,
+    "ci95": [
+     0.8967308402830222,
+     0.9522603228084966
+    ]
+   },
+   "events": 152,
+   "detected": 83,
+   "not_assessable": 9,
+   "alarm_episode_precision": 0.515527950310559,
+   "false_alarm_episodes_per_healthy_hour": 18.932038834951456,
+   "latency_median_s": 57.0,
+   "latency_p90_s": 106.8,
+   "healthy_transient_fpr": 0.678006329113924,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 14
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 8
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 15
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 15
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 14
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 12
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 11
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 56,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       6
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       5
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       11
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       11
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       6
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "p2:diagnosis:full-cov-unknown-novhf",
+   "fpr_all_healthy": {
+    "value": 0.4920060585661393,
+    "ci95": [
+     0.42872410638592656,
+     0.556726667774133
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.5460526315789473,
+    "ci95": [
+     0.4545331695331695,
+     0.6525434522025771
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9281107738998483,
+    "ci95": [
+     0.8967308402830222,
+     0.9522603228084966
+    ]
+   },
+   "events": 152,
+   "detected": 83,
+   "not_assessable": 9,
+   "alarm_episode_precision": 0.515527950310559,
+   "false_alarm_episodes_per_healthy_hour": 18.932038834951456,
+   "latency_median_s": 57.0,
+   "latency_p90_s": 106.8,
+   "healthy_transient_fpr": 0.678006329113924,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 14
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 8
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 15
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 15
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 14
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 12
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 11
+    }
+   },
+   "diagnosis": {
+    "confident": 8,
+    "abstained": 55,
+    "not_decided": 1,
+    "missed_detection": 56,
+    "accuracy_when_confident": 0.75,
+    "accuracy_all_events": 0.05,
+    "macro_f1": 0.09849624060150375,
+    "balanced_accuracy": 0.05610021786492375,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       3,
+       0,
+       0,
+       0,
+       0,
+       1,
+       7,
+       1,
+       6
+      ],
+      [
+       0,
+       2,
+       0,
+       0,
+       0,
+       0,
+       11,
+       0,
+       5
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       11,
+       0,
+       11
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       7,
+       0,
+       11
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       10,
+       0,
+       17
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       1,
+       9,
+       0,
+       6
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_operating",
+   "arm": "p2:prediction:persistence-conformal",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 152,
+   "detected": 0,
+   "not_assessable": 152,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "bearing_degradation": {
+     "events": 26,
+     "detected": 0
+    },
+    "cooling_degradation": {
+     "events": 20,
+     "detected": 0
+    },
+    "excess_friction": {
+     "events": 26,
+     "detected": 0
+    },
+    "mechanical_looseness": {
+     "events": 20,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 20,
+     "detected": 0
+    },
+    "sensor_drift": {
+     "events": 19,
+     "detected": 0
+    },
+    "supply_fluctuation": {
+     "events": 28,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 120,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       18
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       27
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       17
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 18840,
+     "mae_model": 3.733651248874736,
+     "mae_persistence": 3.733651248874736,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 16.190347934594122,
+     "rmse_persistence": 16.19034793459412,
+     "rmse_diff": {
+      "value": 3.552713678800501e-15,
+      "ci95": [
+       -5.329070518200751e-15,
+       7.105427357601002e-15
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 18840,
+     "mae_model": 0.0011165619320594484,
+     "mae_persistence": 0.0011165619320594484,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.004225278533708799,
+     "rmse_persistence": 0.004225278533708798,
+     "rmse_diff": {
+      "value": 8.673617379884035e-19,
+      "ci95": [
+       -8.673617379884035e-19,
+       1.734723475976807e-18
+      ]
+     }
+    },
+    "current": {
+     "n": 18840,
+     "mae_model": 0.028762619331210187,
+     "mae_persistence": 0.028762619331210187,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.10643141342903474,
+     "rmse_persistence": 0.10643141342903469,
+     "rmse_diff": {
+      "value": 5.551115123125783e-17,
+      "ci95": [
+       -2.7755575615628914e-17,
+       4.163336342344337e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 18840,
+     "mae_model": 1.2879821878450106,
+     "mae_persistence": 1.2879821878450106,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 1.5745206001304903,
+     "rmse_persistence": 1.57452060013049,
+     "rmse_diff": {
+      "value": 4.440892098500626e-16,
+      "ci95": [
+       -2.220446049250313e-16,
+       6.661338147750939e-16
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 3140,
+      "bias": -0.35797600668789864,
+      "mae": 3.4971154290445865,
+      "rmse": 17.975291110640292,
+      "persistence_mae": 3.4971154290445865,
+      "coverage": 0.9197452229299363,
+      "mean_width": 8.090754640000206
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": 0.6005125636942672,
+      "mae": 3.3510844713375807,
+      "rmse": 13.927461713199005,
+      "persistence_mae": 3.3510844713375807,
+      "coverage": 0.9353503184713375,
+      "mean_width": 11.86868344000004
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": 0.48815047929936256,
+      "mae": 3.716945502356689,
+      "rmse": 14.870896454039666,
+      "persistence_mae": 3.716945502356689,
+      "coverage": 0.9488853503184713,
+      "mean_width": 18.44056498000002
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": 0.31994844506369374,
+      "mae": 4.059908294076434,
+      "rmse": 17.512735287225542,
+      "persistence_mae": 4.059908294076434,
+      "coverage": 0.9705414012738853,
+      "mean_width": 32.36146602000006
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 3140,
+      "bias": -4.9973248407643296e-05,
+      "mae": 0.0008301980254777071,
+      "rmse": 0.0034165830267340025,
+      "persistence_mae": 0.0008301980254777071,
+      "coverage": 0.9595541401273885,
+      "mean_width": 0.0063447200000000085
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": -6.232420382165604e-05,
+      "mae": 0.0008407287261146495,
+      "rmse": 0.0031044647126469427,
+      "persistence_mae": 0.0008407287261146495,
+      "coverage": 0.9627388535031847,
+      "mean_width": 0.008007200000000003
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": -0.00022161544585987258,
+      "mae": 0.0011095404777070063,
+      "rmse": 0.004125985603993676,
+      "persistence_mae": 0.0011095404777070063,
+      "coverage": 0.964171974522293,
+      "mean_width": 0.011952319999999997
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": -0.000416917356687898,
+      "mae": 0.0014046819426751591,
+      "rmse": 0.005087220114421983,
+      "persistence_mae": 0.0014046819426751591,
+      "coverage": 0.9630573248407643,
+      "mean_width": 0.01720952
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 3140,
+      "bias": 0.0014518461783439465,
+      "mae": 0.020879209617834394,
+      "rmse": 0.08536798885095671,
+      "persistence_mae": 0.020879209617834394,
+      "coverage": 0.9315286624203821,
+      "mean_width": 0.07767599999999998
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": -0.0011293821656050982,
+      "mae": 0.02460757229299363,
+      "rmse": 0.09239632164077531,
+      "persistence_mae": 0.02460757229299363,
+      "coverage": 0.9331210191082803,
+      "mean_width": 0.10003268000000005
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": -0.006457686464968155,
+      "mae": 0.028301552675159235,
+      "rmse": 0.10222136327668645,
+      "persistence_mae": 0.028301552675159235,
+      "coverage": 0.9335987261146497,
+      "mean_width": 0.15916294
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": -0.010939472292993633,
+      "mae": 0.03524291436305732,
+      "rmse": 0.12498537233116802,
+      "persistence_mae": 0.03524291436305732,
+      "coverage": 0.9597133757961783,
+      "mean_width": 0.3338761400000001
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 3140,
+      "bias": -0.5036035418789809,
+      "mae": 0.5056128030254778,
+      "rmse": 0.5812030580658981,
+      "persistence_mae": 0.5056128030254778,
+      "coverage": 0.939171974522293,
+      "mean_width": 1.8925000000000014
+     },
+     "6-10": {
+      "n": 3140,
+      "bias": -0.821022502388535,
+      "mae": 0.8226145151273885,
+      "rmse": 0.9328266516472148,
+      "persistence_mae": 0.8226145151273885,
+      "coverage": 0.9471337579617835,
+      "mean_width": 3.1199999999999997
+     },
+     "11-20": {
+      "n": 6280,
+      "bias": -1.2961126367834395,
+      "mae": 1.29742666544586,
+      "rmse": 1.4762147847228844,
+      "persistence_mae": 1.29742666544586,
+      "coverage": 0.9480891719745222,
+      "mean_width": 4.933750000000001
+     },
+     "21-30": {
+      "n": 6280,
+      "bias": -1.900654646656051,
+      "mae": 1.902406239012739,
+      "rmse": 2.157348834033837,
+      "persistence_mae": 1.902406239012739,
+      "coverage": 0.9496815286624204,
+      "mean_width": 7.292500000000001
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "existing:as_deployed",
+   "fpr_all_healthy": {
+    "value": 0.552282176226027,
+    "ci95": [
+     0.46594381253437306,
+     0.6360796610298708
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.029411764705882353,
+    "ci95": [
+     0.00625,
+     0.05816630966952262
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 170,
+   "detected": 5,
+   "not_assessable": 84,
+   "alarm_episode_precision": 0.05555555555555555,
+   "false_alarm_episodes_per_healthy_hour": 24.76930548810102,
+   "latency_median_s": 69.0,
+   "latency_p90_s": 139.4,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 1
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 1
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 2
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 2
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 2,
+    "not_decided": 0,
+    "missed_detection": 77,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       0,
+       40
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 29070,
+     "mae_model": 5.075178830498829,
+     "mae_persistence": 5.075178830498799,
+     "mae_diff": {
+      "value": 3.019806626980426e-14,
+      "ci95": [
+       2.0872192862952943e-14,
+       3.9968028886505635e-14
+      ]
+     },
+     "rmse_model": 24.712760806299084,
+     "rmse_persistence": 24.712760806299073,
+     "rmse_diff": {
+      "value": 1.0658141036401503e-14,
+      "ci95": [
+       -7.105427357601002e-15,
+       1.4210854715202004e-14
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 29070,
+     "mae_model": 0.0022319742002063986,
+     "mae_persistence": 0.0022319742002063986,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       -4.336808689942018e-19,
+       8.673617379884035e-19
+      ]
+     },
+     "rmse_model": 0.01070183061601472,
+     "rmse_persistence": 0.010701830616014717,
+     "rmse_diff": {
+      "value": 3.469446951953614e-18,
+      "ci95": [
+       -3.469446951953614e-18,
+       3.469446951953614e-18
+      ]
+     }
+    },
+    "current": {
+     "n": 29070,
+     "mae_model": 0.032222153567251464,
+     "mae_persistence": 0.03222215356725146,
+     "mae_diff": {
+      "value": 6.938893903907228e-18,
+      "ci95": [
+       -6.938893903907228e-18,
+       1.3877787807814457e-17
+      ]
+     },
+     "rmse_model": 0.09722756568478505,
+     "rmse_persistence": 0.09722756568478504,
+     "rmse_diff": {
+      "value": 1.3877787807814457e-17,
+      "ci95": [
+       -2.7755575615628914e-17,
+       2.7755575615628914e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 29070,
+     "mae_model": 1.1416963279358323,
+     "mae_persistence": 1.0932739938080496,
+     "mae_diff": {
+      "value": 0.04842233412778274,
+      "ci95": [
+       0.03170708020883955,
+       0.064953940860936
+      ]
+     },
+     "rmse_model": 1.3587537218566388,
+     "rmse_persistence": 1.3450508149625577,
+     "rmse_diff": {
+      "value": 0.013702906894081046,
+      "ci95": [
+       -0.008412040845321128,
+       0.03512109536360611
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 4845,
+      "bias": 0.12557241300315145,
+      "mae": 2.6648244711249074,
+      "rmse": 11.709436367625447,
+      "persistence_mae": 2.6648244711248776,
+      "coverage": 0.9079463364293086,
+      "mean_width": 7.002896557085126
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": 0.399365401857639,
+      "mae": 3.4999575235088085,
+      "rmse": 15.88571126573523,
+      "persistence_mae": 3.4999575235087765,
+      "coverage": 0.8743034055727554,
+      "mean_width": 7.002896557085126
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": 1.1405821329205907,
+      "mae": 5.443898960990744,
+      "rmse": 25.676633718737378,
+      "persistence_mae": 5.443898960990714,
+      "coverage": 0.8208462332301342,
+      "mean_width": 7.002896557085126
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": 2.2746758792570203,
+      "mae": 6.699246533188885,
+      "rmse": 31.275209985689415,
+      "persistence_mae": 6.699246533188855,
+      "coverage": 0.7720330237358101,
+      "mean_width": 7.123514519702649
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 4845,
+      "bias": -0.00025861362229102,
+      "mae": 0.0015596122600619194,
+      "rmse": 0.00803103717724755,
+      "persistence_mae": 0.0015596122600619194,
+      "coverage": 0.9611971104231166,
+      "mean_width": 0.008312798862536027
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": -0.0004089376676986567,
+      "mae": 0.001829312941176471,
+      "rmse": 0.009428226290630021,
+      "persistence_mae": 0.0018293129411764706,
+      "coverage": 0.9614035087719298,
+      "mean_width": 0.009845050955167243
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": -0.0005572733746130014,
+      "mae": 0.0021271306707946335,
+      "rmse": 0.0101851790264616,
+      "persistence_mae": 0.0021271306707946335,
+      "coverage": 0.9633642930856553,
+      "mean_width": 0.0164020903573548
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": -0.0010321958720330223,
+      "mae": 0.0028743293292053666,
+      "rmse": 0.012773220394078657,
+      "persistence_mae": 0.0028743293292053666,
+      "coverage": 0.9602683178534571,
+      "mean_width": 0.026106734966359575
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 4845,
+      "bias": -0.00044984850361193675,
+      "mae": 0.020942442600619195,
+      "rmse": 0.06259158887153135,
+      "persistence_mae": 0.020942442600619195,
+      "coverage": 0.9009287925696594,
+      "mean_width": 0.06594770766657986
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": -0.002212411971104197,
+      "mae": 0.026816213168214656,
+      "rmse": 0.0881484309699039,
+      "persistence_mae": 0.026816213168214652,
+      "coverage": 0.8871001031991744,
+      "mean_width": 0.06594770766657986
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": -0.0007033133126934651,
+      "mae": 0.03238762575851393,
+      "rmse": 0.0993906227335255,
+      "persistence_mae": 0.03238762575851393,
+      "coverage": 0.8697626418988648,
+      "mean_width": 0.06824811029067251
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": -0.0027540729618162727,
+      "mae": 0.04039950705882353,
+      "rmse": 0.11241519585736715,
+      "persistence_mae": 0.040399507058823524,
+      "coverage": 0.8739938080495356,
+      "mean_width": 0.09880004044977178
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 4845,
+      "bias": -0.43445848140658844,
+      "mae": 0.4345528487946256,
+      "rmse": 0.4957386548177313,
+      "persistence_mae": 0.42512899896800826,
+      "coverage": 0.02868937048503612,
+      "mean_width": 0.10542667375858053
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": -0.7230435482939696,
+      "mae": 0.7230992307135161,
+      "rmse": 0.8041272927469773,
+      "persistence_mae": 0.6979205366357069,
+      "coverage": 0.016511867905056758,
+      "mean_width": 0.107655644623412
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": -1.1517966951083054,
+      "mae": 1.151886242189723,
+      "rmse": 1.2762108202324514,
+      "persistence_mae": 1.1033165634674924,
+      "coverage": 0.014447884416924664,
+      "mean_width": 0.15768936711538217
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": -1.694236029723258,
+      "mae": 1.6943767018637022,
+      "rmse": 1.8611104786897745,
+      "persistence_mae": 1.6149806501547985,
+      "coverage": 0.013622291021671827,
+      "mean_width": 0.2593472075314323
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "existing:engine_fitted|thermal=fit",
+   "fpr_all_healthy": {
+    "value": 0.0007599803299208727,
+    "ci95": [
+     0.00044033565381607916,
+     0.0011325376099984709
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.48823529411764705,
+    "ci95": [
+     0.3684210526315789,
+     0.6000473933649288
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5412480349941904,
+    "ci95": [
+     0.44633281596836694,
+     0.6315575075499468
+    ]
+   },
+   "events": 170,
+   "detected": 83,
+   "not_assessable": 27,
+   "alarm_episode_precision": 1.0,
+   "false_alarm_episodes_per_healthy_hour": 0.0,
+   "latency_median_s": 7.0,
+   "latency_p90_s": 49.39999999999998,
+   "healthy_transient_fpr": 0.005187106335679882,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 19
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 26
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 3
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 7
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 43
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 8
+    }
+   },
+   "diagnosis": {
+    "confident": 20,
+    "abstained": 0,
+    "not_decided": 8,
+    "missed_detection": 51,
+    "accuracy_when_confident": 1.0,
+    "accuracy_all_events": 0.25316455696202533,
+    "macro_f1": 0.46349206349206346,
+    "balanced_accuracy": 0.37121212121212127,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       12,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       3
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       8,
+       0,
+       0,
+       0,
+       0,
+       7,
+       7
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       41
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "existing:engine_fitted|thermal=engine",
+   "fpr_all_healthy": {
+    "value": 0.0020117126380258393,
+    "ci95": [
+     0.0005074245371758694,
+     0.0047547989148602424
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.48823529411764705,
+    "ci95": [
+     0.3684210526315789,
+     0.6000473933649288
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5413847310505092,
+    "ci95": [
+     0.44676105991528053,
+     0.6313605989986486
+    ]
+   },
+   "events": 170,
+   "detected": 83,
+   "not_assessable": 27,
+   "alarm_episode_precision": 0.9894736842105263,
+   "false_alarm_episodes_per_healthy_hour": 0.1817998182001818,
+   "latency_median_s": 7.0,
+   "latency_p90_s": 50.99999999999997,
+   "healthy_transient_fpr": 0.005187106335679882,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 19
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 26
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 3
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 7
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 43
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 8
+    }
+   },
+   "diagnosis": {
+    "confident": 19,
+    "abstained": 1,
+    "not_decided": 8,
+    "missed_detection": 51,
+    "accuracy_when_confident": 1.0,
+    "accuracy_all_events": 0.24050632911392406,
+    "macro_f1": 0.4466338259441707,
+    "balanced_accuracy": 0.356060606060606,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       12,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1,
+       3
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       7,
+       0,
+       0,
+       0,
+       1,
+       7,
+       7
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       41
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "product:live_shipped",
+   "fpr_all_healthy": {
+    "value": 0.552282176226027,
+    "ci95": [
+     0.46594381253437306,
+     0.6360796610298708
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.029411764705882353,
+    "ci95": [
+     0.00625,
+     0.05816630966952262
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 170,
+   "detected": 5,
+   "not_assessable": 84,
+   "alarm_episode_precision": 0.05555555555555555,
+   "false_alarm_episodes_per_healthy_hour": 24.76930548810102,
+   "latency_median_s": 69.0,
+   "latency_p90_s": 139.4,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 1
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 1
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 2
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 2
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 77,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       40
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "product:live_fixed",
+   "fpr_all_healthy": {
+    "value": 0.7485359202467701,
+    "ci95": [
+     0.6790081872661482,
+     0.8140090827000166
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.03529411764705882,
+    "ci95": [
+     0.011687599681020733,
+     0.06832298136645963
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9905444563062377,
+    "ci95": [
+     0.9716206628403078,
+     0.9997038828345517
+    ]
+   },
+   "events": 170,
+   "detected": 6,
+   "not_assessable": 56,
+   "alarm_episode_precision": 0.048,
+   "false_alarm_episodes_per_healthy_hour": 24.995624015403465,
+   "latency_median_s": 79.5,
+   "latency_p90_s": 125.0,
+   "healthy_transient_fpr": 0.967755803955288,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 1
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 1
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 1
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 3
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 2
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 78,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       16
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       21
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       41
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "p2:anomaly:regime-transient-aware-novhf",
+   "fpr_all_healthy": {
+    "value": 0.0012070275828155036,
+    "ci95": [
+     0.0006942288192768384,
+     0.001812254638601691
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.5411764705882353,
+    "ci95": [
+     0.4217602040816327,
+     0.6546744697616389
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5179100145137882,
+    "ci95": [
+     0.4310736484290068,
+     0.6047682502840527
+    ]
+   },
+   "events": 170,
+   "detected": 92,
+   "not_assessable": 20,
+   "alarm_episode_precision": 1.0,
+   "false_alarm_episodes_per_healthy_hour": 0.0,
+   "latency_median_s": 7.0,
+   "latency_p90_s": 31.900000000000006,
+   "healthy_transient_fpr": 0.006140106056377337,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 24
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 28
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 3
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 8
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 45
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 10
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 47,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       5
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       41
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "p2:diagnosis:full-cov-unknown-novhf",
+   "fpr_all_healthy": {
+    "value": 0.0012070275828155036,
+    "ci95": [
+     0.0006942288192768384,
+     0.001812254638601691
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.5411764705882353,
+    "ci95": [
+     0.4217602040816327,
+     0.6546744697616389
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.5179100145137882,
+    "ci95": [
+     0.4310736484290068,
+     0.6047682502840527
+    ]
+   },
+   "events": 170,
+   "detected": 92,
+   "not_assessable": 20,
+   "alarm_episode_precision": 1.0,
+   "false_alarm_episodes_per_healthy_hour": 0.0,
+   "latency_median_s": 7.0,
+   "latency_p90_s": 31.900000000000006,
+   "healthy_transient_fpr": 0.006140106056377337,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 24
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 28
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 3
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 8
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 45
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 10
+    }
+   },
+   "diagnosis": {
+    "confident": 25,
+    "abstained": 6,
+    "not_decided": 1,
+    "missed_detection": 47,
+    "accuracy_when_confident": 1.0,
+    "accuracy_all_events": 0.31645569620253167,
+    "macro_f1": 0.5333333333333333,
+    "balanced_accuracy": 0.44696969696969696,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       12,
+       0,
+       0,
+       0,
+       0,
+       0,
+       2,
+       1,
+       1
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       13,
+       0,
+       0,
+       0,
+       4,
+       0,
+       5
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       41
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood_faults",
+   "arm": "p2:prediction:persistence-conformal",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 170,
+   "detected": 0,
+   "not_assessable": 170,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 31,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 30,
+     "detected": 0
+    },
+    "sensor_dropout": {
+     "events": 28,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 33,
+     "detected": 0
+    },
+    "shaft_misalignment": {
+     "events": 46,
+     "detected": 0
+    },
+    "thermal_degradation": {
+     "events": 38,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 79,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       16
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       22
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       41
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 29070,
+     "mae_model": 5.075178830498799,
+     "mae_persistence": 5.075178830498799,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 24.712760806299077,
+     "rmse_persistence": 24.712760806299073,
+     "rmse_diff": {
+      "value": 3.552713678800501e-15,
+      "ci95": [
+       -7.105427357601002e-15,
+       7.105427357601002e-15
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 29070,
+     "mae_model": 0.0022319742002063986,
+     "mae_persistence": 0.0022319742002063986,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.01070183061601472,
+     "rmse_persistence": 0.010701830616014717,
+     "rmse_diff": {
+      "value": 3.469446951953614e-18,
+      "ci95": [
+       -3.469446951953614e-18,
+       3.469446951953614e-18
+      ]
+     }
+    },
+    "current": {
+     "n": 29070,
+     "mae_model": 0.03222215356725146,
+     "mae_persistence": 0.03222215356725146,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.09722756568478505,
+     "rmse_persistence": 0.09722756568478504,
+     "rmse_diff": {
+      "value": 1.3877787807814457e-17,
+      "ci95": [
+       -2.7755575615628914e-17,
+       2.7755575615628914e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 29070,
+     "mae_model": 1.0932739938080496,
+     "mae_persistence": 1.0932739938080496,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 1.345050814962558,
+     "rmse_persistence": 1.3450508149625577,
+     "rmse_diff": {
+      "value": 2.220446049250313e-16,
+      "ci95": [
+       -2.220446049250313e-16,
+       4.440892098500626e-16
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 4845,
+      "bias": 0.12557241300309666,
+      "mae": 2.6648244711248776,
+      "rmse": 11.709436367625445,
+      "persistence_mae": 2.6648244711248776,
+      "coverage": 0.9213622291021671,
+      "mean_width": 8.090754640000211
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": 0.39936540185758446,
+      "mae": 3.4999575235087765,
+      "rmse": 15.88571126573523,
+      "persistence_mae": 3.4999575235087765,
+      "coverage": 0.9323013415892673,
+      "mean_width": 11.86868344000004
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": 1.1405821329205361,
+      "mae": 5.443898960990714,
+      "rmse": 25.676633718737374,
+      "persistence_mae": 5.443898960990714,
+      "coverage": 0.9348813209494324,
+      "mean_width": 18.44056498000002
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": 2.2746758792569666,
+      "mae": 6.699246533188855,
+      "rmse": 31.27520998568941,
+      "persistence_mae": 6.699246533188855,
+      "coverage": 0.9446852425180599,
+      "mean_width": 32.36146602000006
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 4845,
+      "bias": -0.00025861362229102165,
+      "mae": 0.0015596122600619194,
+      "rmse": 0.00803103717724755,
+      "persistence_mae": 0.0015596122600619194,
+      "coverage": 0.9583075335397316,
+      "mean_width": 0.006344720000000009
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": -0.0004089376676986584,
+      "mae": 0.0018293129411764706,
+      "rmse": 0.009428226290630021,
+      "persistence_mae": 0.0018293129411764706,
+      "coverage": 0.9564499484004128,
+      "mean_width": 0.008007200000000003
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": -0.000557273374613003,
+      "mae": 0.0021271306707946335,
+      "rmse": 0.0101851790264616,
+      "persistence_mae": 0.0021271306707946335,
+      "coverage": 0.9562435500515996,
+      "mean_width": 0.011952319999999995
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": -0.0010321958720330238,
+      "mae": 0.0028743293292053666,
+      "rmse": 0.012773220394078657,
+      "persistence_mae": 0.0028743293292053666,
+      "coverage": 0.9549019607843138,
+      "mean_width": 0.017209519999999996
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 4845,
+      "bias": -0.00044984850361197496,
+      "mae": 0.020942442600619195,
+      "rmse": 0.06259158887153135,
+      "persistence_mae": 0.020942442600619195,
+      "coverage": 0.9226006191950464,
+      "mean_width": 0.07767599999999998
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": -0.0022124119711042353,
+      "mae": 0.026816213168214652,
+      "rmse": 0.0881484309699039,
+      "persistence_mae": 0.026816213168214652,
+      "coverage": 0.9294117647058824,
+      "mean_width": 0.10003268000000005
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": -0.0007033133126935036,
+      "mae": 0.03238762575851393,
+      "rmse": 0.0993906227335255,
+      "persistence_mae": 0.03238762575851393,
+      "coverage": 0.9291021671826626,
+      "mean_width": 0.15916294
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": -0.0027540729618163095,
+      "mae": 0.040399507058823524,
+      "rmse": 0.11241519585736715,
+      "persistence_mae": 0.040399507058823524,
+      "coverage": 0.9315789473684211,
+      "mean_width": 0.3338761400000001
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 4845,
+      "bias": -0.42496130030959745,
+      "mae": 0.42512899896800826,
+      "rmse": 0.49397051449964735,
+      "persistence_mae": 0.42512899896800826,
+      "coverage": 0.973374613003096,
+      "mean_width": 1.8925000000000012
+     },
+     "6-10": {
+      "n": 4845,
+      "bias": -0.6978070175438597,
+      "mae": 0.6979205366357069,
+      "rmse": 0.798643655578939,
+      "persistence_mae": 0.6979205366357069,
+      "coverage": 0.9735810113519092,
+      "mean_width": 3.12
+     },
+     "11-20": {
+      "n": 9690,
+      "bias": -1.1031927244582043,
+      "mae": 1.1033165634674924,
+      "rmse": 1.2643059391891414,
+      "persistence_mae": 1.1033165634674924,
+      "coverage": 0.9740970072239422,
+      "mean_width": 4.933750000000001
+     },
+     "21-30": {
+      "n": 9690,
+      "bias": -1.614873581011352,
+      "mae": 1.6149806501547985,
+      "rmse": 1.8406782167803306,
+      "persistence_mae": 1.6149806501547985,
+      "coverage": 0.9757481940144479,
+      "mean_width": 7.2924999999999995
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "existing:as_deployed",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 166,
+   "detected": 0,
+   "not_assessable": 166,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 0
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 0
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 0
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 79,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 16710,
+     "mae_model": 5.903847309443454,
+     "mae_persistence": 5.903847309443446,
+     "mae_diff": {
+      "value": 7.993605777301127e-15,
+      "ci95": [
+       4.440892098500626e-15,
+       1.1546319456101628e-14
+      ]
+     },
+     "rmse_model": 17.852244933877362,
+     "rmse_persistence": 17.85224493387736,
+     "rmse_diff": {
+      "value": 3.552713678800501e-15,
+      "ci95": [
+       -3.552713678800501e-15,
+       1.0658141036401503e-14
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 16710,
+     "mae_model": 0.0003432447995212449,
+     "mae_persistence": 0.00034324479952124493,
+     "mae_diff": {
+      "value": -5.421010862427522e-20,
+      "ci95": [
+       -1.6263032587282567e-19,
+       2.168404344971009e-19
+      ]
+     },
+     "rmse_model": 0.0007062323307587784,
+     "rmse_persistence": 0.0007062323307587783,
+     "rmse_diff": {
+      "value": 1.0842021724855044e-19,
+      "ci95": [
+       -3.2526065174565133e-19,
+       3.2526065174565133e-19
+      ]
+     }
+    },
+    "current": {
+     "n": 16710,
+     "mae_model": 0.03707193625374024,
+     "mae_persistence": 0.037071936253740286,
+     "mae_diff": {
+      "value": -4.85722573273506e-17,
+      "ci95": [
+       -6.245004513516506e-17,
+       -2.0816681711721685e-17
+      ]
+     },
+     "rmse_model": 0.1048326639498112,
+     "rmse_persistence": 0.10483266394981122,
+     "rmse_diff": {
+      "value": -2.7755575615628914e-17,
+      "ci95": [
+       -5.551115123125783e-17,
+       1.3877787807814457e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 16710,
+     "mae_model": 2.302973177859001,
+     "mae_persistence": 2.321061490125673,
+     "mae_diff": {
+      "value": -0.01808831226667218,
+      "ci95": [
+       -0.04297826598184912,
+       0.007910761775496666
+      ]
+     },
+     "rmse_model": 2.6415964739477222,
+     "rmse_persistence": 2.7262051959014535,
+     "rmse_diff": {
+      "value": -0.08460872195373126,
+      "ci95": [
+       -0.1109782063072643,
+       -0.05722563446453072
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 2785,
+      "bias": 0.20368245152608064,
+      "mae": 5.356057862154412,
+      "rmse": 18.650965449919685,
+      "persistence_mae": 5.356057862154398,
+      "coverage": 0.8254937163375224,
+      "mean_width": 7.002896557085251
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": 0.5302842447038184,
+      "mae": 5.2224611439497375,
+      "rmse": 14.723072908431217,
+      "persistence_mae": 5.222461143949729,
+      "coverage": 0.7748653500897666,
+      "mean_width": 7.002896557085251
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": 0.6757992238779655,
+      "mae": 5.847866502226218,
+      "rmse": 17.872375696706847,
+      "persistence_mae": 5.847866502226211,
+      "coverage": 0.740754039497307,
+      "mean_width": 7.002896557085251
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": 2.271746323877964,
+      "mae": 6.57441592305207,
+      "rmse": 18.824782613689674,
+      "persistence_mae": 6.574415923052064,
+      "coverage": 0.7210053859964093,
+      "mean_width": 7.123514519702747
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 2785,
+      "bias": -8.353680430852688e-07,
+      "mae": 0.00029265289048473957,
+      "rmse": 0.0005099547918323218,
+      "persistence_mae": 0.0002926528904847396,
+      "coverage": 0.9917414721723519,
+      "mean_width": 0.005146974573549826
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": -8.756373429081674e-06,
+      "mae": 0.0003004249551166966,
+      "rmse": 0.0005545262109059297,
+      "persistence_mae": 0.0003004249551166966,
+      "coverage": 0.9953321364452423,
+      "mean_width": 0.008132142289679367
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": -3.0949371633749576e-05,
+      "mae": 0.0003360023698384202,
+      "rmse": 0.0006764650216468474,
+      "persistence_mae": 0.00033600236983842016,
+      "coverage": 1.0,
+      "mean_width": 0.015749291908503636
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": -5.5390664272887886e-05,
+      "mae": 0.00039719310592459614,
+      "rmse": 0.0008688560210806177,
+      "persistence_mae": 0.0003971931059245961,
+      "coverage": 1.0,
+      "mean_width": 0.02577577535404901
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 2785,
+      "bias": -0.0072634868940752665,
+      "mae": 0.026403783052064613,
+      "rmse": 0.0746383979174191,
+      "persistence_mae": 0.02640378305206463,
+      "coverage": 0.8696588868940754,
+      "mean_width": 0.06594770766657983
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": -0.00902834039497293,
+      "mae": 0.026578316552962267,
+      "rmse": 0.06554550006690857,
+      "persistence_mae": 0.026578316552962295,
+      "coverage": 0.8459605026929982,
+      "mean_width": 0.06594770766657983
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": -0.014528903052064494,
+      "mae": 0.03469004499102329,
+      "rmse": 0.09517555423775742,
+      "persistence_mae": 0.03469004499102334,
+      "coverage": 0.8224416517055655,
+      "mean_width": 0.0682481102906725
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": -0.027443604847396632,
+      "mae": 0.05003471396768396,
+      "rmse": 0.13775966266156353,
+      "persistence_mae": 0.050034713967684025,
+      "coverage": 0.829802513464991,
+      "mean_width": 0.09880004044977177
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 2785,
+      "bias": -0.8834294545221146,
+      "mae": 0.8854679112271886,
+      "rmse": 0.9558293288355273,
+      "persistence_mae": 0.8889026032315979,
+      "coverage": 0.02118491921005386,
+      "mean_width": 0.10719267474815372
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": -1.4708636283166916,
+      "mae": 1.4760789761001476,
+      "rmse": 1.6124613870049185,
+      "persistence_mae": 1.4854241472172351,
+      "coverage": 0.014721723518850987,
+      "mean_width": 0.11734094466919669
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": -2.3100192136357394,
+      "mae": 2.3200616631417947,
+      "rmse": 2.486144763368955,
+      "persistence_mae": 2.338117145421903,
+      "coverage": 0.01274685816876122,
+      "mean_width": 0.18066924512145946
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": -3.3919108596414533,
+      "mae": 3.4080844267715404,
+      "rmse": 3.605046365009782,
+      "persistence_mae": 3.4379039497307002,
+      "coverage": 0.012567324955116697,
+      "mean_width": 0.296667159139332
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "existing:engine_fitted|thermal=fit",
+   "fpr_all_healthy": {
+    "value": 0.47750032798355707,
+    "ci95": [
+     0.4114606401163593,
+     0.5378775925469097
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.24096385542168675,
+    "ci95": [
+     0.1685337634887084,
+     0.3310446009389671
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 166,
+   "detected": 40,
+   "not_assessable": 58,
+   "alarm_episode_precision": 0.35398230088495575,
+   "false_alarm_episodes_per_healthy_hour": 24.06813810788534,
+   "latency_median_s": 65.0,
+   "latency_p90_s": 107.1,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 4
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 10
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 4
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 7
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 14
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 11
+    }
+   },
+   "diagnosis": {
+    "confident": 5,
+    "abstained": 11,
+    "not_decided": 0,
+    "missed_detection": 63,
+    "accuracy_when_confident": 0.0,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       3,
+       0,
+       0,
+       0,
+       3,
+       0,
+       26
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       3,
+       0,
+       12
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       2,
+       0,
+       0,
+       0,
+       5,
+       0,
+       25
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "existing:engine_fitted|thermal=engine",
+   "fpr_all_healthy": {
+    "value": 0.47750032798355707,
+    "ci95": [
+     0.4114606401163593,
+     0.5378775925469097
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.24096385542168675,
+    "ci95": [
+     0.1685337634887084,
+     0.3310446009389671
+    ]
+   },
+   "window_recall_scored": {
+    "value": 1.0,
+    "ci95": [
+     1.0,
+     1.0
+    ]
+   },
+   "events": 166,
+   "detected": 40,
+   "not_assessable": 58,
+   "alarm_episode_precision": 0.35398230088495575,
+   "false_alarm_episodes_per_healthy_hour": 24.06813810788534,
+   "latency_median_s": 65.0,
+   "latency_p90_s": 107.1,
+   "healthy_transient_fpr": 1.0,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 4
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 10
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 4
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 7
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 14
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 11
+    }
+   },
+   "diagnosis": {
+    "confident": 2,
+    "abstained": 14,
+    "not_decided": 0,
+    "missed_detection": 63,
+    "accuracy_when_confident": 0.0,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       5,
+       0,
+       26
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       3,
+       0,
+       12
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       1,
+       0,
+       0,
+       0,
+       6,
+       0,
+       25
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "product:live_shipped",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 166,
+   "detected": 0,
+   "not_assessable": 166,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 0
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 0
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 0
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 79,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "product:live_fixed",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 166,
+   "detected": 0,
+   "not_assessable": 166,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 0
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 0
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 0
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 79,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "p2:anomaly:regime-transient-aware-novhf",
+   "fpr_all_healthy": {
+    "value": 0.6088249442427953,
+    "ci95": [
+     0.5431653220119083,
+     0.6722112396237846
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.3614457831325301,
+    "ci95": [
+     0.2679341599838264,
+     0.47183098591549294
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9483596143785965,
+    "ci95": [
+     0.9295368494148349,
+     0.9653857172803018
+    ]
+   },
+   "events": 166,
+   "detected": 60,
+   "not_assessable": 20,
+   "alarm_episode_precision": 0.40816326530612246,
+   "false_alarm_episodes_per_healthy_hour": 22.01757469244288,
+   "latency_median_s": 60.5,
+   "latency_p90_s": 106.1,
+   "healthy_transient_fpr": 0.8774271844660194,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 15
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 14
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 6
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 10
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 17
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 14
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 52,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       8
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       21
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "p2:diagnosis:full-cov-unknown-novhf",
+   "fpr_all_healthy": {
+    "value": 0.6088249442427953,
+    "ci95": [
+     0.5431653220119083,
+     0.6722112396237846
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.3614457831325301,
+    "ci95": [
+     0.2679341599838264,
+     0.47183098591549294
+    ]
+   },
+   "window_recall_scored": {
+    "value": 0.9483596143785965,
+    "ci95": [
+     0.9295368494148349,
+     0.9653857172803018
+    ]
+   },
+   "events": 166,
+   "detected": 60,
+   "not_assessable": 20,
+   "alarm_episode_precision": 0.40816326530612246,
+   "false_alarm_episodes_per_healthy_hour": 22.01757469244288,
+   "latency_median_s": 60.5,
+   "latency_p90_s": 106.1,
+   "healthy_transient_fpr": 0.8774271844660194,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 15
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 14
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 6
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 10
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 17
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 14
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 27,
+    "not_decided": 0,
+    "missed_detection": 52,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       9,
+       0,
+       23
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       7,
+       0,
+       8
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       11,
+       0,
+       21
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": null,
+   "forecast_by_horizon": null,
+   "uses_sim_only_features": false
+  },
+  {
+   "role": "ood",
+   "arm": "p2:prediction:persistence-conformal",
+   "fpr_all_healthy": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "event_recall_all_events": {
+    "value": 0.0,
+    "ci95": [
+     0.0,
+     0.0
+    ]
+   },
+   "window_recall_scored": {
+    "value": null,
+    "ci95": null
+   },
+   "events": 166,
+   "detected": 0,
+   "not_assessable": 166,
+   "alarm_episode_precision": null,
+   "false_alarm_episodes_per_healthy_hour": null,
+   "latency_median_s": null,
+   "latency_p90_s": null,
+   "healthy_transient_fpr": null,
+   "per_fault_kind": {
+    "mechanical_overload": {
+     "events": 27,
+     "detected": 0
+    },
+    "rotor_imbalance": {
+     "events": 42,
+     "detected": 0
+    },
+    "sensor_dropout": {
+     "events": 29,
+     "detected": 0
+    },
+    "sensor_frozen": {
+     "events": 23,
+     "detected": 0
+    },
+    "shaft_misalignment": {
+     "events": 41,
+     "detected": 0
+    },
+    "thermal_degradation": {
+     "events": 40,
+     "detected": 0
+    }
+   },
+   "diagnosis": {
+    "confident": 0,
+    "abstained": 0,
+    "not_decided": 0,
+    "missed_detection": 79,
+    "accuracy_when_confident": null,
+    "accuracy_all_events": 0.0,
+    "macro_f1": 0.0,
+    "balanced_accuracy": 0.0,
+    "ece": null,
+    "confusion": {
+     "truth": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault"
+     ],
+     "columns": [
+      "imbalance",
+      "looseness",
+      "overload",
+      "cooling_failure",
+      "supply_voltage",
+      "sensor_fault",
+      "abstain",
+      "not_decided",
+      "missed"
+     ],
+     "matrix": [
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       15
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ],
+      [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       32
+      ]
+     ]
+    }
+   },
+   "forecast_paired_all": {
+    "rpm": {
+     "n": 16710,
+     "mae_model": 5.903847309443446,
+     "mae_persistence": 5.903847309443446,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 17.85224493387736,
+     "rmse_persistence": 17.85224493387736,
+     "rmse_diff": {
+      "value": 0.0,
+      "ci95": [
+       -3.552713678800501e-15,
+       7.105427357601002e-15
+      ]
+     }
+    },
+    "vib_rms": {
+     "n": 16710,
+     "mae_model": 0.00034324479952124493,
+     "mae_persistence": 0.00034324479952124493,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.0007062323307587784,
+     "rmse_persistence": 0.0007062323307587783,
+     "rmse_diff": {
+      "value": 1.0842021724855044e-19,
+      "ci95": [
+       -3.2526065174565133e-19,
+       2.168404344971009e-19
+      ]
+     }
+    },
+    "current": {
+     "n": 16710,
+     "mae_model": 0.037071936253740286,
+     "mae_persistence": 0.037071936253740286,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 0.10483266394981124,
+     "rmse_persistence": 0.10483266394981122,
+     "rmse_diff": {
+      "value": 1.3877787807814457e-17,
+      "ci95": [
+       -2.7755575615628914e-17,
+       2.7755575615628914e-17
+      ]
+     }
+    },
+    "housing": {
+     "n": 16710,
+     "mae_model": 2.321061490125673,
+     "mae_persistence": 2.321061490125673,
+     "mae_diff": {
+      "value": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ]
+     },
+     "rmse_model": 2.726205195901454,
+     "rmse_persistence": 2.7262051959014535,
+     "rmse_diff": {
+      "value": 4.440892098500626e-16,
+      "ci95": [
+       -4.440892098500626e-16,
+       8.881784197001252e-16
+      ]
+     }
+    }
+   },
+   "forecast_by_horizon": {
+    "rpm": {
+     "1-5": {
+      "n": 2785,
+      "bias": 0.20368245152603148,
+      "mae": 5.356057862154398,
+      "rmse": 18.650965449919685,
+      "persistence_mae": 5.356057862154398,
+      "coverage": 0.8459605026929982,
+      "mean_width": 8.090754640000206
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": 0.5302842447037697,
+      "mae": 5.222461143949729,
+      "rmse": 14.723072908431215,
+      "persistence_mae": 5.222461143949729,
+      "coverage": 0.8761220825852782,
+      "mean_width": 11.86868344000004
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": 0.6757992238779169,
+      "mae": 5.847866502226211,
+      "rmse": 17.872375696706843,
+      "persistence_mae": 5.847866502226211,
+      "coverage": 0.8912028725314183,
+      "mean_width": 18.44056498000002
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": 2.2717463238779163,
+      "mae": 6.574415923052064,
+      "rmse": 18.824782613689667,
+      "persistence_mae": 6.574415923052064,
+      "coverage": 0.9193895870736086,
+      "mean_width": 32.36146602000006
+     }
+    },
+    "vib_rms": {
+     "1-5": {
+      "n": 2785,
+      "bias": -8.353680430878462e-07,
+      "mae": 0.0002926528904847396,
+      "rmse": 0.0005099547918323218,
+      "persistence_mae": 0.0002926528904847396,
+      "coverage": 0.9964093357271095,
+      "mean_width": 0.006344720000000009
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": -8.756373429084249e-06,
+      "mae": 0.0003004249551166966,
+      "rmse": 0.0005545262109059296,
+      "persistence_mae": 0.0003004249551166966,
+      "coverage": 0.9964093357271095,
+      "mean_width": 0.008007200000000003
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": -3.094937163375216e-05,
+      "mae": 0.00033600236983842016,
+      "rmse": 0.0006764650216468475,
+      "persistence_mae": 0.00033600236983842016,
+      "coverage": 0.9983842010771993,
+      "mean_width": 0.011952319999999995
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": -5.53906642728904e-05,
+      "mae": 0.0003971931059245961,
+      "rmse": 0.0008688560210806178,
+      "persistence_mae": 0.0003971931059245961,
+      "coverage": 0.9992818671454219,
+      "mean_width": 0.01720952
+     }
+    },
+    "current": {
+     "1-5": {
+      "n": 2785,
+      "bias": -0.007263486894075404,
+      "mae": 0.02640378305206463,
+      "rmse": 0.07463839791741912,
+      "persistence_mae": 0.02640378305206463,
+      "coverage": 0.8929982046678635,
+      "mean_width": 0.077676
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": -0.00902834039497307,
+      "mae": 0.026578316552962295,
+      "rmse": 0.06554550006690858,
+      "persistence_mae": 0.026578316552962295,
+      "coverage": 0.9001795332136445,
+      "mean_width": 0.10003268000000005
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": -0.01452890305206463,
+      "mae": 0.03469004499102334,
+      "rmse": 0.09517555423775745,
+      "persistence_mae": 0.03469004499102334,
+      "coverage": 0.914721723518851,
+      "mean_width": 0.15916293999999997
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": -0.02744360484739677,
+      "mae": 0.050034713967684025,
+      "rmse": 0.13775966266156356,
+      "persistence_mae": 0.050034713967684025,
+      "coverage": 0.9301615798922801,
+      "mean_width": 0.3338761400000001
+     }
+    },
+    "housing": {
+     "1-5": {
+      "n": 2785,
+      "bias": -0.8889026032315979,
+      "mae": 0.8889026032315979,
+      "rmse": 0.9723519214198472,
+      "persistence_mae": 0.8889026032315979,
+      "coverage": 0.5461400359066427,
+      "mean_width": 1.892500000000001
+     },
+     "6-10": {
+      "n": 2785,
+      "bias": -1.4854241472172351,
+      "mae": 1.4854241472172351,
+      "rmse": 1.65173909781166,
+      "persistence_mae": 1.4854241472172351,
+      "coverage": 0.5464991023339317,
+      "mean_width": 3.12
+     },
+     "11-20": {
+      "n": 5570,
+      "bias": -2.338117145421903,
+      "mae": 2.338117145421903,
+      "rmse": 2.562242633329476,
+      "persistence_mae": 2.338117145421903,
+      "coverage": 0.5457809694793537,
+      "mean_width": 4.933750000000001
+     },
+     "21-30": {
+      "n": 5570,
+      "bias": -3.4379039497307002,
+      "mae": 3.4379039497307002,
+      "rmse": 3.727551722681365,
+      "persistence_mae": 3.4379039497307002,
+      "coverage": 0.5438061041292639,
+      "mean_width": 7.292500000000001
+     }
+    }
+   },
+   "uses_sim_only_features": false
+  }
+ ]
+}

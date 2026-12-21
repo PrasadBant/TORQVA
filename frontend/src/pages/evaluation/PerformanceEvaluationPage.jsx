@@ -24,6 +24,7 @@ import {
   useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
+import { AppliedResultsPanel } from './AppliedResultsPanel.jsx';
 import '../../app/styles/evaluation.css';
 
 const RUN_TONE = { COMPLETED: 'ok', RUNNING: 'info', QUEUED: 'info', FAILED: 'crit', CANCELLED: 'off' };
@@ -83,6 +84,16 @@ function ArmCard({ name, arm, testid, onCell, ask }) {
       </ul>
     </Card>
   );
+}
+
+function AppliedResultsLoader() {
+  const [st, setSt] = useState({ data: null, error: null });
+  useEffect(() => {
+    let alive = true;
+    api.evaluationApplied().then((d) => alive && setSt({ data: d, error: null })).catch((e) => alive && setSt({ data: null, error: e }));
+    return () => { alive = false; };
+  }, []);
+  return <AppliedResultsPanel data={st.data} error={st.error} />;
 }
 
 export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', go, stale = false, banner = null, legacyNode = null }) {
@@ -361,6 +372,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
     { key: 'comparison', label: 'Method Comparison', icon: GitCompare },
     { key: 'detailed', label: 'Detailed Evaluation', icon: FlaskConical },
     { key: 'history', label: 'Benchmark History', icon: History, count: runs.length || undefined },
+    ...(physical ? [] : [{ key: 'applied', label: 'Applied results', icon: FlaskConical }]),
   ];
 
   return (
@@ -647,6 +659,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
             </div>
           )}
 
+          {tab === 'applied' && !physical && <AppliedResultsLoader />}
           {tab === 'comparison' && (
             <div className="tq-p8-stack">
               {!an ? (

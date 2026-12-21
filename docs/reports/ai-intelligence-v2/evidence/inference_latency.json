@@ -1,0 +1,46 @@
+{
+ "label": "HOST inference latency (Windows laptop, numpy, single thread of Python); NOT an ESP32-S3 figure",
+ "experiments": 40,
+ "arms": {
+  "existing:engine_fitted|thermal=fit": {
+   "fit_s": 15.67,
+   "detect_ms_per_window_median": 0.0195,
+   "detect_ms_per_window_runs": [
+    0.0197,
+    0.0195,
+    0.0189
+   ],
+   "detect_ms_per_window_p90_over_experiments": 0.0229,
+   "n_experiment_timings": 120,
+   "classify_ms_per_episode_median": 0.2195,
+   "pickled_bytes": 11742
+  },
+  "p2:anomaly:regime-transient-aware-novhf": {
+   "fit_s": 5.3,
+   "detect_ms_per_window_median": 0.0116,
+   "detect_ms_per_window_runs": [
+    0.0116,
+    0.0116,
+    0.0112
+   ],
+   "detect_ms_per_window_p90_over_experiments": 0.0121,
+   "n_experiment_timings": 120,
+   "classify_ms_per_episode_median": 0.0007,
+   "pickled_bytes": 15970
+  },
+  "p2:diagnosis:full-cov-unknown-novhf": {
+   "fit_s": 8.01,
+   "detect_ms_per_window_median": 0.0114,
+   "detect_ms_per_window_runs": [
+    0.0115,
+    0.0114,
+    0.0114
+   ],
+   "detect_ms_per_window_p90_over_experiments": 0.012,
+   "n_experiment_timings": 120,
+   "classify_ms_per_episode_median": 0.8929,
+   "pickled_bytes": 27282
+  }
+ },
+ "live_fit_s": 14.2
+}

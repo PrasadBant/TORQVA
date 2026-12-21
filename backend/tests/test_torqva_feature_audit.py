@@ -118,7 +118,7 @@ ROLE = {
     ("POST", "/continuous/models/{mid}/compare"): "operator", ("POST", "/continuous/models/{mid}/shadow"): "operator",
     ("POST", "/continuous/models/{mid}/activate"): "operator", ("POST", "/continuous/models/{mid}/reject"): "operator",
     ("POST", "/continuous/rollback"): "operator", ("POST", "/continuous/knowledge"): "operator", ("POST", "/continuous/knowledge/{kid}/revoke"): "operator",
-    ("GET", "/evaluation/state"): "viewer", ("POST", "/evaluation/runs"): "operator", ("GET", "/evaluation/runs/{rid}"): "viewer",
+    ("GET", "/evaluation/state"): "viewer", ("GET", "/evaluation/applied"): "viewer", ("POST", "/evaluation/runs"): "operator", ("GET", "/evaluation/runs/{rid}"): "viewer",
     ("POST", "/evaluation/runs/{rid}/cancel"): "operator", ("GET", "/evaluation/runs/{rid}/report"): "viewer",
     # Hardware Manager (roles are what hardware_routes.py declares; docs/architecture/HARDWARE_MANAGER.md)
     ("GET", "/hardware/descriptor"): "viewer", ("GET", "/hardware/states"): "viewer", ("GET", "/hardware/pins"): "viewer", ("GET", "/hardware/pins/export"): "viewer", ("GET", "/hardware/events"): "viewer",
