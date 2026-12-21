@@ -1,0 +1,49 @@
+"""Hash every file under backend/data (the owner's REAL runtime stores) before and after a verification run, to prove the run wrote nothing there.
+
+    python scripts/testing/p2c_snapshot_data.py save  <snapshot.json>     # before the run
+    python scripts/testing/p2c_snapshot_data.py diff  <snapshot.json>     # after the run: prints added / removed / changed files; exit 1 if any
+Reads files only. Never prints file contents. Paths are relative to backend/data.
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parents[2] / "backend" / "data"
+
+
+def snap() -> dict:
+    out = {}
+    for p in sorted(DATA.rglob("*")):
+        if p.is_file():
+            h = hashlib.sha256()
+            with open(p, "rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    h.update(chunk)
+            out[str(p.relative_to(DATA)).replace("\\", "/")] = {"sha256": h.hexdigest(), "bytes": p.stat().st_size}
+    return out
+
+
+def main() -> int:
+    if len(sys.argv) != 3 or sys.argv[1] not in ("save", "diff"):
+        print(__doc__)
+        return 2
+    path = Path(sys.argv[2])
+    now = snap()
+    if sys.argv[1] == "save":
+        path.write_text(json.dumps(now, indent=1), encoding="utf-8")
+        print(f"saved {len(now)} files from {DATA}")
+        return 0
+    before = json.loads(path.read_text(encoding="utf-8"))
+    added = sorted(set(now) - set(before))
+    removed = sorted(set(before) - set(now))
+    changed = sorted(k for k in set(now) & set(before) if now[k]["sha256"] != before[k]["sha256"])
+    for tag, ks in (("ADDED", added), ("REMOVED", removed), ("CHANGED", changed)):
+        for k in ks:
+            print(f"{tag}: {k}")
+    print(f"{len(added)} added, {len(removed)} removed, {len(changed)} changed of {len(before)} files")
+    return 1 if (added or removed or changed) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
