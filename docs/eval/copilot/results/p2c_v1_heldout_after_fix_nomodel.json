@@ -1,0 +1,70 @@
+{
+ "set": "p2c_v1",
+ "subset": "heldout",
+ "evaluation_version": "p2c_v1-v1",
+ "model_used": false,
+ "items_sha256": "c3c0cbc15f399e7b566609038902e2e5c382df9a7d51e9fe3490c6fc08471049",
+ "invalid_gold_items": [],
+ "aggregate": {
+  "label": "p2c_v1",
+  "items": 19,
+  "valid": 19,
+  "answer_correct": "15/19 = 78.9%",
+  "answerable_correct": "4/8 = 50.0%",
+  "wrong_answers_given": 1,
+  "unanswerable_abstained": "11/11",
+  "abstention_precision": 78.6,
+  "abstention_recall": 100.0,
+  "false_abstention_rate": 37.5,
+  "retrieval_docs_n": 8,
+  "retrieval_source_hit@1/3/5": [
+   25.0,
+   62.5,
+   75.0
+  ],
+  "retrieval_fact_hit@1/3/5": [
+   25.0,
+   50.0,
+   75.0
+  ],
+  "retrieval_MRR_fact": 0.438,
+  "citation": {
+   "answers_with_a_citable_truth": 5,
+   "cited_at_least_one_source": 4,
+   "cited_source_contains_the_fact": 4
+  },
+  "latency_ms_by_path_warm": {
+   "document_abstain": {
+    "n": 13,
+    "median_ms": 14.7,
+    "p95_ms": 26.2,
+    "max_ms": 26.2
+   },
+   "document_extract": {
+    "n": 4,
+    "median_ms": 17.1,
+    "p95_ms": 18.5,
+    "max_ms": 18.5
+   },
+   "fallback": {
+    "n": 1,
+    "median_ms": 189.9,
+    "p95_ms": 189.9,
+    "max_ms": 189.9
+   },
+   "hardware_fact_not_recorded": {
+    "n": 1,
+    "median_ms": 1.1,
+    "p95_ms": 1.1,
+    "max_ms": 1.1
+   }
+  },
+  "by_category": {
+   "doc": "4/8",
+   "oos": "11/11"
+  }
+ },
+ "cold_first_model_answer_ms": null,
+ "cold_first_token_ms": null,
+ "note": "held-out subset, scored once after the last change to the Copilot; aggregate only (per-item rows removed unread, following docs/eval/copilot/README.md)"
+}

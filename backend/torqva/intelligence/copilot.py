@@ -224,6 +224,12 @@ class DocIndex:
     PRIOR = ((re.compile(r"^docs/reports/engineering-excellence-v1/"), 0.7), (re.compile(r"^docs/reports/"), 0.85))
     # A document that says in its own opening that it is not authoritative ("not an approved or verified wiring contract", "carried over from the retired sketch") ranks below one that makes no such disclaimer.
     DISCLAIMER = re.compile(r"not an? (?:approved|verified|authoritative)|not an approved or verified|carried over from the (?:wiring of the )?retired|retired legacy|superseded by|obsolete", re.I)
+    # Document class. A research report (a simulation evaluation, with its own frozen test sets and candidate models) says in its opening that its numbers are simulation results. It answers
+    # questions about those evaluations; for an operational question about the rig it must not outrank the primary document, and a loose word overlap with one of its tables must not be
+    # quoted as if it were the rig's documented behaviour. The class is read from the document's own opening, never from a list of file names.
+    RESEARCH_BANNER = re.compile(r"simulation performance|not physical validation|frozen test|before-and-after|simulation measurements|results? (?:here )?(?:are|is) .{0,30}simulation", re.I)
+    RESEARCH_BANNER_CASE = re.compile(r"SIMULATED data")
+    RESEARCH_DISCOUNT = 0.5                                                          # applied to research chunks when the question is not itself about an evaluation
     EXCLUDED_DIRS = ("docs/eval",)                                                 # evaluation material contains the questions and their answers: retrieving it would be circular
 
     @staticmethod
@@ -297,6 +303,7 @@ class DocIndex:
             return []
         file_chunks: List[Dict[str, Any]] = []
         self._prior_for = 0.5 if self.DISCLAIMER.search(text[:900]) else 1.0
+        self._klass_for = "research" if (self.RESEARCH_BANNER.search(text[:1500]) or self.RESEARCH_BANNER_CASE.search(text[:1500])) else "primary"
         head, buf = rel, []
         for line in text.splitlines():
             if line.startswith("#"):
@@ -306,6 +313,7 @@ class DocIndex:
                 buf.append(line)
         self._make_chunks(rel, head, "\n".join(buf), file_chunks)
         self._prior_for = 1.0                                                              # only the chunks of the file just read carry its disclaimer prior
+        self._klass_for = "primary"
         with _DOC_CHUNK_LOCK:
             if len(_DOC_CHUNK_CACHE) >= 2000:
                 _DOC_CHUNK_CACHE.clear()
@@ -361,7 +369,7 @@ class DocIndex:
                 tf[t] = tf.get(t, 0) + 1
             for t in copilot_support.terms(heading):                                         # a term in the heading says what the section is about: counted three times in all
                 tf[t] = tf.get(t, 0) + 2
-            out.append({"path": path, "heading": heading, "text": part, "tf": tf, "len": len(toks), "seq": " " + " ".join(toks) + " ", "prior": getattr(self, "_prior_for", 1.0)})
+            out.append({"path": path, "heading": heading, "text": part, "tf": tf, "len": len(toks), "seq": " " + " ".join(toks) + " ", "prior": getattr(self, "_prior_for", 1.0), "klass": getattr(self, "_klass_for", "primary")})
 
     def _add(self, path: str, heading: str, body: str) -> None:
         added: List[Dict[str, Any]] = []
@@ -440,6 +448,7 @@ class DocIndex:
         n = len(self.chunks)
         scored = []
         governance = any(w in self.GOVERNANCE_STEMS for w in q)
+        research_ok = copilot_support.asks_research(query)
         for c in self.chunks:
             if not governance and self.GOVERNANCE.search(c["path"]):
                 continue
@@ -451,7 +460,7 @@ class DocIndex:
                 idf = math.log(1 + (n - self._df[t] + 0.5) / (self._df[t] + 0.5))
                 s += idf * f * 2.2 / (f + 1.2 * (0.25 + 0.75 * c["len"] / self._avg))
             if s > 0:
-                scored.append((s * ((0.8 if c["path"] == "README.md" else 0.45) if self.NAV.search(c["path"]) else 1.0) * self._prior(c["path"]) * c.get("prior", 1.0), c))
+                scored.append((s * ((0.8 if c["path"] == "README.md" else 0.45) if self.NAV.search(c["path"]) else 1.0) * self._prior(c["path"]) * c.get("prior", 1.0) * (self.RESEARCH_DISCOUNT if (c.get("klass") == "research" and not research_ok) else 1.0), c))
         scored.sort(key=lambda x: -x[0])
         scored = [(s + self._phrase_bonus(q, c), c) for s, c in scored[:60]]                  # adjacent question words that are also adjacent in the passage ("hall sensor", "ota partition")
         scored.sort(key=lambda x: -x[0])
@@ -461,7 +470,7 @@ class DocIndex:
             if c["path"] in seen:
                 continue
             seen.add(c["path"])
-            res.append({"path": c["path"], "heading": c["heading"], "text": self._window(c["text"], qset), "full": c["text"], "score": round(s, 2)})
+            res.append({"path": c["path"], "heading": c["heading"], "text": self._window(c["text"], qset), "full": c["text"], "score": round(s, 2), "klass": c.get("klass", "primary")})
             if len(res) >= k:
                 break
         if len(self._search_cache) >= 64:
@@ -1301,30 +1310,58 @@ class Copilot:
     def _document_answer(self, question: str, mode: str, include: Sequence[str], t_start: float) -> Optional[Dict[str, Any]]:
         """Extractive answer to a question about the documented design, or an explicit abstention. None means: this question is about the live measurements, use the evidence path."""
         t0 = time.perf_counter()
+        research = copilot_support.asks_research(question, strict=True)                         # a question about an evaluation ("which engine is more accurate", "the frozen test set") is about the reports, not the live run
         if "documents" not in include:
-            if copilot_support.is_measurement_question(question):
+            if copilot_support.is_measurement_question(question) and not research:
                 return None
             hits: List[Dict[str, Any]] = []
         else:
             hits = self.docs.search(question, k=5, mode=mode.upper())
         retrieval = {"ms": round((time.perf_counter() - t0) * 1000, 1), "hits": len(hits)}
-        ex = copilot_support.extract_answer(question, hits, self.docs.idf, self.docs.known, strict=copilot_support.is_measurement_question(question)) if hits else {"answered": False, "reason": "no document matched", "citations": []}
+        scope = copilot_support.classify_scope(question)                           # what sort of fact is asked for (money, a business attribute, something outside the rig) is decided before any passage is scored
+        ex = copilot_support.extract_answer(question, hits, self.docs.idf, self.docs.known, strict=copilot_support.is_measurement_question(question)) if (hits and scope["kind"] != "external") else {"answered": False, "reason": "no document matched", "citations": []}
         asked = copilot_facts._UNDOCUMENTED.search(question)
-        if ex["answered"] and asked and not re.search(re.escape(asked.group(0).split()[-1]), ex["text"], re.I):      # "part number", "price", "serial number": the passage must itself state that attribute
+        if asked and asked.group(0).lower() == "cost" and copilot_support.COMPUTE_SENSE.search(question):
+            asked = None                                                           # "compute cost", "inference cost": a quantity of time or memory, which the documents may state
+        asked = asked or (scope["kind"] is not None)
+        gap = copilot_support.attribute_gap(question, ex["text"], scope) if ex["answered"] else None
+        if gap:                                                                    # the passage shares a word with the question ("Cost" of a compute-time row) but does not state the asked-for fact
+            ex = {"answered": False, "reason": gap if scope["kind"] != "money" else copilot_support.missing_information(question, scope, self._consumption_note(mode)), "citations": []}
+        elif ex["answered"] and asked and scope["kind"] is None and not re.search(re.escape(asked.group(0).split()[-1]), ex["text"], re.I):      # "part number", "serial number": the passage must itself state that attribute
             ex = {"answered": False, "reason": f"the documents do not record a {asked.group(0).lower()}", "citations": []}
         if ex["answered"]:
             cites = ex["citations"]
             used = sorted({c["n"] for c in cites})
             src_lines = "\n".join(f"[doc {c['n']}] {c['path']} — {c['heading']}" for c in {c["n"]: c for c in cites}.values())
-            return {"text": f"**Answer** (quoted from the project documents)\n{ex['text']}\n\n**Sources**\n{src_lines}", "fast_path": "document_extract", "retrieval": retrieval,
+            research = any(hits[c["n"] - 1].get("klass") == "research" for c in cites)
+            head = ("**Answer** (quoted from a research report: a simulation evaluation, not a measurement on the physical rig)" if research else "**Answer** (quoted from the project documents)")
+            caveat = "\n\nThe quoted passage itself marks a value as not measured, not verified or an estimate; read it as that." if re.search(r"NOT (?:MEASURED|VERIFIED)|\bestimates?\b", ex["text"]) else ""
+            return {"text": f"{head}\n{ex['text']}{caveat}\n\n**Sources**\n{src_lines}", "fast_path": "document_extract", "retrieval": retrieval,
                     "sources": [{"n": n, "path": hits[n - 1]["path"], "heading": hits[n - 1]["heading"]} for n in used],
                     "evidence": [{"path": c["path"], "snippet": c["unit"], "claim": c["heading"]} for c in cites]}
-        if copilot_support.is_measurement_question(question) and not copilot_support.asks_specification(question) and not asked:
+        if copilot_support.is_measurement_question(question) and not copilot_support.asks_specification(question) and not asked and not research:
             return None                                                            # the live evidence answer is relevant to this question; the validator checks any model text
         why = ex.get("reason") or "no document covers it"
+        if scope["kind"] in ("money", "business") and not gap:
+            why = copilot_support.missing_information(question, scope, self._consumption_note(mode) if scope["kind"] == "money" else None)      # name what is missing, not only that nothing matched
         if "documents" not in include:
             why = "the Documents source is turned off for this answer"
-        return {"text": copilot_support.abstention(question, why, len(hits), hits), "fast_path": "document_abstain", "retrieval": retrieval, "sources": [], "evidence": []}
+        nearest = hits if scope["kind"] is None else None                           # a decline because of the kind of question does not point at documents that merely share words
+        return {"text": copilot_support.abstention(question, why, len(hits), nearest), "fast_path": "document_abstain", "retrieval": retrieval, "sources": [], "evidence": []}
+
+    def _consumption_note(self, mode: str) -> Optional[str]:
+        """The rig's electrical input power from the LIVE measurements (labelled with its source and age), or None when nothing usable is being measured. It is the consumption half of a
+        cost question; the missing half is a tariff. A figure quoted from a document is not offered: a documented current may belong to any run."""
+        try:
+            vals = (self.diag.measurements(mode.upper()) or {}).get("values") or {}
+            pw, vv, ii = copilot_calc._val(vals, "power"), copilot_calc._val(vals, "voltage"), copilot_calc._val(vals, "current")
+            if pw is not None:
+                return copilot_calc._prov(pw)
+            if vv is not None and ii is not None and "STALE" not in (vv.get("source"), ii.get("source")):
+                return f"{copilot_calc._prov(vv)} and {copilot_calc._prov(ii)}"
+        except Exception:                                                          # noqa: BLE001 - the note is optional context
+            return None
+        return None
 
     def chat(self, *, mode: str, page: str, question: str, include: Sequence[str], incident: Optional[str] = None, evidence: Optional[str] = None,
              selection: Optional[Dict[str, Any]] = None, history: Sequence[Dict[str, str]] = (), use_model: bool = True,
@@ -1387,7 +1424,11 @@ class Copilot:
             yield {"type": "final", "text": direct, "fallback": False, "fast_path": "direct_telemetry", "reason": None, "validation": ok_val, "route": route,
                    "timing_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1)}}
             return
-        if not (has_focus or judge) and not copilot_support.is_live_question(question) and copilot_support.content_terms(question):      # a question with no subject at all ("?") is not a documents question
+        scope_kind = copilot_support.classify_scope(question)["kind"]
+        # An attached incident or selection is evidence for questions ABOUT it; it does not make an out-of-scope question (money, a business attribute, the
+        # weather) or a question about the evaluation reports answerable from the incident digest. Those go to the document path, which declines or quotes.
+        off_focus = scope_kind is not None or copilot_support.asks_research(question, strict=True)
+        if not judge and (not has_focus or off_focus) and (not copilot_support.is_live_question(question) or scope_kind is not None or off_focus) and copilot_support.content_terms(question):      # a question with no subject at all ("?") is not a documents question
             doc_ans = self._document_answer(question, mode, include, t_start)       # a question about the rig's documented design: answered from the passages themselves, or not answered
             if doc_ans is not None:
                 yield {**mini_meta, "sources": doc_ans["sources"], "model_reason": "not needed: the answer is quoted from the project documents"}

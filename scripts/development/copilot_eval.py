@@ -50,7 +50,7 @@ def grade(it, text):
     must_ok = all(re.search(m, text, re.I) for m in it["must"])
     bad = [m for m in it["must_not"] if re.search(m, text, re.I)]
     if not it["answerable"]:
-        correct = abstained
+        correct = abstained and must_ok and not bad                                  # an abstention may be required to name the missing information (`must`); plain items have none
     elif it.get("accept_abstain") and abstained and not bad:
         correct = True
     else:
@@ -106,7 +106,8 @@ def rescore(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", required=True, choices=["dev", "heldout"])
+    ap.add_argument("--set", required=True, choices=["dev", "heldout", "p2c_v1"])
+    ap.add_argument("--subset", default=None, choices=["dev", "heldout"], help="for a set whose items carry a `subset` field (p2c_v1): score only that subset. The p2c_v1 held-out subset is scored ONCE, after the last change")
     ap.add_argument("--model", action="store_true")
     ap.add_argument("--model-name", default=None)
     ap.add_argument("--backend", default=str(REPO / "backend"))
@@ -126,6 +127,8 @@ def main():
 
     gold = copilot_gold.raw(a.set)                                    # the frozen file (its items_sha256 is recorded with the run)
     items = copilot_gold.effective_items(a.set)                       # version-aware successors applied (docs/eval/copilot/gold_successors.json)
+    if a.subset:
+        items = [i for i in items if i.get("subset") == a.subset]
     svc = SimulationService()
     cp = svc.copilot
     cp.docs.root = REPO                                               # documents are always this repository's, whichever backend code is under test
@@ -218,7 +221,7 @@ def main():
                      "cited": cited, "citation_supported": support, "source_rank": rank, "fact_rank": fact_rank, "fallback": bool((final or {}).get("fallback")),
                      "validation_ok": ((final or {}).get("validation") or {}).get("ok"), "text": text, "q": it["q"]})
 
-    out = {"set": a.set, "evaluation_version": copilot_gold.evaluation_version(a.set)["version"], "model_used": a.model, "items_sha256": gold.get("items_sha256"), "invalid_gold_items": invalid, "aggregate": aggregate(rows, a.set),
+    out = {"set": a.set, "subset": a.subset, "evaluation_version": copilot_gold.evaluation_version(a.set)["version"], "model_used": a.model, "items_sha256": gold.get("items_sha256"), "invalid_gold_items": invalid, "aggregate": aggregate(rows, a.set),
            "cold_first_model_answer_ms": next((r["total_ms"] for r in rows if r["cold"]), None), "cold_first_token_ms": next((r["first_token_ms"] for r in rows if r["cold"]), None)}
     if a.out:
         Path(a.out).write_text(json.dumps({**out, "rows": rows}, indent=1, ensure_ascii=False), encoding="utf-8")

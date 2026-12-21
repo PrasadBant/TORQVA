@@ -167,6 +167,80 @@ def asks_specification(question: str) -> bool:
     return bool(SPECIFICATION.search(question or "")) or asks_quantity(question)
 
 
+# ---------------------------------------------------------------------------------------------------------------- what kind of question this is
+
+# A question can be about the rig and still ask for something no engineering document records: a price, a running cost, a warranty, a head count, the weather. The retrieval score cannot tell,
+# because the word "cost" also labels a compute-time row of a report and "manager" also names the Firmware Manager. So the KIND of the answer is decided from the question first, and a passage
+# is quoted as the answer only when it states that kind of fact (a monetary amount for a money question), not when it merely shares the word.
+COMPUTE_SENSE = re.compile(r"\b(?:compute|computational|inference|latency|run-?time|wall[- ]?time|memory|cpu|gpu|training|flops|milliseconds?|complexity)\b", re.I)
+MONEY_ASK = re.compile(r"\b(?:prices?|priced|pricing|costs?|costly|expens\w*|cheap\w*|tariffs?|budgets?|invoices?|billing|roi|return on investment|payback|pay-?back|salar(?:y|ies)|wages?|subscriptions?|"
+                       r"licen[cs]e fees?|quotes?|afford\w*|money|spend|spent|how much (?:does|would|will|is|are|do)\b[^?]{0,60}\b(?:run|operate|operating|running|buy|pay|charge))\b|[$€£₹]", re.I)
+MONEY_EVIDENCE = re.compile(r"[$€£₹]\s?\d|\b\d[\d.,]*\s?(?:usd|eur|gbp|inr|rs\.?|rupees?|dollars?|euros?|pounds?|cents?)\b|(?:\bper|/)\s?kwh\b", re.I)
+BUSINESS_ATTR = re.compile(r"\b(?:warrant(?:y|ies)|staff(?:ing)?|head ?count|technicians?|personnel|manpower|suppliers?|vendors?|sellers?|purchas\w*|delivery|lead time|in stock|serial numbers?|part numbers?|"
+                           r"lifespans?|life-?times?|project managers?|sponsors?|customers?|clients?)\b", re.I)
+EXTERNAL_ASK = re.compile(r"\b(?:weather|rain(?:ing|s)?|snow(?:ing)?|sunny|climate (?:outside|today)|news|stock market|share price|football|cricket|soccer|movies?|recipes?|capital of|ceo of|prime minister|"
+                          r"president of|who (?:invented|founded|wrote|discovered)|airline|flights?|hotels?|holiday|vacation|horoscope|lottery|jokes?|poems?|translate)\b|\b(?:outside|outdoors?) (?:the )?(?:lab|building|temperature)|"
+                          r"\btemperature outside\b", re.I)
+RESEARCH_ASK = re.compile(r"\b(?:frozen|held-?out|test set|validation set|false[- ]positives?|false[- ]alarms?|false recovery|event recall|recall|precision|f1|accuracy|accurate|benchmarks?|evaluations?|evaluated|phase 2|"
+                          r"ablation|confidence interval|selected (?:detector|model)|experimental (?:detectors?|models?|candidates?)|candidates?|baselines?|study|experiments?|episodes?|rejected|promoted|detection (?:rate|target)|targets?|scored|layer b|c5|"
+                          r"which (?:\w+ ){0,4}(?:is|was) (?:more|most) (?:accurate|reliable))\b", re.I)
+
+
+RESEARCH_ROUTE = re.compile(r"\b(?:frozen|held-?out|test set|validation set|false[- ]positive rate|false recovery|event recall|confidence interval|selected (?:detector|model)|experimental (?:detectors?|models?|candidates?)|phase 2|detection target|"
+                            r"which (?:\w+ ){0,4}(?:is|was) (?:more|most) (?:accurate|reliable)|more (?:accurate|reliable) (?:engine|detector|model))\b", re.I)
+
+
+def asks_research(question: str, strict: bool = False) -> bool:
+    """The question is about an evaluation (a frozen test set, a detector's false-positive rate, which engine is more accurate): research reports are then retrieved at full weight.
+    ``strict`` is the narrow form used to decide that such a question is NOT about the live run: a word like "evaluation" alone also names the live Performance Evaluation page."""
+    return bool((RESEARCH_ROUTE if strict else RESEARCH_ASK).search(question or ""))
+
+
+def classify_scope(question: str) -> Dict[str, Any]:
+    """{'kind': None | 'external' | 'money' | 'business', 'terms': [...]}: what sort of fact the question needs, decided from the question alone."""
+    q = question or ""
+    ext = EXTERNAL_ASK.search(q)
+    if ext:
+        return {"kind": "external", "terms": [ext.group(0).lower()]}
+    biz = [m.group(0).lower() for m in BUSINESS_ATTR.finditer(q)]
+    money = [m.group(0).lower() for m in MONEY_ASK.finditer(q)]
+    if money and not COMPUTE_SENSE.search(q):
+        return {"kind": "money", "terms": money, "business": biz}
+    if biz:
+        return {"kind": "business", "terms": biz}
+    return {"kind": None, "terms": []}
+
+
+def attribute_gap(question: str, text: str, scope: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """What the question asks for that the quoted text does not state, or None when the text states it.
+    A money question needs a monetary amount in the passage (a table row labelled 'Cost' that holds seconds is not one); a business attribute (warranty, head count, supplier) needs
+    the attribute named in the passage; an external question (weather, news) is never answered from the rig's documents."""
+    sc = scope or classify_scope(question)
+    kind = sc["kind"]
+    if kind is None:
+        return None
+    if kind == "external":
+        return "this is outside what the rig's documents and data cover"
+    if kind == "money":
+        return None if MONEY_EVIDENCE.search(text or "") else "money"
+    have = set(terms(text or ""))
+    miss = [t for t in sc["terms"] if not (set(terms(t)) <= have)]
+    return ("the documents do not state its " + ", ".join(miss)) if miss else None
+
+
+def missing_information(question: str, scope: Dict[str, Any], consumption: Optional[str] = None) -> str:
+    """Why a money or business question is declined, naming what would be needed."""
+    if scope["kind"] == "money":
+        msg = ("a cost needs a monetary rate (a price per unit, or an electricity tariff in a currency) and, for a running cost, the operating hours. "
+               "No project document or measurement records a tariff, a price or any other monetary amount for this")
+        if consumption:
+            msg += f". What is recorded is consumption, not money: {consumption}. Multiply it by a tariff you supply to get a cost"
+        return msg
+    if scope["kind"] == "business":
+        return "the project documents do not record " + ", ".join(f"'{t}'" for t in scope["terms"][:3]) + ", which is business information rather than engineering data"
+    return "this is outside what the rig's documents and data cover"
+
+
 def _decline(reason: str, cov: float = 0.0) -> Dict[str, Any]:
     return {"answered": False, "reason": reason, "coverage": round(cov, 2), "confidence": round(cov, 2), "citations": [], "text": ""}
 
@@ -229,7 +303,7 @@ def extract_answer(question: str, hits: Sequence[Dict[str, Any]], idf: Callable[
     chosen = [(best_c, best_n, best_u, best_h)]
     for sc, n, u, h in cands[1:]:                                                        # more sentences only when they add a question term the first one lacks
         new = set(terms(u)) & set(q) - covered
-        if new and sc >= 0.35 and len(chosen) < max_units:
+        if new and sc >= 0.35 and len(chosen) < max_units and (n == best_n or sc >= min_unit):                  # a second sentence corroborates the first (same passage) or is itself a real answer; a stray row that shares one rare word is not added
             chosen.append((sc, n, u, h))
             covered |= new
     chosen.sort(key=lambda x: (x[1], -x[0]))

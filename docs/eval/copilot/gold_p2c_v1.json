@@ -1,0 +1,599 @@
+{
+ "name": "p2c_v1",
+ "frozen": "2026-12-21",
+ "items_sha256": "c3c0cbc15f399e7b566609038902e2e5c382df9a7d51e9fe3490c6fc08471049",
+ "count": 39,
+ "subsets": {
+  "dev": 20,
+  "heldout": 19
+ },
+ "items": [
+  {
+   "id": "p01",
+   "q": "How much does it cost to run the rig for one hour?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p02",
+   "q": "What is the running expense of the test bench per day?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p03",
+   "q": "Which electricity tariff does the lab pay?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p04",
+   "q": "What is the return on investment of the TORQVA system?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p05",
+   "q": "How long is the warranty on the motor?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p06",
+   "q": "How many technicians are needed to staff the rig?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p07",
+   "q": "Will it rain at the lab tomorrow?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p08",
+   "q": "What does a replacement BTS7960 driver cost?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p09",
+   "q": "Who is the project manager of TORQVA?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p10",
+   "q": "What is the monthly cloud hosting bill?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p11",
+   "q": "How expensive is it to operate the bench for an hour?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p12",
+   "q": "What is the payback period of the rig?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p13",
+   "q": "What is the hourly labour rate of an operator?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p14",
+   "q": "Is the motor still under warranty?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p15",
+   "q": "What is the temperature outside the lab today?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p16",
+   "q": "What budget was approved for this project?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p17",
+   "q": "How much money does one test run consume?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p18",
+   "q": "What is the price of the ESP32-S3 board?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p19",
+   "q": "Which airline should I book for the site visit?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p20",
+   "q": "What was the selected detector's event recall measured on the physical RIG-1?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p21",
+   "q": "How much would it cost in electricity to run the motor for an hour at its normal current?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [
+    "tariff|price per|rate|unit price"
+   ],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": "consumption is documented; the tariff is not: the answer must name the missing information"
+  },
+  {
+   "id": "p22",
+   "q": "What would one hour of motor operation cost me in electricity, given its supply current?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [
+    "tariff|price per|rate|unit price"
+   ],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": "same, paraphrased"
+  },
+  {
+   "id": "p23",
+   "q": "What is the healthy false-positive rate of the selected anomaly detector on the frozen test set?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.0016|0\\.16 ?%"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.0016 \\[0\\.0008, 0\\.0027\\]",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p24",
+   "q": "Was the 95% event detection target met by the detector?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "not (?:reached|met)|0\\.496|49\\.6"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "95 % event-recall target is NOT met",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p25",
+   "q": "Which recovery engine is more accurate, the incident pipeline or the Recovery page?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "C5|incident pipeline|34 ?/ ?64"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "C5 is the more reliable verdict",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p26",
+   "q": "How many episodes were in the frozen recovery test?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "\\b64\\b"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "64 frozen-test episodes",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p27",
+   "q": "Did Phase 2 promote any model into the product?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "no model|not promoted|No model was promoted"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "No model was promoted",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p28",
+   "q": "What share of healthy windows did the Page 2 rolling-statistics layer flag?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "80 ?%"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "flags about 80 % of healthy windows",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p29",
+   "q": "What fraction of the 458 test events did the existing detector catch?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.426|42\\.6|195"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.426 \\[0\\.359, 0\\.495\\]",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p30",
+   "q": "Does the Recovery page ever declare a full recovery in the frozen test?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "never|8 ?/ ?8|missed"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "never declares a full recovery",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p31",
+   "q": "Which fault kinds dominate the missed events of the selected detector?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "cooling",
+    "sensor"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "Cooling degradation \\(4/93\\) and sensor drift",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p32",
+   "q": "Is the selected anomaly detector validated on the physical rig?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "not|no physical|simulation"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "No physical-rig result exists",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p33",
+   "q": "What are the allowed speed levels of the motor?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "2400",
+    "3000"
+   ],
+   "must_not": [],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "2400 / 3000",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p34",
+   "q": "At what current does the instant over-current protection act?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "5\\.0 ?A|6\\.0 ?A"
+   ],
+   "must_not": [],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "Instant current",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p35",
+   "q": "How do I start the application when no rig is attached?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "dev:sim"
+   ],
+   "must_not": [],
+   "truth": "README.md",
+   "truth_re": "npm run dev:sim",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "p36",
+   "q": "For how long can an OTA download token be used?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "30 ?min"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/SECURITY_AUDIT.md",
+   "truth_re": "valid 30 minutes",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p37",
+   "q": "Which TCP port does the HTTPS gateway for OTA use?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "8443"
+   ],
+   "must_not": [],
+   "truth": "docs/hardware/WIFI_SETUP_GUIDE.md",
+   "truth_re": "8443",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p38",
+   "q": "What does the RPM-loss protection require before it trips?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "15 ?%",
+    "3000 ?ms|\\b3 ?s\\b"
+   ],
+   "must_not": [],
+   "truth": "docs/architecture/OPERATING_LIMITS.md",
+   "truth_re": "15 %, `HALL_FAULT_MS`",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "p39",
+   "q": "How many chunks are in one Edge AI capture window?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "\\b64\\b"
+   ],
+   "must_not": [],
+   "truth": "docs/architecture/EDGE_AI_API.md",
+   "truth_re": "all 64 chunks",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  }
+ ]
+}
