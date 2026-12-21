@@ -3,9 +3,15 @@
 It re-implements the firmware's validation rules in Python for the end-to-end simulation. Conformance with
 the real C++ `torqva_core` is NOT proven by this file (see docs/reports/TORQVA_PROGRESS.md: firmware-in-the-loop task).
 All telemetry is SIMULATED.
+
+In bus_voltage_mode="bench_12v" the device also speaks the firmware's open-loop commands (START duty, SET_PWM, SET_RAMP, SET_OPMODE) with the
+same validation rules as firmware/lib/torqva_core/control/commands.cpp, and applies the link-layer faults of the sim's FaultSchedule
+(telemetry_corruption, comm_latency, packet_loss, device_disconnect) to what advance() delivers and to acks. Link faults are deterministic
+functions of virtual time (a Bresenham-style accumulator for loss rates), never of an RNG.
 """
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any, Dict, List, Optional
 
@@ -14,8 +20,10 @@ from torqva.simulation.sim import MotorSim, SimPeripherals, Window
 
 class SimDevice:
     def __init__(self, sim: MotorSim, key: str = "sim-key", control_enabled: bool = True,
-                 max_rpm: float = 3000.0, vib_limit_commissioned: bool = True, heartbeat_timeout_s: float = 2.0):
+                 max_rpm: float = 3000.0, vib_limit_commissioned: bool = True, heartbeat_timeout_s: float = 2.0,
+                 volt_min_v: float = 9.0, volt_max_v: float = 25.5):
         self.sim = sim
+        self.volt_min_v, self.volt_max_v = float(volt_min_v), float(volt_max_v)     # protective voltage window while driven (24 V research mode only)
         self.key = key
         self.control_enabled = control_enabled
         self.max_rpm = max_rpm
@@ -38,12 +46,29 @@ class SimDevice:
         self.stuck_sensor = False
         self._mode = "IDLE"               # IDLE | OPEN | CLOSED  (mirrors firmware DriveMode)
         self.peripherals = SimPeripherals()
+        self._late: List[tuple] = []      # (due virtual time, Window) held back by a comm_latency fault
+        self._loss_acc = 0.0              # packet_loss accumulator (windows)
+        self._ack_loss_acc = 0.0          # packet_loss accumulator (acks and incoming commands)
+        self._link: Dict[str, Any] = {"disconnect": False, "loss": 0.0, "latency": 0.0, "corrupt": False}
+        self.lost_windows = 0
+        self.late_windows = 0
 
     # ------------- protocol -------------
+    def _link_drops(self) -> bool:
+        """True when a link fault swallows the next frame in either direction (deterministic)."""
+        lk = self._link
+        if lk["disconnect"]:
+            return True
+        if lk["loss"] > 0.0:
+            before = int(self._ack_loss_acc)
+            self._ack_loss_acc += lk["loss"]
+            return int(self._ack_loss_acc) > before
+        return False
+
     def _ack(self, cid: int, status: str, reason: str) -> None:
         rec = {"t": "ack", "id": cid, "status": status, "reason": reason}
         self._acks[cid] = rec
-        if not self.drop_acks:
+        if not self.drop_acks and not self._link_drops():
             self.out.append(json.dumps(rec, separators=(",", ":")))
 
     def poll_lines(self) -> List[str]:
@@ -52,6 +77,8 @@ class SimDevice:
 
     def send_line(self, line: str) -> None:
         if self.drop_incoming:
+            return
+        if self._link["disconnect"]:
             return
         m = json.loads(line)
         cid, typ = int(m["id"]), m["type"]
@@ -80,7 +107,8 @@ class SimDevice:
         if self.reject_next and typ != "HEARTBEAT":
             why, self.reject_next = self.reject_next, None
             return self._ack(cid, "REJECTED", why)
-        if typ in ("SET_SPEED", "START", "RUN_TEST") and not self.control_enabled:
+        bench = self.sim.bench
+        if typ in ("SET_SPEED", "START", "RUN_TEST") + (("SET_PWM", "SET_RAMP") if bench else ()) and not self.control_enabled:
             return self._ack(cid, "REJECTED", "NOT_IN_HARDWARE_CONTROL")
         self.last_seq = int(m["seq"])
         p, p2, p3 = float(m.get("p", 0)), float(m.get("p2", 0)), float(m.get("p3", 0))
@@ -101,10 +129,40 @@ class SimDevice:
                 self.sim.stop(); self._mode = "IDLE"
             return self._ack(cid, "ACCEPTED", "OK")
         if typ == "START":
+            if bench:
+                # firmware validator: duty in (0, 100]; the REGULAR 70 % duty cap is applied by the drive controller, as in firmware
+                if not (0 < p <= 100):
+                    return self._ack(cid, "REJECTED", "DUTY_OUT_OF_RANGE")
+                self.sim.set_duty(p); self._mode = "OPEN"
+                return self._ack(cid, "ACCEPTED", "OK")
             if not (0 < p <= 70):
                 return self._ack(cid, "REJECTED", "DUTY_OUT_OF_RANGE")
             self.sim.set_setpoint(p * self.sim.p.rpm_per_pct); self._mode = "OPEN"
             return self._ack(cid, "ACCEPTED", "OK")
+        if bench and typ == "SET_PWM":
+            if not (0 <= p <= 100):
+                return self._ack(cid, "REJECTED", "DUTY_OUT_OF_RANGE")
+            if self._test:
+                return self._ack(cid, "REJECTED", "TEST_ACTIVE")
+            if not (p == 0 and self._mode == "IDLE"):          # firmware: SET_PWM 0 while idle is a no-op
+                self.sim.set_duty(p); self._mode = "OPEN"
+            self._ack(cid, "ACCEPTED", "OK")
+            return self._ack_update(cid, "COMPLETED", "SETPOINT_APPLIED")
+        if bench and typ == "SET_RAMP":
+            if not (p >= 0.001 and p2 >= 0.001):
+                return self._ack(cid, "REJECTED", "RAMP_OUT_OF_RANGE")
+            self.sim.set_ramp(p, p2)
+            self._ack(cid, "ACCEPTED", "OK")
+            return self._ack_update(cid, "COMPLETED", "SETPOINT_APPLIED")
+        if bench and typ == "SET_OPMODE":
+            if not (p == 0.0 or p == 1.0):
+                return self._ack(cid, "REJECTED", "BAD_MODE")
+            self.sim.set_operating_mode("EXTENDED" if p == 1.0 else "REGULAR")
+            # firmware Device::execute SET_OPMODE calls set_limits(), which calls DriveController::set_limits() -> ramp_.set_rate(limits.ramp_pct_per_s):
+            # a SET_RAMP the operator sent is overwritten by the limits' ramp (firmware/lib/torqva_core/shared/device.cpp:520-521, control/control.cpp:46-50).
+            self.sim.set_ramp(self.sim.p.ramp_pct_per_s, self.sim.p.ramp_down_pct_per_s)
+            self._ack(cid, "ACCEPTED", "OK")
+            return self._ack_update(cid, "COMPLETED", "OPMODE_APPLIED")
         if typ == "RUN_TEST":
             return self._start_test(cid, int(p), p2, p3)
         if typ == "ABORT_TEST":
@@ -131,7 +189,7 @@ class SimDevice:
         if r == "OVER_CURRENT_INSTANT":
             return w is not None and w.current <= 5.0
         if r == "VOLTAGE":
-            return w is not None and (not w.driven or 9.0 <= w.voltage <= 25.5)
+            return w is not None and (not w.driven or self.volt_min_v <= w.voltage <= self.volt_max_v)
         return True                                        # injected / reset-type trips: the explicit reset alone clears them
 
     def press_button(self) -> None:
@@ -144,7 +202,7 @@ class SimDevice:
     def _ack_update(self, cid, status, reason):
         rec = {"t": "ack", "id": cid, "status": status, "reason": reason}
         self._acks[cid] = rec
-        if not self.drop_acks:
+        if not self.drop_acks and not self._link["disconnect"]:
             self.out.append(json.dumps(rec, separators=(",", ":")))
 
     # ------------- on-device test executor -------------
@@ -194,12 +252,19 @@ class SimDevice:
 
     # ------------- time -------------
     def _check_safety(self, w: Window) -> None:
+        if self.sim.bench:
+            # bench_12v mirrors the deployed firmware, whose SafetyMonitor::update() evaluates NO threshold: `drive_allowed` is always true and trip() and latch_external()
+            # do nothing (firmware/lib/torqva_core/safety/safety.cpp:31-33, 46-58, since commit d893acc "fully direct mode"; native tests pin it, e.g.
+            # firmware/test/test_device/test_main.cpp test_direct_mode_stops_drive_on_heartbeat_loss_and_sensor_invalid). The motor stops on STOP only (or an injected
+            # estop). The limits the firmware stores and reports (current, voltage window, temperature, heartbeat) are not compared against anything on the rig, so the
+            # bench device does not compare them either. compat_24v keeps its own protections (frozen research mode).
+            return
         reason = ""
         if w.housing > 60:
             reason = "TEMP_STOP"
         elif w.current > 5.0:
             reason = "OVER_CURRENT_INSTANT"
-        elif w.driven and not (9.0 <= w.voltage <= 25.5):
+        elif w.driven and not (self.volt_min_v <= w.voltage <= self.volt_max_v):
             reason = "VOLTAGE"
         elif self.control_enabled and self._last_hb is not None and self.sim.t - self._last_hb >= self.hb_timeout:
             reason = "HEARTBEAT_LOST"
@@ -229,16 +294,59 @@ class SimDevice:
         last_w = self.windows[-1] if self.windows else None
         return self.peripherals.snapshot(self.sim, last_w, estop=self.estop, estop_reason=self.estop_reason)
 
+    def _refresh_link(self) -> None:
+        lk = {"disconnect": False, "loss": 0.0, "latency": 0.0, "corrupt": False}
+        if self.sim.bench and len(self.sim.faults):
+            for spec, lv in self.sim.faults.active(self.sim.t):
+                if spec.kind == "device_disconnect":
+                    lk["disconnect"] = True
+                elif spec.kind == "packet_loss":
+                    lk["loss"] = max(lk["loss"], min(1.0, float(spec.params.get("loss_rate", 0.5)) * lv / max(spec.severity, 1e-9)))
+                elif spec.kind == "comm_latency":
+                    lk["latency"] = max(lk["latency"], float(spec.params.get("latency_s", 2.0)))
+                elif spec.kind == "telemetry_corruption":
+                    lk["corrupt"] = True
+        self._link = lk
+
     def advance(self, seconds: int = 1) -> List[Window]:
-        new = []
+        """Run `seconds` windows; returns the windows DELIVERED to the host (link faults may drop, corrupt or delay them).
+
+        The device's own history (`self.windows`) always holds every generated window. A downstream consumer must tolerate gaps and late
+        windows: the Orchestrator ingests whatever is returned and uses sim time (not a window count) for its clock.
+        """
+        delivered = []
         for _ in range(int(seconds)):
             if self._last_hb is None:
                 self._last_hb = self.sim.t
+            self._refresh_link()
             w = self.sim.step(1.0)
             if self.stuck_sensor:
                 w.valid = False
             self._check_safety(w)
             self._finish_test_if_due()
             self.windows.append(w)
-            new.append(w)
-        return new
+            lk = self._link
+            if lk["disconnect"]:
+                self.lost_windows += 1
+            elif lk["loss"] > 0.0 and self._lose_window(lk["loss"]):
+                self.lost_windows += 1
+            else:
+                if lk["corrupt"]:
+                    w = copy.copy(w)
+                    w.valid = False                       # corrupted fields are rejected as invalid by the host
+                if lk["latency"] > 0.0:
+                    self._late.append((w.t + lk["latency"], w))
+                    self.late_windows += 1
+                else:
+                    delivered.append(w)
+            if self._late:
+                due = [x for x in self._late if x[0] <= self.sim.t + 1e-9]
+                if due:
+                    self._late = [x for x in self._late if x[0] > self.sim.t + 1e-9]
+                    delivered.extend(x[1] for x in due)
+        return delivered
+
+    def _lose_window(self, rate: float) -> bool:
+        before = int(self._loss_acc)
+        self._loss_acc += rate
+        return int(self._loss_acc) > before

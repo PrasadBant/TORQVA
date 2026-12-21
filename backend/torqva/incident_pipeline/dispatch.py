@@ -75,6 +75,12 @@ class CommandDispatcher:
                            "ttl": rec.ttl_ms, "age": age_ms, "seq": rec.seq, "k": self._key},
                           separators=(",", ":"))
 
+    def reserve_seq(self, at_least: int = 0) -> int:
+        """Allocate the next sequence number for a line sent outside dispatch() (Simulation-mode operator drive and scenario stages). The simulated
+        device rejects any seq at or below the last one it accepted, so every sender to it must draw from this one monotonic counter."""
+        self._seq = max(self._seq, int(at_least)) + 1
+        return self._seq
+
     def dispatch(self, approved: ApprovedAction, now: float) -> CommandRecord:
         if not isinstance(approved, ApprovedAction):
             raise PermissionError("dispatch() accepts only supervisor-approved actions")
