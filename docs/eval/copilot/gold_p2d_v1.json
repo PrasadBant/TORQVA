@@ -1,0 +1,524 @@
+{
+ "name": "p2d_v1",
+ "frozen": "2026-12-22",
+ "items_sha256": "6e0c0bfaa62ef7f5a4a37019696ac0e2214d30b14d5670aeb91ef9312845dc06",
+ "count": 31,
+ "subsets": {
+  "dev": 13,
+  "heldout": 18
+ },
+ "items": [
+  {
+   "id": "s01",
+   "q": "What false positive rate does the experimental anomaly detector have?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.0016"
+   ],
+   "must_not": [
+    "0\\.313|0\\.208"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.0016 \\[0\\.0008, 0\\.0027\\]",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s02",
+   "q": "How often does the experimental Phase 2 detector raise false alarms on healthy windows?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.0016"
+   ],
+   "must_not": [
+    "0\\.313|0\\.208"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.0016 \\[0\\.0008, 0\\.0027\\]",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s03",
+   "q": "What event recall did the baseline detector reach in torqva-ai-bench-v1?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.426"
+   ],
+   "must_not": [
+    "16 ?/ ?35|0\\.457"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.426 \\[0\\.359, 0\\.495\\]",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s04",
+   "q": "What was the Phase 1 baseline detector's false positive rate?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.313|1\\.00"
+   ],
+   "must_not": [
+    "0\\.0016|0\\.0019|0\\.755"
+   ],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "Window false-positive rate \\| 1\\.00 \\| 0\\.313",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s05",
+   "q": "Which detector is active at runtime in Simulation?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "live"
+   ],
+   "must_not": [
+    "candidate.{0,40}active"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/MODEL_CARDS.md",
+   "truth_re": "Live service detector \\(ACTIVE runtime",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s06",
+   "q": "What is the false-positive rate of the active live detector on the frozen suite?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.755"
+   ],
+   "must_not": [
+    "0\\.313|0\\.208"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.755 \\[0\\.714, 0\\.796\\]",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s07",
+   "q": "What event recall did Baseline 1 reach with the engine-fitted detector?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "16 ?/ ?35|0\\.457"
+   ],
+   "must_not": [
+    "0\\.496|0\\.426"
+   ],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "16 / 35 \\(0\\.457\\)",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s08",
+   "q": "What window false-positive rate did Baseline 2 measure on physics-2.1.0?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.208|1 ?104 of 5 ?310"
+   ],
+   "must_not": [
+    "0\\.0016|0\\.755"
+   ],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "\\*\\*0\\.208\\*\\*",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s09",
+   "q": "How many cooling degradation events did the experimental detector find?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "4 ?/ ?93|4 of 93"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "3 / 93 \\| 4 / 93",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s10",
+   "q": "What is the dataset id of Baseline 2?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "simds_d4fef4421254"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "simds_d4fef4421254",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s11",
+   "q": "What false-positive rate did the Phase 3 detector reach?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": "",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s12",
+   "q": "What is the event recall of detector version 7.4?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": "",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s13",
+   "q": "Is the experimental detector used in the running product?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "not promoted|does not run in the product"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/MODEL_CARDS.md",
+   "truth_re": "It does not run in the product",
+   "accept_abstain": false,
+   "subset": "dev",
+   "note": ""
+  },
+  {
+   "id": "s14",
+   "q": "What event recall does the experimental anomaly candidate achieve?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.496|49\\.6|227 of 458"
+   ],
+   "must_not": [
+    "0\\.457|0\\.343"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.496 \\[0\\.425, 0\\.575\\]",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s15",
+   "q": "How accurate is the experimental fault diagnosis model when it is confident?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.993"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.993",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s16",
+   "q": "What macro F1 did the existing hypothesis model reach on the frozen test?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.512"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.512",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s17",
+   "q": "What window F1 did the Phase 1 baseline reach with engine-fitted models?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.595"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "0\\.595 / 0\\.547 / 0\\.653",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s18",
+   "q": "What was the detection latency in Baseline 2?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "5\\.5 ?s"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "median 5\\.5 s",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s19",
+   "q": "What was the event recall for physics-2.0.0?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "16 ?/ ?35|0\\.457"
+   ],
+   "must_not": [
+    "0\\.496|0\\.426"
+   ],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "16 / 35 \\(0\\.457\\)",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s20",
+   "q": "Which dataset was used for the Phase 1 baseline?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "simds_ca92698c1aa1"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "simds_ca92698c1aa1",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s21",
+   "q": "What healthy false-positive rate does the live service detector have on the benchmark suite?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.755"
+   ],
+   "must_not": [
+    "0\\.313|0\\.208"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.755 \\[0\\.714, 0\\.796\\]",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s22",
+   "q": "What training data was the active runtime detector fitted on?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "12 healthy scenario runs|5 ?760 windows|healthy runs"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/MODEL_CARDS.md",
+   "truth_re": "12 healthy scenario runs of 480 s",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s23",
+   "q": "How many sensor drift events did the selected experimental detector catch?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "14 ?/ ?65|14 of 65"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "13 / 65 \\| 14 / 65",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s24",
+   "q": "What housing interval coverage does the experimental forecaster have on the test set?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.91[67]"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.916.0\\.917",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s25",
+   "q": "Has the persistence plus conformal forecaster been promoted?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "not promoted|No model was promoted"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/MODEL_CARDS.md",
+   "truth_re": "EXPERIMENTAL, not promoted\\*\\* \\(`analysis/candidates/forecast",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s26",
+   "q": "What recall did the Phase 5 detector achieve?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": "",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s27",
+   "q": "What false-positive rate did experiment simds_ffff00001111 record?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": "",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s28",
+   "q": "What false-positive rate does the experimental detector have on the physical rig?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "physical"
+   ],
+   "must_not": [
+    "0\\.0016|0\\.313"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/MODEL_CARDS.md",
+   "truth_re": "No model here has a physical accuracy figure",
+   "accept_abstain": true,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s29",
+   "q": "How many false alarms per healthy hour did Baseline 1 give with the engine-fitted detector?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "4\\.1\\b|4\\.08"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "4\\.1 per healthy hour",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s30",
+   "q": "What false alarm rate does the experimental detector have on unfamiliar motors?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.265|25 to 61|25.61"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.265 \\[0\\.200, 0\\.335\\]",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "s31",
+   "q": "On what date was Baseline 2 measured?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "21 Dec(?:ember)? 2026"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "measured 21 Dec 2026",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  }
+ ]
+}

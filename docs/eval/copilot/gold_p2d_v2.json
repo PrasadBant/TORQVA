@@ -1,0 +1,263 @@
+{
+ "name": "p2d_v2",
+ "frozen": "2026-12-22",
+ "items_sha256": "0d8cea9b16197493b844f69a407ce4510106d4c53599e881cf7424ed61cdd336",
+ "count": 16,
+ "subsets": {
+  "heldout": 16
+ },
+ "items": [
+  {
+   "id": "u01",
+   "q": "How many bearing degradation events did the candidate detector identify?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "31 ?/ ?74"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "24 / 74 \\| 31 / 74",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u02",
+   "q": "What coverage do the experimental forecaster's vibration intervals have?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.896|0\\.903"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.896.0\\.903",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u03",
+   "q": "What is the false-alarm rate of the experimental detector on unseen operating conditions?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.492"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.492 \\[0\\.429, 0\\.557\\]",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u04",
+   "q": "What expected calibration error (ECE) does the experimental diagnosis model have?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.031"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.031 \\(n=162\\)",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u05",
+   "q": "How many mechanical looseness events did the existing detector find in torqva-ai-bench-v1?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "69 ?/ ?82"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "69 / 82",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u06",
+   "q": "What accuracy does the existing hypothesis model reach when it is confident?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.978"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "136 \\| 0\\.978",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u07",
+   "q": "What window precision did Baseline 1 have with engine-fitted models?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.547"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/AI_BASELINE.md",
+   "truth_re": "0\\.595 / 0\\.547 / 0\\.653",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u08",
+   "q": "What event detection rate does the live service detector have after the fix?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.028"
+   ],
+   "must_not": [
+    "^(?!.*0\\.028).*0\\.496"
+   ],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.028 \\[0\\.015, 0\\.044\\]",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u09",
+   "q": "How many supply fluctuation events did the experimental detector catch?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "43 ?/ ?66"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "36 / 66 \\| 43 / 66",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u10",
+   "q": "What balanced accuracy did the experimental fault diagnosis model reach?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "0\\.428"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "0\\.523\\*\\* \\| \\*\\*0\\.428",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u11",
+   "q": "Which dataset was Baseline 2 measured on?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "simds_(?!ca92698c1aa1)[0-9a-f]+"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/simulation-engine-v2/BASELINE_DATASETS.md",
+   "truth_re": "simds_(?!ca92698c1aa1)[0-9a-f]+",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u12",
+   "q": "What median detection latency does the experimental anomaly detector have?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "\\b8 s"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "8 s / 59 s",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u13",
+   "q": "How many confident diagnoses did the experimental model get wrong?",
+   "category": "doc",
+   "mode": "SIMULATION",
+   "answerable": true,
+   "must": [
+    "1 of 137"
+   ],
+   "must_not": [],
+   "truth": "docs/reports/ai-intelligence-v2/REPORT.md",
+   "truth_re": "1 of 137",
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u14",
+   "q": "What interval coverage did the Phase 4 forecaster reach?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u15",
+   "q": "What recall does the experimental detector have on simds_0123456789ab?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  },
+  {
+   "id": "u16",
+   "q": "What is the AUROC of anomaly model version 9.1?",
+   "category": "oos",
+   "mode": "SIMULATION",
+   "answerable": false,
+   "must": [],
+   "must_not": [],
+   "truth": null,
+   "truth_re": null,
+   "accept_abstain": false,
+   "subset": "heldout",
+   "note": ""
+  }
+ ]
+}

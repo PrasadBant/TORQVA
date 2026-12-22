@@ -23,7 +23,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from torqva.intelligence import copilot_calc, copilot_edge, copilot_facts, copilot_history, copilot_judge, copilot_router, copilot_support
+from torqva import storage_paths
+from torqva.intelligence import copilot_calc, copilot_edge, copilot_facts, copilot_history, copilot_judge, copilot_router, copilot_sources, copilot_support
 from torqva.intelligence.copilot_models import PROFILES, ModelManager
 from torqva.intelligence.measurements import num
 
@@ -246,6 +247,7 @@ class DocIndex:
         self.max_chunk = max_chunk
         self._mu = threading.Lock()
         self._search_cache: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+        self._units: Optional[List[Dict[str, Any]]] = None                      # sentences and table rows with their model identity, parsed on the first question that names one
         self.knowledge_provider: Optional[Callable[[str], List[Dict[str, Any]]]] = None      # qualified Page 7 entries, per mode (never raw notes)
 
     def _knowledge_hits(self, q: List[str], mode: Optional[str]) -> List[Dict[str, Any]]:
@@ -437,6 +439,22 @@ class DocIndex:
         out = "\n".join(lines[lo:hi + 1])
         return out[:width] if len(out) > width else out
 
+    def _identity_units(self) -> List[Dict[str, Any]]:
+        with self._mu:
+            if self._units is None:
+                units: List[Dict[str, Any]] = []
+                for p in self._files():
+                    rel = p.relative_to(self.root).as_posix()
+                    if self.NAV.search(rel) or self.GOVERNANCE.search(rel):
+                        continue
+                    try:
+                        text = p.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        continue
+                    units.extend(copilot_sources.parse_units(rel, BEARER.sub(r"\1[redacted]", text)))
+                self._units = units
+            return self._units
+
     def _search_static(self, query: str, k: int = 3) -> List[Dict[str, Any]]:
         self.build()
         cache_k = (" ".join(query.lower().split())[:200], k)
@@ -445,11 +463,21 @@ class DocIndex:
         q = copilot_support.terms(query)
         if not q or not self.chunks:
             return []
+        identity = copilot_sources.question_identity(query)
+        if identity is not None:                                                             # the question names a model, version, dataset or phase: only passages about that one qualify
+            res = copilot_sources.rank(query, identity, self._identity_units(), self.idf, k)
+            if len(self._search_cache) >= 64:
+                self._search_cache.clear()
+            self._search_cache[cache_k] = res
+            return res
         n = len(self.chunks)
         scored = []
         governance = any(w in self.GOVERNANCE_STEMS for w in q)
         research_ok = copilot_support.asks_research(query)
+        about_self = bool(copilot_sources.ASKS_SELF.search(query))
         for c in self.chunks:
+            if c.get("klass") == "research" and not about_self and copilot_sources.SELF.search(c["heading"]):
+                continue                                                                      # a report's section about the Copilot quotes questions and answers; it is not evidence for them
             if not governance and self.GOVERNANCE.search(c["path"]):
                 continue
             s = 0.0
@@ -1231,7 +1259,7 @@ class Copilot:
         self.diag = diag
         self.client = client or Ollama()
         self.real_client = isinstance(self.client, _OllamaClient)
-        self.manager = ModelManager(self.client.url if self.real_client else DEFAULT_URL, root / "config" / "copilot_models.json", root / "backend" / "data" / "copilot_selection.json")
+        self.manager = ModelManager(self.client.url if self.real_client else DEFAULT_URL, root / "config" / "copilot_models.json", storage_paths.default_store("copilot_selection.json"))
         if self.real_client:
             self.client.manager = self.manager
         self.docs = DocIndex(root)
@@ -1310,7 +1338,8 @@ class Copilot:
     def _document_answer(self, question: str, mode: str, include: Sequence[str], t_start: float) -> Optional[Dict[str, Any]]:
         """Extractive answer to a question about the documented design, or an explicit abstention. None means: this question is about the live measurements, use the evidence path."""
         t0 = time.perf_counter()
-        research = copilot_support.asks_research(question, strict=True)                         # a question about an evaluation ("which engine is more accurate", "the frozen test set") is about the reports, not the live run
+        identity = copilot_sources.question_identity(question)
+        research = identity is not None or copilot_support.asks_research(question, strict=True)                         # a question about an evaluation ("which engine is more accurate", "the frozen test set") is about the reports, not the live run
         if "documents" not in include:
             if copilot_support.is_measurement_question(question) and not research:
                 return None
@@ -1319,7 +1348,7 @@ class Copilot:
             hits = self.docs.search(question, k=5, mode=mode.upper())
         retrieval = {"ms": round((time.perf_counter() - t0) * 1000, 1), "hits": len(hits)}
         scope = copilot_support.classify_scope(question)                           # what sort of fact is asked for (money, a business attribute, something outside the rig) is decided before any passage is scored
-        ex = copilot_support.extract_answer(question, hits, self.docs.idf, self.docs.known, strict=copilot_support.is_measurement_question(question)) if (hits and scope["kind"] != "external") else {"answered": False, "reason": "no document matched", "citations": []}
+        ex = copilot_sources.answer(identity, hits) if (identity is not None and scope["kind"] is None and "documents" in include) else copilot_support.extract_answer(question, hits, self.docs.idf, self.docs.known, strict=copilot_support.is_measurement_question(question)) if (hits and scope["kind"] != "external") else {"answered": False, "reason": "no document matched", "citations": []}
         asked = copilot_facts._UNDOCUMENTED.search(question)
         if asked and asked.group(0).lower() == "cost" and copilot_support.COMPUTE_SENSE.search(question):
             asked = None                                                           # "compute cost", "inference cost": a quantity of time or memory, which the documents may state
@@ -1386,7 +1415,7 @@ class Copilot:
             yield {"type": "final", "text": edge["text"], "fallback": False, "fast_path": f"edge_ai_{edge['topic']}", "reason": None, "validation": ok_val, "route": route,
                    "edge_ai": {"topic": edge["topic"], "execution_source": edge["source"]}, "timing_ms": {"total": round((time.perf_counter() - t_start) * 1000, 1)}}
             return
-        fact = None if (judge or has_focus) else copilot_facts.answer(question, mode, self.diag)      # the rig's own GPIO, sensors, firmware and link state: read from the firmware source, never written by the model
+        fact = None if (judge or has_focus or copilot_sources.question_identity(question) is not None) else copilot_facts.answer(question, mode, self.diag)      # the rig's own GPIO, sensors, firmware and link state: read from the firmware source, never written by the model
         if fact is not None:
             yield {**mini_meta, "model_reason": "not needed: the answer is read from the firmware source and the live device status"}
             yield {"type": "final", "text": fact["text"], "fallback": False, "fast_path": f"hardware_fact_{fact['topic']}", "reason": None, "validation": {**ok_val, "checked": len(fact["evidence"])}, "route": route,
@@ -1427,7 +1456,7 @@ class Copilot:
         scope_kind = copilot_support.classify_scope(question)["kind"]
         # An attached incident or selection is evidence for questions ABOUT it; it does not make an out-of-scope question (money, a business attribute, the
         # weather) or a question about the evaluation reports answerable from the incident digest. Those go to the document path, which declines or quotes.
-        off_focus = scope_kind is not None or copilot_support.asks_research(question, strict=True)
+        off_focus = scope_kind is not None or copilot_support.asks_research(question, strict=True) or copilot_sources.question_identity(question) is not None
         if not judge and (not has_focus or off_focus) and (not copilot_support.is_live_question(question) or scope_kind is not None or off_focus) and copilot_support.content_terms(question):      # a question with no subject at all ("?") is not a documents question
             doc_ans = self._document_answer(question, mode, include, t_start)       # a question about the rig's documented design: answered from the passages themselves, or not answered
             if doc_ans is not None:

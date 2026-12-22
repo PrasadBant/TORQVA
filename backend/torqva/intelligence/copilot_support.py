@@ -32,6 +32,7 @@ RARE_IDF = 2.5          # an index term in roughly 1 chunk in 12 or rarer; below
 
 
 def stem(w: str) -> str:
+    full = w
     if len(w) <= 3 or w.isdigit() or any(ch.isdigit() for ch in w):
         return w
     if w.endswith("ies") and len(w) > 4:
@@ -44,6 +45,8 @@ def stem(w: str) -> str:
         w = w[:-2]
     elif w.endswith("s") and not w.endswith(("ss", "us", "is")) and len(w) > 3:
         w = w[:-1]
+    if w != full and full.endswith(("ing", "ed")) and len(w) > 3 and w[-1] == w[-2] and w[-1] not in "aeioulsz":
+        w = w[:-1]                                                              # running -> run, tripped -> trip (install, pass and buzz keep their double letter)
     if w.endswith("e") and len(w) > 3:
         w = w[:-1]
     return w

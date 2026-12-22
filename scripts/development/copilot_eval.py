@@ -106,8 +106,8 @@ def rescore(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", required=True, choices=["dev", "heldout", "p2c_v1"])
-    ap.add_argument("--subset", default=None, choices=["dev", "heldout"], help="for a set whose items carry a `subset` field (p2c_v1): score only that subset. The p2c_v1 held-out subset is scored ONCE, after the last change")
+    ap.add_argument("--set", required=True, choices=["dev", "heldout", "p2c_v1", "p2d_v1", "p2d_v2"])
+    ap.add_argument("--subset", default=None, choices=["dev", "heldout"], help="for a set whose items carry a `subset` field (p2c_v1, p2d_v1): score only that subset. Each held-out subset is scored ONCE, after the last change")
     ap.add_argument("--model", action="store_true")
     ap.add_argument("--model-name", default=None)
     ap.add_argument("--backend", default=str(REPO / "backend"))
