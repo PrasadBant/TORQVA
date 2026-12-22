@@ -10,6 +10,7 @@ It never reads or writes a motor command, and none of its checks depends on the 
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -17,6 +18,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from . import schema as S
+from torqva.intelligence.snapshots import dict_rows, keep_original, write_json_atomic
 from torqva import storage_paths
 
 CATEGORIES = ("verified_healthy", "confirmed_fault", "unverified_physical", "simulation", "synthetic", "rejected")
@@ -83,8 +85,16 @@ class ModelLedger:
     def __init__(self, path: Optional[Path] = None):
         self.path = Path(path) if path else storage_paths.store_or_scratch("edge_ai/ledger.json")
 
+    _mu = threading.Lock()                                   # shared by every instance: several places open the same ledger file
+
     def _read(self) -> List[Dict[str, Any]]:
-        return json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else []
+        if not self.path.exists():
+            return []
+        try:
+            rows = json.loads(self.path.read_text(encoding="utf-8"))
+        except ValueError:
+            return []                                        # damaged: append() keeps the original before it writes
+        return dict_rows(rows)
 
     def append(self, kind: str, version: str, by: str, detail: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         if kind not in ("candidate", "validated", "compared", "approved", "deployed", "rolled_back", "rejected"):
@@ -92,10 +102,13 @@ class ModelLedger:
         if kind in ("approved", "deployed", "rolled_back") and not by:
             raise ValueError("this event needs a named human")
         ev = {"at": time.time(), "kind": kind, "version": version, "by": by, "detail": detail or {}}
-        rows = self._read()
-        rows.append(ev)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+        with self._mu:
+            rows = self._read()
+            if not rows and self.path.exists() and self.path.read_text(encoding="utf-8").strip() not in ("", "[]") and keep_original(self.path) is None:
+                raise OSError(f"the damaged ledger {self.path.name} could not be set aside; the event was not recorded")
+            rows.append(ev)
+            if not write_json_atomic(self.path, rows, prefix="ledger.", indent=1):
+                raise OSError(f"the ledger {self.path.name} could not be written; the event was not recorded")
         return ev
 
     def events(self) -> List[Dict[str, Any]]:

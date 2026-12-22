@@ -13,13 +13,12 @@
 from __future__ import annotations
 
 import copy
-import json
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from torqva.intelligence.snapshots import clone, write_json_atomic
+from torqva.intelligence.snapshots import clone, dict_rows, load_json_store, write_json_atomic
 
 LIFECYCLE = ("DETECTED", "UNDER_INVESTIGATION", "RECOMMENDATION_AVAILABLE", "ACTION_RECORDED", "RECOVERY_MONITORING", "RECOVERED", "UNRESOLVED", "INCONCLUSIVE")
 VERDICTS = ("RECOVERED", "UNRESOLVED", "INCONCLUSIVE")
@@ -57,21 +56,22 @@ class IncidentRegistry:
 
     # ------------------------------------------------------------------ persistence
     def _load(self) -> None:
-        if self.path is None or not self.path.exists():
+        if self.path is None:
             return
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            for inc in data.get("incidents", []):
-                if isinstance(inc, dict) and isinstance(inc.get("id"), str) and inc.get("mode") in MODES:
+
+        def apply(data: Dict[str, Any]) -> None:
+            for inc in data.get("incidents") or []:
+                if isinstance(inc.get("id"), str) and inc.get("mode") in MODES:
                     self._inc[inc["id"]] = inc
             for m in MODES:
                 self._seq[m] = int((data.get("seq") or {}).get(m, 0))
-                self._assess[m] = list((data.get("assessments") or {}).get(m, []))[-MAX_ASSESSMENTS:]
-        except (OSError, ValueError, TypeError):
-            try:
-                self.path.replace(self.path.with_suffix(".corrupt"))     # keep the unreadable file for inspection; start clean
-            except OSError:
-                pass
+                self._assess[m] = dict_rows((data.get("assessments") or {}).get(m))[-MAX_ASSESSMENTS:]
+
+        def reset() -> None:
+            self._inc.clear()
+            for m in MODES:
+                self._seq[m], self._assess[m] = 0, []
+        load_json_store(self.path, apply, reset=reset, lists=("incidents",), maps=("seq", "assessments"))
 
     def _touch(self, min_interval_s: float = 30.0) -> None:
         """Persist an in-place update (last seen time) at most every ``min_interval_s``: a sustained condition does not rewrite the file each second."""

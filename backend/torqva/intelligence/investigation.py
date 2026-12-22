@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import torqva.safety.operating_policy as _operating_policy
 from torqva.intelligence.anomaly import operational_signals
-from torqva.intelligence.snapshots import clone, write_json_atomic
+from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
 
@@ -227,18 +227,12 @@ class InvestigationEngine:
 
     # ------------------------------------------------------------------ Persistence
     def _load(self) -> None:
-        if self.store_path is None or not self.store_path.exists():
+        if self.store_path is None:
             return
-        try:
-            raw = json.loads(self.store_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError):
-            try:
-                self.store_path.replace(self.store_path.with_suffix(".corrupt"))
-            except OSError:
-                pass
-            return
-        if not isinstance(raw, dict):
-            return
+        load_json_store(self.store_path, self._apply_stored, reset=lambda: self._modes.update({m: _ModeInvStore() for m in self._modes}),
+                        lists=('active_hyps', 'history_invs', 'revisions', 'observations', 'experiments', 'events'), maps=('active_inv', 'handover_snapshots'))
+
+    def _apply_stored(self, raw: Dict[str, Any]) -> None:
         for m in ("PHYSICAL", "SIMULATION"):
             md = (raw.get("modes") or {}).get(m) or {}
             st = self._modes[m]

@@ -24,6 +24,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from torqva.intelligence.snapshots import write_json_atomic
 from torqva.device import hardware_registry as hr
 
 MAX_HISTORY = 40
@@ -304,16 +305,9 @@ class CalibrationStore:
         except OSError:
             self.load_problem = f"The saved calibration file could not be read ({why}) and could not be set aside."
 
-    def _save(self) -> None:
-        if not self.path:
-            return
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"version": 1, "channels": self._data}, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
-        except OSError:
-            pass
+    def _save(self) -> bool:
+        """False when the file could not be written: the calibration applies until the backend stops, and the caller says so."""
+        return not self.path or write_json_atomic(self.path, {"version": 1, "channels": self._data}, prefix="calibration.", indent=1)
 
     def _bucket(self, channel: str) -> Dict[str, Any]:
         return self._data.setdefault(channel, {"active": None, "history": []})
@@ -345,8 +339,8 @@ class CalibrationStore:
             b["history"].append(rec)
             b["active"] = rec["id"]
             del b["history"][:-MAX_HISTORY]
-            self._save()
-        return rec
+            persisted = self._save()
+        return {**rec, "persisted": persisted}
 
     def restore(self, channel: str, record_id: str, user: str) -> Dict[str, Any]:
         with self._lock:
@@ -363,8 +357,8 @@ class CalibrationStore:
             b["history"].append(rec)
             b["active"] = rec["id"]
             del b["history"][:-MAX_HISTORY]
-            self._save()
-        return rec
+            persisted = self._save()
+        return {**rec, "persisted": persisted}
 
     def applicability(self, channel: str, device_id: Optional[str], firmware: Optional[str], facts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Is the active record still valid for what is wired and configured now? 'applicable', 'review' (firmware changed) or 'not_applicable'."""

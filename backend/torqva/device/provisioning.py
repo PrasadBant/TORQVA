@@ -20,12 +20,10 @@ from __future__ import annotations
 
 import copy
 import ipaddress
-import json
 import os
 import re
 import socket
 import struct
-import tempfile
 import threading
 import time
 import uuid
@@ -33,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from torqva.intelligence.snapshots import load_json_store, write_json_atomic
 from torqva.device import pki
 from torqva.device.nvs import (
     NVS_OFFSET,
@@ -360,33 +359,22 @@ class JobHistory:
 
     # -- persistence
     def _load(self) -> None:
-        if self.path is None or not self.path.exists():
+        if self.path is None:
             return
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            for j in data.get("jobs", []):
-                if isinstance(j, dict) and isinstance(j.get("id"), str):
+
+        def apply(data: Dict[str, Any]) -> None:
+            for j in data.get("jobs") or []:
+                if isinstance(j.get("id"), str):
                     self._jobs[j["id"]] = {k: j[k] for k in PUBLIC_FIELDS if k in j}
             q = data.get("quarantine")
             self._quarantine = dict(q) if isinstance(q, dict) else None
-        except (OSError, ValueError):
-            try:
-                self.path.replace(self.path.with_suffix(".corrupt"))      # keep the unreadable file for inspection; start clean
-            except OSError:
-                pass
+        load_json_store(self.path, apply, reset=self._jobs.clear, lists=("jobs",))
 
     def _flush(self) -> None:
         if self.path is None:
             return
         data = {"version": 1, "jobs": list(self._jobs.values())[-self.limit:], "quarantine": self._quarantine}
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix=self.path.name + ".", dir=str(self.path.parent))
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, separators=(",", ":"))
-            os.replace(tmp, self.path)                                  # atomic: a crash never leaves a half-written history
-        except OSError:
-            pass                                                        # history is best-effort; the live job record is unaffected
+        write_json_atomic(self.path, data, prefix=self.path.name + ".")     # history is best-effort (a failure is listed by store_health); the live job record is unaffected
 
     # -- API
     def put(self, public_job: Dict[str, Any]) -> None:

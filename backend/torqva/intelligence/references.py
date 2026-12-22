@@ -20,14 +20,13 @@ Limitation recorded with every candidate: in direct-mode firmware the device doe
 from __future__ import annotations
 
 import copy
-import json
 import math
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from torqva.intelligence.snapshots import write_json_atomic
+from torqva.intelligence.snapshots import load_json_store, write_json_atomic
 
 SIGNALS = ("rpm", "current", "voltage", "housing")
 OPTIONAL_SIGNALS = ("vib_rms", "sound_dbfs", "sound_dom_freq")
@@ -201,18 +200,17 @@ class ReferenceRegistry:
 
     # -------------------------------------------------------------- persistence (atomic JSON, same pattern as the incident registry)
     def _load(self) -> None:
-        if self.path is None or not self.path.exists():
+        if self.path is None:
             return
-        try:
-            d = json.loads(self.path.read_text(encoding="utf-8"))
-            self.candidates = {c["id"]: c for c in d.get("candidates", []) if isinstance(c, dict) and c.get("id")}
+
+        def apply(d: Dict[str, Any]) -> None:
+            self.candidates = {c["id"]: c for c in d.get("candidates") or [] if c.get("id")}
             self.active_version = d.get("active_version")
-            self.history = list(d.get("history", []))[-200:]
-        except (OSError, ValueError, TypeError):
-            try:
-                self.path.replace(self.path.with_suffix(".corrupt"))
-            except OSError:
-                pass
+            self.history = list(d.get("history") or [])[-200:]
+
+        def reset() -> None:
+            self.candidates, self.active_version, self.history = {}, None, []
+        load_json_store(self.path, apply, reset=reset, lists=("candidates", "history"))
 
     def _flush(self) -> None:
         if self.path is None:

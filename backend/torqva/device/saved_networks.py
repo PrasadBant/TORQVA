@@ -12,14 +12,13 @@ This computer's own Wi-Fi is handled by ``laptop_wifi.py`` / ``laptop_follow.py`
 """
 from __future__ import annotations
 
-import json
-import os
 import re
 import threading
 import time
 import uuid
 from pathlib import Path
 
+from torqva.intelligence.snapshots import load_json_store, write_json_atomic
 from torqva.access.file_acl import write_private
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -48,12 +47,10 @@ class SavedNetworks:
         self._lock = threading.RLock()
         self._items: List[Dict[str, Any]] = []
         self._fernet = None
-        if self.path and self.path.exists():
-            try:
-                d = json.loads(self.path.read_text(encoding="utf-8"))
-                self._items = [x for x in d.get("networks", []) if isinstance(x, dict) and x.get("ssid")]
-            except (OSError, ValueError):
-                self._items = []
+        if self.path:
+            def apply(d: Dict[str, Any]) -> None:
+                self._items = [x for x in d.get("networks") or [] if x.get("ssid")]
+            load_json_store(self.path, apply, lists=("networks",))
 
     # ---------------------------------------------------------------- encryption
     def _key(self):
@@ -72,16 +69,8 @@ class SavedNetworks:
             self._fernet = Fernet(key)
         return self._fernet
 
-    def _save(self) -> None:
-        if not self.path:
-            return
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"version": 1, "networks": self._items}, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
-        except OSError:
-            pass
+    def _save(self) -> bool:
+        return not self.path or write_json_atomic(self.path, {"version": 1, "networks": self._items}, prefix="saved_networks.", indent=1)
 
     @staticmethod
     def _public(x: Dict[str, Any]) -> Dict[str, Any]:

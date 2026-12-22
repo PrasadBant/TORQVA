@@ -542,6 +542,27 @@ LABEL_DEFINITIONS = {
 
 
 # --------------------------------------------------------------------------------------------- generation
+_WORK_DIR = re.compile(r"\.tmp_simds_[0-9a-f]+_(\d+)_\d+")
+ABANDONED_AFTER_S = 3600.0
+
+
+def remove_abandoned_work(root: Path) -> List[str]:
+    """Delete the partial output of generations whose process was killed (a normal end, a failure and a cancel all remove their own). Only directories with the
+    generator's own work name, made by another process, in which nothing was written for an hour: a running generation writes every few seconds."""
+    gone = []
+    for d in root.iterdir():
+        m = _WORK_DIR.fullmatch(d.name)
+        if m is None or int(m.group(1)) == os.getpid() or not d.is_dir():
+            continue
+        try:
+            if time.time() - max(f.stat().st_mtime for f in (d, *d.iterdir())) > ABANDONED_AFTER_S:
+                shutil.rmtree(d)
+                gone.append(d.name)
+        except OSError:                                                  # still open elsewhere, or already gone: leave it
+            continue
+    return gone
+
+
 def generate_dataset(spec: DatasetSpec, out_dir: Any, *, cancel: Optional[threading.Event] = None,
                      progress: Optional[Callable[[float, str], None]] = None, overwrite: bool = False,
                      forbidden: Sequence[Path] = ()) -> Dict[str, Any]:
@@ -558,6 +579,7 @@ def generate_dataset(spec: DatasetSpec, out_dir: Any, *, cancel: Optional[thread
     if final.exists() and not overwrite:
         raise FileExistsError(f"dataset {dataset_id} already exists in {root}")
     root.mkdir(parents=True, exist_ok=True)
+    remove_abandoned_work(root)
     tmp = root / f".tmp_{dataset_id}_{os.getpid()}_{threading.get_ident()}"
     if tmp.exists():
         shutil.rmtree(tmp)
@@ -693,14 +715,19 @@ def load_manifest(path: Any, *, verify: bool = True) -> Dict[str, Any]:
     if not mf.is_file():
         raise DatasetProvenanceError(f"{d} has no manifest.json: not a simulation dataset")
     m = json.loads(mf.read_text(encoding="utf-8"))
+    if not isinstance(m, dict):
+        raise DatasetProvenanceError(f"{d}: the manifest is not a JSON object")
     if m.get("provenance") != ex.PROVENANCE or m.get("origin") != "simulation" or m.get("schema") != DATASET_SCHEMA:
         raise DatasetProvenanceError(f"{d}: manifest provenance is {m.get('provenance')!r}/{m.get('origin')!r}, expected SIMULATED/simulation")
     if verify:
         if m.get("content_hash") != manifest_content_hash(m):
             raise DatasetProvenanceError(f"{d}: manifest content hash mismatch")
-        for n, meta in m["files"].items():
-            if _sha256_file(d / n) != meta["sha256"]:
-                raise DatasetProvenanceError(f"{d}: {n} does not match its recorded SHA-256")
+        try:
+            for n, meta in m["files"].items():
+                if _sha256_file(d / n) != meta["sha256"]:
+                    raise DatasetProvenanceError(f"{d}: {n} does not match its recorded SHA-256")
+        except (OSError, KeyError, TypeError, AttributeError) as e:
+            raise DatasetProvenanceError(f"{d}: a data file recorded in the manifest cannot be read ({type(e).__name__})") from e
     return m
 
 
@@ -714,12 +741,15 @@ def list_datasets(root: Any) -> List[Dict[str, Any]]:
         if d.is_dir() and (d / "manifest.json").is_file():
             try:
                 m = load_manifest(d, verify=False)
-            except (DatasetProvenanceError, ValueError):
-                continue
-            out.append({"id": m["id"], "dataset_id": m["dataset_id"], "provenance": m["provenance"], "origin": m["origin"],
-                        "n_experiments": len(m["experiments"]), "rows": m["quality"]["telemetry_rows"], "engine_version": m["engine"]["engine_version"],
-                        "class_counts": m["class_counts"], "splits": {s: len(v) for s, v in m["splits"].items()},
-                        "generated_at_unix": m.get("wall_clock", {}).get("generated_at_unix")})
+                if m["id"] != d.name:                       # a `.tmp_` work directory left by a killed generation is not a dataset
+                    continue
+                summary = {"id": m["id"], "dataset_id": m["dataset_id"], "provenance": m["provenance"], "origin": m["origin"],
+                           "n_experiments": len(m["experiments"]), "rows": m["quality"]["telemetry_rows"], "engine_version": m["engine"]["engine_version"],
+                           "class_counts": m["class_counts"], "splits": {s: len(v) for s, v in m["splits"].items()},
+                           "generated_at_unix": m.get("wall_clock", {}).get("generated_at_unix")}
+            except (DatasetProvenanceError, OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue                                    # one damaged directory never hides the others
+            out.append(summary)
     return out
 
 

@@ -233,7 +233,7 @@ def identity_evidence(prov: Optional[Dict[str, Any]], build_ok: bool) -> Tuple[b
 def classify_session(d: Path) -> Dict[str, Any]:
     """Classification with its evidence for one session directory. Pure: reads files, changes nothing."""
     meta_p, rd = d / "session.json", d / "readings.csv"
-    files = {p.name: {"sha256": _sha256(p), "bytes": p.stat().st_size} for p in sorted(d.iterdir()) if p.is_file()}
+    files = {p.name: {"sha256": _sha256(p), "bytes": p.stat().st_size} for p in sorted(d.iterdir()) if p.is_file() and p.suffix != ".tmp"}     # a .tmp is a save in progress, not part of the recording
     meta: Dict[str, Any] = {}
     try:
         meta = json.loads(meta_p.read_text(encoding="utf-8"))

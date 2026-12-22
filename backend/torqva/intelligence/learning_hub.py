@@ -34,7 +34,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from torqva.intelligence.snapshots import clone, write_json_atomic
+from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
+from torqva.shared.interpreter import short_turns
 from torqva.telemetry.device_state import operating_envelope_dict
 
 ENGINE_VERSION = "continuous-intelligence-v1"
@@ -592,16 +593,12 @@ class ContinuousIntelligenceEngine:
         return m
 
     def _load(self) -> None:
-        if self.store_path is None or not self.store_path.exists():
+        if self.store_path is None:
             return
-        try:
-            raw = json.loads(self.store_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError):
-            try:
-                self.store_path.replace(self.store_path.with_suffix(".corrupt"))
-            except OSError:
-                pass
-            return
+        load_json_store(self.store_path, self._apply_stored, reset=lambda: self._modes.update({m: _ModeState() for m in self._modes}),
+                        lists=('datasets', 'models', 'jobs', 'shadow', 'history', 'knowledge'), maps=('seq',))
+
+    def _apply_stored(self, raw: Dict[str, Any]) -> None:
         for m in ("PHYSICAL", "SIMULATION"):
             md = (raw.get("modes") or {}).get(m) or {}
             st = self._modes[m]
@@ -1030,8 +1027,17 @@ class ContinuousIntelligenceEngine:
             j.update(kw)
 
     def _run_job(self, mode: str, jid: str, dsid: str, seed: int) -> None:
-        ev = self._cancel[jid]
+        try:
+            with short_turns():
+                self._run_job_steps(mode, jid, dsid, seed, self._cancel[jid])
+        finally:
+            with self._mu:
+                self._cancel.pop(jid, None)
+                self._threads.pop(jid, None)
+                st = self._modes[mode]
+                del st.jobs[:-MAX_JOBS], st.history[:-MAX_HISTORY]          # the file keeps this many; so does the process
 
+    def _run_job_steps(self, mode: str, jid: str, dsid: str, seed: int, ev: threading.Event) -> None:
         def cancelled() -> bool:
             if ev.is_set():
                 self._set_job(mode, jid, status="CANCELLED", finished_at=self.wall(), phase="cancelled")

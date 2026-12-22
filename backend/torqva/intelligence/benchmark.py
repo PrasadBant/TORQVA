@@ -32,7 +32,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from torqva.intelligence.snapshots import write_json_atomic
+from torqva.intelligence.snapshots import load_json_store, write_json_atomic
+from torqva.shared.interpreter import short_turns
 from torqva.telemetry.device_state import operating_envelope_dict
 
 ENGINE_VERSION = "performance-evaluation-v2"
@@ -292,17 +293,15 @@ class PerformanceEvaluationEngine:
 
     # ---- persistence (append-only history)
     def _load(self) -> None:
-        if self.store_path is None or not self.store_path.exists():
+        if self.store_path is None:
             return
-        try:
-            raw = json.loads(self.store_path.read_text(encoding="utf-8"))
+
+        def apply(raw: Dict[str, Any]) -> None:
             self.runs, self.seq = list(raw.get("runs") or []), int(raw.get("seq") or 0)
-        except (OSError, ValueError, TypeError):
-            try:
-                self.store_path.replace(self.store_path.with_suffix(".corrupt"))
-            except OSError:
-                pass
-            return
+
+        def reset() -> None:
+            self.runs, self.seq = [], 0
+        load_json_store(self.store_path, apply, reset=reset, lists=("runs",))
         for r in self.runs:
             if r.get("status") in ("QUEUED", "RUNNING"):
                 r["status"], r["error"], r["finished_at"] = "FAILED", "interrupted by a backend restart", self.wall()
@@ -353,7 +352,7 @@ class PerformanceEvaluationEngine:
             self.runs.append(run)
             self._cancel[rid] = threading.Event()
             self._flush()
-        t = threading.Thread(target=self._run, args=(rid,), name=f"torqva-bench-{rid}", daemon=True)
+        t = threading.Thread(target=short_turns()(self._run), args=(rid,), name=f"torqva-bench-{rid}", daemon=True)
         self._threads[rid] = t
         t.start()
         if wait:
@@ -426,6 +425,8 @@ class PerformanceEvaluationEngine:
                     res["status"] = res.get("status", "COMPLETED")
                 except Exception as e:                         # noqa: BLE001 - a failing suite is a recorded result, not a crash
                     res = {"status": "FAILED", "error": f"{type(e).__name__}: {e}"[:300]}
+                if ev.is_set():                                # the suite stopped early: what it returned covers only part of its scenarios
+                    res = {**res, "status": "CANCELLED"}
                 res["runtime_s"] = round(time.perf_counter() - t0, 3)
                 res["definition_digest"] = run["definitions"][sid]
                 with self._mu:
@@ -434,6 +435,13 @@ class PerformanceEvaluationEngine:
                     row_r["completed_suites"] = k + 1
                     row_r["elapsed_s"] = round(max(0.0, self.wall() - started_wall), 1)
             finished_wall = self.wall()
+            if ev.is_set():
+                self._upd(rid, status="CANCELLED", finished_at=finished_wall, phase="cancelled", current_suite=None)
+                return
+            failed = [i for i, x in self.get_run(rid)["results"].items() if x.get("status") == "FAILED"]
+            if failed and len(failed) == len(ids):
+                self._upd(rid, status="FAILED", finished_at=finished_wall, phase="failed", current_suite=None, error=f"{len(failed)} of {len(ids)} suites failed; the first: {self.get_run(rid)['results'][failed[0]].get('error')}")
+                return
             self._upd(rid, status="COMPLETED", finished_at=finished_wall, duration_s=round(max(0.0, finished_wall - started_wall), 2), phase="done", progress=1.0, current_suite=None, completed_suites=len(ids), elapsed_s=round(max(0.0, finished_wall - started_wall), 2))
         except Exception as e:                                 # noqa: BLE001
             self._upd(rid, status="FAILED", finished_at=self.wall(), phase="failed", error=f"{type(e).__name__}: {e}"[:300])
@@ -441,6 +449,9 @@ class PerformanceEvaluationEngine:
             shutil.rmtree(tmp, ignore_errors=True)
             with self._mu:
                 self._flush()
+                del self.runs[:-MAX_RUNS]                      # the file keeps the last MAX_RUNS; so does the process
+                self._cancel.pop(rid, None)
+                self._threads.pop(rid, None)
 
     # ---- isolated engines (persist nothing, never the live registries)
     @staticmethod

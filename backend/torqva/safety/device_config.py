@@ -10,11 +10,11 @@ import copy
 import json
 import math
 import os
-import secrets
 import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from torqva.intelligence.snapshots import keep_original, read_text_patiently, write_json_atomic
 from torqva import storage_paths
 from torqva.safety.operating_policy import (
     EFFECTIVE_PWM_LIMIT_PCT,
@@ -78,10 +78,12 @@ class OperatingConfigManager:
 
     def __init__(self, path: Optional[str] = None, auto_init: bool = True):
         self.clamped_on_load = False
+        self.persisted = True
         env_path = os.environ.get("TORQVA_DEVICE_CONFIG_FILE")
         self._path = Path(path or env_path or storage_paths.store_or_scratch("device_config.json"))
         self._lock = threading.RLock()
         self.load_error: Optional[str] = None
+        self._refused_on_disk = False
         self.limits: Optional[Dict[str, Any]] = None
         self.ds18b20_mapping: Dict[str, str] = {}
         self.enabled: bool = False
@@ -96,7 +98,7 @@ class OperatingConfigManager:
                     self._save()
                 return
             try:
-                raw = json.loads(self._path.read_text(encoding="utf-8"))
+                raw = json.loads(read_text_patiently(self._path))
                 if not isinstance(raw, dict):
                     raise ValueError("device config must be a JSON object")
                 lim = raw.get("limits")
@@ -127,10 +129,14 @@ class OperatingConfigManager:
                 self.limits = None
                 self.enabled = False
                 self.load_error = f"device config invalid: {exc}"
+                self._refused_on_disk = True
 
-    def _save(self) -> None:
-        try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
+    def _save(self) -> bool:
+        """False when the file could not be written: the configuration applies until the backend stops, and the caller says so."""
+        with self._lock:
+            if self._refused_on_disk and self._path.exists():
+                keep_original(self._path)                    # the file on disk was refused at load: keep it, it may be repairable by hand
+            self._refused_on_disk = False
             payload = {
                 "enabled": self.enabled,
                 "limits": self.limits,
@@ -143,11 +149,7 @@ class OperatingConfigManager:
                     "extended_pwm_qualified": False,
                 },
             }
-            tmp = self._path.with_name(f".{self._path.name}.{secrets.token_hex(4)}.tmp")
-            tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-            os.replace(tmp, self._path)
-        except OSError:
-            pass
+            return write_json_atomic(self._path, payload, prefix=f".{self._path.name}.", indent=2)
 
     def operating_range_summary(self) -> Dict[str, Any]:
         """Return two-tier RPM and PWM policy metadata paired with current active config limits."""
@@ -171,7 +173,7 @@ class OperatingConfigManager:
             self.limits = validated
             self.enabled = True
             self.load_error = None
-            self._save()
+            self.persisted = self._save()                    # the limits apply either way; False means they are lost at the next restart
             return copy.deepcopy(self.limits)
 
     def sync_from_limits_manager(self, lm_limits: Dict[str, Any]) -> Dict[str, Any]:

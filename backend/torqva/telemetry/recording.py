@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import csv
 import re
+import shutil
 import hashlib
 import io
 import json
+import logging
 import math
 import os
 import queue
@@ -160,14 +162,23 @@ EVENTS_HEADER = [
 ]
 
 
+log = logging.getLogger("torqva.recording")
+
+
 def _sha256_file(path: Path) -> str:
+    return _sha256_and_lines(path)[0]
+
+
+def _sha256_and_lines(path: Path) -> tuple[str, int]:
+    """Checksum and number of complete lines in one pass (a recorded row never contains a line break)."""
     if not path.is_file():
-        return ""
-    h = hashlib.sha256()
+        return "", 0
+    h, lines = hashlib.sha256(), 0
     with open(path, "rb") as f:
         while chunk := f.read(65536):
             h.update(chunk)
-    return h.hexdigest()
+            lines += chunk.count(b"\n")
+    return h.hexdigest(), lines
 
 
 class _ReadingsFileProxy:
@@ -224,6 +235,13 @@ class SessionRecorder:
         self._write_thread: Optional[threading.Thread] = None
         self._write_io_lock = threading.Lock()
         self._writer_active = False
+        # _life serializes start and stop. It is held while the writer drains (seconds on a stalled disk), so nothing on the telemetry or command path waits for
+        # it: record_reading and record_event never take it, and a drive command waits at most LIFE_WAIT_S for it. _ev_mu protects the events file only.
+        self._life = threading.RLock()
+        self._ev_mu = threading.Lock()
+        self.rows_dropped = 0                        # rows refused because the write queue was full (a disk that cannot keep up)
+        self.write_errors = 0
+        self.last_error: Optional[str] = None        # the most recent storage problem; cleared by the next recording that starts
 
     def write_dir(self) -> Path:
         """Where a new recording goes. Only the application (backend/main.py) records into its ./sessions; a script or probe that configured no storage gets a throw-away folder."""
@@ -290,18 +308,53 @@ class SessionRecorder:
     def is_active(self) -> bool:
         return self.active_session_id is not None
 
+    LIFE_WAIT_S = 1.0
+
+    def _io_failed(self, what: str, e: BaseException) -> None:
+        """Count a storage problem and log the first one of a recording: the recording goes on and its metadata says it is not complete."""
+        self.write_errors += 1
+        self.last_error = f"{what}: {e}"
+        if self.write_errors == 1:
+            log.error("recording %s: %s (further errors of this recording are counted, not logged)", self.active_session_id, self.last_error)
+
+    @staticmethod
+    def _new_session_dir(root: Path, stamp: str, mode: str) -> Path:
+        """A folder no other recording uses. The stamp has one-second resolution, so a stop and start inside one second needs a suffix: opening the same
+        folder again truncated the recording that had just been finalized."""
+        root.mkdir(parents=True, exist_ok=True)
+        for n in range(1, 1000):
+            d = root / (f"{stamp}_{mode}" if n == 1 else f"{stamp}-{n}_{mode}")
+            try:
+                d.mkdir()
+                return d
+            except FileExistsError:
+                continue
+        raise OSError(f"no free recording folder for {stamp}")
+
     def start_session(self, mode: str, config: Optional[Dict[str, Any]] = None, trigger: str = "manual") -> str:
-        """Start a new recording session."""
-        if self.is_active():
-            self.stop_session()
+        """Start a new recording session. Raises OSError when it cannot be stored; the recorder is then free for the next start."""
+        with self._life:
+            if self.is_active():
+                self.stop_session()
+            session_dir = None
+            try:
+                now = datetime.now(timezone.utc)
+                session_dir = self._new_session_dir(self.write_dir(), now.strftime("%Y%m%d_%H%M%S"), re.sub(r"[^a-z0-9]+", "-", mode.lower()) or "manual")
+                return self._open_session(session_dir, now, mode, config, trigger)
+            except Exception as e:
+                self._stop_writer()
+                self._close_files()
+                self._clear_active()
+                self.last_error = f"the recording could not be started: {e}"
+                if session_dir is not None:
+                    shutil.rmtree(session_dir, ignore_errors=True)       # created by this call and holding only headers: never a recording
+                raise
 
-        mode_clean = mode.lower()
-        now = datetime.now(timezone.utc)
-        date_str = now.strftime("%Y%m%d_%H%M%S")
-        session_id = f"{date_str}_{mode_clean}"
-        session_dir = self.write_dir() / session_id
-        session_dir.mkdir(parents=True, exist_ok=True)
-
+    def _open_session(self, session_dir: Path, now: datetime, mode: str, config: Optional[Dict[str, Any]], trigger: str) -> str:
+        session_id = session_dir.name
+        self.rows_dropped = self.write_errors = 0
+        self.last_error = None
+        self._idle_since = None                      # an idle period of the previous recording is not part of this one
         self.active_session_id = session_id
         self.active_mode = mode.upper()
         self.active_dir = session_dir
@@ -350,7 +403,8 @@ class SessionRecorder:
             "duration_s": 0.0,
             "checksums": {},
         }
-        self._save_meta(meta)
+        if not self._save_meta(meta):
+            raise OSError("session.json could not be written")
 
         self.record_event("SESSION_START", "INFO", f"Recording session started in {self.active_mode} mode (trigger: {trigger})")
         return session_id
@@ -389,7 +443,8 @@ class SessionRecorder:
         if q is not None and t is not None and t.is_alive():
             evt = threading.Event()
             q.put(("stop", evt))
-            evt.wait(timeout=10.0)
+            if not evt.wait(timeout=10.0):
+                self._io_failed("the disk did not accept the last rows within 10 s", TimeoutError("writer still busy"))
             t.join(timeout=2.0)
         self._write_q = None
         self._write_thread = None
@@ -410,14 +465,11 @@ class SessionRecorder:
                         now_w = time.time()
                         # Buffer disk writes: flush & fsync every 25 samples (~2.5s at 10 Hz) or every 2.0s wall clock
                         if written % 25 == 0 or (now_w - last_flush_wall) >= 2.0:
-                            fh.flush()
-                            try:
-                                os.fsync(fh.fileno())
-                            except OSError:
-                                pass
                             last_flush_wall = now_w
-                except Exception:
-                    pass
+                            fh.flush()
+                            os.fsync(fh.fileno())
+                except Exception as e:                       # noqa: BLE001 - the writer outlives any row; the loss is counted and reported
+                    self._io_failed("a recorded row could not be written", e)
             elif kind == "flush":
                 evt = item[1]
                 try:
@@ -432,8 +484,8 @@ class SessionRecorder:
                 try:
                     with self._write_io_lock:
                         fh.flush()
-                except Exception:
-                    pass
+                except Exception as e:                       # noqa: BLE001
+                    self._io_failed("the last rows could not be written", e)
                 finally:
                     if evt is not None:
                         evt.set()
@@ -561,6 +613,9 @@ class SessionRecorder:
             return
         q = self._write_q
         if q.qsize() >= self.MAX_WRITE_QUEUE:
+            self.rows_dropped += 1
+            if self.rows_dropped == 1:
+                log.error("recording %s: the disk cannot keep up; rows are being dropped (counted in session.json as rows_dropped)", self.active_session_id)
             return
         self.sample_count += 1
         q.put(("reading", float(t), dict(reading)))
@@ -627,23 +682,23 @@ class SessionRecorder:
 
     def record_event(self, event_type: str, level: str, details: str) -> None:
         """Write one event record to events.csv."""
-        if not self.is_active() or self._events_writer is None:
-            return
-
         now = time.time()
         t = now - (self.start_wall or now)
         iso = datetime.now(timezone.utc).isoformat()
-
-        self._events_writer.writerow([f"{t:.3f}", iso, event_type, level, details])
-        self.event_count += 1
-        self._events_file.flush()
-        try:
-            os.fsync(self._events_file.fileno())
-        except OSError:
-            pass
+        with self._ev_mu:
+            if not self.is_active() or self._events_writer is None:
+                return
+            try:
+                self._events_writer.writerow([f"{t:.3f}", iso, event_type, level, details])
+                self.event_count += 1
+                self._events_file.flush()
+                os.fsync(self._events_file.fileno())
+            except (OSError, ValueError) as e:               # bookkeeping: a full disk never reaches the drive, telemetry or stop path that reports the event
+                self._io_failed(f"event {event_type} could not be written", e)
 
     def notify_drive_command(self, mode: str, action: str, params: Dict[str, Any], config: Optional[Dict[str, Any]] = None) -> None:
-        """Auto-start recording on the first non-zero drive command and log all drive transitions."""
+        """Auto-start recording on the first non-zero drive command and log all drive transitions. Never raises for a storage problem and never waits for a
+        recording that is being finalized longer than LIFE_WAIT_S: the drive command itself does not depend on being recorded."""
         if action in ("START", "SET_SPEED", "SET_PWM", "STOP"):
             duty = params.get("duty_pct", params.get("duty", 0))
             rpm = params.get("rpm", params.get("target_rpm", 0))
@@ -660,10 +715,21 @@ class SessionRecorder:
                 self.record_event("FOREIGN_DRIVE_COMMAND", "INFO", f"{str(mode).upper()} {action} ignored: this recording is {self.active_mode}")
                 return
             if action in ("START", "SET_SPEED", "SET_PWM") and (f_duty > 0 or f_rpm > 0):
-                if not self.is_active():
-                    self.start_session(mode, config=config, trigger="drive_command")
-                else:
-                    self._adopt_config(config)
+                if not self._life.acquire(timeout=self.LIFE_WAIT_S):
+                    self.last_error = "a drive command was not recorded: the previous recording is still being finalized"
+                    log.error(self.last_error)
+                    return
+                try:
+                    if not self.is_active():
+                        self.start_session(mode, config=config, trigger="drive_command")
+                    else:
+                        self._adopt_config(config)
+                except OSError as e:
+                    self.last_error = f"the drive command is not being recorded: {e}"
+                    log.error(self.last_error)
+                    return
+                finally:
+                    self._life.release()
                 self.record_event("DRIVE_COMMAND", "COMMAND", f"Action: {action}, duty: {duty}%, rpm: {rpm}")
             elif action == "STOP" and self.is_active():
                 self.record_event("DRIVE_COMMAND", "COMMAND", "Action: STOP, duty: 0%, rpm: 0")
@@ -685,34 +751,46 @@ class SessionRecorder:
         self.record_event("CONTEXT_RECORDED", "INFO", "device build, configuration and calibration context recorded from the first drive command")
 
     def stop_session(self) -> Optional[Dict[str, Any]]:
-        """Stop active session and finalize SHA-256 checksums in session.json."""
-        if not self.is_active():
-            return None
+        """Stop active session and finalize SHA-256 checksums in session.json. Always ends the recording: a storage problem is reported in the result
+        (``complete``, ``write_errors``, ``rows_dropped``, ``last_error``), never raised, and never leaves the recorder stuck on a session it cannot close."""
+        with self._life:
+            if not self.is_active():
+                return None
+            try:
+                return self._finalize()
+            finally:
+                self._clear_active()
 
-        self.record_event("SESSION_STOP", "INFO", "Recording session stopped by operator or system")
-
-        self._stop_writer()
-
-        if self._raw_readings_file:
-            self._raw_readings_file.flush()
-            self._raw_readings_file.close()
-            self._raw_readings_file = None
+    def _close_files(self) -> None:
+        for name in ("_raw_readings_file", "_events_file", "_edge_file"):
+            with self._ev_mu:
+                fh = getattr(self, name)
+                setattr(self, name, None)
+                if name == "_events_file":
+                    self._events_writer = None
+                elif name == "_edge_file":
+                    self._edge_writer = None
+            if fh is not None:
+                try:
+                    fh.close()                               # flushes first
+                except (OSError, ValueError) as e:
+                    self._io_failed("a recording file could not be closed cleanly", e)
         self._readings_file = None
         self._readings_writer = None
 
-        if self._events_file:
-            self._events_file.flush()
-            self._events_file.close()
-            self._events_file = None
+    def _clear_active(self) -> None:
+        self.active_session_id = None
+        self.active_mode = None
+        self.active_dir = None
+        self.start_wall = None
+        self.sample_count = 0
+        self.event_count = 0
 
-        if self._edge_file:
-            try:
-                self._edge_file.flush()
-                self._edge_file.close()
-            except Exception:
-                pass
-            self._edge_file = None
-            self._edge_writer = None
+    def _finalize(self) -> Dict[str, Any]:
+        self.record_event("SESSION_STOP", "INFO", "Recording session stopped by operator or system")
+
+        self._stop_writer()
+        self._close_files()
 
         now = datetime.now(timezone.utc)
         stopped_wall = time.time()
@@ -721,12 +799,16 @@ class SessionRecorder:
         readings_path = self.active_dir / "readings.csv"
         events_path = self.active_dir / "events.csv"
 
-        checksums = {
-            "readings_sha256": _sha256_file(readings_path),
-            "events_sha256": _sha256_file(events_path),
-        }
-        if (self.active_dir / "edge.csv").is_file():
-            checksums["edge_sha256"] = _sha256_file(self.active_dir / "edge.csv")
+        checksums, lines = {}, 0
+        try:
+            checksums["readings_sha256"], lines = _sha256_and_lines(readings_path)
+            checksums["events_sha256"] = _sha256_file(events_path)
+            if (self.active_dir / "edge.csv").is_file():
+                checksums["edge_sha256"] = _sha256_file(self.active_dir / "edge.csv")
+        except OSError as e:
+            self._io_failed("the recording could not be read back for its checksum", e)
+        written = max(0, lines - 1)                          # what is on disk, not what was accepted: the two differ when the disk failed or could not keep up
+        complete = not self.write_errors and not self.rows_dropped and written == self.sample_count
 
         meta = {
             "session_id": self.active_session_id,
@@ -739,22 +821,21 @@ class SessionRecorder:
             "provenance": self.active_provenance,
             "config_snapshot": self.config_snapshot,
             "feature_schema": "torqva-csv-v2",
-            "sample_count": self.sample_count,
+            "sample_count": written,
             "event_count": self.event_count,
             "duration_s": round(duration_s, 2),
             "rejected_foreign_rows": self.rejected_foreign_rows,
+            "complete": complete,
+            "rows_accepted": self.sample_count,
+            "rows_dropped": self.rows_dropped,
+            "write_errors": self.write_errors,
+            "last_error": self.last_error,
             "checksums": checksums,
         }
-        self._save_meta(meta)
-
-        out = dict(meta)
-        self.active_session_id = None
-        self.active_mode = None
-        self.active_dir = None
-        self.start_wall = None
-        self.sample_count = 0
-        self.event_count = 0
-        return out
+        if not self._save_meta(meta):
+            self._io_failed("session.json could not be finalized; the session will be listed as interrupted", OSError("write refused"))
+            meta.update(complete=False, write_errors=self.write_errors, last_error=self.last_error)
+        return dict(meta)
 
     def get_status(self) -> Dict[str, Any]:
         """Return live recording status for the UI recording dot."""
@@ -767,6 +848,7 @@ class SessionRecorder:
                 "sample_count": 0,
                 "readings_count": 0,
                 "event_count": 0,
+                "last_error": self.last_error,
             }
         dur = time.time() - (self.start_wall or time.time())
         return {
@@ -777,7 +859,15 @@ class SessionRecorder:
             "sample_count": self.sample_count,
             "readings_count": self.sample_count,
             "event_count": self.event_count,
+            "complete": not self.write_errors and not self.rows_dropped,
+            "rows_dropped": self.rows_dropped,
+            "write_errors": self.write_errors,
+            "last_error": self.last_error,
         }
+
+    def queue_size(self) -> int:
+        q = self._write_q
+        return q.qsize() if q is not None else 0
 
     def list_sessions(self) -> List[Dict[str, Any]]:
         """List all completed and active sessions across indexed directories using the incremental index."""
@@ -1045,11 +1135,11 @@ class SessionRecorder:
 
         return _gen()
 
-    def _save_meta(self, meta: Dict[str, Any]) -> None:
+    def _save_meta(self, meta: Dict[str, Any]) -> bool:
         if not self.active_dir:
-            return
+            return False
         meta_path = self.active_dir / "session.json"
-        write_json_atomic(meta_path, meta, prefix="session.", indent=2)
+        return write_json_atomic(meta_path, meta, prefix="session.", indent=2)
 
 
 # Global singleton instance

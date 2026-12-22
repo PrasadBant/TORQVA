@@ -96,6 +96,16 @@ def create_recording_router(
     def get_recording_status(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         return recorder.get_status()
 
+    def _start(mode: Optional[str]) -> str:
+        config = None
+        if str(mode or "").upper() == "PHYSICAL" and getattr(service, "bridge", None) is not None:
+            try:                                  # firmware/config/calibration context so an operator-started physical recording can qualify later
+                from torqva.telemetry.recording import device_config_snapshot
+                config = device_config_snapshot(service.bridge.snapshot())
+            except Exception:                     # noqa: BLE001 - starting a recording never fails because context could not be read
+                config = None
+        return recorder.start_session(mode or "MANUAL", config=config, trigger="operator_manual")
+
     @r.post("/recording/start")
     async def start_recording(
         request: Request,
@@ -110,19 +120,18 @@ def create_recording_router(
                     body = parsed
             except Exception:
                 body = {}
-        config = None
-        if str(mode or "").upper() == "PHYSICAL" and getattr(service, "bridge", None) is not None:
-            try:                                  # firmware/config/calibration context so an operator-started physical recording can qualify later
-                from torqva.telemetry.recording import device_config_snapshot
-                config = device_config_snapshot(service.bridge.snapshot())
-            except Exception:                     # noqa: BLE001 - starting a recording never fails because context could not be read
-                config = None
-        sid = recorder.start_session(mode or "MANUAL", config=config, trigger="operator_manual")
+        try:                                      # in a worker thread: a start first finalizes the previous recording (disk work), which must not stall every other request
+            sid = await run_in_threadpool(_start, mode)
+        except OSError as exc:
+            raise HTTPException(507, f"the recording could not be started: {exc}")
         if any(k in body for k in ("notes", "tags", "experiment_template", "experiment_params", "fault_label", "severity_label")):
             try:
                 _ws().annotate_session(sid, body, operator=p.user)
             except ValueError:
                 pass
+            except OSError as exc:                       # the recording runs; only its notes are missing, and the operator is told
+                audit(p, "recording_started", session_id=sid)
+                return {"ok": True, "session_id": sid, "warning": f"the recording is running, but its notes were not kept: {exc}"}
         audit(p, "recording_started", session_id=sid)
         return {"ok": True, "session_id": sid}
 
@@ -256,6 +265,8 @@ def create_recording_router(
             raise HTTPException(404, f"Session {sid} not found")
         except ValueError as ve:
             raise HTTPException(422, str(ve))
+        except OSError as exc:
+            raise HTTPException(507, str(exc))
         audit(p, "recording_annotated", session_id=sid)
         return res
 
@@ -270,6 +281,8 @@ def create_recording_router(
             res = _ws().recover_session(sid, operator=p.user)
         except FileNotFoundError:
             raise HTTPException(404, f"Session {sid} not found")
+        except OSError as exc:
+            raise HTTPException(507, str(exc))
         audit(
             p,
             "recording_recovered_nondestructive",

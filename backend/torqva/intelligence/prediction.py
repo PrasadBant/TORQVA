@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import collections
 import copy
-import json
 import math
 import os
 import threading
@@ -28,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 import torqva.safety.operating_policy as _operating_policy
-from torqva.intelligence.snapshots import clone, write_json_atomic
+from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.intelligence import recordings as REC
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
@@ -418,16 +417,12 @@ class PredictionEngine:
         self._load()
 
     def _load(self) -> None:
-        if self.store_path is None or not self.store_path.exists():
+        if self.store_path is None:
             return
-        try:
-            raw = json.loads(self.store_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError):
-            try:
-                self.store_path.replace(self.store_path.with_suffix(".corrupt"))
-            except OSError:
-                pass
-            return
+        load_json_store(self.store_path, self._apply_stored, reset=lambda: self._modes.update({m: _ModePredState() for m in self._modes}),
+                        lists=('forecasts',), maps=('warnings', 'residuals_by_target', 'residuals_by_bucket'))
+
+    def _apply_stored(self, raw: Dict[str, Any]) -> None:
         modes = raw.get("modes") or {}
         for m in ("PHYSICAL", "SIMULATION"):
             md = modes.get(m) or {}

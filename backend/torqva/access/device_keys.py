@@ -15,6 +15,7 @@ import threading
 from pathlib import Path
 from typing import Dict, Optional
 
+from torqva.intelligence.snapshots import keep_original, read_text_patiently
 from torqva.access.file_acl import write_private
 
 _ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -38,7 +39,7 @@ class KeyStore:
         if not self._path or not self._path.exists():
             return
         try:
-            d = json.loads(self._path.read_text(encoding="utf-8"))
+            d = json.loads(read_text_patiently(self._path))
             self._keys = {k: v for k, v in d.get("keys", {}).items() if _ID.match(k) and k not in FACTORY_IDS and isinstance(v, str) and _HEX64.match(v)}
         except Exception as e:                                                  # noqa: BLE001
             self.load_error = f"device key file ignored: {type(e).__name__}"    # a damaged file yields NO keys, never a guessed one
@@ -61,6 +62,11 @@ class KeyStore:
             key = secrets.token_bytes(32)
             self._keys[device_id] = key.hex()
             self._path.parent.mkdir(parents=True, exist_ok=True)
+            if self.load_error and self._path.exists():
+                if keep_original(self._path) is None:        # the damaged file may still hold other devices' keys: never overwrite the only copy
+                    self._keys.pop(device_id, None)
+                    raise KeyStoreError("the existing key file is damaged and could not be set aside; move it away by hand first")
+                self.load_error = None
             fd, tmp = tempfile.mkstemp(dir=str(self._path.parent), prefix=".keys-", suffix=".tmp")
             os.close(fd)
             try:

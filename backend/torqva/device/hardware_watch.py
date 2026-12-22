@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from torqva.intelligence.snapshots import load_json_store, write_json_atomic
+from torqva.shared.loop_health import LoopHealth
 from torqva.device import hardware_registry as hr
 
 DEBOUNCE_S = 3.0                    # a new state must hold this long before it becomes an event
@@ -60,18 +61,15 @@ class HardwareWatch:
         self._dirty = False
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
+        self.loop_health = LoopHealth("hardware watch")
         self._load()
 
     # ------------------------------------------------------------------ persistence
     def _load(self) -> None:
-        if not self.path or not self.path.exists():
-            return
-        try:
-            d = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        if not isinstance(d, dict):
-            return
+        if self.path:
+            load_json_store(self.path, self._apply_stored, lists=("events",), maps=("memory", "attestations", "pins"))
+
+    def _apply_stored(self, d: Dict[str, Any]) -> None:
         self._memory = {k: v for k, v in (d.get("memory") or {}).items() if isinstance(v, dict)}
         self._events = [e for e in (d.get("events") or []) if isinstance(e, dict)][-MAX_EVENTS:]
         self._attest = {k: v for k, v in (d.get("attestations") or {}).items() if isinstance(v, dict)}
@@ -86,15 +84,9 @@ class HardwareWatch:
         if not force and now - self._last_save < 1.0:
             return
         doc = {"version": 1, "memory": self._memory, "events": self._events[-MAX_EVENTS:], "attestations": self._attest, "pin_signature": self._pin_sig, "pins": self._pins, "firmware": self._fw}
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(doc, indent=1), encoding="utf-8")
-            os.replace(tmp, self.path)
+        self._last_save = now                                # also after a failure: the next change tries again, not every tick
+        if write_json_atomic(self.path, doc, prefix="hardware_state.", indent=1):
             self._dirty = False
-            self._last_save = now
-        except OSError:
-            pass
 
     # ------------------------------------------------------------------ events
     def record(self, etype: str, text: str, *, component: Optional[str] = None, device_id: Optional[str] = None, transport: Optional[str] = None,
@@ -269,8 +261,9 @@ class HardwareWatch:
             while not self._stop.wait(interval_s):
                 try:
                     self.observe(snapshot_fn())
-                except Exception:
-                    pass
+                    self.loop_health.ok()
+                except Exception as e:                       # noqa: BLE001 - the loop survives; the failure is counted and shown
+                    self.loop_health.failed("observe", e)
         self._thread = threading.Thread(target=loop, name="torqva-hardware-watch", daemon=True)
         self._thread.start()
 

@@ -20,16 +20,18 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
 import time
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from torqva import storage_paths
 from torqva.intelligence.recordings import _channel_info, _is_under, _REPO_ROOT, batch_dir_file_stats, classify_session, load_recording_index
-from torqva.intelligence.snapshots import write_json_atomic
+from torqva.intelligence.snapshots import load_json_store, write_json_atomic
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
@@ -157,14 +159,40 @@ def _is_incomplete_meta(meta: Dict[str, Any], is_active: bool = False) -> bool:
     return meta.get("stopped_at_unix") is None or not has_checksum
 
 
+def _json_safe(value: Any) -> Any:
+    """NaN and infinity become None: one of them anywhere makes a whole JSON response fail."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value
+
+
+def _clean_meta(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Session metadata comes from disk or an imported archive: a value of the wrong type is dropped, so one bad file never breaks the workspace."""
+    out = _json_safe(data)
+    for k in ("started_at_unix", "stopped_at_unix", "duration_s", "sample_count", "event_count"):
+        if k in out:
+            v = _finite_float(out[k]) if isinstance(out[k], (int, float, str)) else None
+            out[k] = None if v is None else (int(v) if k.endswith("_count") else v)
+    for k in ("started_at_iso", "stopped_at_iso", "mode", "session_id"):
+        if k in out and not isinstance(out[k], str):
+            out[k] = None
+    if "config_snapshot" in out and not isinstance(out["config_snapshot"], dict):
+        out["config_snapshot"] = {}
+    return out
+
+
 def _read_meta(session_dir: Path) -> Dict[str, Any]:
     mp = session_dir / "session.json"
     if not mp.is_file():
         return {}
     try:
         data = json.loads(mp.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+        return _clean_meta(data) if isinstance(data, dict) else {}
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
@@ -601,17 +629,15 @@ class RecordingWorkspace:
             st_ns = None
         if self._ann_cache is None or self._ann_mtime_ns != st_ns:
             loaded: Dict[str, Dict[str, Any]] = {}
-            if p.is_file():
-                try:
-                    raw = json.loads(p.read_text(encoding="utf-8"))
-                    if isinstance(raw, dict):
-                        entries = raw.get("sessions") if isinstance(raw.get("sessions"), dict) else raw
-                        if isinstance(entries, dict):
-                            loaded = {k: v for k, v in entries.items() if isinstance(v, dict)}
-                except (OSError, ValueError):
-                    pass
+
+            def apply(raw: Dict[str, Any]) -> None:
+                entries = raw.get("sessions") if isinstance(raw.get("sessions"), dict) else raw
+                loaded.update({k: v for k, v in entries.items() if isinstance(v, dict)})
+
+            # the operator's only copy: a damaged file is kept aside, a locked one is never written over (snapshots.load_json_store)
+            problem = load_json_store(p, apply)
             self._ann_cache = loaded
-            self._ann_mtime_ns = st_ns
+            self._ann_mtime_ns = None if problem and p.exists() else st_ns        # unreadable for now: try again on the next use
         return self._ann_cache
 
     def _save_annotations(self, data: Dict[str, Dict[str, Any]]) -> None:
@@ -623,6 +649,9 @@ class RecordingWorkspace:
                 self._ann_mtime_ns = p.stat().st_mtime_ns
             except OSError:
                 self._ann_mtime_ns = None
+            return
+        self._ann_cache = None                                 # show what is stored, not what could not be stored
+        raise OSError("the change could not be saved (disk full, read-only or in use); the stored annotations are unchanged")
 
     def list_indexed_sessions(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
         """Return all sessions across indexed directories using incremental stat checks (<20ms warm)."""
@@ -674,6 +703,7 @@ class RecordingWorkspace:
             idx = self._load_index()
             entries = idx.setdefault("entries", {})
             dirty = False
+            skipped = False
             seen_ids: set[str] = set()
             results: List[Dict[str, Any]] = []
 
@@ -698,12 +728,16 @@ class RecordingWorkspace:
                     ws = dict(cached["workspace"])
                 else:
                     d_path = Path(entry.path)
-                    audit_entry = (
-                        cached["audit"]
-                        if (not force_refresh and not is_active and isinstance(cached, dict) and cached.get("stats") == stats and isinstance(cached.get("audit"), dict))
-                        else classify_session(d_path)
-                    )
-                    ws = _build_workspace_entry(d_path, audit_entry)
+                    try:
+                        audit_entry = (
+                            cached["audit"]
+                            if (not force_refresh and not is_active and isinstance(cached, dict) and cached.get("stats") == stats and isinstance(cached.get("audit"), dict))
+                            else classify_session(d_path)
+                        )
+                        ws = _build_workspace_entry(d_path, audit_entry)
+                    except OSError:                            # a file replaced or locked while being read (a save or another import in progress)
+                        skipped = True                         # this session is read again on the next request; the others are listed now
+                        continue
                     if not is_active:
                         entries[key] = {"stats": stats, "audit": audit_entry, "workspace": ws}
                         dirty = True
@@ -752,7 +786,7 @@ class RecordingWorkspace:
                 self._save_index(idx)
 
             results.sort(key=lambda s: (float(s.get("started_at_unix") or 0.0), str(s.get("session_id") or "")), reverse=True)
-            if active_sid is None:
+            if active_sid is None and not skipped:
                 self._warm_key = warm_key
                 self._warm_at = time.monotonic()
                 self._warm_list = [dict(item) for item in results]
@@ -1211,6 +1245,12 @@ class RecordingWorkspace:
         }
 
     def _validate_readings_csv(self, csv_text: str) -> Tuple[List[str], int, Optional[float], Optional[float]]:
+        try:
+            return self._parse_readings_csv(csv_text)
+        except csv.Error as e:
+            raise ValueError(f"readings.csv is not a readable CSV file: {e}") from e
+
+    def _parse_readings_csv(self, csv_text: str) -> Tuple[List[str], int, Optional[float], Optional[float]]:
         if not csv_text or not csv_text.strip():
             raise ValueError("readings.csv is empty")
         rd = csv.reader(io.StringIO(csv_text))
@@ -1244,10 +1284,13 @@ class RecordingWorkspace:
         base_id = f"{ts}_imp_{slug}_{mode_l}"
         cand = base_id
         n = 1
-        while (self._write_dir() / cand).exists():
-            n += 1
-            cand = f"{base_id}_{n}"
-        return cand
+        while True:
+            try:
+                (self._write_dir() / cand).mkdir(parents=True)          # creating it reserves it: two imports in the same second never share one
+                return cand
+            except FileExistsError:
+                n += 1
+                cand = f"{base_id}_{n}"
 
     def _finalize_import(
         self,
@@ -1270,7 +1313,37 @@ class RecordingWorkspace:
 
         sid = self._allocate_import_id(name, mode_u)
         target_dir = self._write_dir() / sid
-        target_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            meta = self._write_import(target_dir, sid, readings_text=readings_text, events_text=events_text, edge_text=edge_text, name=name, mode_u=mode_u,
+                                      header=header, row_count=row_count, first_t=first_t, last_t=last_t, source_meta=source_meta, operator=operator)
+            if not write_json_atomic(target_dir / "session.json", meta, prefix="session."):
+                raise OSError(f"the imported session could not be saved ({sid})")
+        except BaseException:
+            shutil.rmtree(target_dir, ignore_errors=True)             # this directory was created by this import: a failed one leaves nothing
+            raise
+
+        clean_tags = list(tags or [])
+        if "imported" not in [t.lower() for t in clean_tags]:
+            clean_tags.append("imported")
+        if notes or clean_tags or experiment_template:
+            self.annotate_session(
+                sid,
+                {
+                    "notes": notes or "",
+                    "tags": clean_tags,
+                    "experiment_template": experiment_template,
+                },
+                operator=operator,
+            )
+
+        sessions = self.list_indexed_sessions(force_refresh=True)
+        entry = next((s for s in sessions if s["session_id"] == sid), None)
+        return {"ok": True, "session_id": sid, "session": entry}
+
+    def _write_import(self, target_dir: Path, sid: str, *, readings_text: str, events_text: Optional[str], edge_text: Optional[str], name: str, mode_u: str,
+                      header: List[str], row_count: int, first_t: Optional[float], last_t: Optional[float], source_meta: Optional[Dict[str, Any]],
+                      operator: str) -> Dict[str, Any]:
+        """The data files of one import into its reserved directory; returns the session.json content, which the caller writes last."""
 
         readings_path = target_dir / "readings.csv"
         readings_path.write_text(readings_text, encoding="utf-8", newline="")
@@ -1326,25 +1399,7 @@ class RecordingWorkspace:
             "duration_s": dur,
             "checksums": checksums,
         }
-        write_json_atomic(target_dir / "session.json", meta, prefix="session.")
-
-        clean_tags = list(tags or [])
-        if "imported" not in [t.lower() for t in clean_tags]:
-            clean_tags.append("imported")
-        if notes or clean_tags or experiment_template:
-            self.annotate_session(
-                sid,
-                {
-                    "notes": notes or "",
-                    "tags": clean_tags,
-                    "experiment_template": experiment_template,
-                },
-                operator=operator,
-            )
-
-        sessions = self.list_indexed_sessions(force_refresh=True)
-        entry = next((s for s in sessions if s["session_id"] == sid), None)
-        return {"ok": True, "session_id": sid, "session": entry}
+        return meta
 
     def import_upload(
         self,
@@ -1408,10 +1463,10 @@ class RecordingWorkspace:
                         try:
                             parsed = json.loads(z.read(by_base["session.json"]).decode("utf-8", errors="replace"))
                             if isinstance(parsed, dict):
-                                source_meta = parsed
-                        except ValueError:
+                                source_meta = _clean_meta(parsed)
+                        except (ValueError, RecursionError):
                             source_meta = None
-            except zipfile.BadZipFile as exc:
+            except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError) as exc:    # damaged, encrypted or unsupported member
                 raise ValueError(f"Invalid ZIP archive: {exc}") from exc
         else:
             readings_text = raw_bytes.decode("utf-8", errors="replace")
