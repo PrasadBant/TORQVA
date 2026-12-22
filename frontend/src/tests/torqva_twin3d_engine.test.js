@@ -13,7 +13,7 @@ vi.mock('three', async (importOriginal) => {
       this.renderLists = { dispose() {} };
       this.info.reset = () => {};
     }
-    getContext() { return { isContextLost: () => false }; }
+    getContext() { return { isContextLost: () => !!this.contextLost }; }
     setRenderTarget() {}
     setPixelRatio(r) { this.ratio = r; } getPixelRatio() { return this.ratio; } setSize() {} setClearColor() {}
     render() { this.renders += 1; }
@@ -50,6 +50,32 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => { queue = []; });
 });
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; });
+
+describe('a context lost before the twin was left', () => {
+  it('is released when the browser restores it on the detached canvas', () => {
+    const { e } = make();
+    const loseContext = vi.fn();
+    const canvas = e.canvas;
+    canvas.getContext = () => ({ getExtension: () => ({ loseContext }) });
+    e.renderer.contextLost = true;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    e.dispose();
+    expect(loseContext).not.toHaveBeenCalled();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(loseContext).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ambient occlusion teardown', () => {
+  it('disposes the two materials GTAOPass.dispose() leaves behind (the kept renderer held them after every visit)', () => {
+    const { e } = make();
+    const gtaoMaterial = { dispose: vi.fn() }, blendMaterial = { dispose: vi.fn() }, noop = { dispose() {}, setSize() {}, setPixelRatio() {}, render() {} };
+    e.post = { ao: { ...noop, gtaoMaterial, blendMaterial }, out: noop, composer: noop, target: noop, render: {} };
+    e.dispose();
+    expect(gtaoMaterial.dispose).toHaveBeenCalled();
+    expect(blendMaterial.dispose).toHaveBeenCalled();
+  });
+});
 
 describe('render scheduler', () => {
   it('goes idle after the first frames and wakes for a single frame on change', () => {

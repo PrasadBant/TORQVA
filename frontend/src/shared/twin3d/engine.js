@@ -18,6 +18,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildRig, LED_LIT } from './assembly.js';
 import { canvas2d, studioEnvironment } from './look.js';
 import { QualityGovernor } from './quality.js';
+import { createRendererPool } from '../rendererPool.js';
 import { AXIS, COMPONENT, EXPLODE, KEY_PRESENT, advanceAngle } from '../twinParts.js';
 
 const D2R = Math.PI / 180;
@@ -58,31 +59,8 @@ setConsoleFunction((level, message, ...params) => {
   (console[level] || console.log)(message, ...params);                       // eslint-disable-line no-console
 });
 
-// One WebGLRenderer is kept and lent to each mounted engine instead of creating one per mount. Three.js keeps a 'dispose' listener from every renderer
-// on a few module-level placeholder textures, so a disposed renderer (with its GL context and canvas) can never be garbage collected; creating a new
-// one on each visit to the twin would grow memory without bound. A second renderer is made only if the shared one is in use or its context died.
-let shared = null;
-function borrowRenderer() {
-  if (shared && !shared.busy && !shared.renderer.getContext().isContextLost()) { shared.busy = true; return shared; }
-  const canvas = document.createElement('canvas');
-  canvas.className = 'tq-t3-canvas';
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  const lease = { renderer, canvas, busy: true };
-  if (!shared || shared.busy === false || shared.renderer.getContext().isContextLost()) shared = lease;
-  return lease;
-}
-function returnRenderer(lease, broken) {
-  lease.busy = false;
-  lease.canvas.remove();
-  lease.canvas.style.cursor = '';
-  if (lease === shared && !broken) return;                          // kept for the next mount, with its reflection map
-  if (lease === shared) shared = null;
-  try {
-    if (!broken) { lease.env?.dispose?.(); lease.renderer.dispose(); }   // a context that was lost owns no live GPU objects: deleting them would only raise WebGL errors
-    lease.env = null;
-    lease.renderer.forceContextLoss();
-  } catch { /* already lost */ }
-}
+// The twin's renderer is kept between mounts, with its reflection map (rendererPool.js).
+const renderers = createRendererPool();
 
 const reducedMotion = () => { try { return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const ease = (p) => 1 - (1 - p) ** 3;
@@ -96,8 +74,9 @@ export class TwinEngine {
   constructor({ host, restore = null, ...cb }) {
     // start-up timing marks (performance.now(), ms), exposed as data attributes so the start-up cost can be measured in the browser
     this.timing = { tStart: performance.now() };
-    this.lease = borrowRenderer();                                   // throws when WebGL 2 cannot start: the page falls back to the 2D drawing
+    this.lease = renderers.borrow();                                 // throws when WebGL 2 cannot start: the page falls back to the 2D drawing
     const canvas = this.lease.canvas;
+    canvas.className = 'tq-t3-canvas';
     host.prepend(canvas);
     this.canvas = canvas; this.host = host; this.cb = cb;
     this.reduced = reducedMotion();
@@ -439,7 +418,7 @@ export class TwinEngine {
     this.cb = {};
     if (this.wasLost) {                                   // its GPU objects died with the old context: deleting them would only raise WebGL errors
       this.host = null;
-      returnRenderer(this.lease, true);
+      renderers.giveBack(this.lease, true);
       return;
     }
     // GPU teardown. While programs are still compiling in the background it waits (bounded) for that to settle; deleting a program the driver is still
@@ -463,8 +442,8 @@ export class TwinEngine {
     this.byPart = {};
     this.shadowPlane.geometry.dispose(); this.shadowPlane.material.dispose();
     for (const g of [this.gridMinor, this.gridMajor]) g.dispose();
-    if (this.post) { const p = this.post; p.ao.dispose(); p.out.dispose(); p.composer.dispose(); p.target.dispose(); this.post = null; }
-    // the reflection map belongs to the renderer lease (kept for the next mount, disposed with the renderer: see returnRenderer); only the
+    if (this.post) { const p = this.post; p.ao.dispose(); p.ao.gtaoMaterial?.dispose(); p.ao.blendMaterial?.dispose(); p.out.dispose();   /* GTAOPass.dispose() leaves those two, which the kept renderer would then hold */ p.composer.dispose(); p.target.dispose(); this.post = null; }
+    // the reflection map belongs to the renderer lease (kept for the next mount, disposed with the renderer: see rendererPool.js); only the
     // generator and the studio scene, if still held (disposed while compiling), are this engine's
     this.pmrem?.dispose();
     this.pmrem = null;
@@ -480,7 +459,7 @@ export class TwinEngine {
     this.doc = null;
     this.renderer.renderLists.dispose();
     this.renderer.info.reset();
-    returnRenderer(this.lease, false);                                // the renderer is kept for the next mount; everything this engine made is freed
+    renderers.giveBack(this.lease, false);                                // the renderer is kept for the next mount; everything this engine made is freed
   }
 
   resize() {

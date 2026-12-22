@@ -16,7 +16,7 @@
 import {
   AmbientLight, Box3, CanvasTexture, Color, DirectionalLight, EdgesGeometry, Group, HemisphereLight, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, NeutralToneMapping, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Path, Quaternion, Raycaster, Scene, Shape,
-  ShapeGeometry, ShadowMaterial, Sphere, Vector2, Vector3, WebGLRenderer, BoxGeometry, SRGBColorSpace,
+  ShapeGeometry, ShadowMaterial, Sphere, Vector2, Vector3, BoxGeometry, SRGBColorSpace,
 } from 'three';
 import { SIGNAL_CATEGORY, signalCategory } from '../pinStyle.js';
 import { AutoQuality, QUALITY_PRESETS, resolvePreset } from './quality.js';
@@ -25,6 +25,7 @@ import { roundedBox } from './roundedBox.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvas2d, studioEnvironment } from '../../shared/twin3d/look.js';
 import { QualityGovernor } from '../../shared/twin3d/quality.js';
+import { createRendererPool } from '../../shared/rendererPool.js';
 import { isController, itemShown, partById, resolveSelection } from './scene.js';
 import { WORKSPACE, layoutWorkspace, netOfHole, parseHole } from './breadboard.js';
 import { BREADBOARD, DUPONT, NET_HEX, buildBreadboard, buildCable, buildCeramic, buildComponent, buildElectrolytic, buildEsp32, buildJumper, buildResistor, makeKit, materialLibrary, passiveParts, seatOnBoard, terminalOf } from './parts.js';
@@ -45,16 +46,18 @@ const PLATE_TOP = -1.6; const PLATE_H = 3.0;                       // everything
 const DIM = 0.5;                                                   // how far the parts a selection does not involve are dimmed (subtle: still plainly there)
 const NET_TINT = { power: '#ff5a4f', ground: '#a7b0bb', motor_power: '#ff6a3d' };
 const FAR = Infinity;
+const renderers = createRendererPool();                             // the studio's renderer is kept between mounts (rendererPool.js)
 
 export class PinTwinEngine {
   /**
-   * host: the element the engine makes its own canvas in and whose size the canvas follows (a fresh canvas per engine, because a canvas whose context was released
-   * cannot be given a new one, which is exactly what a remount does). labelLayer: an element the engine fills with absolutely positioned label chips.
+   * host: the element the engine puts its canvas in and whose size the canvas follows (the canvas is lent with its renderer and detached on dispose; a lost context
+   * is never reused). labelLayer: an element the engine fills with absolutely positioned label chips.
    * handlers: { onSelect(sel|null), onHover({ kind, sel, label, x, y }|null), onLost(), onWarm(bool) }.
    */
   constructor(host, labelLayer, handlers = {}) {
     const m0 = performance.now();
-    const canvas = this.canvas = document.createElement('canvas');
+    this.lease = renderers.borrow();                                 // throws when WebGL 2 cannot start
+    const canvas = this.canvas = this.lease.canvas;
     canvas.className = 'pin3d-canvas'; canvas.setAttribute('role', 'img'); canvas.dataset.testid = 'pin3d-canvas';
     canvas.setAttribute('aria-label', 'Interactive 3D breadboard workspace of the ESP32-S3 and the hardware wired to it. The Wiring Diagram and Pin Table are the text equivalents.');
     host.insertBefore(canvas, host.firstChild);
@@ -65,7 +68,8 @@ export class PinTwinEngine {
     this.insets = { top: 0, right: 0, bottom: 0, left: 0 }; this.insetCur = { top: 0, right: 0, bottom: 0, left: 0 };    // the part of the stage covered by floating controls, the details panel and (narrow screens) the bottom sheet
     this.userMoved = false; this.autoFramed = false; this.preset = 'iso';
     this.stats = { frames: 0, last: 0, ema: 0, max: 0, builds: 0, buildMs: 0, warmMs: null, drawCalls: 0, triangles: 0 };
-    const r = this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const r = this.renderer = this.lease.renderer;
+    r.setRenderTarget(null);
     const mRenderer = performance.now();
     this.maxRatio = Math.min(typeof devicePixelRatio === 'number' ? devicePixelRatio : 1, 2);
     // graphics quality: the person's choice ('auto' | 'performance' | 'balanced' | 'ultra'); Auto's controller picks between Performance and Balanced (quality.js)
@@ -84,7 +88,9 @@ export class PinTwinEngine {
     this.ortho = new OrthographicCamera(-1, 1, 1, -1, -2000, 4000);
     this.projection = 'perspective'; this.projAuto = false;
     this.pmrem = new PMREMGenerator(r);
-    this.envTarget = this.pmrem.fromScene(studioEnvironment(), 0.03);
+    const studio = studioEnvironment();
+    this.envTarget = this.pmrem.fromScene(studio, 0.03);
+    studio.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });   // the kept renderer would otherwise hold their GPU buffers
     this.scene.environment = this.envTarget.texture;
     const mEnv = performance.now();
     this.lights = this.makeLights();
@@ -1179,9 +1185,10 @@ export class PinTwinEngine {
     this.envTarget.dispose(); this.pmrem.dispose();
     Object.values(this.lights).forEach((l) => l.shadow?.map?.dispose?.());
     this.scene.environment = null;
-    // (a context that is lost right now must not be "lost" again; one that was lost and has since been restored is alive and must be released)
-    try { this.renderer.renderLists.dispose(); this.renderer.dispose(); if (!(this.renderer.getContext?.()?.isContextLost?.() ?? this.lost)) this.renderer.forceContextLoss?.(); } catch { /* the context may already be gone */ }
-    delete c.__pin3d; c.remove();
+    let broken = this.lost;
+    try { this.renderer.renderLists.dispose(); broken = broken || !!this.renderer.getContext?.()?.isContextLost?.(); } catch { broken = true; }
+    delete c.__pin3d;
+    renderers.giveBack(this.lease, broken);
     this.layer?.replaceChildren?.();
   }
 }
