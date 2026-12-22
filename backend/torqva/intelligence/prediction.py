@@ -375,6 +375,9 @@ def _fit_ridge_ar(vals: Sequence[float], times: Sequence[float], lag: int = 3) -
     return {"weights": w_all.tolist(), "val_rmse": rmse_ml, "pers_rmse": rmse_pers, "n_val": len(X_va)}
 
 
+UNRELIABLE_RESIDUALS_NOTE = "Stored forecast residuals for this signal may include bench data and are UNRELIABLE; the bounds are an uncalibrated estimate, not a verified interval."
+
+
 @dataclass
 class _ModePredState:
     forecasts: collections.deque = field(default_factory=lambda: collections.deque(maxlen=MAX_STORED_FORECASTS))
@@ -387,6 +390,9 @@ class _ModePredState:
     warnings: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     residuals_by_target: Dict[str, collections.deque] = field(default_factory=dict)
     residuals_by_bucket: Dict[str, collections.deque] = field(default_factory=dict)
+    # Set when stored residuals are known to be contaminated and cannot be separated (docs/reports/ai-intelligence-v2/CLOSURE_REPORT.md section 2). `replaced` counts the new residuals per
+    # series since the mark: a series is trustworthy again once every stored value has been replaced.
+    residual_provenance: Optional[Dict[str, Any]] = None
     cache_key: Optional[Tuple[Any, ...]] = None
     cache_value: Optional[Dict[str, Any]] = None
     forecast_seq: int = 0
@@ -435,6 +441,8 @@ class PredictionEngine:
             for k, w in list((md.get("warnings") or {}).items())[-MAX_STORED_WARNINGS:]:
                 if isinstance(w, dict):
                     st.warnings[k] = w
+            rp = md.get("residual_provenance")
+            st.residual_provenance = {**rp, "replaced": dict(rp.get("replaced") or {})} if isinstance(rp, dict) else None
             for k, arr in (md.get("residuals_by_target") or {}).items():
                 if isinstance(arr, list):
                     st.residuals_by_target[k] = collections.deque([float(x) for x in arr[-120:] if _fin(x)], maxlen=120)
@@ -458,6 +466,7 @@ class PredictionEngine:
                     "warnings": dict(list(st.warnings.items())[-MAX_STORED_WARNINGS:]),
                     "residuals_by_target": {k: list(v)[-120:] for k, v in st.residuals_by_target.items()},
                     "residuals_by_bucket": {k: list(v)[-120:] for k, v in st.residuals_by_bucket.items()},
+                    **({"residual_provenance": st.residual_provenance} if st.residual_provenance else {}),
                 }
                 for m, st in self._modes.items()
             },
@@ -466,6 +475,20 @@ class PredictionEngine:
             write_json_atomic(self.store_path, data, prefix="torqva_pred_")
         except OSError:
             pass
+
+    @staticmethod
+    def _unreliable(st: _ModePredState, key: str) -> bool:
+        """True while the stored residuals of this series may still contain values from the contaminated period."""
+        rp = st.residual_provenance
+        series = st.residuals_by_bucket.get(key) if ":" in key else st.residuals_by_target.get(key)
+        return bool(rp and series and int((rp.get("replaced") or {}).get(key, 0)) < len(series))
+
+    def _residual_statistics(self, st: _ModePredState) -> Dict[str, Any]:
+        """The payload block that names the unreliable series. Empty (no key) when the store carries no mark."""
+        if not st.residual_provenance:
+            return {}
+        bad = sorted(k for k in [*st.residuals_by_target, *st.residuals_by_bucket] if self._unreliable(st, k))
+        return {"residual_statistics": {"reliable": not bad, "unreliable_series": bad, "reason": st.residual_provenance.get("reason"), "marked_at": st.residual_provenance.get("marked_at")}} if bad else {}
 
     def reset(self, mode: Optional[str] = None) -> None:
         with self._mu:
@@ -525,6 +548,7 @@ class PredictionEngine:
                 st.warnings.clear()
                 st.residuals_by_target.clear()
                 st.residuals_by_bucket.clear()
+                st.residual_provenance = None                       # the marked values are gone with the series
                 st.latest_bundle = None
                 st.last_issued_wall = 0.0
                 st.last_ts = None
@@ -781,14 +805,16 @@ class PredictionEngine:
                     base_half = max(NOISE_FLOOR["housing"], 1.645 * max(0.15, rc_model["resid_std"]) * math.sqrt(h))
                     half = max(base_half, q_emp * math.sqrt(max(0.5, h / max(10.0, eff_h)))) if q_emp is not None else base_half
                     means.append(Tc); los.append(Tc - half); his.append(Tc + half)
+                suspect = has_emp and self._unreliable(st, bucket_key if bucket_key in st.residuals_by_bucket else sig)
+                calibrated = has_emp and not suspect                  # suspect residuals may still widen the band, they never make it a verified one
                 chosen = {
                     "method": "Housing-temperature 1st-order thermal RC model fitted from housing temperature and motor current (dT/dt = alpha I^2 - beta T + gamma)",
                     "mean": means, "lo": los, "hi": his,
-                    "uncertainty_status": "EMPIRICAL_RESIDUAL_BAND" if has_emp else "CALIBRATION_PENDING",
-                    "uncertainty_type": "EMPIRICAL_RESIDUAL_BAND" if has_emp else "MODEL_DISPERSION_ESTIMATE",
+                    "uncertainty_status": "EMPIRICAL_RESIDUAL_BAND" if calibrated else "CALIBRATION_PENDING",
+                    "uncertainty_type": "EMPIRICAL_RESIDUAL_BAND" if calibrated else "MODEL_DISPERSION_ESTIMATE",
                     "uncertainty_note": (
                         f"Empirical residual interval from {len(res_b)} verified residuals in {_h_bucket(eff_h)} bucket (temporal dependence applies; not guaranteed 90% under distribution shift)."
-                        if has_emp else "Uncalibrated thermal residual dispersion estimate (< 15 empirical horizon residuals); not a calibrated probability interval."
+                        if calibrated else UNRELIABLE_RESIDUALS_NOTE if suspect else "Uncalibrated thermal residual dispersion estimate (< 15 empirical horizon residuals); not a calibrated probability interval."
                     ),
                     "validation_status": "EMPIRICAL_HOLD_OUT_CHECKED",
                     "model_version": "torqva-thermal-rc-v2",
@@ -814,6 +840,8 @@ class PredictionEngine:
                     unc_st = "EMPIRICAL_RESIDUAL_INTERVAL"
                     unc_type = "EMPIRICAL_RESIDUAL_BAND"
                     unc_note = f"Empirical residual interval from {len(res_hist)} verified {_h_bucket(eff_h)}-horizon residuals (no guaranteed 90% coverage under shift)."
+                    if self._unreliable(st, bucket_key):
+                        unc_st, unc_type, unc_note = "CALIBRATION_PENDING", "STATISTICAL_NOISE_BAND", UNRELIABLE_RESIDUALS_NOTE
                 elif res_hist or st.residuals_by_target.get(sig):
                     n_r = len(res_hist) or len(st.residuals_by_target.get(sig, []))
                     unc_st = "CALIBRATION_PENDING"
@@ -1213,6 +1241,10 @@ class PredictionEngine:
                     st.residuals_by_target.setdefault(sig, collections.deque(maxlen=120)).append(err)
                     b_key = f"{sig}:{_h_bucket(h_s)}"
                     st.residuals_by_bucket.setdefault(b_key, collections.deque(maxlen=120)).append(err)
+                    if st.residual_provenance:
+                        rep = st.residual_provenance.setdefault("replaced", {})
+                        for rk in (sig, b_key):
+                            rep[rk] = min(120, int(rep.get(rk, 0)) + 1)
                     changed_any = True
 
             if fc["verified_rows"]:
@@ -1671,6 +1703,7 @@ class PredictionEngine:
             "architecture": "Hybrid Statistical + Physics Thermal RC + Validated ML + Conformal/Empirical Uncertainty",
             "model_version": "torqva-pred-v2.0",
             "anomaly_context_count": len(anom.get("anomalies") or []),
+            **self._residual_statistics(st),
             "reference_version": bundle.get("reference_version"),
             "active_motion_signal": bundle.get("active_motion_signal") or M.motion_key(mode, meas.get("values")),
             "regular_rpm_range": [0.0, float(REGULAR_RPM_MAX)],

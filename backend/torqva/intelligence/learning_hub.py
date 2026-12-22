@@ -1491,19 +1491,21 @@ class ContinuousIntelligenceEngine:
             models = list(st.models)
             hist = list(st.history)
             active = next((m for m in models if m["id"] == st.active_id), None)
-            latest = models[-1] if models else None
-            last_act = next((h for h in reversed(hist) if h["event"] in ("activated", "rolled_back")), None)
+            blocked = {m["id"] for m in models if m["state"] == "QUARANTINED"}               # records only: never a candidate, and its activation is not a current fact
+            usable = [m for m in models if m["id"] not in blocked]
+            latest = usable[-1] if usable else None
+            last_act = next((h for h in reversed(hist) if h["event"] in ("activated", "rolled_back") and (h.get("model") or h.get("to_model")) not in blocked), None)
         eligible = q["funnel"][4]["count"]
         drift = self.drift(mode)
         if active:
             ready = "ACTIVE_MODEL"
-        elif models:
+        elif usable:
             ready = "CANDIDATES_ONLY"
         elif eligible >= POLICY["min_sessions"]:
             ready = "READY_TO_TRAIN"
         else:
             ready = "INSUFFICIENT_EVIDENCE"
-        return {"readiness": ready, "scope": "PHYSICAL" if mode == "PHYSICAL" else "SIMULATION_RESEARCH",
+        return {"readiness": ready, "quarantined_models": len(blocked), "scope": "PHYSICAL" if mode == "PHYSICAL" else "SIMULATION_RESEARCH",
                 "active_model": {"id": active["id"], "version": active["version"], "activated_at": (active.get("activation") or {}).get("at")} if active else None,
                 "eligible_sessions": eligible, "required_sessions": POLICY["min_sessions"], "verified_physical_sessions": q["class_counts"].get("VERIFIED_PHYSICAL", 0),
                 "latest_candidate": {"id": latest["id"], "state": latest["state"], "validation_passed": bool(latest["validation"]["passed"]),
@@ -2036,12 +2038,15 @@ class ContinuousIntelligenceEngine:
         n_elig = q["funnel"][4]["count"]
         if active:
             readiness = {"state": "ACTIVE_MODEL", "detail": f"{active['id']} is the active reference model"}
-        elif models:
+        elif any(m["state"] != "QUARANTINED" for m in models):
             readiness = {"state": "CANDIDATES_ONLY", "detail": "candidate models exist; none is active"}
         elif n_elig >= POLICY["min_sessions"]:
             readiness = {"state": "READY_TO_TRAIN", "detail": f"{n_elig} eligible sessions; a dataset can be built"}
         else:
             readiness = {"state": "INSUFFICIENT_EVIDENCE", "detail": f"{n_elig} of {POLICY['min_sessions']} eligible sessions needed before a dataset can be built"}
+        n_blocked = sum(1 for m in models if m["state"] == "QUARANTINED")
+        if n_blocked and not active:
+            readiness["detail"] += f"; no validated active model is available ({n_blocked} quarantined model(s) can never be activated)"
         limits = ["there are zero VERIFIED_PHYSICAL recordings; physical learning is unavailable until verified evidence exists" if mode == "PHYSICAL" and q["class_counts"].get("VERIFIED_PHYSICAL", 0) == 0
                   else ("simulation results are research evidence only and say nothing about the physical motor" if mode == "SIMULATION" else "physical models cover only the speeds and conditions seen in training"),
                   "no independent healthy confirmation or fault labels exist; models learn unconfirmed-healthy candidates only",

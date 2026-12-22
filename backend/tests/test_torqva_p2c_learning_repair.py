@@ -22,7 +22,7 @@ FAKE = 1_800_000_000.0
 def _model(mid, ds, state="VALIDATED", passed=True):
     return {"id": mid, "family": "robust_reference", "version": 1, "mode": "PHYSICAL", "scope": "PHYSICAL", "state": state, "parent_version": None, "dataset_id": ds,
             "dataset_fingerprint": "f", "training_job": "TJ", "created_at": 1.79e9, "seed": 5, "feature_schema": {}, "device_ids": ["RIG-BENCH"],
-            "artifact": {"fit": {"bins": {}, "bin_rpm": 250.0}, "threshold_z": 2.5}, "artifact_digest": "d", "split_sessions": {}, "validation": {"passed": passed},
+            "artifact": {"fit": {"bins": {}, "bin_rpm": 250.0}, "threshold_z": 2.5}, "artifact_digest": "d", "split_sessions": {}, "validation": {"passed": passed, "false_alarm": {"rate": 0.0}},
             "holdout": {"verdict": "ELIGIBLE_NO_CHAMPION"}, "activation": None, "limitations": []}
 
 
@@ -148,3 +148,18 @@ def test_the_repair_script_writes_a_backup_and_a_log_and_changes_nothing_on_a_dr
     finally:
         sys.argv = argv
     assert {p.name: p.read_bytes() for p in data.glob("*.json")} == after and not (tmp_path / "bk2").exists(), "a second run changes nothing and writes no log"
+
+
+def test_quarantined_models_are_never_reported_as_candidates_or_as_the_last_activation(tmp_path):
+    rig = Rig(tmp_path / "rig")
+    f, _ = _contaminated(tmp_path)
+    e = LH.ContinuousIntelligenceEngine(rig.diag, store_path=f)
+    for mid in ("MDL-PHY-0001", "MDL-PHY-0002"):
+        e.quarantine("PHYSICAL", mid, "operator", "bench rig output")
+    assert e.summary("PHYSICAL")["readiness"] == "CANDIDATES_ONLY"                       # MDL-PHY-0003 is a legitimate candidate
+    e.quarantine("PHYSICAL", "MDL-PHY-0003", "operator", "bench rig output")
+    s = e.summary("PHYSICAL")
+    assert s["readiness"] == "INSUFFICIENT_EVIDENCE" and s["active_model"] is None and s["latest_candidate"] is None and s["latest_activation"] is None
+    assert s["quarantined_models"] == 3
+    r = e.state("PHYSICAL")["readiness"]
+    assert r["state"] == "INSUFFICIENT_EVIDENCE" and "no validated active model is available" in r["detail"]
