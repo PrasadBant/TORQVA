@@ -1,26 +1,30 @@
-"""Hash every file under backend/data (the owner's REAL runtime stores) before and after a verification run, to prove the run wrote nothing there.
+"""Hash every file of the owner's REAL runtime stores (backend/data, backend/sessions, backend/torqva/data and ./sessions) before and after a verification run, to prove the run wrote nothing there.
 
     python scripts/testing/p2c_snapshot_data.py save  <snapshot.json>     # before the run
     python scripts/testing/p2c_snapshot_data.py diff  <snapshot.json>     # after the run: prints added / removed / changed files; exit 1 if any
-Reads files only. Never prints file contents. Paths are relative to backend/data.
+Reads files only. Never prints file contents. Paths are relative to backend/data; the other folders carry their own prefix.
 """
 import hashlib
 import json
 import sys
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parents[2] / "backend" / "data"
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "backend" / "data"
+OTHER = ("backend/sessions", "backend/torqva/data", "sessions")          # recordings and the recording index live outside backend/data
 
 
 def snap() -> dict:
     out = {}
-    for p in sorted(DATA.rglob("*")):
+    files = [(p, str(p.relative_to(DATA)).replace("\\", "/")) for p in sorted(DATA.rglob("*"))]
+    files += [(p, str(p.relative_to(ROOT)).replace("\\", "/")) for d in OTHER for p in sorted((ROOT / d).rglob("*"))]
+    for p, key in files:
         if p.is_file():
             h = hashlib.sha256()
             with open(p, "rb") as fh:
                 for chunk in iter(lambda: fh.read(1 << 20), b""):
                     h.update(chunk)
-            out[str(p.relative_to(DATA)).replace("\\", "/")] = {"sha256": h.hexdigest(), "bytes": p.stat().st_size}
+            out[key] = {"sha256": h.hexdigest(), "bytes": p.stat().st_size}
     return out
 
 
@@ -32,7 +36,7 @@ def main() -> int:
     now = snap()
     if sys.argv[1] == "save":
         path.write_text(json.dumps(now, indent=1), encoding="utf-8")
-        print(f"saved {len(now)} files from {DATA}")
+        print(f"saved {len(now)} files from {DATA} and {', '.join(OTHER)}")
         return 0
     before = json.loads(path.read_text(encoding="utf-8"))
     added = sorted(set(now) - set(before))
