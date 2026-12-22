@@ -21,7 +21,7 @@ import {
 import { SIGNAL_CATEGORY, signalCategory } from '../pinStyle.js';
 import { AutoQuality, QUALITY_PRESETS, resolvePreset } from './quality.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { roundedBox } from './roundedBox.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvas2d, studioEnvironment } from '../../shared/twin3d/look.js';
 import { QualityGovernor } from '../../shared/twin3d/quality.js';
@@ -402,8 +402,8 @@ export class PinTwinEngine {
   buildPlates(lay) {
     const t = THEME[this.theme];
     const plates = []; const mats = [];
-    lay.zones.forEach((z) => plates.push(new RoundedBoxGeometry(z.w, PLATE_H, z.d, 3, 2.4).translate(z.cx, PLATE_TOP - PLATE_H / 2, z.cz)));
-    Object.values(lay.boards).forEach((b) => mats.push(new RoundedBoxGeometry(b.w + 14, PLATE_H, b.d + 14, 3, 3.2).translate(b.cx, PLATE_TOP - PLATE_H / 2, b.cz)));
+    lay.zones.forEach((z) => plates.push(roundedBox(z.w, PLATE_H, z.d, 3, 2.4).translate(z.cx, PLATE_TOP - PLATE_H / 2, z.cz)));
+    Object.values(lay.boards).forEach((b) => mats.push(roundedBox(b.w + 14, PLATE_H, b.d + 14, 3, 3.2).translate(b.cx, PLATE_TOP - PLATE_H / 2, b.cz)));
     this.plateRects = [...lay.zones, ...Object.values(lay.boards).map((b) => ({ ...b, w: b.w + 14, d: b.d + 14 }))];
     if (plates.length) {
       this.plateMesh = new Mesh(mergeGeometries(plates, false), new MeshStandardMaterial({ color: t.plate, roughness: 0.82, metalness: 0 }));
@@ -1167,6 +1167,8 @@ export class PinTwinEngine {
     document.removeEventListener('visibilitychange', this.onVis);
     this.ro?.disconnect(); this.io?.disconnect();
     this.controls.removeEventListener('change', this.onControls); this.controls.removeEventListener('start', this.onControlsStart); this.controls.removeEventListener('end', this.onControlsEnd); this.controls.dispose();
+    // OrbitControls looks its document up through the canvas, which React has already detached by now: its key listener would stay and keep this engine alive
+    for (const [type, fn] of [['keydown', this.controls._interceptControlDown], ['keyup', this.controls._interceptControlUp]]) if (fn) document.removeEventListener(type, fn, { capture: true });
     this.clearContent();
     this.evictParts(null);
     this.chipEls.forEach((ch) => ch.el.remove()); this.chipEls.clear();
@@ -1177,8 +1179,8 @@ export class PinTwinEngine {
     this.envTarget.dispose(); this.pmrem.dispose();
     Object.values(this.lights).forEach((l) => l.shadow?.map?.dispose?.());
     this.scene.environment = null;
-    // (a context the browser already took back must not be "lost" again)
-    try { this.renderer.renderLists.dispose(); this.renderer.dispose(); if (!this.lost) this.renderer.forceContextLoss?.(); } catch { /* the context may already be gone */ }
+    // (a context that is lost right now must not be "lost" again; one that was lost and has since been restored is alive and must be released)
+    try { this.renderer.renderLists.dispose(); this.renderer.dispose(); if (!(this.renderer.getContext?.()?.isContextLost?.() ?? this.lost)) this.renderer.forceContextLoss?.(); } catch { /* the context may already be gone */ }
     delete c.__pin3d; c.remove();
     this.layer?.replaceChildren?.();
   }

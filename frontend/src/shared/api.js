@@ -24,9 +24,11 @@ const VERBATIM = /^\/(provisioning\/|device\/networks)/;
 // is busy the same URL used to be queued again and again, which made a slow answer slower. A shared read costs the backend nothing extra.
 const inflight = new Map();
 export const inflightReads = () => inflight.size;
+// A read that started before a write, or before an event announced a change, may answer with the old state: later readers must not join it.
+export const dropSharedReads = () => inflight.clear();
 
 function req(path, opts = {}) {
-  if ((opts.method || 'GET') !== 'GET') return send(path, opts);
+  if ((opts.method || 'GET') !== 'GET') return send(path, opts).finally(dropSharedReads);
   const key = `${getToken()}|${path}`;
   const hit = inflight.get(key);
   if (hit) return hit.p;                                                    // one URL has at most one in-flight GET; its own timeout releases every waiter
@@ -38,20 +40,23 @@ function req(path, opts = {}) {
 async function send(path, { method = 'GET', body } = {}) {
   const ctl = (method === 'GET' || PASSIVE_POST.test(path)) && typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), READ_TIMEOUT_MS) : null;
-  let res;
-  try {
-    res = await fetch(`${BASE}/api/torqva${path}`, {
-      method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: ctl ? ctl.signal : undefined,
-    });
+  try {                                                                     // the timer covers the body too: headers can arrive and the body never
+    return await exchange(path, { method, body, signal: ctl ? ctl.signal : undefined });
   } catch (e) {
-    if (ctl && ctl.signal.aborted) throw new Error(`The backend did not answer within ${READ_TIMEOUT_MS / 1000} s`);
+    if (ctl && ctl.signal.aborted && !(e instanceof ApiError)) throw new Error(`The backend did not answer within ${READ_TIMEOUT_MS / 1000} s`);
     throw e;
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+async function exchange(path, { method, body, signal }) {
+  const res = await fetch(`${BASE}/api/torqva${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     const d = j.detail;
@@ -113,6 +118,7 @@ async function download(path) {
 }
 
 export const api = {
+  dropSharedReads,
   // Firmware Manager: Update Firmware, Code Editor, History. The backend owns every state, percentage and result.
   fwStatus: () => req('/firmware/status'),
   fwHistory: () => req('/firmware/history'),

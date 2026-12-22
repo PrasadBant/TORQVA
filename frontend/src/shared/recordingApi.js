@@ -1,5 +1,5 @@
 import { getToken } from '../access/token.js';
-import { api, ApiError, READ_TIMEOUT_MS } from './api.js';
+import { api, ApiError, READ_TIMEOUT_MS, dropSharedReads } from './api.js';
 import { plainify, plainText } from './plain.js';
 import { downloadBlob } from './download.js';
 
@@ -8,25 +8,29 @@ const BASE = (import.meta.env && import.meta.env.VITE_API_BASE_URL) || '';
 async function reqJson(path, { method = 'GET', body } = {}) {
   const ctl = method === 'GET' && typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctl ? setTimeout(() => ctl.abort(), READ_TIMEOUT_MS) : null;
-  let res;
-  try {
-    res = await fetch(`${BASE}/api/torqva${path}`, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${getToken()}`,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: ctl ? ctl.signal : undefined,
-    });
+  try {                                                                     // the timer covers the body too
+    return await exchange(path, { method, body, signal: ctl ? ctl.signal : undefined });
   } catch (e) {
-    if (ctl && ctl.signal.aborted) {
+    if (ctl && ctl.signal.aborted && !(e instanceof ApiError)) {
       throw new Error(`The backend did not answer within ${READ_TIMEOUT_MS / 1000} s`);
     }
     throw e;
   } finally {
     if (timer) clearTimeout(timer);
+    if (method !== 'GET') dropSharedReads?.();          // later reads must not join one that started before this write
   }
+}
+
+async function exchange(path, { method, body, signal }) {
+  const res = await fetch(`${BASE}/api/torqva${path}`, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${getToken()}`,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     const d = j.detail;

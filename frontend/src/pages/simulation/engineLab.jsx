@@ -335,6 +335,7 @@ export function EngineeringLab({ role }) {
   const [datasets, setDatasets] = useState([]);
   const [open, setOpen] = useState(null);
   const [err, setErr] = useState(null);
+  const [listErr, setListErr] = useState(null);           // a failed list read: cleared by the next good one (a cancel or export error is not)
   const alive = useRef(true);
   const results = useRef({});
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);   // StrictMode mounts twice: set it again on every mount
@@ -350,9 +351,9 @@ export function EngineeringLab({ role }) {
           try { const one = await api.simJob(j.id); results.current[j.id] = jobOf(one?.job || one).result ?? null; } catch { results.current[j.id] = null; }
         }
       }));
-      if (alive.current) setJobs(list.map((j) => (j.result || !results.current[j.id] ? j : { ...j, result: results.current[j.id] })));
+      if (alive.current) { setListErr(null); setJobs(list.map((j) => (j.result || !results.current[j.id] ? j : { ...j, result: results.current[j.id] }))); }
     }
-    catch (e) { if (alive.current && e?.status !== 404) setErr(e); }
+    catch (e) { if (alive.current && e?.status !== 404) setListErr(e); }
   }, []);
   const loadDatasets = useCallback(async () => {
     if (!canCall()) return;
@@ -387,7 +388,7 @@ export function EngineeringLab({ role }) {
         <JobForm ctl={ctl} scenarios={scenarios} datasets={datasets} onStarted={() => { loadJobs(); }} />
       </Card>
       <Card title="Jobs" id="lab-jobs-h" icon={Gauge} right={<ProvBadge kind="SIMULATED" />} sub={anyRunning ? 'Updating while a job runs' : 'Nothing is running'}>
-        <SimError error={err} what="Managing jobs" />
+        <SimError error={err || listErr} what="Managing jobs" />
         <JobsList jobs={jobs} ctl={ctl} onCancel={cancel} onOpen={setOpen} openId={open} />
       </Card>
       <Card title="Datasets" id="lab-datasets-h" icon={Database} right={<ProvBadge kind="SIMULATED" />} sub="Synthetic, labelled, stored apart from physical recordings">

@@ -270,8 +270,9 @@ export function CopilotPanel() {
         }
       }, ac.signal);
       flushTokens();
-      // A stream that closed without a final event and without any text is a failed request, not an empty answer.
-      patch((m) => (m.streaming ? (m.content ? { ...m, streaming: false } : { ...m, streaming: false, error: 'The answer stream ended without an answer. Retry the question.' }) : m));
+      // A stream that closed without a final event is a failed request: no text is not an empty answer, and partial text was never checked against the evidence.
+      patch((m) => (m.streaming ? { ...m, streaming: false, error: m.content ? 'The answer was cut off before it was complete, and it was not checked. Retry the question.'
+        : 'The answer stream ended without an answer. Retry the question.' } : m));
     } catch (e) {
       flushTokens();
       patch((m) => (ac.signal.aborted ? { ...m, streaming: false, content: m.content || '_Stopped._', stopped: true } : { ...m, streaming: false, error: `The Copilot request failed: ${e.message}` }));

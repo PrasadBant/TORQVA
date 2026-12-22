@@ -18,7 +18,7 @@ import {
   LineCurve3, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, NearestFilter, Path, PlaneGeometry, QuadraticBezierCurve3, Quaternion, RepeatWrapping,
   RingGeometry, Shape, SphereGeometry, SRGBColorSpace, TubeGeometry, TorusGeometry, Vector2, Vector3,
 } from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { roundedBox } from './roundedBox.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { brushedTexture, canvas2d, grainTexture, silkTexture } from '../../shared/twin3d/look.js';
 import { BOARD_SPECS, holeId as bbHoleId, holeLocal as bbHoleLocal, railHoleId as bbRailHoleId } from './breadboard.js';
@@ -165,7 +165,7 @@ function atlasSilks(kit, meshes) {
 // ------------------------------------------------------------------------------------------------------------------------------ geometry helpers
 const put = (g, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = new Mesh(geo, mat); o.position.set(x, y, z); if (rx || ry || rz) o.rotation.set(rx, ry, rz); g.add(o); return o; };
 /** Rounded box standing on y = 0, centred in x and z. */
-const rb = (kit, g, w, h, d, mat, x = 0, y = 0, z = 0, r = 0.2) => put(g, new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)).translate(0, h / 2, 0), kit.m(mat), x, y, z);
+const rb = (kit, g, w, h, d, mat, x = 0, y = 0, z = 0, r = 0.2) => put(g, roundedBox(w, h, d, 2, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)).translate(0, h / 2, 0), kit.m(mat), x, y, z);
 const box = (kit, g, w, h, d, mat, x = 0, y = 0, z = 0) => put(g, new BoxGeometry(w, h, d).translate(0, h / 2, 0), kit.m(mat), x, y, z);
 /** Upright cylinder standing on y = 0. */
 const cyl = (kit, g, r, h, mat, x = 0, y = 0, z = 0, seg = 28) => put(g, new CylinderGeometry(r, r, h, seg).translate(0, h / 2, 0), kit.m(mat), x, y, z);
@@ -871,9 +871,9 @@ export function buildBreadboard(kit, board, { socketHex = '#25272c' } = {}) {
   // body: a base slab and two upper halves either side of the channel, merged into one geometry (one draw call)
   const halfD = L.d / 2 - ch;
   const parts = [
-    new RoundedBoxGeometry(L.w, H - cd, L.d, 2, 1.1).translate(0, (H - cd) / 2, 0),
-    new RoundedBoxGeometry(L.w, cd + 0.8, halfD, 2, 0.45).translate(0, H - (cd + 0.8) / 2, -(ch + halfD / 2)),
-    new RoundedBoxGeometry(L.w, cd + 0.8, halfD, 2, 0.45).translate(0, H - (cd + 0.8) / 2, ch + halfD / 2),
+    roundedBox(L.w, H - cd, L.d, 2, 1.1).translate(0, (H - cd) / 2, 0),
+    roundedBox(L.w, cd + 0.8, halfD, 2, 0.45).translate(0, H - (cd + 0.8) / 2, -(ch + halfD / 2)),
+    roundedBox(L.w, cd + 0.8, halfD, 2, 0.45).translate(0, H - (cd + 0.8) / 2, ch + halfD / 2),
   ];
   const bodyGeo = mergeGeometries(parts, false); parts.forEach((p) => p.dispose());
   const bodyMat = kit.m(kit.lib.abs);
@@ -1110,7 +1110,7 @@ export function buildJumper(kit, { a, b, via = [], hex, style = 'verified', radi
   const sleeve = style === 'documented' ? new Color('#ffffff') : color;
   const hs = [];
   [[a, gapA], [b, gapB]].forEach(([p, gap]) => {
-    hs.push(new RoundedBoxGeometry(W, L, W, 1, 0.3 * scale).translate(p.x, p.y + gap + L / 2, p.z));
+    hs.push(roundedBox(W, L, W, 1, 0.3 * scale).translate(p.x, p.y + gap + L / 2, p.z));
     hs.push(new BoxGeometry(0.64, gap + 0.6, 0.64).translate(p.x, p.y + (gap + 0.6) / 2 - 0.3, p.z));
   });
   const dark = kit.lib.housing.color;

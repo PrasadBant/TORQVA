@@ -329,13 +329,14 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const ticking = useRef(false);          // never start a second refresh while the previous one is still running
   const refresh = useCallback(async () => {
     const mine = ++reqSeq.current;
+    const token = getToken();
     try {
       const [status, telemetry, incidents, decisions, predictions, commands, outcomes, cases, log, predictionChecks] = await Promise.all([
         api.status(), api.telemetry(300), api.incidents(), api.decisions(), api.predictions(), api.commands(), api.outcomes(), api.cases(), api.log(),
         api.predictionChecks().catch(() => [])]);       // a secondary panel must never break the polling loop (older backends lack the route)
       if (alive.current && mine > applied.current) { applied.current = mine; setD({ status, telemetry, incidents, decisions, predictions, commands, outcomes, cases, log, predictionChecks }); setError(null); setLastOk(Date.now()); setOffline(false); }
     } catch (e) {
-      if (!alive.current || mine < applied.current) return;
+      if (!alive.current || mine < applied.current || token !== getToken()) return;     // an answer for an earlier sign-in says nothing about this one
       if (e instanceof ApiError && e.status === 401) authLost(); else { setError(e); if (!(e instanceof ApiError)) setOffline(true); }
     }
   }, [authLost]);

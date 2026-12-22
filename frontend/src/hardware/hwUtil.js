@@ -29,22 +29,26 @@ export function usePoll(fn, ms = 4000, deps = [], valid = null) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const fnRef = useRef(fn);
   fnRef.current = fn;
-  const alive = useRef(true);
+  const generation = useRef(0);                         // a new set of dependencies (or unmount) retires the reads of the old one
+  const issued = useRef(0);
+  const applied = useRef(0);
   const run = useCallback(async () => {
+    const mine = generation.current; const seq = ++issued.current;
+    const outdated = () => generation.current !== mine || seq < applied.current;
     try {
       const data = await fnRef.current();
       // An answer of the wrong shape (an older backend, a proxy error page) is reported, never drawn: the page keeps its last good data.
       if (valid && !valid(data)) throw new Error('The backend answered in a format this page does not understand. Reload the page; if it persists the backend and the frontend are different versions.');
-      if (alive.current) setState({ data, error: null, loading: false });
+      if (!outdated()) { applied.current = seq; setState({ data, error: null, loading: false }); }
     } catch (e) {
-      if (alive.current) setState((s) => ({ data: s.data, error: e, loading: false }));
+      if (!outdated()) { applied.current = seq; setState((s) => ({ data: s.data, error: e, loading: false })); }
     }
   }, []);
   useEffect(() => {
-    alive.current = true;
+    generation.current += 1;
     run();
     const t = ms ? setInterval(() => { if (typeof document === 'undefined' || !document.hidden) run(); }, ms) : null;
-    return () => { alive.current = false; if (t) clearInterval(t); };
+    return () => { generation.current += 1; if (t) clearInterval(t); };
   }, [ms, run, ...deps]);   // eslint-disable-line react-hooks/exhaustive-deps
   return { ...state, reload: run };
 }

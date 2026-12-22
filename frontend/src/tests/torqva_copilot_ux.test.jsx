@@ -167,4 +167,14 @@ describe('Copilot stream that ends without an answer', () => {
     expect(await within(panel).findByText(/ended without an answer/)).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
+
+  it('never shows a partial answer without a final event as a finished answer', async () => {
+    server({ chat: [{ type: 'meta', model: 'llama3.2:3b', context: [], sources: [] }, { type: 'token', text: 'The motor is heal' }] });
+    const panel = await open('edgeai');
+    fireEvent.change(within(panel).getByTestId('copilot-input'), { target: { value: 'hello' } });
+    fireEvent.click(within(panel).getByTestId('copilot-send'));
+    expect(await within(panel).findByText(/cut off before it was complete/)).toBeInTheDocument();
+    expect(within(panel).queryByText('The motor is heal')).toBeNull();
+    expect(within(panel).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
 });
