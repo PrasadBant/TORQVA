@@ -13,7 +13,6 @@ Authoritative owner for Page 6 (`#/recovery`) in both PHYSICAL and SIMULATION mo
 """
 from __future__ import annotations
 
-import copy
 import csv
 import hashlib
 import io
@@ -751,7 +750,7 @@ class RecoveryVerificationEngine:
                     if not iid or iid in seen_ids:
                         continue
                     seen_ids.add(iid)
-                    ho = copy.deepcopy(iv.get("handover_contract") or {})
+                    ho = clone(iv.get("handover_contract") or {})
                     if not ho:
                         try:
                             ho = self.diag.recommendation.get_handover_contract(mode, iid)
@@ -1746,10 +1745,10 @@ class RecoveryVerificationEngine:
                 "non_comparable_regime",
             )
 
-        # Check explicit worsening / deterioration first
+        # Check explicit worsening / deterioration first (the slope of a window of fewer than 4 samples is None: unknown, so not evidence of worsening)
         deteriorated = any(
             (r["signal"] == "current" and (r.get("abs_delta_median") or 0.0) >= 0.35 and (r.get("before") or {}).get("median", 0) >= 1.5)
-            or (r["signal"] == "housing" and ((r.get("after") or {}).get("slope_per_min", 0) >= 0.8 or ((r.get("abs_delta_median") or 0.0) >= 3.0 and (r.get("after") or {}).get("slope_per_min", 0) >= 0.45)))
+            or (r["signal"] == "housing" and (((r.get("after") or {}).get("slope_per_min") or 0.0) >= 0.8 or ((r.get("abs_delta_median") or 0.0) >= 3.0 and ((r.get("after") or {}).get("slope_per_min") or 0.0) >= 0.45)))
             for r in ba_rows
         )
         if deteriorated and failed_all:
@@ -2074,7 +2073,11 @@ class RecoveryVerificationEngine:
             "auto_retrain_permitted": False,
             "evidence_digest": rec.get("evidence_digest"),
         }
-        st.handovers_p7[rec["recovery_id"]] = copy.deepcopy(ho)
+        st.handovers_p7[rec["recovery_id"]] = clone(ho)
+        if len(st.handovers_p7) > MAX_RECORDS_PER_MODE:       # the handover of a record that has itself been removed goes with it (the file already kept only these)
+            kept = {r.get("recovery_id") for r in st.records} | {rec["recovery_id"]}
+            for old in [k for k in st.handovers_p7 if k not in kept][:len(st.handovers_p7) - MAX_RECORDS_PER_MODE]:
+                del st.handovers_p7[old]
         return ho
 
     # ------------------------------------------------------------------ Public API: Evaluate, Manual Verify, Re-evaluate
@@ -2273,7 +2276,7 @@ class RecoveryVerificationEngine:
                         "pre_samples": len(pre_edge_scores),
                     },
                 }
-                st.pre_snapshots[iid] = copy.deepcopy(pre_cached)
+                st.pre_snapshots[iid] = clone(pre_cached)
 
             if sess_now:
                 seen_s = st.intervention_sessions.setdefault(iid, [])
@@ -2463,7 +2466,7 @@ class RecoveryVerificationEngine:
             if need_new_ver:
                 st.rec_seq += 1
                 record_body["recovery_id"] = f"REC6-{mode[:3]}-{st.rec_seq:04d}"
-                st.records.append(copy.deepcopy(record_body))
+                st.records.append(clone(record_body))
                 del st.records[:-MAX_RECORDS_PER_MODE]
                 st.rev_seq += 1
                 rev_id = f"RVR-{mode[:3]}-{st.rev_seq:04d}"
@@ -2493,7 +2496,7 @@ class RecoveryVerificationEngine:
                 # Update matching existing record in place without altering other historical versions
                 rec_idx = next((idx for idx, r in enumerate(st.records) if r.get("recovery_id") == existing.get("recovery_id")), None)
                 if rec_idx is not None:
-                    st.records[rec_idx] = copy.deepcopy(record_body)
+                    st.records[rec_idx] = clone(record_body)
 
             st.selected_record_id = record_body["recovery_id"]
             p7_ho = self._build_p7_handover(mode, st, record_body, inv_snap, ref_info)
@@ -2557,7 +2560,7 @@ class RecoveryVerificationEngine:
                 "selected_intervention_id": iid,
                 "selected_intervention": iv,
                 "interventions": ivs,
-                "current_record": copy.deepcopy(record_body),
+                "current_record": clone(record_body),
                 "investigation_snapshot": inv_snap,
                 "contract_mismatches": inv_mismatches,
                 "before_after": ba_rows,
@@ -2578,7 +2581,7 @@ class RecoveryVerificationEngine:
                 "history": [self._slim_history_record(r) for r in reversed(st.records[-25:])],
                 "revisions": list(reversed(st.revisions[-30:])),
                 "healthy_reference": ref_info,
-                "page7_handover": copy.deepcopy(p7_ho),
+                "page7_handover": clone(p7_ho),
                 "sensor_quality": {**sq, "missing_signals": miss_sig, "stale_signals": stale_sig},
                 "engine_meta": {
                     "version": ENGINE_VERSION,
@@ -2609,7 +2612,7 @@ class RecoveryVerificationEngine:
     ) -> Dict[str, Any]:
         mode = self._mode(mode)
         if idempotency_key and idempotency_key in self._idempotency:
-            return copy.deepcopy(self._idempotency[idempotency_key])
+            return clone(self._idempotency[idempotency_key])
         with self._mu:
             st = self._modes[mode]
             if intervention_id:
@@ -2629,7 +2632,7 @@ class RecoveryVerificationEngine:
                 self._add_event(st, mode, "manual_verification", f"{user} manually verified {res['current_record']['recovery_id']}: {res['overall']['verdict']}", rec_id=res["current_record"]["recovery_id"], int_id=res.get("selected_intervention_id"), actor=user)
                 self._flush()
             if idempotency_key:
-                self._idempotency[idempotency_key] = copy.deepcopy(res)
+                self._idempotency[idempotency_key] = clone(res)
             return res
 
     def reevaluate_record(self, mode: str, recovery_id: str, user: str, note: str = "") -> Dict[str, Any]:
@@ -2656,7 +2659,7 @@ class RecoveryVerificationEngine:
                     rec_new["limitations"] = list(dict.fromkeys([*(rec_new.get("limitations") or []), f"Historical record used healthy reference v{orig_ref_ver}; active reference is now v{rec_new.get('healthy_reference_version')}."]))
                 rec_new["reevaluation_note"] = note_txt[:300]
                 if st.records and st.records[-1].get("recovery_id") == rec_new["recovery_id"]:
-                    st.records[-1] = copy.deepcopy(rec_new)
+                    st.records[-1] = clone(rec_new)
                 self._flush()
             return res
 
@@ -2697,7 +2700,7 @@ class RecoveryVerificationEngine:
             rec = next((r for r in st.records if r.get("recovery_id") == recovery_id), None)
             if rec is None:
                 raise RecoveryError(404, "NOT_FOUND", f"No recovery record {recovery_id} in {mode}")
-            return copy.deepcopy(rec)
+            return clone(rec)
 
     def page7_handover(self, mode: str, recovery_id: Optional[str] = None) -> Dict[str, Any]:
         mode = self._mode(mode)
@@ -2705,6 +2708,8 @@ class RecoveryVerificationEngine:
             st = self._modes[mode]
             if recovery_id and recovery_id in st.handovers_p7:
                 return clone(st.handovers_p7[recovery_id])
+            if recovery_id and not any(r.get("recovery_id") == recovery_id for r in st.records):
+                raise RecoveryError(404, "NOT_FOUND", f"No recovery record {recovery_id} in {mode}")      # never the current handover in its place
         st_data = self.state(mode)
         with self._mu:
             st = self._modes[mode]

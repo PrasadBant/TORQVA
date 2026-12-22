@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import torqva.safety.operating_policy as _operating_policy
+from torqva.analysis.diagnostics import DiagnosticsModel
+from torqva.analysis.hypotheses import HYPS
 from torqva.intelligence.anomaly import operational_signals
 from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
@@ -153,6 +155,46 @@ def _qualitative_band(score: float, has_contra: bool, has_missing: bool, low_dat
     return "Inconclusive"
 
 
+_GAIN_MEMO_SIZE = 32
+_gain_memo: "collections.OrderedDict[Tuple[Any, ...], Tuple[Any, float]]" = collections.OrderedDict()
+_gain_memo_mu = threading.Lock()
+
+
+class _MemoInfoGain:
+    """A DiagnosticsModel as the discrimination plan sees it, with expected_info_gain remembered.
+
+    The gain is a seeded Monte Carlo estimate (tens of milliseconds of interpreter time) that depends only on the learned signatures of one test and on the
+    posterior's probabilities and OOD flag, and one plan asks for the same value up to three times. The key holds exactly those inputs, so a new posterior,
+    a refitted model or another model is computed afresh. At most _GAIN_MEMO_SIZE values are kept."""
+
+    def __init__(self, dm: DiagnosticsModel) -> None:
+        self._dm = dm
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._dm, name)
+
+    def expected_info_gain(self, post: Any, test: str, n_mc: int = 200, seed: int = 0) -> float:
+        dm = self._dm
+        om = dm.models[test]
+        key = (id(om), dm.version, test, tuple(float(post.probs[h]) for h in HYPS), bool(post.ood), bool(getattr(dm, "ood_sticky", False)), n_mc, seed)
+        with _gain_memo_mu:                                  # held while computing: concurrent callers wait for one result instead of each computing it
+            hit = _gain_memo.get(key)
+            if hit is None or hit[0] is not om:
+                hit = _gain_memo[key] = (om, dm.expected_info_gain(post, test, n_mc=n_mc, seed=seed))
+                while len(_gain_memo) > _GAIN_MEMO_SIZE:
+                    _gain_memo.popitem(last=False)
+            _gain_memo.move_to_end(key)
+            return hit[1]
+
+    def best_test(self, post: Any, allowed: Any, cost: Any = None) -> Any:
+        return DiagnosticsModel.best_test(self, post, allowed, cost)
+
+
+def info_gain_memo(dm: Any) -> Any:
+    """Only the plain DiagnosticsModel is wrapped: a variant with its own behaviour is used as it is."""
+    return _MemoInfoGain(dm) if type(dm) is DiagnosticsModel else dm
+
+
 class _ModeInvStore:
     def __init__(self) -> None:
         self.active_inv: Optional[Dict[str, Any]] = None
@@ -172,10 +214,21 @@ class _ModeInvStore:
         self.exp_seq: int = 0
         self.rev_seq: int = 0
         self.handover_seq: int = 0
-        self.handover_snapshots: Dict[str, Dict[str, Any]] = {}
+        self.handover_snapshots: Dict[str, Dict[str, Any]] = {}      # oldest first
         self.cache_key: Optional[Any] = None
         self.cache_value: Optional[Dict[str, Any]] = None
         self._last_similar_cache: Optional[Tuple[Any, Dict[str, Any]]] = None
+
+    def trim_handover_snapshots(self) -> None:
+        """Keep the newest snapshots and, for every intervention, the latest one that covers it: that one is its frozen evidence and is looked up by intervention."""
+        snaps = self.handover_snapshots
+        if len(snaps) <= MAX_HANDOVER_SNAPSHOTS:
+            return
+        keep = set(list(snaps)[-MAX_HANDOVER_SNAPSHOTS:])
+        latest = {iv: sid for sid, s in snaps.items() for iv in (s.get("related_intervention_ids") or [])}
+        keep.update(latest.values())
+        for sid in [k for k in snaps if k not in keep]:
+            del snaps[sid]
 
     def to_dict(self) -> Dict[str, Any]:
         # Keep most recent handover snapshots bounded cleanly
@@ -628,7 +681,7 @@ class InvestigationEngine:
         if st._last_similar_cache is not None:
             c_sig, c_ts, c_res = st._last_similar_cache
             if c_sig == cache_sig and (now_t - c_ts) < 10.0:
-                return copy.deepcopy(c_res)
+                return clone(c_res)
 
         inc_list = [i for i in up["all_incs"] if i["id"] != target_incident_id]
         ref_cur_sess = self._session_id(mode)
@@ -780,7 +833,7 @@ class InvestigationEngine:
                 else "No compatible historical session/incident with >= 3 overlapping normalized features exists yet in this mode."
             ),
         }
-        st._last_similar_cache = (cache_sig, now_t, copy.deepcopy(res_sim))
+        st._last_similar_cache = (cache_sig, now_t, clone(res_sim))
         return res_sim
 
     # ------------------------------------------------------------------ Layers A, B, C, F: Competing Hypothesis Synthesis
@@ -1883,7 +1936,7 @@ class InvestigationEngine:
                 from torqva.analysis import workbench as wb
                 o = getattr(getattr(self.diag, "service", None), "orch", None)
                 if o is not None:
-                    pl = wb.plan(o, o.dm, o.hm)
+                    pl = wb.plan(o, info_gain_memo(o.dm), o.hm)
                     nt = pl.get("recommended_test")
                     if nt and nt.get("test"):
                         recs.insert(0, {
@@ -2124,12 +2177,12 @@ class InvestigationEngine:
             if need_recompute or st._last_similar_cache is None:
                 sim_cases = self.similar_cases(mode, target_incident_id=inc_target)
             else:
-                sim_cases = copy.deepcopy(st._last_similar_cache[2])
+                sim_cases = clone(st._last_similar_cache[2])
 
             state_dirty = False
             if need_recompute:
                 prev_digest = st.last_digest
-                prev_map = {h["category"]: copy.deepcopy(h) for h in st.active_hyps}
+                prev_map = {h["category"]: clone(h) for h in st.active_hyps}
                 hyps = self._build_hypotheses(mode, st, up, temporal, bayes, sim_cases)
                 st.last_eval_wall = now
 
@@ -2363,7 +2416,7 @@ class InvestigationEngine:
     def _upsert_inv_history(self, st: _ModeInvStore, inv: Dict[str, Any]) -> None:
         iid = inv.get("investigation_id")
         st.history_invs = [x for x in st.history_invs if x.get("investigation_id") != iid]
-        st.history_invs.append(copy.deepcopy(inv))
+        st.history_invs.append(clone(inv))
         del st.history_invs[:-MAX_HISTORY_INVS]
 
     def _edge_digest(self, mode: str) -> Optional[Dict[str, Any]]:
@@ -2465,7 +2518,7 @@ class InvestigationEngine:
 
         with self._mu:
             if idempotency_key and idempotency_key in self._idempotency:
-                return copy.deepcopy(self._idempotency[idempotency_key])
+                return clone(self._idempotency[idempotency_key])
 
             st = self._modes[mode]
             st.obs_seq += 1
@@ -2511,9 +2564,9 @@ class InvestigationEngine:
 
             st.cache_key = None
             state_after = self.evaluate(mode, incident_id=inc, force=True, objective=f"operator observation {oid}")
-            res = {"observation": copy.deepcopy(record), "investigation": state_after}
+            res = {"observation": clone(record), "investigation": state_after}
             if idempotency_key:
-                self._idempotency[idempotency_key] = copy.deepcopy(res)
+                self._idempotency[idempotency_key] = clone(res)
             return res
 
     def confirm_hypothesis(
@@ -2559,7 +2612,7 @@ class InvestigationEngine:
             )
             st.cache_key = None
             self._flush()
-            return {"hypothesis": copy.deepcopy(hyp), "state": self.evaluate(mode, force=True, objective=f"confirmed {hypothesis_id}")}
+            return {"hypothesis": clone(hyp), "state": self.evaluate(mode, force=True, objective=f"confirmed {hypothesis_id}")}
 
     def select_hypothesis(self, mode: str, hypothesis_id: str) -> Dict[str, Any]:
         mode = self._mode(mode)
@@ -2696,9 +2749,9 @@ class InvestigationEngine:
             "hypothesis_category": cat,
             "hypothesis_status": lead["status"] if lead else "INSUFFICIENT_EVIDENCE",
             "confirmation_provenance": (conf or {}).get("provenance") if conf else "UNCONFIRMED_SUSPECTED_ONLY",
-            "confirmation_record": copy.deepcopy(conf) if conf else None,
-            "supporting_evidence": [copy.deepcopy(e) for e in ((lead or {}).get("supporting_evidence") or [])[:6]],
-            "contradicting_evidence": [copy.deepcopy(e) for e in ((lead or {}).get("contradicting_evidence") or [])[:4]],
+            "confirmation_record": clone(conf) if conf else None,
+            "supporting_evidence": [clone(e) for e in ((lead or {}).get("supporting_evidence") or [])[:6]],
+            "contradicting_evidence": [clone(e) for e in ((lead or {}).get("contradicting_evidence") or [])[:4]],
             "missing_evidence": list((lead or {}).get("missing_evidence") or [])[:5],
             "applicable_reference": (lead or {}).get("reference_version"),
             "related_intervention_ids": iv_ids[-5:],
@@ -2729,11 +2782,11 @@ class InvestigationEngine:
         mode = self._mode(mode)
         st = self._modes[mode]
         if snapshot_id and snapshot_id in st.handover_snapshots:
-            return copy.deepcopy(st.handover_snapshots[snapshot_id])
+            return clone(st.handover_snapshots[snapshot_id])
         if intervention_id:
             for snap in reversed(list(st.handover_snapshots.values())):
                 if intervention_id in (snap.get("related_intervention_ids") or []):
-                    return copy.deepcopy(snap)
+                    return clone(snap)
 
         if _internal_precomputed is not None:
             active_inv, lead, inc_id, rec = _internal_precomputed
@@ -2752,11 +2805,12 @@ class InvestigationEngine:
         )):
             existing = next((s for s in st.handover_snapshots.values() if s.get("snapshot_digest") == body["snapshot_digest"]), None)
             if existing is not None:
-                return copy.deepcopy(existing)
+                return clone(existing)
             st.handover_seq += 1
             sid = f"HO-{mode[:3]}-{st.handover_seq:04d}"
             body["snapshot_id"] = sid
-            st.handover_snapshots[sid] = copy.deepcopy(body)
+            st.handover_snapshots[sid] = clone(body)
+            st.trim_handover_snapshots()
             self._flush()
         else:
             body["snapshot_id"] = None

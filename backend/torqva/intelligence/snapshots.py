@@ -194,7 +194,8 @@ def write_json_atomic(path: Any, data: Any, *, prefix: str = "torqva_", indent: 
         p.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=prefix, suffix=".tmp", dir=str(p.parent))
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=indent, separators=None if indent else (",", ":"), default=str)
+            # dumps, not dump: the same text, but encoded by the C encoder. dump walks the data in pure Python and was 5 to 10 times slower here.
+            fh.write(json.dumps(data, indent=indent, separators=None if indent else (",", ":"), default=str))
             fh.flush()
             os.fsync(fh.fileno())
         for attempt in range(retries):

@@ -284,7 +284,7 @@ class IncidentRegistry:
             items = [i for i in self._inc.values() if i["mode"] == m and (i["open"] or not open_only) and (not state or i["state"] == state)
                      and (not q or q in i["id"].lower() or q in i["title"].lower() or q in i["summary"].lower())]
             items.sort(key=lambda i: i["updated_at"], reverse=True)
-            return [{k: copy.deepcopy(v) for k, v in i.items() if k not in ("evidence", "events", "notes") and not k.startswith("_")}
+            return [clone({k: v for k, v in i.items() if k not in ("evidence", "events", "notes") and not k.startswith("_")})
                     | {"n_evidence": len(i["evidence"]), "n_events": len(i["events"]), "n_notes": len(i["notes"])} for i in items[:max(1, min(limit, 500))]]
 
     def events(self, mode: str, incident_id: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
