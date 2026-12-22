@@ -254,6 +254,7 @@ describe('Page 2 — which detector the result came from', () => {
     expect(page).toContain('No verdict: the active detector cannot assess this run.');
     expect(page).toContain('No verdict for this run');
     expect(page).not.toContain('No anomaly detected');
+    expect(page).not.toContain('No rule, statistical, or drift alerts active');
     expect(page).not.toContain('No anomaly alerts are currently active');
     expect(screen.queryByTestId('an2-item-ANOMALY_STAT_RPM')).toBeNull();
   });

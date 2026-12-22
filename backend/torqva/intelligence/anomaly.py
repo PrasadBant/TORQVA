@@ -366,6 +366,11 @@ def _linear_slope(points: Sequence[Tuple[float, float]]) -> Optional[Dict[str, f
     return M.linear_slope(points)
 
 
+def operational_contributions(anom: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The contribution ranking as evidence for another engine: empty when its z-scores are supporting observations only (see operational_signals)."""
+    return list((anom or {}).get("contributions") or []) if ((anom or {}).get("authority") or {}).get("signals_operational", True) else []
+
+
 def operational_signals(anom: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The per-signal statistics another engine may treat as evidence of a deviation. In SIMULATION, when the active detector reports no anomaly (or cannot assess the run), a statistical
     deviation is a supporting observation only: the values stay readable, the deviation score is withheld so no engine builds a second, contradictory verdict from it. PHYSICAL is unchanged."""
@@ -708,7 +713,7 @@ class AnomalyEngine:
             "overall": overall,
             "summary": summary,
             "multivariate": multivariate,
-            "authority": self._authority(mode, stat_signals, multivariate, online=True, insufficient=insufficient, operational_count=len(anomalies)),
+            "authority": self._authority(mode, stat_signals, multivariate, online=True, insufficient=insufficient),
             "reference": {k: v for k, v in ref_status.items() if k not in ("summary", "page7_model")},
             "reference_model": {k: v for k, v in (ref_status.get("page7_model") or {}).items() if not k.startswith("_")},
             "healthy_reference_gate": {
@@ -2355,7 +2360,7 @@ class AnomalyEngine:
         }
 
     @staticmethod
-    def _authority(mode: str, stat_signals: Dict[str, Any], multivariate: Dict[str, Any], *, online: bool, insufficient: Optional[str] = None, operational_count: int = 0) -> Dict[str, Any]:
+    def _authority(mode: str, stat_signals: Dict[str, Any], multivariate: Dict[str, Any], *, online: bool, insufficient: Optional[str] = None) -> Dict[str, Any]:
         """Which detector is the operational one in this mode, and whether the statistical signals may be used as evidence by other engines (`signals_operational`).
 
         PHYSICAL: this engine (Layers A to D) is the only anomaly detector. The C1 hypothesis stack does not run on physical telemetry, so Layer B (rolling median/MAD, EWMA, CUSUM) is not a
@@ -2380,7 +2385,7 @@ class AnomalyEngine:
                     + "The experimental candidate detector is not promoted and does not run here; its results are in Performance Evaluation.")
             detector = "simulation_c1"
         return {"mode": mode, "online": bool(online), "detector": detector, "verdict": ("insufficient_evidence" if insufficient else "assessed") if online else None,
-                "insufficient_reason": insufficient, "signals_operational": mode == "PHYSICAL" or bool(operational_count), "multivariate_source": ("simulation_c1" if c1 else ("physical_reference" if (multivariate or {}).get("available") else None)),
+                "insufficient_reason": insufficient, "signals_operational": mode == "PHYSICAL" or (insufficient is None and (multivariate or {}).get("anomalous") is True), "multivariate_source": ("simulation_c1" if c1 else ("physical_reference" if (multivariate or {}).get("available") else None)),
                 "layer_b_bases": bases, "explanation": what, "evidence": "docs/reports/ai-intelligence-v2/REPORT.md section 3.1 (simulation evaluation of the Layer B statistical layer, not physical validation)"}
 
     def _offline_payload(

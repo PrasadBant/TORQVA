@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from torqva.intelligence.anomaly import AnomalyEngine, operational_signals            # noqa: E402
+from torqva.intelligence.anomaly import AnomalyEngine, operational_contributions, operational_signals            # noqa: E402
 from torqva.intelligence.bench_harness import Rig            # noqa: E402
 from torqva.service import SimulationService            # noqa: E402
 
@@ -91,6 +91,20 @@ def test_an_unsupported_condition_gives_insufficient_evidence_and_no_automatic_s
 def test_engineering_rules_stay_operational_outside_the_validated_domain():
     r = _sim("overload", 0.9, 30, load_torque_nm=0.05).diagnostics.anomaly.evaluate("SIMULATION")
     assert [a["signature"] for a in r["anomalies"]] == ["ANOMALY_SUPPLY_VOLTAGE"] and r["overall"]["state"] == "ANOMALY_DETECTED"
+    # the rule is a fact about the voltage; it does not turn the unassessable z-scores into evidence for the other engines
+    assert r["authority"]["signals_operational"] is False and all(v.get("robust_z") is None for v in operational_signals(r).values() if isinstance(v, dict))
+    assert r["contributions"] and operational_contributions(r) == []
+
+
+def test_no_other_engine_reads_an_unassessable_run_as_healthy_or_recovered():
+    svc = _sim("imbalance", 0.8, 80, noise_scale=2.0)
+    d = svc.diagnostics
+    d.observe("SIMULATION")
+    assert d.anomaly.evaluate("SIMULATION")["overall"]["state"] == "INSUFFICIENT_EVIDENCE"
+    for engine in (d.prediction, d.recommendation, d.investigation, d.recovery):
+        r = engine.evaluate("SIMULATION")
+        text = str([r.get("overall"), r.get("summary")]).lower()
+        assert not re.search(r"\bhealthy\b|\brecovered\b|no anomal|no abnormal", text), (type(engine).__name__, text)
 
 
 def test_an_active_finding_is_inconclusive_not_recovered_when_the_detector_can_no_longer_assess():

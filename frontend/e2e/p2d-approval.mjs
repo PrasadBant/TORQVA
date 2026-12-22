@@ -46,8 +46,10 @@ try {
   await run('p2d outside domain', { supply_v: 12.0, load_torque_nm: 0.01, noise_scale: 2.0 }, []);
   a = await anomaly('02-outside-domain');
   check('outside the domain: no verdict from the detector', a.st.authority.verdict === 'insufficient_evidence' && !a.st.anomalies.some((x) => !/Layer A/.test(x.layer)), `${a.st.overall.state}, anomalies=${a.st.anomalies.map((x) => x.signature)}`);
-  check('outside the domain: page says so and does not say "no anomaly detected"', !/No anomaly detected/.test(a.tx) && (a.st.overall.state !== 'INSUFFICIENT_EVIDENCE' || /Insufficient evidence/i.test(a.tx)));
+  check('outside the domain: page says so and does not say "no anomaly detected"', !/No anomaly detected|No rule, statistical, or drift alerts active/.test(a.tx) && (a.st.overall.state !== 'INSUFFICIENT_EVIDENCE' || /Insufficient evidence/i.test(a.tx)));
   const sp = (await api('/simulation/state')).body; const set = sp?.setpoint ?? sp?.telemetry?.setpoint; console.log('INFO  virtual setpoint after the unsupported run:', JSON.stringify(set));
+  await nav('Overview'); const ov = await page.locator('main').innerText(); await page.screenshot({ path: `${OUT}/02b-overview.png` });
+  check('outside the domain: the overall condition says the evidence is insufficient', /insufficient/i.test(ov));
 
   await page.locator('[data-testid=copilot-launch]').first().click(); await sleep(1200);
   console.log('INFO  copilot status:', ((await page.locator('[data-testid=copilot-status]').first().textContent().catch(() => '')) || '').trim());

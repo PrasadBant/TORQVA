@@ -5,7 +5,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { lifecycle, pipelineStages } from '../pages/simulation/pipeline.js';
 import { ScenarioPage } from '../pages/simulation/scenario.jsx';
-import { SimOverview } from '../pages/simulation/overview.jsx';
+import { SimOverview, simHealth } from '../pages/simulation/overview.jsx';
 import { IncidentStory } from '../pages/simulation/story.jsx';
 
 const W = { t: 120, rpm: 1799, duty: 40, voltage: 24, current: 1.5, housing: 31, vib_rms: 0.05, valid: true };
@@ -65,6 +65,18 @@ describe('pipeline stages', () => {
 // The old Scenario Studio tests (preset form, StartSimulation fields, browser-driven Step) pinned a design that Simulation Engine V2 replaced on purpose:
 // a run now starts only through "Load into live run" and time is advanced by the backend clock. Their behaviour is covered, against the new design, in
 // torqva_sim_engine.test.jsx (editor, clock bodies, drive panel, errors).
+
+describe('overall condition outside the validated domain', () => {
+  const high = SAMPLES.map((x) => ({ ...x, score: 22.5 }));
+  it('gives no verdict from the raw score, and explains an open incident as insufficient evidence', () => {
+    const outside = { ...STATUS, domain: { validated: false, reasons: ['noise_scale_not_default'] } };
+    for (const samples of [SAMPLES, high]) {
+      expect(simHealth(base({ status: outside, telemetry: { samples } }), true, false)).toMatchObject({ status: 'Unavailable', why: expect.stringMatching(/Insufficient evidence/) });
+    }
+    expect(simHealth(base({ status: { ...outside, incident: { id: 'INC-1', state: 'HUMAN_INSPECTION_REQUIRED' } } }), true, false).why).toMatch(/evidence is insufficient/);
+    expect(simHealth(base({ status: { ...STATUS, domain: { validated: true } }, telemetry: { samples: high } }), true, false).status).toBe('Investigation Required');
+  });
+});
 
 describe('Simulation Overview', () => {
   const view = (d, o = {}) => render(<SimOverview d={d} role="operator" go={o.go || noop} actions={actions()} running={false} setRunning={noop} busy={false} stale={!!o.stale} stepSeconds={5} />);

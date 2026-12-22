@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from torqva.intelligence.anomaly import operational_signals
+from torqva.intelligence.anomaly import operational_contributions, operational_signals
 from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
@@ -889,7 +889,7 @@ class RecommendationEngine:
         has_curr_high = (
             "current" in anom_sigs
             or (_fin(cur_stat_z) and float(cur_stat_z) >= 2.2)
-            or (active_anoms and any(c.get("signal") == "current" and abs(float(c.get("z_score") or 0)) >= 2.2 for c in (anom.get("contributions") or [])))
+            or (active_anoms and any(c.get("signal") == "current" and abs(float(c.get("z_score") or 0)) >= 2.2 for c in operational_contributions(anom)))
         )
         has_volt_issue = bool(
             (_fin(volt_val) and not (v_min <= float(volt_val) <= v_max) and (duty_val or 0) > 0)
@@ -946,7 +946,7 @@ class RecommendationEngine:
             or (drive_mode_up in ("OPEN_LOOP", "OPEN") and _fin(duty_val) and float(duty_val) > 0.5)
         )
         speed_stab_val = (vals.get("speed_stability") or {}).get("value") if (vals.get("speed_stability") or {}).get("source") in (M.MEASURED, M.DERIVED, M.SIMULATED) else None
-        rpm_contrib = next((abs(float(c.get("z_score") or 0)) for c in (anom.get("contributions") or []) if c.get("signal") == "rpm"), 0.0)
+        rpm_contrib = next((abs(float(c.get("z_score") or 0)) for c in operational_contributions(anom) if c.get("signal") == "rpm"), 0.0)
         speed_unstable = bool(
             (_fin(speed_stab_val) and float(speed_stab_val) >= 0.08)
             or any("SPEED_INSTAB" in str(a.get("signature", "")) or "HUNT" in str(a.get("signature", "")) for a in active_anoms)

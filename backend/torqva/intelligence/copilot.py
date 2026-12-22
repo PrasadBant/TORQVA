@@ -975,6 +975,8 @@ def deterministic_answer(ctx: Dict[str, Any], question: str) -> str:
         top_a = anom.get("top_anomalies") or []
         contribs = anom.get("top_contributions") or []
         anom_lines = []
+        if (anom.get("overall") or {}).get("state") == "INSUFFICIENT_EVIDENCE":      # a score is shown below, but it is not a verdict for this run
+            anom_lines.append("- Insufficient evidence: the active detector cannot assess this run, so no normal or abnormal verdict is given.")
         if mv.get("available") and mv.get("score") is not None:
             anom_lines.append(f"- Multivariate score: {mv['score']} (threshold {mv.get('threshold')}, status {mv.get('status')})")
         elif mv.get("reason"):
