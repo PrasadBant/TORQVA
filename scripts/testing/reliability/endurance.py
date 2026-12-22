@@ -9,6 +9,8 @@ reconnects every 45 s). The file reports ACTUAL wall-clock time and, separately,
 from __future__ import annotations
 
 import argparse
+import csv
+import hashlib
 import json
 import random
 import shutil
@@ -25,7 +27,36 @@ FAST = ("/status", "/simulation/clock", "/recording/status", "/device/status")
 PAGES = ("/diagnostics/overview?mode=SIMULATION", "/anomaly/state?mode=SIMULATION", "/prediction/state?mode=SIMULATION", "/recommendations/state?mode=SIMULATION",
          "/investigation/state?mode=SIMULATION", "/recovery/state?mode=SIMULATION", "/continuous/state?mode=PHYSICAL", "/evaluation/state?mode=SIMULATION",
          "/anomaly/state?mode=PHYSICAL", "/recording/workspace", "/hardware/states", "/telemetry", "/edge-ai/readiness")
+CHECKPOINTS_MIN = (15, 30)
 FAULTS = ("rotor_imbalance", "mechanical_looseness", "bearing_degradation", "excess_friction", "mechanical_overload", "cooling_degradation", "supply_fluctuation", "sensor_dropout", "packet_loss")
+
+
+def recording_integrity(sessions: Path, started: list) -> dict:
+    """Every recording on disk, checked against its own metadata. Starting a run records by itself (trigger drive_command); the operator's recording that follows is a
+    second, separate one, so a cycle normally leaves two. Only one recorder exists: recordings that overlap in time would be a duplicate capture."""
+    n, spans, bad, seen = {}, [], [], set()
+    for f in sorted(sessions.glob("*/session.json")):
+        d = f.parent
+        try:
+            m = json.loads(f.read_text(encoding="utf-8"))
+            with open(d / "readings.csv", newline="", encoding="utf-8") as fh:
+                rows = sum(1 for _ in csv.reader(fh)) - 1
+            want = (m.get("checksums") or {}).get("readings_sha256")
+            problems = [w for w, wrong in (("id is not the folder name", m["session_id"] != d.name), ("id used twice", m["session_id"] in seen), ("not finalized", not m.get("stopped_at_unix")),
+                                           ("marked incomplete", m.get("complete") is False), (f"{rows} rows on disk, {m['sample_count']} in the metadata", rows != m["sample_count"]),
+                                           ("checksum", bool(want) and hashlib.sha256((d / "readings.csv").read_bytes()).hexdigest() != want)) if wrong]
+            seen.add(m["session_id"])
+            n[m["trigger"]] = n.get(m["trigger"], 0) + 1
+            spans.append((m["started_at_unix"], m.get("stopped_at_unix") or 0, d.name))
+        except (OSError, ValueError, KeyError) as e:
+            problems = [f"unreadable: {type(e).__name__}: {e}"]
+        if problems:
+            bad.append({"id": d.name, "problems": problems})
+    spans.sort()
+    overlaps = [[a[2], b[2]] for a, b in zip(spans, spans[1:]) if b[0] < a[1] - 0.001]
+    missing = sorted(set(started) - seen)
+    return {"on_disk": len(spans), "distinct_ids": len(seen), "by_trigger": n, "operator_started": len(started), "operator_missing": missing, "overlapping": overlaps, "damaged": bad[:20],
+            "ok": not bad and not overlaps and not missing and len(seen) == len(spans) and n.get("operator_manual", 0) == len(started)}
 
 
 def poller(be: Backend, book: Book, paths, every: float, halt: threading.Event) -> None:
@@ -103,18 +134,30 @@ def main() -> int:
         for t in ws + ths:
             t.start()
         stats = {"starts": 0, "resets": 0, "recordings": [], "dataset_jobs": 0, "virtual_s": 0.0, "fault_kinds": []}
-        t0, k = time.time(), 0
+        t0, k, res["checkpoints"], at, book_at = time.time(), 0, [], 0.0, {}
         with be.client(120.0) as c:
             stats["fault_kinds"] = list(FAULTS)                      # a name the engine does not know is a 422, which fails the run
             while time.time() - t0 < a.minutes * 60 and be.proc.poll() is None:
                 cycle(be, c, book, rnd, a.rate, halt, stats, k)
                 k += 1
+                now = (time.time() - t0) / 60
+                if len(res["checkpoints"]) < len(CHECKPOINTS_MIN) and now >= CHECKPOINTS_MIN[len(res["checkpoints"])] or now >= a.minutes:        # each covers the time since the one before
+                    rows = [r for r in mon.rows if "gone" not in r and r["t"] / 60 >= at]
+                    res["checkpoints"].append({"from_min": round(at, 1), "to_min": round(now, 1), "http": book.window(book_at), "ws_failures": sum(w.failures for w in ws), "cycles": k,
+                                               **{m: {"first": rows[0][m], "last": rows[-1][m], "mean": round(sum(r[m] for r in rows) / len(rows), 1), "max": max(r[m] for r in rows)}
+                                                  for m in ("private_mb", "rss_mb", "cpu", "threads", "handles") if rows}})
+                    at, book_at = now, book.mark()
                 res.update(wall_clock_s=round(time.time() - t0, 1), cycles=k)
                 Path(a.out).write_text(json.dumps({**res, "partial": True, "monitor": mon.summary(120)}, indent=1), encoding="utf-8")
             res["wall_clock_s"] = round(time.time() - t0, 1)
             halt.set()
             sess = c.get("/recording/workspace").json()
-            jobs = c.get("/simulation/jobs").json().get("jobs", [])
+            jobs, until = [], time.time() + 120                      # the last dataset job may still be running: it gets time to finish, and is counted either way
+            while time.time() < until:
+                jobs = c.get("/simulation/jobs").json().get("jobs", [])
+                if not any(j["status"] in ("RUNNING", "QUEUED") for j in jobs):
+                    break
+                time.sleep(1)
         for t in ws:
             t.halt.set()
         mon.halt.set()
@@ -132,11 +175,12 @@ def main() -> int:
         res["internals"] = {"thread_names_last": lines[-1]["thread_names"], "threads_max": max(x["threads"] for x in lines), "rec_queue_max": max(x["rec_queue"] for x in lines if isinstance(x["rec_queue"], int)),
                             "ws_clients_max": max(x["ws_clients"] for x in lines), "clock_errors": sorted({str(x["clock"].get("error")) for x in lines if isinstance(x["clock"], dict)})}
         res["shutdown"] = be.stop()
+        res["recordings"] = recording_integrity(state / "sessions", rec)
         log = (state / "backend.log").read_text(encoding="utf-8", errors="replace")
         res["log"] = {"bytes": len(log), "tracebacks": log.count("Traceback (most recent call last)"), "tail": log[-1500:] if "Traceback" in log else ""}
         res["violations"] = be.violations()
         m = res["monitor"]
-        res["passed"] = bool(res["process_alive_at_end"] and not res["violations"] and not res["log"]["tracebacks"] and res["http"]["unexpected"] == 0 and not res["jobs"].get("FAILED") and m["max_sample_gap_s"] < 60
+        res["passed"] = bool(res["process_alive_at_end"] and not res["violations"] and not res["log"]["tracebacks"] and res["http"]["unexpected"] == 0 and res["recordings"]["ok"] and not any(w.failures for w in ws) and not res["jobs"].get("FAILED") and m["max_sample_gap_s"] < 60
                              and not res["shutdown"].get("killed") and res["wall_clock_s"] >= a.minutes * 60)
     finally:
         halt.set()
@@ -147,7 +191,7 @@ def main() -> int:
         Path(a.out).write_text(json.dumps(res, indent=1), encoding="utf-8")
     if not a.keep_state:
         shutil.rmtree(state, ignore_errors=True)
-    print(json.dumps({k: res.get(k) for k in ("passed", "wall_clock_s", "cycles", "workload", "shutdown", "violations")}, indent=1))
+    print(json.dumps({k: res.get(k) for k in ("passed", "wall_clock_s", "cycles", "workload", "recordings", "jobs", "shutdown", "violations")}, indent=1))
     return 0 if res.get("passed") else 1
 
 

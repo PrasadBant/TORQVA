@@ -129,6 +129,18 @@ class Book:
                 self.errors.append({"at": time.time(), "route": label, "result": code, "body": (r.text[:200] if r is not None else "")})
         return r
 
+    def mark(self) -> Dict[str, int]:
+        """Where every route's list ends now: window() then covers only what came after it."""
+        with self._mu:
+            return {k: len(v) for k, v in self.ms.items()}
+
+    def window(self, since: Dict[str, int]) -> Dict[str, Any]:
+        with self._mu:
+            part = {k: v[since.get(k, 0):] for k, v in self.ms.items()}
+            every = [x for v in part.values() for x in v]
+            p95 = sorted(((pct(v, .95), k) for k, v in part.items() if v), reverse=True)
+            return {"requests": len(every), "p50": pct(every, .5), "p95": pct(every, .95), "p99": pct(every, .99), "slowest_p95": [[k, v] for v, k in p95[:5]], "unexpected_so_far": len(self.errors)}
+
     def summary(self) -> Dict[str, Any]:
         with self._mu:
             rows = {k: {"n": len(v), "p50": pct(v, .5), "p95": pct(v, .95), "p99": pct(v, .99), "max": round(max(v), 1), "status": dict(self.status[k])} for k, v in sorted(self.ms.items())}
