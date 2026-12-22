@@ -305,6 +305,8 @@ New regression tests are in `backend/tests/test_torqva_p3_*.py`, `frontend/src/t
 | Firmware deployment "never comes back" | **Not reproduced** in 7 runs. Cause unknown. Nothing was changed. |
 | Recovery benchmark | Not reproduced in 3 runs |
 | 3D rebuild time | Real: the work took close to the limit. Made faster; the original check now passes 3 of 3 runs. |
+| New clock-thread test of this phase | Found at the checkpoint: it also counted the clock thread of an earlier test, so it failed in one file order. Test corrected; it still fails on the old code. |
+| New full-queue test of this phase | Found at the checkpoint: 1 failure in 12 runs, because it did not wait until the first job had left the queue. Test corrected (12 of 12 passes); it still fails on the old code. |
 | Simulation job concurrency | Already corrected in Phase 2; 3 of 3 runs passed |
 
 ## 11. Limitations and open points

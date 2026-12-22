@@ -18,6 +18,7 @@ def test_concurrent_run_requests_start_exactly_one_clock_thread(monkeypatch):
         real(self)
 
     monkeypatch.setattr(threading.Thread, "start", slow_start)
+    before = set(threading.enumerate())                      # another test's application may still have its own clock thread
     c = SimClock(lambda n: n, tick_s=0.01)
     c.attach()
     ts = [threading.Thread(target=c.run, args=(1.0,)) for _ in range(8)]
@@ -25,7 +26,7 @@ def test_concurrent_run_requests_start_exactly_one_clock_thread(monkeypatch):
         t.start()
     for t in ts:
         t.join(10)
-    alive = [t for t in threading.enumerate() if t.name == "torqva-sim-clock"]
+    alive = [t for t in threading.enumerate() if t.name == "torqva-sim-clock" and t not in before]
     c.shutdown()
     assert len(alive) == 1
 
@@ -92,9 +93,11 @@ def test_finished_runs_leave_no_thread_or_event_and_the_list_is_bounded(eng, mon
 def test_a_full_job_queue_is_a_clear_refusal_not_a_server_error(tmp_path):
     from torqva.service import SimulationService
     svc = SimulationService(store=":memory:")
-    gate = threading.Event()
+    gate, running = threading.Event(), threading.Event()
     try:
-        for _ in range(21):
+        svc.jobs.submit("dataset", lambda cancel, progress: (running.set(), gate.wait(20)))
+        assert running.wait(10)                              # it has left the queue, so exactly the 20 queue places remain
+        for _ in range(20):
             svc.jobs.submit("dataset", lambda cancel, progress: gate.wait(20))
         with pytest.raises(ValueError, match="queued"):
             for _ in range(3):
