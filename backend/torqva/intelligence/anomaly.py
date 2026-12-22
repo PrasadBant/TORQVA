@@ -366,6 +366,15 @@ def _linear_slope(points: Sequence[Tuple[float, float]]) -> Optional[Dict[str, f
     return M.linear_slope(points)
 
 
+def operational_signals(anom: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The per-signal statistics another engine may treat as evidence of a deviation. In SIMULATION, when the active detector reports no anomaly (or cannot assess the run), a statistical
+    deviation is a supporting observation only: the values stay readable, the deviation score is withheld so no engine builds a second, contradictory verdict from it. PHYSICAL is unchanged."""
+    sigs = (anom or {}).get("signals") or {}
+    if ((anom or {}).get("authority") or {}).get("signals_operational", True):
+        return sigs
+    return {k: ({**v, "robust_z": None} if isinstance(v, dict) else v) for k, v in sigs.items()}
+
+
 @dataclass
 class _ModeState:
     history: collections.deque = field(default_factory=lambda: collections.deque(maxlen=MAX_HISTORY_POINTS))
@@ -473,7 +482,8 @@ class AnomalyEngine:
 
             p7_ref = self._p7_active(mode)
             pwm_sat_key = bool((meas.get("command_status") or {}).get("pwm_saturated") or ((meas.get("values") or {}).get("duty") or {}).get("pwm_saturated"))
-            cache_key = (mode, online, frame_stamp, ref_ver, ref_state, ack_epoch, meas.get("stop_reason"), pwm_sat_key, (p7_ref or {}).get("id"), (p7_ref or {}).get("digest"))
+            cache_key = (mode, online, frame_stamp, ref_ver, ref_state, ack_epoch, meas.get("stop_reason"), pwm_sat_key, (p7_ref or {}).get("id"), (p7_ref or {}).get("digest"),
+                         self._sim_domain()[0] if mode == "SIMULATION" else None)
             if not sync_incidents and st.cache_key == cache_key and st.cache_value is not None:
                 return clone(st.cache_value)
 
@@ -611,6 +621,13 @@ class AnomalyEngine:
             raw_findings = [f for f in raw_findings if not str(f.get("layer", "")).startswith(("Layer B", "Layer C", "Layer D"))]
             multivariate = {**multivariate, "anomalous": False}
 
+        # SIMULATION has one operational detector: the simulation detector that also drives the incident pipeline. Engineering rules (Layer A) stay operational; every other
+        # statistical, multisensor or drift finding is kept as a supporting observation that raises no verdict and no incident. PHYSICAL is not touched: these layers are its detector.
+        supporting: List[Dict[str, Any]] = []
+        insufficient: Optional[str] = None
+        if mode == "SIMULATION":
+            raw_findings, supporting, multivariate, insufficient = self._sim_operational(raw_findings, multivariate)
+
         # Persist current point into rolling history (with computed composite/multivariate score!)
         if row is not None:
             row["score"] = multivariate.get("score")
@@ -626,6 +643,7 @@ class AnomalyEngine:
             mode, st, raw_findings, now, meas,
             operating_state=regime.get("operating_state", "DRIVEN_STEADY"),
             sync_incidents=sync_incidents,
+            assessable=insufficient is None,
         )
 
         # Pairwise correlation matrix over rolling window
@@ -662,8 +680,8 @@ class AnomalyEngine:
             online=True,
             rpm_valid=(rpm_val is not None or (vals.get("rpm") or {}).get("source") not in (M.UNAVAILABLE, M.STALE)),
         )
-        overall = self._overall_status(mode, anomalies, multivariate, ref_status, sensor_quality, regime, op_class)
-        summary = self._build_summary(mode, overall, anomalies, multivariate, contributions, ref_status, sensor_quality, regime)
+        overall = self._overall_status(mode, anomalies, multivariate, ref_status, sensor_quality, regime, op_class, insufficient)
+        summary = self._build_summary(mode, overall, anomalies, multivariate, contributions, ref_status, sensor_quality, regime, supporting, insufficient)
 
         sh = (meas.get("sensor_health") or {}) if mode == "PHYSICAL" else {}
         essential_ok = sh.get("essential_ok", True) is not False
@@ -671,6 +689,8 @@ class AnomalyEngine:
         healthy_learning_ok = bool(
             online
             and len(anomalies) == 0
+            and not supporting                                   # a demoted statistical deviation still disqualifies the window as healthy
+            and insufficient is None
             and sensor_quality["critical_missing_count"] == 0
             and essential_complete
             and not sensor_quality["stale"]
@@ -688,7 +708,7 @@ class AnomalyEngine:
             "overall": overall,
             "summary": summary,
             "multivariate": multivariate,
-            "authority": self._authority(mode, stat_signals, multivariate, online=True),
+            "authority": self._authority(mode, stat_signals, multivariate, online=True, insufficient=insufficient, operational_count=len(anomalies)),
             "reference": {k: v for k, v in ref_status.items() if k not in ("summary", "page7_model")},
             "reference_model": {k: v for k, v in (ref_status.get("page7_model") or {}).items() if not k.startswith("_")},
             "healthy_reference_gate": {
@@ -704,6 +724,7 @@ class AnomalyEngine:
             "signals": stat_signals,
             "contributions": contributions,
             "anomalies": anomalies,
+            "supporting_observations": supporting,
             "recurrence": self._recurrence_summary(st),
             "deviation_heatmap": deviation_heatmap,
             "correlation": correlation,
@@ -817,6 +838,31 @@ class AnomalyEngine:
                 "contributions": dict(getattr(sc, "contributions", {}) or {}) if sc is not None else {},
             })
             st.last_ts = float(w.t)
+
+    def _sim_domain(self) -> Tuple[bool, List[str]]:
+        """(validated, reasons) of the current simulation run: the same flag the incident gate and the supervisor use (incident_pipeline/domain.py)."""
+        lim = getattr(getattr(getattr(self.diag.service, "orch", None), "sup", None), "limits", None)
+        dom = getattr(self.diag.service, "_domain", None) or {}
+        return getattr(lim, "domain_validated", True) is not False, list(dom.get("reasons") or [])
+
+    def _sim_operational(self, findings: List[Dict[str, Any]], multivariate: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any], Optional[str]]:
+        """(operational findings, supporting observations, multivariate, why the active detector cannot assess this window or None)."""
+        validated, reasons = self._sim_domain()
+        insufficient = None
+        if not validated:
+            insufficient = "This run is outside the conditions the active simulation detector was fitted on" + (f" ({'; '.join(r.replace('_', ' ') for r in reasons)})" if reasons else "") + "."
+            if multivariate.get("anomalous"):
+                multivariate = {**multivariate, "anomalous": None, "status": "OUTSIDE_VALIDATED_DOMAIN"}       # the score stays visible; it is not a verdict here
+        elif not multivariate.get("available"):
+            insufficient = "The active simulation detector has no score for this window (starting up, changing speed, or a speed range it has not learned)."
+        operational, supporting = [], []
+        for f in findings:
+            own = f.get("signature") == "ANOMALY_MULTIVARIATE_SHIFT" and insufficient is None
+            if own or str(f.get("layer", "")).startswith("Layer A"):
+                operational.append(f)
+            else:
+                supporting.append({k: f.get(k) for k in ("signature", "layer", "method", "title", "severity", "affected_signals", "deviation", "summary", "evidence")} | {"operational": False})
+        return operational, supporting, multivariate, insufficient
 
     def _latest_sim_c1(self) -> Optional[Dict[str, Any]]:
         o = getattr(self.diag.service, "orch", None)
@@ -1911,6 +1957,7 @@ class AnomalyEngine:
         *,
         operating_state: str = "DRIVEN_STEADY",
         sync_incidents: bool,
+        assessable: bool = True,
     ) -> List[Dict[str, Any]]:
         present_by_sig = {f["signature"]: f for f in raw_findings}
         active_list: List[Dict[str, Any]] = []
@@ -2033,6 +2080,9 @@ class AnomalyEngine:
             if stopped and not sig.startswith(always_observable):
                 info["lifecycle"] = "inconclusive"
                 self._release_driven_incident(mode, sig, dev, sync_incidents)
+                continue
+            if not assessable and not sig.startswith(always_observable):
+                info["lifecycle"] = "inconclusive"                # the detector could not look, so its silence is not a return to normal
                 continue
             info["clear_streak"] = info.get("clear_streak", 0) + 1
             if info["clear_streak"] >= CLEARING_OBS:
@@ -2227,6 +2277,7 @@ class AnomalyEngine:
         sensor_quality: Dict[str, Any],
         regime: Dict[str, Any],
         op_class: Optional[Dict[str, Any]] = None,
+        insufficient: Optional[str] = None,
     ) -> Dict[str, Any]:
         tier = (op_class or {}).get("tier")
         if any(a["severity"] == "crit" for a in anomalies):
@@ -2241,6 +2292,8 @@ class AnomalyEngine:
             return {"state": "CRITICAL_ANOMALY", "label": "Critical protection condition detected", "tone": "crit", "severity_tier": "CRITICAL"}
         if regime.get("operating_state") == "IDLE_STOPPED" and tier in (None, "NORMAL"):
             return {"state": "IDLE_NOT_ASSESSED", "label": "Motor idle: driven behaviour not assessed", "tone": "info", "severity_tier": "NORMAL"}
+        if insufficient:
+            return {"state": "INSUFFICIENT_EVIDENCE", "label": "Insufficient evidence to assess this run", "tone": "info", "severity_tier": tier or "NORMAL"}
         if ref_status.get("state") in ("NO_REFERENCE", "COLLECTING", "CANDIDATE_PREPARED", "UNDER_EVALUATION", "UNFAMILIAR_OPERATING_CONDITION"):
             return {
                 "state": "MONITORING_UNREFERENCED",
@@ -2262,7 +2315,13 @@ class AnomalyEngine:
         ref_status: Dict[str, Any],
         sensor_quality: Dict[str, Any],
         regime: Dict[str, Any],
+        supporting: Sequence[Dict[str, Any]] = (),
+        insufficient: Optional[str] = None,
     ) -> Dict[str, Any]:
+        extra = f" {len(supporting)} supporting observation(s) are listed for reference; they are not the operational result." if supporting else ""
+        if not anomalies and overall["state"] == "INSUFFICIENT_EVIDENCE":
+            return {"what": overall["label"], "why": f"{insufficient} No normal or abnormal verdict is given, and no corrective action follows from it.{extra}",
+                    "next": "Use a condition inside the validated range for a verdict, or inspect the signals below.", "limitations": sensor_quality.get("limitations", [])}
         if anomalies:
             top = anomalies[0]
             top_contrib = contributions[0] if contributions else None
@@ -2281,6 +2340,8 @@ class AnomalyEngine:
                 f"Active {regime['label'].lower()} telemetry passes Layer A engineering rules and statistical bounds"
                 + (" (simulated data)." if mode == "SIMULATION" else f". {ref_status['detail']}")
             )
+            if mode == "SIMULATION" and overall["state"] == "NOMINAL":
+                why = f"The active simulation detector scores this window below its threshold and no engineering rule is violated (simulated data).{extra}"
             nxt = (
                 "Capture and validate a motor-specific healthy reference in Continuous Intelligence to unlock baseline Mahalanobis scoring."
                 if mode == "PHYSICAL" and ref_status.get("state") != "ACTIVE"
@@ -2294,13 +2355,14 @@ class AnomalyEngine:
         }
 
     @staticmethod
-    def _authority(mode: str, stat_signals: Dict[str, Any], multivariate: Dict[str, Any], *, online: bool) -> Dict[str, Any]:
-        """Which detector produced this page's result, so the page never presents two unexplained answers. Descriptive only: it changes no finding and no threshold.
+    def _authority(mode: str, stat_signals: Dict[str, Any], multivariate: Dict[str, Any], *, online: bool, insufficient: Optional[str] = None, operational_count: int = 0) -> Dict[str, Any]:
+        """Which detector is the operational one in this mode, and whether the statistical signals may be used as evidence by other engines (`signals_operational`).
 
         PHYSICAL: this engine (Layers A to D) is the only anomaly detector. The C1 hypothesis stack does not run on physical telemetry, so Layer B (rolling median/MAD, EWMA, CUSUM) is not a
         duplicate there; it is part of the product's physical detector.
-        SIMULATION: the simulation's C1 detector scores the run (the multivariate score and its `anomalous` flag are C1's). Layer B reuses C1's per-feature z-scores when C1 has learned the speed
-        bin (basis `simulation_c1_bin`) and otherwise falls back to a rolling median/MAD; the two are not independent when C1 is present.
+        SIMULATION: the simulation's C1 detector, which also drives the incident pipeline, gives the verdict, together with the engineering rules. Layers B to D are supporting observations
+        (`_sim_operational`): they raise no verdict and no incident. Outside the detector's validated domain, or without a score, the result is insufficient evidence. The Phase 2 research
+        candidate (analysis/candidates) never runs here.
         """
         bases: Dict[str, int] = {}
         for sig in (stat_signals or {}).values():
@@ -2311,14 +2373,14 @@ class AnomalyEngine:
         if mode == "PHYSICAL":
             what = "In PHYSICAL mode the four detection layers on this page are the only anomaly detector: the simulation detector does not run on physical telemetry."
             detector = "page2_layers_a_to_d"
-        elif c1:
-            what = ("The several-readings score and flag are the simulation detector's. The statistical layer reuses its per-signal deviations where it has learned the speed bin and "
-                    "falls back to a rolling median and MAD otherwise, so its findings can add to the simulation detector's result but are not independent of it.")
-            detector = "simulation_c1_with_layers_a_to_d"
         else:
-            what = "The simulation detector has no score yet, so this page's findings come from the four detection layers alone (the statistical layer on a rolling median and MAD)."
-            detector = "page2_layers_a_to_d"
-        return {"mode": mode, "online": bool(online), "detector": detector, "multivariate_source": ("simulation_c1" if c1 else ("physical_reference" if (multivariate or {}).get("available") else None)),
+            what = ("In Simulation mode the active simulation detector, which also drives the incident pipeline, gives the one operational result, together with the engineering rules. "
+                    "The statistical, multisensor and drift layers are supporting observations: they are not independent of that detector, raise no incident and change no verdict. "
+                    + ("It has no score for this window, so no verdict is given. " if online and not c1 else "")
+                    + "The experimental candidate detector is not promoted and does not run here; its results are in Performance Evaluation.")
+            detector = "simulation_c1"
+        return {"mode": mode, "online": bool(online), "detector": detector, "verdict": ("insufficient_evidence" if insufficient else "assessed") if online else None,
+                "insufficient_reason": insufficient, "signals_operational": mode == "PHYSICAL" or bool(operational_count), "multivariate_source": ("simulation_c1" if c1 else ("physical_reference" if (multivariate or {}).get("available") else None)),
                 "layer_b_bases": bases, "explanation": what, "evidence": "docs/reports/ai-intelligence-v2/REPORT.md section 3.1 (simulation evaluation of the Layer B statistical layer, not physical validation)"}
 
     def _offline_payload(

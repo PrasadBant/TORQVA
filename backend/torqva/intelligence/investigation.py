@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import torqva.safety.operating_policy as _operating_policy
+from torqva.intelligence.anomaly import operational_signals
 from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
@@ -856,7 +857,7 @@ class InvestigationEngine:
         warn_sigs = {str(w.get("signal", "")).lower() for w in warns}
 
         # Evidence flags (clean physical + simulation thresholds; distinguish speed increases/healthy regimes from deficits)
-        stat_sigs = (anom or {}).get("signals") or {}
+        stat_sigs = operational_signals(anom)
         cur_z = (stat_sigs.get("current") or {}).get("robust_z")
         rpm_z = (stat_sigs.get("rpm") or {}).get("robust_z")
         v_min, v_max, v_nom = M.resolve_voltage_bounds(

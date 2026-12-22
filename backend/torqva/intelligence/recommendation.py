@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from torqva.intelligence.anomaly import operational_signals
 from torqva.intelligence.snapshots import clone, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
@@ -868,7 +869,7 @@ class RecommendationEngine:
             return candidates
 
         # Extract key multi-sensor evidence flags (from active anomalies + Page 2 statistical signals)
-        stat_sigs = (anom or {}).get("signals") or {}
+        stat_sigs = operational_signals(anom)
         cur_stat_z = (stat_sigs.get("current") or {}).get("robust_z")
         rpm_stat_z = (stat_sigs.get("rpm") or {}).get("robust_z")
         vib_stat_z = (stat_sigs.get(mot_k) or stat_sigs.get("vib_rms") or stat_sigs.get("accel_variability") or {}).get("robust_z")
@@ -1987,7 +1988,7 @@ class RecommendationEngine:
         if (vals_m.get("sound_dbfs") or {}).get("source") in (M.MEASURED, M.DERIVED):
             signals.append("sound_dbfs")
         cols = ["Data", "Anomaly z", "Horizon", "Warning"]
-        anom_s = (anom or {}).get("signals") or {}
+        anom_s = operational_signals(anom)
         fcs = (pred or {}).get("forecasts") or {}
         warns_by_sig = {w.get("signal"): w for w in ((pred or {}).get("warnings") or []) if w.get("signal")}
 

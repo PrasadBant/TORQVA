@@ -230,4 +230,31 @@ describe('Page 2 — which detector the result came from', () => {
     expect(note.getAttribute('data-detector')).toBe('page2_layers_a_to_d');
     expect(screen.getByTestId('anomaly-page').textContent).not.toMatch(/\bC[1-6]\b/);
   });
+
+  it('in Simulation shows insufficient evidence as no verdict, and lists supporting observations apart from the result', async () => {
+    const state = sampleState({
+      mode: 'SIMULATION', anomalies: [],
+      overall: { state: 'INSUFFICIENT_EVIDENCE', label: 'Insufficient evidence to assess this run', tone: 'info' },
+      summary: { what: 'Insufficient evidence to assess this run', why: 'This run is outside the conditions the active simulation detector was fitted on.', next: '', limitations: [] },
+      supporting_observations: [{ signature: 'ANOMALY_STAT_RPM', title: 'Speed deviates', deviation: '6.0 sigma', layer: 'Layer B (Statistical)', operational: false }],
+    });
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/anomaly/state')) return ok(state);
+      if (u.includes('/diagnostics/sessions')) return ok([]);
+      return ok({});
+    }));
+    render(
+      <CopilotProvider mode="SIMULATION" device="SIM" page="diagnostics">
+        <AnomalyDetectionPage mode="SIMULATION" stream={{ snap: {} }} role="operator" go={() => {}} />
+      </CopilotProvider>
+    );
+    expect(await screen.findByTestId('an2-supporting')).toHaveTextContent(/1 supporting observation\(s\), not the operational result/);
+    const page = screen.getByTestId('anomaly-page').textContent;
+    expect(page).toContain('No verdict: the active detector cannot assess this run.');
+    expect(page).toContain('No verdict for this run');
+    expect(page).not.toContain('No anomaly detected');
+    expect(page).not.toContain('No anomaly alerts are currently active');
+    expect(screen.queryByTestId('an2-item-ANOMALY_STAT_RPM')).toBeNull();
+  });
 });

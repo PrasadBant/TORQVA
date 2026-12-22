@@ -40,6 +40,7 @@ const STATE_TONE = {
   LIMITED_MONITORING: 'warn',
   MONITORING_UNREFERENCED: 'info',
   NOMINAL: 'ok',
+  INSUFFICIENT_EVIDENCE: 'info',
   WAITING_FOR_TELEMETRY: 'off',
 };
 const LIFE_TONE = {
@@ -210,7 +211,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
     });
     const critMissing = s.sensor_quality?.critical_missing_count || 0;
     return {
-      status: !s.online ? 'insufficient' : (critMissing > 0 ? 'partial' : 'completed'),
+      status: !s.online || s.overall.state === 'INSUFFICIENT_EVIDENCE' ? 'insufficient' : (critMissing > 0 ? 'partial' : 'completed'),
       incidentId: topA?.incident_id || ctx?.incidentId || null,
       outcome: s.overall.state,
       summary: s.summary?.what || s.overall.label,
@@ -526,6 +527,13 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
           </p>
         )}
 
+        {!physical && state?.supporting_observations?.length > 0 && (
+          <details className="dv2-sub" data-testid="an2-supporting">
+            <summary>{state.supporting_observations.length} supporting observation(s), not the operational result</summary>
+            <ul>{state.supporting_observations.map((o) => <li key={o.signature}>{o.title}: {o.deviation} ({o.layer})</li>)}</ul>
+          </details>
+        )}
+
         {physical && !online && (
           <AlertPanel
             tone="off"
@@ -626,10 +634,10 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                 title="Active anomalies"
                 sub="Select an anomaly to see details and linked incident"
                 icon={ShieldAlert}
-                right={<Pill tone={anomalies.length ? 'warn' : 'ok'}>{anomalies.length} active</Pill>}
+                right={<Pill tone={anomalies.length ? 'warn' : overall.state === 'INSUFFICIENT_EVIDENCE' ? 'info' : 'ok'}>{anomalies.length} active</Pill>}
               >
                 {!anomalies.length ? (
-                  <Empty>{online ? 'No anomaly alerts are currently active.' : 'Waiting for telemetry to monitor anomalies.'}</Empty>
+                  <Empty>{online ? (overall.state === 'INSUFFICIENT_EVIDENCE' ? 'No verdict: the active detector cannot assess this run.' : 'No anomaly alerts are currently active.') : 'Waiting for telemetry to monitor anomalies.'}</Empty>
                 ) : (
                   <div className="tq-an2-stack-detail" data-testid="an2-anomalies">
                     <ul className="tq-an2-list" role="listbox" aria-label="Detected anomalies">
@@ -731,10 +739,10 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
             tone={anomalies.length > 0 ? (anomalies.some((a) => a.severity === 'crit') ? 'crit' : 'warn') : (online ? 'ok' : 'info')}
             title={anomalies.length > 0 || overall.state === 'DRIFT_OBSERVED'
               ? 'Continue to Failure Prediction'
-              : (online ? 'No anomaly detected — Continue Monitoring' : 'Open Failure Prediction or connect hardware')}
+              : (online ? (overall.state === 'INSUFFICIENT_EVIDENCE' ? 'No verdict for this run — Continue Monitoring' : 'No anomaly detected — Continue Monitoring') : 'Open Failure Prediction or connect hardware')}
             why={anomalies.length > 0
               ? `${anomalies.length} active anomaly finding(s)${selectedAnomaly?.title ? ` (${selectedAnomaly.title})` : ''} and affected signals will carry automatically to Failure Prediction.`
-              : (online
+              : (online && overall.state === 'INSUFFICIENT_EVIDENCE' ? summary.why : online
                 ? 'Current sensor readings stay within active monitoring bounds. You can continue monitoring live telemetry or still explore Failure Prediction independently.'
                 : 'Live telemetry is offline. You can analyse a historical recording below, inspect Failure Prediction independently, or open Hardware Manager.')}
             continueLabel={anomalies.length > 0 || overall.state === 'DRIFT_OBSERVED' || !online
