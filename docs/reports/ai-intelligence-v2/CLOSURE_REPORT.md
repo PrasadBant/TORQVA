@@ -268,6 +268,19 @@ Phase 2 is closed as a **software and research milestone**. It is not proof of i
 **Copilot report selection.** A question that names a model, phase, version or dataset is answered only from a passage about that model, phase, version or dataset; otherwise it is declined (`intelligence/copilot_sources.py`).
 - The results are in `docs/eval/copilot/P2D.md`: 14 of 16 on a question set frozen before the final correction (5 of 16 before it). All were measured without a language model.
 
+### Verification on the committed code
+
+| Check | Result |
+|---|---|
+| Backend suite, 20 non-overlapping batches in two shards | 2620 of 2620 collected tests executed: 2619 passed, 0 failed, 1 skipped (POSIX permission bits, not applicable on Windows) |
+| Frontend | 1016 tests passed in 85 files; build passes |
+| Repository integrity | 0 errors on the staged tree |
+| Browser, isolated stack (`frontend/e2e/p2d-approval.mjs`) | all checks passed: initialisation status, one verdict, insufficient evidence, report selection, no device request |
+| `backend/data` before and after the suite and the browser run | 0 of 2154 files changed |
+
+- One firmware deployment test failed once in an earlier targeted run on a loaded machine (the simulated device had not yet received the request). It passed in every later run, on the old code and the new, and in the full suite. The cause was not established.
+- The first-start fit shows its state on screen (`fitting`, then `ready`). The start-up measurements in section 3 were not repeated: that code did not change.
+
 ### Known limitations
 
 | Limitation | Evidence |
