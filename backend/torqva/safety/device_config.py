@@ -15,6 +15,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from torqva import storage_paths
 from torqva.safety.operating_policy import (
     EFFECTIVE_PWM_LIMIT_PCT,
     EXTENDED_PWM_CANDIDATE_MAX_PCT,
@@ -78,7 +79,7 @@ class OperatingConfigManager:
     def __init__(self, path: Optional[str] = None, auto_init: bool = True):
         self.clamped_on_load = False
         env_path = os.environ.get("TORQVA_DEVICE_CONFIG_FILE")
-        self._path = Path(path or env_path or (Path(__file__).resolve().parents[2] / "data" / "device_config.json"))
+        self._path = Path(path or env_path or storage_paths.store_or_scratch("device_config.json"))
         self._lock = threading.RLock()
         self.load_error: Optional[str] = None
         self.limits: Optional[Dict[str, Any]] = None

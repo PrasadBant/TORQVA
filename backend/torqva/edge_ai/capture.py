@@ -23,9 +23,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from . import schema as S
-from .dataset import ROOT
+from torqva import storage_paths
 
-DEFAULT_DIR = ROOT / "backend" / "data" / "edge_ai" / "capture"
 MAX_CAPTURE_SECONDS = 330.0          # wall-clock ceiling per capture: the device's own hard ceiling is 300 s, plus slack for the final status line
 MAX_WINDOWS = 1200                   # about 10 minutes of back-to-back windows at the firmware cadence
 MAX_BYTES = MAX_WINDOWS * S.WINDOW * 4
@@ -38,7 +37,7 @@ class CaptureError(ValueError):
 
 class CaptureStore:
     def __init__(self, root: Optional[Path] = None, clock=time.time):
-        self.root = Path(root) if root else DEFAULT_DIR
+        self.root = Path(root) if root else storage_paths.store_or_scratch("edge_ai/capture")
         self.clock = clock
         self._lock = threading.Lock()
         self._active: Optional[Dict[str, Any]] = None

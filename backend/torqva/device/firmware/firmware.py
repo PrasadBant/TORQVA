@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from torqva import storage_paths
 from torqva.device.operation_lock import DEVICE_OPERATIONS, OperationBusy
 
 CHIP_ESP32S3 = 9
@@ -345,7 +346,7 @@ class FirmwareManager:
                  max_bytes: Optional[int] = None, clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
                  base_url_provider: Optional[Callable[[], str]] = None, override_check: Optional[Callable[[str], Dict[str, Any]]] = None):
         self.bridge = bridge
-        self.store = FirmwareStore(root or os.environ.get("TORQVA_FIRMWARE_DIR") or str(Path(__file__).resolve().parents[3] / "data" / "firmware"))
+        self.store = FirmwareStore(root or os.environ.get("TORQVA_FIRMWARE_DIR") or str(storage_paths.store_or_scratch("firmware")))
         self.verifier = SignatureVerifier(public_key if public_key is not None else os.environ.get("TORQVA_OTA_PUBLIC_KEY"))
         # The device-facing address is the gateway address the provisioner resolves NOW (``base_url_provider``: it follows an adapter or address change), unless an operator
         # set TORQVA_OTA_PUBLIC_BASE_URL on purpose (an external deployment). The board does not take this value: it downloads from the base address stored in its own NVS,

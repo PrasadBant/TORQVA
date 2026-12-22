@@ -27,12 +27,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from torqva.intelligence.recordings import DEFAULT_INDEX_PATH, _channel_info, _is_under, _REPO_ROOT, batch_dir_file_stats, classify_session, load_recording_index
+from torqva import storage_paths
+from torqva.intelligence.recordings import _channel_info, _is_under, _REPO_ROOT, batch_dir_file_stats, classify_session, load_recording_index
 from torqva.intelligence.snapshots import write_json_atomic
 
 SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
-_PKG_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
-DEFAULT_ANNOTATIONS_PATH = _PKG_DATA_DIR / "recording_annotations.json"
 
 MAX_IMPORT_ZIP_BYTES = 25 * 1024 * 1024
 MAX_IMPORT_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
@@ -554,6 +553,9 @@ class RecordingWorkspace:
             return list(self.recorder.all_dirs())
         return [Path(self.recorder.base_dir)]
 
+    def _write_dir(self) -> Path:
+        return self.recorder.write_dir() if hasattr(self.recorder, "write_dir") else Path(self.recorder.base_dir)
+
     def _is_repo_workspace(self) -> bool:
         return any(_is_under(d, _REPO_ROOT) for d in self._dirs())
 
@@ -561,14 +563,14 @@ class RecordingWorkspace:
         if self._explicit_index is not None:
             return self._explicit_index
         if self._is_repo_workspace():
-            return DEFAULT_INDEX_PATH
+            return storage_paths.recording_metadata_store("recording_index.json")
         return Path(self.recorder.base_dir).parent / ".torqva_recording_index.json"
 
     def _annotations_path(self) -> Path:
         if self._explicit_annotations is not None:
             return self._explicit_annotations
         if self._is_repo_workspace():
-            return DEFAULT_ANNOTATIONS_PATH
+            return storage_paths.recording_metadata_store("recording_annotations.json")
         return Path(self.recorder.base_dir).parent / ".torqva_recording_annotations.json"
 
     def _load_index(self) -> Dict[str, Any]:
@@ -1242,7 +1244,7 @@ class RecordingWorkspace:
         base_id = f"{ts}_imp_{slug}_{mode_l}"
         cand = base_id
         n = 1
-        while (Path(self.recorder.base_dir) / cand).exists():
+        while (self._write_dir() / cand).exists():
             n += 1
             cand = f"{base_id}_{n}"
         return cand
@@ -1267,7 +1269,7 @@ class RecordingWorkspace:
             mode_u = "PHYSICAL"
 
         sid = self._allocate_import_id(name, mode_u)
-        target_dir = Path(self.recorder.base_dir) / sid
+        target_dir = self._write_dir() / sid
         target_dir.mkdir(parents=True, exist_ok=True)
 
         readings_path = target_dir / "readings.csv"

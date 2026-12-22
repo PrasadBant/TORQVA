@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(sys.argv[1]).resolve()
 SCRATCH = Path(sys.argv[2]).resolve()
 RELOCATED = len(sys.argv) > 3 and sys.argv[3] == "relocated"
-REAL = (ROOT / "backend" / "data").resolve()
+REAL_DIRS = [(ROOT / d).resolve() for d in ("backend/data", "backend/torqva/data", "backend/sessions", "sessions")]     # stores, recording index and annotations, recordings
 
 os.environ.pop("PYTEST_CURRENT_TEST", None)
 for k in list(os.environ):
@@ -23,7 +23,6 @@ for k in list(os.environ):
 os.environ["TORQVA_AUTOCONNECT"] = "0"
 os.environ["TORQVA_COPILOT"] = "0"
 os.environ["TORQVA_DEVICE_KEYS_FILE"] = str(SCRATCH / "keys.json")                  # secrets and device records are not what this probe is about
-os.environ["TORQVA_DEVICE_CONFIG_FILE"] = str(SCRATCH / "devcfg.json")
 os.environ["TORQVA_PROVISIONING_HISTORY"] = str(SCRATCH / "wifi.json")
 os.environ["TORQVA_SECRETS_DIR"] = str(SCRATCH / "secrets")
 if RELOCATED:
@@ -32,7 +31,12 @@ if RELOCATED:
 sys.path.insert(0, str(ROOT / "backend"))
 
 violations = []
-_under = lambda p: str(os.path.normcase(os.path.abspath(p))).startswith(os.path.normcase(str(REAL)) + os.sep) or os.path.normcase(os.path.abspath(p)) == os.path.normcase(str(REAL))
+_real = [os.path.normcase(str(d)) for d in REAL_DIRS]
+
+
+def _under(p):
+    q = os.path.normcase(os.path.abspath(p))
+    return any(q == r or q.startswith(r + os.sep) for r in _real)
 
 
 def hook(event, args):
@@ -117,6 +121,39 @@ def continuous_with_no_path():
     e._flush()
 
 
+def file_stores():
+    """Stores that must be real files: model ledger, captures, firmware library, commissioning record, recordings, dataset generation, Copilot model selection. Built with no path and written."""
+    from torqva.device.firmware.firmware import FirmwareManager
+    from torqva.edge_ai.capture import CaptureStore
+    from torqva.edge_ai.lifecycle import ModelLedger
+    from torqva.intelligence.copilot import Copilot
+    from torqva.safety.device_config import OperatingConfigManager
+    from torqva.service import SimulationService
+    from torqva.telemetry.recording import SessionRecorder
+    os.chdir(ROOT / "backend")                                                     # where the real ./sessions is: the worst case for a relative default
+    try:
+        led = ModelLedger()
+        led.append("candidate", "probe-1", "probe")
+        paths["files.ledger"] = str(led.path)
+        paths["files.capture"] = str(CaptureStore().root)
+        paths["files.firmware"] = str(FirmwareManager(None).store.root)
+        cfg = OperatingConfigManager(auto_init=True)
+        paths["files.device_config"] = str(cfg._path)
+        rec = SessionRecorder()
+        rec.start_session("SIMULATION")
+        rec.stop_session()
+        paths["files.recordings"] = str(Path(rec.base_dir).resolve())
+        ws = rec.workspace()
+        ws._save_index({"version": 1, "entries": {}})
+        paths["files.recording_index"], paths["files.recording_annotations"] = str(ws._index_path()), str(ws._annotations_path())
+        paths["files.datasets"] = str(SimulationService(store=":memory:").sim_datasets_dir)
+        sel = Copilot(None, ROOT).manager.state_path
+        paths["copilot_selection"] = str(sel) if sel else None
+    finally:
+        os.chdir(SCRATCH)
+
+
+step("file_stores", file_stores)
 step("unprotected_bench_rig", unprotected_bench_rig)
 step("isolated_bench_rig", isolated_bench_rig)
 step("service", service)

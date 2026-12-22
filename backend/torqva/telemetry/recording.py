@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
+from torqva import storage_paths
 from torqva.intelligence.snapshots import write_json_atomic
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -195,6 +196,7 @@ class SessionRecorder:
         self._explicit_base_dir = base_dir is not None
         self._explicit_extra_dirs = [Path(d) for d in extra_dirs] if extra_dirs is not None else None
         self.base_dir = Path(base_dir if base_dir is not None else (os.environ.get("TORQVA_SESSIONS_DIR") or "sessions"))
+        self._default_base_dir = None if (base_dir is not None or os.environ.get("TORQVA_SESSIONS_DIR")) else self.base_dir
         self.active_provenance: Dict[str, Any] = {}
         self.active_trigger: Optional[str] = None
         self._idle_since: Optional[float] = None
@@ -222,6 +224,14 @@ class SessionRecorder:
         self._write_thread: Optional[threading.Thread] = None
         self._write_io_lock = threading.Lock()
         self._writer_active = False
+
+    def write_dir(self) -> Path:
+        """Where a new recording goes. Only the application (backend/main.py) records into its ./sessions; a script or probe that configured no storage gets a throw-away folder."""
+        if self._default_base_dir is not None and self.base_dir == self._default_base_dir:
+            other = storage_paths.recordings_dir()
+            if other is not None:
+                self.base_dir = other
+        return Path(self.base_dir)
 
     def all_dirs(self) -> List[Path]:
         """Primary write directory plus any distinct read-only legacy/workspace session directories."""
@@ -289,7 +299,7 @@ class SessionRecorder:
         now = datetime.now(timezone.utc)
         date_str = now.strftime("%Y%m%d_%H%M%S")
         session_id = f"{date_str}_{mode_clean}"
-        session_dir = self.base_dir / session_id
+        session_dir = self.write_dir() / session_id
         session_dir.mkdir(parents=True, exist_ok=True)
 
         self.active_session_id = session_id

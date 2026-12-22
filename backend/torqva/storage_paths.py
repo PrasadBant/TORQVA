@@ -21,6 +21,7 @@ from typing import Optional
 
 REAL_DATA_DIR = Path(__file__).resolve().parents[1] / "data"          # backend/data: the operator's real state; only the composition root may name it
 _app_data_dir: Optional[Path] = None
+_scratch_root: Optional[Path] = None
 
 
 def set_app_data_dir(path: Optional[Path]) -> None:
@@ -52,6 +53,35 @@ def default_store(filename: str) -> Optional[Path]:
     """The default location of one store file under the data root, or None (no persistence) when no data root is configured."""
     root = app_data_dir()
     return (root / filename) if root is not None else None
+
+
+def store_or_scratch(relative: str) -> Path:
+    """For a store that must be a real path (a release library, a capture folder, a ledger): the data root when one is configured, otherwise a private throw-away directory of
+    this process. Never the operator's real data."""
+    return default_store(relative) or _process_scratch() / relative
+
+
+def recording_metadata_store(filename: str) -> Path:
+    """The recording index and annotations. The application keeps them in backend/torqva/data (their location since before this module); a relocated root keeps its own copy."""
+    root = app_data_dir()
+    if root is not None and _same_dir(root, REAL_DATA_DIR):
+        return REAL_DATA_DIR.parent / "torqva" / "data" / filename
+    return store_or_scratch(filename)
+
+
+def recordings_dir() -> Optional[Path]:
+    """Where a recorder with no directory of its own may write: None = the application's ./sessions; otherwise the relocated root's folder or a throw-away one."""
+    root = app_data_dir()
+    if root is not None and _same_dir(root, REAL_DATA_DIR):
+        return None
+    return store_or_scratch("sessions")
+
+
+def _process_scratch() -> Path:
+    global _scratch_root
+    if _scratch_root is None:
+        _scratch_root = scratch_dir("torqva-unconfigured-")
+    return _scratch_root
 
 
 def scratch_dir(prefix: str = "torqva-scratch-") -> Path:

@@ -17,6 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 PROBE = ROOT / "backend" / "tests" / "p2c_isolation_probe.py"
 REAL = ROOT / "backend" / "data"
+REAL_DIRS = [REAL, ROOT / "backend" / "torqva" / "data", ROOT / "backend" / "sessions", ROOT / "sessions"]
 ENGINE_FILES = {"recovery.py": "recovery_verifications.json", "investigation.py": "diagnostic_investigations.json", "recommendation.py": "action_recommendations.json",
                 "prediction.py": "prediction_history.json", "learning_hub.py": "continuous_intelligence.json", "benchmark.py": "benchmark_runs.json"}
 
@@ -36,6 +37,10 @@ def _snapshot():
     return snap
 
 
+def _under_real(p):
+    return any(Path(p).resolve().is_relative_to(d.resolve()) for d in REAL_DIRS)
+
+
 def _run(tmp_path, *extra):
     r = subprocess.run([sys.executable, str(PROBE), str(ROOT), str(tmp_path), *extra], capture_output=True, text=True, timeout=300,
                        env={k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"} | {"PYTHONUTF8": "1", "PYTHONPATH": ""}, cwd=str(tmp_path))
@@ -49,7 +54,9 @@ def test_without_pytest_no_engine_rig_or_service_touches_the_real_data_directory
     assert out["violations"] == [], f"writes under backend/data: {out['violations'][:5]}"
     assert _snapshot() == before, "backend/data changed"
     assert not out["errors"], out["errors"]
-    persisted = {k: v for k, v in out["paths"].items() if v and not k.startswith("isolated_rig.")}
+    files = {k: v for k, v in out["paths"].items() if k.startswith("files.")}
+    assert len(files) == 8 and all(files.values()) and not [k for k, v in files.items() if _under_real(v)], files
+    persisted = {k: v for k, v in out["paths"].items() if v and not k.startswith(("isolated_rig.", "files."))}
     assert not persisted, f"engines built with no path persisted by default: {persisted}"
     assert out["paths"]["unprotected_rig.recovery"] is None and out["paths"]["service.recovery"] is None
     assert all(Path(v).resolve().is_relative_to(tmp_path.resolve()) for k, v in out["paths"].items() if v and k.startswith("isolated_rig.")), "the isolated rig keeps its own folder"
@@ -74,16 +81,23 @@ def test_no_engine_module_resolves_its_default_store_from_the_repository_data_di
 
 
 # Every remaining `/ "data"` path in the backend, and why it is not learning state. Adding one needs a reason here (No-Legacy policy: no silent leftovers).
+def test_parallel_processes_with_no_configuration_share_nothing_and_touch_nothing_real(tmp_path):
+    before = _snapshot()
+    from concurrent.futures import ThreadPoolExecutor
+    dirs = [tmp_path / "a", tmp_path / "b"]
+    for d in dirs:
+        d.mkdir()
+    with ThreadPoolExecutor(2) as ex:
+        a, b = ex.map(_run, dirs)
+    assert a["violations"] == b["violations"] == [] and not a["errors"] and not b["errors"] and _snapshot() == before
+    shared = {k for k, v in a["paths"].items() if v and k.startswith("files.") and v == b["paths"][k]}
+    assert not shared, f"two processes write the same files: {shared}"
+
+
 KNOWN_DATA_PATHS = {
     "storage_paths.py": "the single definition of the real data directory (REAL_DATA_DIR)",
-    "device/firmware/firmware.py": "firmware release library: operator-driven (upload/OTA) routes only; TORQVA_FIRMWARE_DIR relocates it",
-    "edge_ai/capture.py": "Edge AI capture folder: written only by an operator capture session",
-    "edge_ai/lifecycle.py": "Edge AI model ledger: written only by an operator lifecycle action",
-    "safety/device_config.py": "commissioning record of the real device (read; written by operator commissioning); the service passes an explicit path",
-    "telemetry/recording_workspace.py": "recordings workspace (operator recordings)",
-    "intelligence/recordings.py": "recording audit manifest and package data",
+    "intelligence/recordings.py": "the audit command line (python -m torqva.intelligence.recordings), run by an operator on the real recordings",
     "intelligence/diagnostics.py": "recording manifest used by historical diagnosis (read-mostly audit file)",
-    "intelligence/copilot.py": "Copilot model selection the operator saved",
 }
 
 
@@ -104,6 +118,7 @@ def test_every_remaining_data_directory_path_is_a_documented_operator_driven_exc
     users = _data_path_users()
     unexpected = {k: v for k, v in users.items() if k not in KNOWN_DATA_PATHS}
     assert not unexpected, f"new code resolves backend/data on its own (use torqva.storage_paths): {unexpected}"
+    assert set(KNOWN_DATA_PATHS) == set(users), "a documented exception that no longer exists must be removed from the list"
     assert not any(k.startswith("service.py") for k in users), "SimulationService must take every path from the composition root"
     assert "intelligence/recovery.py" not in users and "intelligence/learning_hub.py" not in users
 
@@ -124,6 +139,17 @@ def test_the_composition_root_is_the_only_caller_of_set_app_data_dir():
             if "set_app_data_dir(" in p.read_text(encoding="utf-8"):
                 callers.append(p.relative_to(ROOT).as_posix())
     assert callers == ["backend/main.py"], callers
+
+
+def test_the_application_keeps_its_existing_locations_and_a_relocated_root_gets_its_own(monkeypatch, tmp_path):
+    from torqva import storage_paths as sp
+    monkeypatch.delenv("TORQVA_DATA_DIR", raising=False)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)                       # under pytest the resolver refuses the real directory; this test only reads paths
+    monkeypatch.setattr(sp, "_app_data_dir", sp.REAL_DATA_DIR)                     # what backend/main.py registers (set_app_data_dir refuses it under pytest)
+    assert sp.recording_metadata_store("recording_index.json") == ROOT / "backend" / "torqva" / "data" / "recording_index.json"
+    assert sp.recordings_dir() is None and sp.store_or_scratch("device_config.json") == REAL / "device_config.json"
+    monkeypatch.setenv("TORQVA_DATA_DIR", str(tmp_path))
+    assert sp.recording_metadata_store("recording_index.json") == tmp_path / "recording_index.json" and sp.recordings_dir() == tmp_path / "sessions"
 
 
 def test_the_resolver_defaults_to_no_persistence(monkeypatch):

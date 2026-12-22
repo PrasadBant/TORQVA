@@ -33,12 +33,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from torqva import storage_paths
 from torqva.intelligence.snapshots import write_json_atomic
 
 INDEX_VERSION = 6                   # v6: authenticated-key-session identity evidence, generic mixed/non-monotonic time-base contamination, lifecycle
-_PKG_DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_INDEX_PATH = _PKG_DATA_DIR / "recording_index.json"
 _STAT_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rec_stat")
 _TRACKED_FILES = frozenset(("session.json", "readings.csv", "events.csv", "edge.csv"))
 
@@ -398,7 +397,7 @@ class RecordingAudit:
         if index_path is not None:
             self.index_path: Optional[Path] = Path(index_path)
         elif any(_is_under(d, _REPO_ROOT) for d in self.dirs):
-            self.index_path = DEFAULT_INDEX_PATH
+            self.index_path = storage_paths.recording_metadata_store("recording_index.json")
         else:
             self.index_path = None
         self._index_data: Optional[Dict[str, Any]] = None

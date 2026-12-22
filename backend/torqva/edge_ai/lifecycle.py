@@ -17,9 +17,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from . import schema as S
-from .dataset import ROOT
+from torqva import storage_paths
 
-DEFAULT_LEDGER = ROOT / "backend" / "data" / "edge_ai" / "ledger.json"
 CATEGORIES = ("verified_healthy", "confirmed_fault", "unverified_physical", "simulation", "synthetic", "rejected")
 READINESS_RULES = {"min_verified_healthy_sessions": 20, "min_verified_healthy_windows": 3000, "min_distinct_speed_regimes": 3,
                    "needs_independent_test_sessions": 6}
@@ -82,7 +81,7 @@ class ModelLedger:
     """Append-only audit trail of candidates, validations and decisions. Rollback target = the last version recorded as `deployed` before the current one."""
 
     def __init__(self, path: Optional[Path] = None):
-        self.path = Path(path) if path else DEFAULT_LEDGER
+        self.path = Path(path) if path else storage_paths.store_or_scratch("edge_ai/ledger.json")
 
     def _read(self) -> List[Dict[str, Any]]:
         return json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else []
