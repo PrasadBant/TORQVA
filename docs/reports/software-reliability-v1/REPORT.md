@@ -1,29 +1,129 @@
-# Phase 3 — Reliability Checkpoint: software reliability, stress testing and failure recovery
+# Phase 3: software reliability, stress testing and failure recovery
 
 **Software only.** The hardware stayed disconnected: no serial port, motor command, firmware change, flash or OTA. Nothing here says anything about the motor or
 the firmware.
 
-**Status: development checkpoint. Phase 3 is NOT complete.** The corrections below are finished and tested; the findings in the next table are open.
+**Status: Phase 3 is development-complete, with endurance verification outstanding** (accepted by the owner on 23 December 2026). The corrections of Phase 3 and Phase 3B are
+finished and tested. **A complete 60-minute run with the browser attached on the final code was not achieved**, so p95 below 100 ms with a browser is not verified either.
+This is not a production certification and not a claim of zero memory leaks. The first section covers Phase 3B; sections 1 to 12 are the record of the checkpoint
+(commit `db7aae2`) and describe the code as it was then.
 
-Everything here was measured or tested in this phase unless marked otherwise. **ESTIMATE** is derived from measurements. **NOT VERIFIED** was not done.
+Everything here was measured or tested unless marked otherwise. **ESTIMATE** is derived from measurements. **NOT VERIFIED** was not done.
 
-## Open findings at this checkpoint
+## Phase 3B: completion of the open findings
 
-| Finding | Status |
+### Status of the checkpoint findings
+
+| Finding at the checkpoint | Status now |
 |---|---|
-| Backend private memory grows by about 6 to 18 MB per hour (ESTIMATE) | **open**, cause unknown (section 4) |
-| One 32 MB jump in private memory in both the 30-minute and the 60-minute run | **open**, cause unknown (section 4) |
-| Browser heap grows, mainly on Pin Mapping and Digital Twin | **open**, cause unknown (section 7) |
-| WebGL context leak when a 3D page is left while its context is lost | **open** (section 11) |
-| New check in `frontend/e2e/reliability-3d.mjs`: "no context is left behind after the context losses" | **FAILS** (3 contexts, 1 expected). The check is kept as it is |
-| API p95 below 100 ms during endurance | **not achieved**: 161 to 264 ms |
-| Endurance runs of 15, 30 and 60 minutes on the new code | completed, but flagged **not passed** by the runner (section 4), and made **before the final corrections** (section 2) |
-| Endurance of 6 hours and 24 hours | NOT PERFORMED |
-| Intel graphics | NOT VERIFIED |
-| A real language model | NOT VERIFIED |
-| Physical hardware | NOT VERIFIED |
+| Backend private memory grows slowly | **Corrected where a cause was found.** Flat from minute 30 to 60 in both 60-minute runs. A small remainder in the accelerated test is unexplained (below) |
+| One 32 MB jump in private memory | **Consistent with a numpy reservation**, reproduced separately but not traced in an endurance run: each additional simultaneous caller reserves about 32 MB, the working set stays flat, and repeating adds nothing. scipy was not cleared |
+| Browser heap grows on Pin Mapping and Digital Twin | **Main cause corrected** (each Pin Mapping visit left a renderer behind). Growth is much lower, **not zero** |
+| WebGL context leak when a 3D page is left while its context is lost | **Corrected** |
+| The check "no context is left behind after the context losses" fails | **Passes, check unchanged.** Pin Mapping now keeps one reusable renderer, so the idle baseline it compares with is 2 instead of 1 |
+| API p95 below 100 ms during endurance | **Not proven for the full workload.** 64 ms on the final code almost without a browser; 103 ms with one, before the last speed-up |
+| Endurance runs flagged "not passed" | Wrong requests corrected in the runner. The final backend run passed |
+| Possible duplicate recordings | **Not duplicates**: starting a run records automatically, and the operator's recording is a second, separate one |
+| 6-hour and 24-hour endurance, Intel graphics, a real language model, physical hardware | NOT PERFORMED / NOT VERIFIED |
 
-Next: a targeted memory investigation, the WebGL resource life cycle, and a final endurance verification.
+### Root causes and corrections
+
+| Problem | Root cause | Correction |
+|---|---|---|
+| `GET /recovery/state` answered HTTP 500 once in the first 60-minute run | A period of fewer than 4 samples has no temperature slope, and the comparison did not expect an unknown value. The defect is older than Phase 3 | Unknown is no evidence of worsening. The new test fails on the old code |
+| Slow pages (overview, recovery, investigation) | The same expected information gain was computed 8 times per plan for at most 3 values; many slow deep copies; a slow JSON encoder | Computed once per distinct input; faster copy; faster encoder with the same text |
+| Backend memory | Two histories had no limit: recovery handovers and investigation snapshots | Bounded to 80 and 60; what is still referenced is kept. An unknown handover id now answers 404 instead of returning a different handover |
+| WebGL and browser memory | Each Pin Mapping visit created a renderer that was never released; some 3D resources were not disposed | One common renderer pool implementation for both 3D pages; the remaining resources are disposed |
+| Invalid endurance requests | Fault names that do not exist, and a sensor fault without a sensor, in the test script | Corrected; all 9 fault types are accepted |
+
+By design, the audit log and the recording index still grow with use (about 12.6 KB per simulated cycle and 9 KB per recording in the accelerated test).
+
+### 60-minute runs, before and after
+
+| | Checkpoint (before 3B) | 3B, first run | 3B, final run |
+|---|---|---|---|
+| Product source digest | `9290fb8d07f8f107` | `f1b6008e985a0134` | `0c5e11cebdf6a667` |
+| Wall-clock time | 60.2 min | 60.5 min | 60.2 min |
+| Virtual time (not uptime) | 308 min | 311 min | 311 min |
+| Browser attached | no | yes, 52.6 min | only the first 1 to 2 min |
+| Requests | 20,872 | 23,302 | 23,773 |
+| HTTP 5xx | 0 | 1 | 0 |
+| Refused requests | 14 | 0 | 0 |
+| API p50 / p95 / p99 | 8 / **226** / 1052 ms | 5 / **103** / 281 ms | 4 / **64** / 195 ms |
+| `/diagnostics/overview` p50 / p95 | 467 / 2887 ms | 169 / 520 ms | 132 / 338 ms |
+| `/recovery/state` p50 / p95 | 55 / 1620 ms | 38 / 285 ms | 26 / 203 ms |
+| `/investigation/state` p50 / p95 | 226 / 650 ms | 57 / 237 ms | 41 / 164 ms |
+| Routes with p95 below 100 ms | 4 of 28 | 21 of 28 | 25 of 28 |
+| Private memory, median of minutes 5-10 / 30-35 / 55-60 | 580 / 585 / 619 MB | 602 / 642 / 640 MB | 594 / 600 / 599 MB |
+| CPU mean (100 % = one core) | 52 % | 35 % | 21 % |
+| Threads: last / most | 33 / 35 | 33 / 41 | 32 / 35 |
+| WebSocket connections lost | 0 | 0 | 0 |
+| Recordings on disk: checked / damaged / overlapping | not checked | 158 / 0 / 0 | 158 / 0 / 0 |
+| Dataset jobs finished | 19 | 20 | 20 |
+| Runner verdict | NOT passed | NOT passed | passed |
+
+| Final run | API p95 | Private memory, last | Lost connections | Unexpected responses |
+|---|---|---|---|---|
+| 0 to 16 min | 44 ms | 591 MB | 0 | 0 |
+| 16 to 30 min | 65 ms | 600 MB | 0 | 0 |
+| 30 to 60 min | 81 ms | 599 MB | 0 | 0 |
+
+| Browser | Rounds | Heap, first / last | Heap growth per round, second half | Errors | Failed checks |
+|---|---|---|---|---|---|
+| Checkpoint, 25.6 min | 82 | 20.5 / 33.0 MB | 0.098 MB | 0 | 0 |
+| 3B, first run, 52.6 min | 176 | 18.2 / 25.6 MB | 0.012 MB | 0 | 0 |
+
+- **The latency columns were not measured under equal conditions.** The checkpoint run shared the machine with other runs and was partly in Modern Standby. The first 3B run had
+  a browser attached and two short read-only checks beside it. The final run had almost no browser load. Memory, errors and recordings do not depend on that.
+- **The browser part of the final run is missing.** The browser process ended after round 2, about one minute after it started, without an error message or a result file. The cause is
+  unknown, and its exit code was not recorded because of a mistake in the calling script. The same frontend build had run for 52.6 minutes without an error in the first run.
+  A repetition was prepared and then **skipped by decision of the owner**.
+- **Browser heap over the same window** (rounds 42 to 82): 0.016 MB per round, against 0.098 MB at the checkpoint. The table's 0.012 MB is from a longer run, where growth flattens.
+- p95 rose during the final run (44, 65, 81 ms) while histories filled to their limits. Whether it would rise further after an hour is NOT VERIFIED.
+- In the first run the 32 MB step came at minute 17. In the final run there was none after the warm-up.
+- Recording integrity checks each recording for its id, completeness, row count, checksum, and overlap in time with others.
+
+### Verification of the final code
+
+| Check | Result |
+|---|---|
+| Backend tests, complete suite | 2,821 collected and executed: 2,820 passed, 0 failed, 1 skipped (POSIX permission bits do not apply on Windows) |
+| Frontend tests, complete suite | 1,050 passed in 87 files |
+| 3D check of the hardware views | 56 of 56 pass; median rebuild 94 ms (limit 150 ms) |
+| `frontend/e2e/reliability-3d.mjs` | every check passes, including the one that failed at the checkpoint |
+| Repository integrity | 0 errors, 16 items listed for manual review |
+| Firmware tests and builds | not run; no firmware file was changed |
+| Production frontend build | current: no frontend source is newer than the build that was measured |
+| Real data | 3,455 files compared by SHA-256: 0 changed, 0 missing, 0 added |
+| Quarantined models | 20 of 20 still quarantined, none active |
+
+**Wall-clock endurance in Phase 3B:** 60.5 minutes (first run, with a browser for 52.6 minutes, ended with one server error) and 60.2 minutes (final code, passed).
+The virtual time in the table is simulation time, not uptime.
+
+### Remaining limitations
+
+- A 60-minute run with the browser on the final code, and therefore p95 below 100 ms with a browser attached: **NOT VERIFIED**.
+- The early end of the browser process: cause unknown.
+- Browser memory still grows slightly (0.012 to 0.016 MB per round of all pages).
+- Endurance runs of 6 and 24 hours: deferred, NOT PERFORMED.
+- Intel graphics, a real language model, and physical hardware: verification pending, NOT VERIFIED.
+- `test_physical_candidate_workflow_end_to_end_with_ledger_and_no_auto_promotion` **failed once** (INT8 AUROC 0.58, limit 0.7) while other tests ran beside it, then passed in 79 further
+  runs, 75 of them with a varied clock (14 attempts with a faulty clock probe are not counted), and in the final regression. The cause is unknown; the test and the training code were not changed.
+  The full-precision model had an AUROC of 0.86, so the loss appeared at quantization. The split of the sessions depends on the clock second, so the training data differ from run to run.
+- The accelerated memory test still showed a small growth that is not explained completely (about 0.11 MB per cycle before the limits were added).
+- The first simulation start of a new process took 38.8 s in the first run, because the models are fitted then.
+- Not investigated: about 260 KB of browser heap per visit of the Live page in simulation mode, and a shader counter that rises although the number of live objects stays flat. GPU memory was not measured.
+- The points of section 11 that are not listed above remain open.
+
+Raw results: folder `Torqva-data/phase3b`, next to the repository. The first run is in `run1_found_crash`.
+
+**Files changed in Phase 3B:** `backend/torqva/intelligence/` (`incidents.py`, `investigation.py`, `recovery.py`, `snapshots.py`), `frontend/src/shared/rendererPool.js` (new),
+`frontend/src/shared/twin3d/engine.js`, `frontend/src/hardware/pin3d/engine.js`, `scripts/testing/reliability/` (`endurance.py`, `harness.py`), and the tests
+`backend/tests/test_torqva_p3b_latency.py` (new), `backend/tests/test_torqva_p3b_memory.py` (new), `frontend/src/tests/reliability_3d.test.js`, `frontend/src/tests/torqva_twin3d_engine.test.js`.
+
+---
+
+# Record of the checkpoint (commit `db7aae2`)
 
 ## 1. Summary
 
