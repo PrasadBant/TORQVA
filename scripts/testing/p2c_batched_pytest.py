@@ -298,6 +298,7 @@ def main() -> int:
     ap.add_argument("--rerun-incomplete-solo", action="store_true")
     ap.add_argument("--fresh", action="store_true", help="re-collect and discard earlier batch outputs")
     ap.add_argument("--allow-missing-binaries", action="store_true")
+    ap.add_argument("--shard", default=None, metavar="I/N", help="run only every N-th batch, starting at I (1-based). Create the manifest first with --plan, start the shards on one --out, then --reconcile-only")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -320,6 +321,9 @@ def main() -> int:
         return 0 if (s["unexecuted"] == 0 and s["failed"] == 0 and s["errors"] == 0 and not s["incomplete_batches"]) else 1
     batches = plan(man, args.max_files, args.max_nodes)
     print(f"plan: {len(batches)} batches (<= {args.max_files} files and <= {args.max_nodes} node ids each; larger files alone)")
+    if args.shard:
+        i, n = (int(x) for x in args.shard.split("/"))
+        batches = batches[i - 1::n]
     if args.plan:
         for b in batches:
             print(f"  batch_{b['index']:03d}  {b['nodes']:4d} nodes  {len(b['files']):2d} files  {', '.join(Path(f).name for f in b['files'][:4])}{' ...' if len(b['files']) > 4 else ''}")

@@ -2,7 +2,7 @@
 
 **SIMULATION PERFORMANCE - NOT PHYSICAL VALIDATION.** Every number here comes from the bench_12v simulation engine (physics-2.1.0) and was measured in this
 phase. No physical-rig result exists for any model in this report. The hardware stayed disconnected: no serial port, motor command, firmware change, flash or
-OTA. Nothing is committed or pushed.
+OTA. Phase 2 is a software and research milestone, not proof of industrial diagnostic reliability; the closure status is in `CLOSURE_REPORT.md` section 13.
 
 Supporting documents in this directory:
 - `AUDIT_CORE.md`, `AUDIT_APPLIED.md`: the module-by-module audit.
@@ -62,10 +62,10 @@ Results, in the order they were measured, successes and failures together:
    - rollback with no history crashed (W14).
 
    A byte-for-byte test shows the PHYSICAL `/prediction/state` payload unchanged.
-9. **Benchmark code wrote into real Physical stores. The isolation is NOT closed: under repair, see the closure report.**
+9. **Benchmark code wrote into real Physical stores. Repaired and isolated since; some records are irrecoverable (`CLOSURE_REPORT.md` sections 2 and 13).**
    - First finding: a Performance Evaluation ablation arm built its learning engine with no store path, which falls back to `backend/data` outside pytest. That path was fixed, with a test.
-   - Second finding, after that fix: on 21 Dec at 18:14 a bench-harness clock (epoch about 1.8e9) wrote four real stores (recovery, investigations, prediction, recommendations), including a revision of a real PHYSICAL recovery record. A fix and its test are being made by a separate agent; until the closure report confirms them, treat the isolation as not proven.
-   - The residue in your `backend/data/continuous_intelligence.json` (active model `MDL-PHY-0001`, seed 5, 20 bench datasets) is untouched. Removing it, and judging the four stores above, is your decision.
+   - Second finding, after that fix: on 21 Dec at 18:14 a bench-harness clock (epoch about 1.8e9) wrote four real stores (recovery, investigations, prediction, recommendations), including a revision of a real PHYSICAL recovery record. The stores were repaired and the fallback removed, with subprocess tests.
+   - The residue in your `backend/data/continuous_intelligence.json` (active model `MDL-PHY-0001`, seed 5, 20 bench datasets) is quarantined: the 20 bench models can never be activated, and Physical mode has no active model.
 
 ## 2. Evaluation design
 
@@ -332,12 +332,12 @@ approval. Physical mode is unchanged throughout.
 - **Physical validation needs** recorded rig sessions with known healthy and induced-fault states, at several speeds and loads, with the sensors the models read: vibration harmonics v1x/v2x/v3x, current, voltage and housing temperature.
   - Whether v1x/v2x/v3x are available from the device is NOT VERIFIED.
   - Until then, no model here has any physical accuracy figure.
-- **Owner decisions:**
-  - the `MDL-PHY-0001` residue;
-  - which recovery verdict the workspace shows;
-  - whether to retire the Page 2 Layer B detector (a §16 duplication);
-  - whether to promote any selected candidate;
-  - whether to retire `analysis/learning.py` (C6, test-only callers).
+- **Decided at final approval** (`CLOSURE_REPORT.md` section 13):
+  - the `MDL-PHY-0001` residue is quarantined;
+  - in Simulation the incident pipeline is the recovery authority;
+  - Page 2 Layer B stays the Physical detector and is supporting evidence in Simulation;
+  - no candidate is promoted;
+  - `analysis/learning.py` stays.
 
 ### Generalisation limits
 

@@ -1,7 +1,7 @@
 # Phase 2 final corrections: closure report
 
 **SIMULATION PERFORMANCE - NOT PHYSICAL VALIDATION.** Every model figure here is from the bench_12v simulation engine. All work was software-only: no serial port,
-motor command, firmware change, flash, OTA or GPIO change. Nothing is committed or pushed. The scientific results are in `REPORT.md` (§0 separates the active
+motor command, firmware change, flash, OTA or GPIO change. Sections 1 to 12 describe the correction phase of 21 Dec 2026; section 13 is the final approval of 22 Dec. The scientific results are in `REPORT.md` (§0 separates the active
 runtime from the experimental candidates). This report covers the corrections requested after it.
 
 ## 1. The six earlier decisions
@@ -13,7 +13,7 @@ runtime from the experimental candidates). This report covers the corrections re
 | The `MDL-PHY-0001` residue | Quarantined with all 20 bench models; the Physical active model is now none. A second, larger contamination was found and repaired (section 2) |
 | Which recovery verdict to show | Simulation: the incident pipeline (C5) is authoritative and Page 6 is shown beside it. Physical: Page 6 is the only engine (section 4) |
 | Retire Layer B and `analysis/learning.py` | Both kept on evidence (section 5) |
-| Commit | Not done. It waits for your review |
+| Commit | Checkpoint pushed on 21 Dec; final approval in section 13 |
 
 ## 2. Physical learning-state contamination
 
@@ -43,7 +43,7 @@ runtime from the experimental candidates). This report covers the corrections re
 - **Check after repair:** 0 future timestamps remain.
 - **Unresolved:**
   - the stores are capped, so legitimate items the fakes pushed out cannot be recovered or shown to have existed (16 recommendation history, 14 events, 1 investigation, possibly forecasts);
-  - the prediction residual aggregates the fakes may have updated cannot be separated;
+  - the prediction residual aggregates the fakes may have updated cannot be separated. All 33 Physical residual series are marked UNRELIABLE in the store, and the engine never presents them as a verified interval until every stored value has been replaced (section 13);
   - the previous active investigation and recommendations regenerate from live data.
 
 **Cause and fix.**
@@ -115,11 +115,11 @@ First Simulation start:
   - It is the backend `AnomalyEngine` and the only anomaly detector in Physical mode. The page computes no detections of its own.
   - In Simulation it reuses C1's per-bin statistics where a bin exists.
   - The page now says which detector produced the result.
-  - Suppressing Layer B in Simulation where C1 is present would change live behaviour; that is left to you.
-- **`analysis/learning.py` is retained, marked UNCERTAIN.**
+  - In Simulation its findings are supporting observations, not a second verdict (decided on 22 Dec, section 13).
+- **`analysis/learning.py` is retained.**
   - `CaseRecord` and `LabelSource` are live: `pipeline.py` imports them and `/cases` serves them.
   - The registry functions are test-only.
-  - Wiring or retiring them is your decision.
+  - They stay: they hold the documented promotion rules of stage C6 and their tests. Nothing was connected or retired.
 - **No new parallel architecture was added.** The domain notice reads the existing status route.
 
 ## 6. Copilot
@@ -141,7 +141,7 @@ First Simulation start:
   - All out-of-scope items are declined.
   - Answerable document questions remain weak: 4/9 on dev and 4/8 on held-out.
   - Historical gold sets and heldout-v2 are unchanged and were not re-scored.
-- **Open defect.** An evaluation question about the experimental detector's false-positive rate retrieves the Phase 1 baseline report instead of `REPORT.md`. The research label is correct, but the content is for the wrong detector. It is the same retrieval weakness as dev item p23 and was not tuned further, because the held-out subset is spent.
+- **Report selection defect:** corrected on 22 Dec (section 13).
 - **Not verified:** Copilot with a language model. Every evaluation ran model-free.
 
 ## 7. Regression and browser verification (final code)
@@ -173,7 +173,6 @@ First Simulation start:
   - no non-GET device, serial, OTA or provisioning request;
   - `backend/data` unchanged.
 - **Open:**
-  - the Copilot evaluation-retrieval defect (section 6);
   - one transient Chrome renderer crash, not reproduced;
   - "Failed to fetch" on a run request during a fit was not reproduced: the request returned 200 after 21 s, and concurrent requests stayed responsive.
 - **Smoke-checked only:** Live Monitor and the Diagnostic Workflow were checked for rendering and the presence or absence of the notice. Their results were not checked one by one.
@@ -243,24 +242,42 @@ The Phase 2 test and out-of-distribution roles were opened once and are historic
 
 **Repository integrity:** 0 errors under a temporary index that includes the new files; `test_repo_integrity.py` 53/53. The code graph is updated and its manifest saved.
 
-## 13. Checkpoint status (committed on 21 Dec 2026 at the owner's instruction)
+## 13. Final approval (22 Dec 2026)
 
-This is a checkpoint commit, not final Phase 2 scientific acceptance. Phase 2 is **not** fully validated.
+Phase 2 is closed as a **software and research milestone**. It is not proof of industrial diagnostic reliability, and no model has been validated on the physical motor.
 
-**Full-suite history.**
-- The final batched run executed 2585 of 2585 collected tests: 2582 passed, 1 skipped, 2 failed.
-- The two failures and their fixes:
-  - `test_repo_integrity.py::test_this_repository_passes_every_integrity_check` failed only because the new files were untracked. It passes 53/53 under a temporary index that includes them, and committing the files resolves it.
-  - `test_torqva_sim_datasets.py::test_job_done_progress_and_result` was intermittent. It exposed a real race in `simulation/jobs.py`, now fixed, with an invariant test added. The job and dataset files were re-run and passed 104/104.
-- A final clean full-suite run on the committed tree is **pending**.
+### What changed after the checkpoint
 
-**Open issues carried forward:**
-- the Copilot report-selection defect: evaluation questions can retrieve the Phase 1 baseline report;
-- insufficient recovery accuracy: 34/64 and 20/64;
-- limited detector generalisation: 25–61 % false alarms out of distribution, and the live detector covers the nominal motor at zero load only;
-- weak cooling-fault detection: 4/93;
-- the pending final anomaly-detector architecture decision: Layer B in Simulation where C1 covers it;
-- the remaining `analysis/learning.py` review;
-- no physical validation of any model;
-- no language-model-backed Copilot verification;
-- no experimental model promoted.
+**Physical data.**
+- All 20 bench models stay quarantined. On a copy of the real store, activation was refused for 20 of 20 and rollback for 20 of 20.
+- Physical learning now reports `INSUFFICIENT_EVIDENCE` and "no validated active model is available". Before, it counted quarantined models as candidates and showed the bench activation as the latest one.
+- The 33 Physical forecast residual series are marked UNRELIABLE (`scripts/simulation/p2d_mark_prediction_residuals.py`, dry run by default). The marker was the only change; no value was altered or deleted.
+- Records that cannot be recovered are listed in section 2. No replacement was invented.
+- The repaired state has its own verified backup, separate from the backup of the contaminated state.
+
+**Storage isolation.** Every remaining default now goes through `storage_paths`: firmware library, Edge AI captures and ledger, commissioning record, Copilot model selection, recording index and annotations, and new recordings.
+- A component with no configuration writes to a throw-away directory, never to the real folders.
+- The application resolves the same locations as before (compared path by path).
+- The probe also covers these stores, dataset generation and two processes running at once.
+
+**Anomaly detection in Simulation.** The active simulation detector and the engineering rules give the one operational result.
+- Statistical, multisensor and drift findings are listed as supporting observations. They open no incident, and the investigation and recommendation engines do not use them as evidence.
+- Outside the validated conditions, or when the detector has no score, the state is `INSUFFICIENT_EVIDENCE`.
+- Physical detection is unchanged. The experimental detector does not run in the application and nothing promotes it automatically.
+
+**Copilot report selection.** A question that names a model, phase, version or dataset is answered only from a passage about that model, phase, version or dataset; otherwise it is declined (`intelligence/copilot_sources.py`).
+- The results are in `docs/eval/copilot/P2D.md`: 14 of 16 on a question set frozen before the final correction (5 of 16 before it). All were measured without a language model.
+
+### Known limitations
+
+| Limitation | Evidence |
+|---|---|
+| Experimental fault detection is about half | 49.6 % of events; the 95 % target was not met |
+| Poor generalisation | 25 to 61 % false alarms on unfamiliar motors and conditions |
+| Weak cooling-fault detection | 4 of 93 |
+| Limited range of the live detector | nominal motor, no load, default noise, 600 to 1800 rpm |
+| Recovery accuracy is insufficient | 34 of 64 (incident pipeline), 20 of 64 (Recovery workspace); unresolved |
+| No physical validation | no model has a physical accuracy figure |
+| No experimental model promoted | candidates run only in the evaluation harness |
+| Copilot not tested with a language model | every evaluation used the deterministic path |
+| Historical contamination is partly irrecoverable | section 2 |
