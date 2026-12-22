@@ -17,6 +17,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
 
+from torqva.intelligence.snapshots import write_json_atomic
+
 MODES = ("fast", "balanced", "deep")
 # Generation limits per mode (context window, answer cap). Thinking is only requested where the benchmark showed a benefit and only for Qwen3.
 PROFILES: Dict[str, Dict[str, Any]] = {
@@ -68,9 +70,10 @@ class ModelManager:
 
     def _load_state(self) -> Dict[str, Any]:
         try:
-            return json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path else {}
+            st = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path else {}
         except (OSError, ValueError):
             return {}
+        return st if isinstance(st, dict) else {}                        # a damaged file means automatic selection
 
     # ------------------------------------------------------------------ resource-aware fit
     def _bench_row(self, model: str) -> Optional[Dict[str, Any]]:
@@ -153,9 +156,8 @@ class ModelManager:
             if model is not None or mode is None:
                 self._state["model"] = None if model in (None, "auto") else model
                 self._state["forced"] = bool(force and model not in (None, "auto"))
-            if self.state_path:
-                self.state_path.parent.mkdir(parents=True, exist_ok=True)
-                self.state_path.write_text(json.dumps(self._state), encoding="utf-8")
+            if self.state_path and not write_json_atomic(self.state_path, self._state, prefix="copilot_selection_"):
+                warning = " ".join(filter(None, [warning, "The choice could not be saved: it applies until the application restarts."]))
         return {**self.selection(), "warning": warning}
 
     def selection(self) -> Dict[str, Any]:

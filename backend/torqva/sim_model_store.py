@@ -26,7 +26,10 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from torqva.shared.interpreter import short_turns
+
 CACHE_SCHEMA = "torqva.sim.model_cache/1"
+MAX_HELD = 8                 # fitted supplies kept in memory and listed in status(): a scenario may ask for any supply in its range; a dropped one reloads from disk
 _FIT_SOURCES = ("analysis/sim_evaluation.py", "analysis/detection.py", "research/c1_robust.py", "simulation/sim.py", "simulation/experiments.py",
                 "simulation/faults.py", "simulation/sensors.py", "simulation/feature_contract.py", "simulation/simdevice.py", "simulation/scenarios.py")
 
@@ -93,8 +96,11 @@ def write_cache(path: Path, key: Dict[str, Any], result: Tuple[Any, Any, Dict[st
     header = {"schema": CACHE_SCHEMA, "key": key, "payload_sha256": hashlib.sha256(payload).hexdigest(), "payload_bytes": len(payload), "written_at": time.time()}
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_bytes(json.dumps(header, sort_keys=True).encode() + b"\n" + payload)
-    os.replace(tmp, path)
+    try:
+        tmp.write_bytes(json.dumps(header, sort_keys=True).encode() + b"\n" + payload)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)                                   # gone after a successful replace; removed when the write failed
 
 
 def read_cache(path: Path, key: Dict[str, Any]) -> Optional[Tuple[Any, Any, Dict[str, Any]]]:
@@ -135,12 +141,12 @@ class LiveFitManager:
         kid = key_digest(key)
         with self._mu:
             lock = self._locks.setdefault(kid, threading.Lock())
-            hit = self._mem.get(kid)
+            hit = self._held(kid)
         if hit is not None:
             return hit
         with lock:                                                 # the per-key lock is held across the whole fit: no duplicate concurrent training
             with self._mu:
-                hit = self._mem.get(kid)
+                hit = self._held(kid)
             if hit is not None:
                 return hit
             t0 = time.time()
@@ -154,7 +160,8 @@ class LiveFitManager:
                     if res is not None:
                         source = "cache"
                 if res is None:
-                    res = se.fit_live_bench_models(supply_v=supply_v, speeds=speeds, seeds=seeds, duration_s=duration_s, thermal=thermal)
+                    with short_turns():
+                        res = se.fit_live_bench_models(supply_v=supply_v, speeds=speeds, seeds=seeds, duration_s=duration_s, thermal=thermal)
                     if not _valid_result(res):
                         raise ModelUnavailable("the fit returned an unexpected result")
                     if path is not None:
@@ -164,6 +171,10 @@ class LiveFitManager:
                             pass
                 with self._mu:
                     self._mem[kid] = res
+                    while len(self._mem) > MAX_HELD:                  # least recently used first
+                        old = next(iter(self._mem))
+                        del self._mem[old]
+                        self._status.pop(old, None)
                 self._set(kid, state="ready", source=source, finished_at=time.time(), elapsed_s=round(time.time() - t0, 2), fitted_on=res[2].get("fitted_on"),
                           versions={k: key[k] for k in ("feature_contract", "engine")}, fit_code_sha256=key["fit_code_sha256"][:12], cache_file=(path.name if path else None))
                 return res
@@ -173,9 +184,19 @@ class LiveFitManager:
                     raise
                 raise ModelUnavailable(f"live detector fit failed for supply {key['supply_v']} V: {type(e).__name__}: {e}") from e
 
+    def _held(self, kid: str) -> Optional[Tuple[Any, Any, Dict[str, Any]]]:
+        """The fitted result in memory, marked most recently used. The caller holds self._mu."""
+        hit = self._mem.pop(kid, None)
+        if hit is not None:
+            self._mem[kid] = hit
+        return hit
+
     def _set(self, kid: str, **kw: Any) -> None:
         with self._mu:
             self._status.setdefault(kid, {"id": kid[:12]}).update(kw)
+            failed = [k for k, v in self._status.items() if v.get("state") == "failed"]
+            for old in failed[:-MAX_HELD]:                            # failures hold no model but must not pile up either
+                del self._status[old]
 
     # ------------------------------------------------------------------ status
     def status(self) -> Dict[str, Any]:

@@ -35,6 +35,7 @@ class SimClock:
         self._now = time_fn
         self._autostart = autostart_thread
         self._lock = threading.Lock()
+        self._thread_mu = threading.Lock()
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -146,10 +147,11 @@ class SimClock:
     def _ensure_thread(self) -> None:
         if not self._autostart:
             return
-        if self._thread is None or not self._thread.is_alive():
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._loop, name="torqva-sim-clock", daemon=True)
-            self._thread.start()
+        with self._thread_mu:                                          # two run requests at once must not start two clocks: each would step the same run
+            if self._thread is None or not self._thread.is_alive():
+                self._stop.clear()
+                self._thread = threading.Thread(target=self._loop, name="torqva-sim-clock", daemon=True)
+                self._thread.start()
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -195,8 +197,9 @@ class SimClock:
                         break
         except Exception as exc:                                      # a failing step pauses the clock and says why; it never kills the thread
             with self._lock:
-                self.state = self.PAUSED
-                self.error = f"{type(exc).__name__}: {exc}"
+                if gen == self.generation:                            # a run that was replaced during this tick cannot pause the new one
+                    self.state = self.PAUSED
+                    self.error = f"{type(exc).__name__}: {exc}"
             return done
         with self._lock:
             if gen != self.generation:

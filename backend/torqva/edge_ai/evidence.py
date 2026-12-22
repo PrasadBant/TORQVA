@@ -65,7 +65,7 @@ def summary(edge_service: Any, mode: str) -> Dict[str, Any]:
     if model_ver:
         try:
             from . import registry as R
-            st_meta = (R.load(str(model_ver)).meta or {}).get("status") or {}
+            st_meta = R.validation_status(str(model_ver))
             if st_meta.get("physically_calibrated") or st_meta.get("validated") == "physical_independent_evaluation":
                 stage = "physical_candidate"
                 lims = [

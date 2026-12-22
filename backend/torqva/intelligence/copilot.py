@@ -12,10 +12,13 @@ Rules enforced in code, not only in the prompt:
 from __future__ import annotations
 
 import copy
+import http.client
 import json
+import logging
 import math
 import os
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -26,6 +29,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 from torqva import storage_paths
 from torqva.intelligence import copilot_calc, copilot_edge, copilot_facts, copilot_history, copilot_judge, copilot_router, copilot_sources, copilot_support
 from torqva.intelligence.copilot_models import PROFILES, ModelManager
+from torqva.intelligence.incidents import IncidentError
 from torqva.intelligence.measurements import num
 
 DEFAULT_URL = "http://127.0.0.1:11434"
@@ -509,6 +513,39 @@ class DocIndex:
 
 # ------------------------------------------------------------------------------------------------ Ollama client
 
+class Cancel:
+    """Stops one chat request from another thread: a read that is waiting on a stalled model is aborted, so the model slot is not held until the socket timeout."""
+    def __init__(self) -> None:
+        self._mu = threading.Lock()
+        self._sock: Any = None
+        self.cancelled = False
+
+    def attach(self, resp: Any) -> None:
+        with self._mu:
+            self._sock = getattr(getattr(resp.fp, "raw", None), "_sock", None)
+            if self.cancelled:
+                self._abort()
+
+    def detach(self) -> None:
+        with self._mu:
+            self._sock = None
+
+    def cancel(self) -> None:
+        with self._mu:
+            self.cancelled = True
+            self._abort()
+
+    def _abort(self) -> None:
+        sock, self._sock = self._sock, None
+        if sock is None:
+            return
+        try:
+            sock.shutdown(socket.SHUT_RDWR)                                  # wakes a blocked read on Linux
+            socket.close(sock.detach())                                      # Windows needs the handle closed to wake it
+        except OSError:
+            pass
+
+
 class Ollama:
     def __init__(self, url: Optional[str] = None, model: Optional[str] = None, timeout_s: float = 30.0):
         self.url = (url or os.environ.get("TORQVA_OLLAMA_URL") or DEFAULT_URL).rstrip("/")
@@ -519,8 +556,6 @@ class Ollama:
         self.busy = threading.Semaphore(1)
         self.waiting = 0
         self._wl = threading.Lock()
-        self._resp_lock = threading.Lock()
-        self._active_resp: Any = None
         self.manager: Any = None                                                  # ModelManager, attached by Copilot
 
     def status(self, max_age_s: float = 10.0) -> Dict[str, Any]:
@@ -537,7 +572,7 @@ class Ollama:
             names = [m.get("name") for m in tags.get("models", [])]
             st = {"available": self.model in names, "model": self.model, "installed": names,
                   "reason": None if self.model in names else f"model {self.model} is not installed (installed: {', '.join(names) or 'none'})"}
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError, TypeError, AttributeError) as e:        # includes an invalid address and a wrongly shaped reply
             st = {"available": False, "model": self.model, "reason": f"Ollama not reachable at {self.url} ({type(e).__name__})"}
         self._status = (time.time(), st)
         return st
@@ -557,7 +592,7 @@ class Ollama:
                 self.waiting -= 1
 
     def stream(self, messages: List[Dict[str, str]], num_ctx: int = 3072, num_predict: int = 320, model: Optional[str] = None, think: Any = "auto",
-               keep_alive: str = "10m", mode: str = "balanced") -> Iterator[str]:
+               keep_alive: str = "10m", mode: str = "balanced", cancel: Optional[Cancel] = None) -> Iterator[str]:
         """Yields text pieces. Closing the generator closes the HTTP response, which makes Ollama stop generating.
         `think`: 'auto' = off for Qwen3 and omitted otherwise; None = omitted; True/False = sent as given (Qwen3 only). Thinking text is never yielded."""
         use = model or self.model
@@ -570,8 +605,8 @@ class Ollama:
         first: Optional[float] = None
         done: Dict[str, Any] = {}
         resp = urllib.request.urlopen(req, timeout=self.timeout_s)
-        with self._resp_lock:
-            self._active_resp = resp
+        if cancel is not None:
+            cancel.attach(resp)
         try:
             while True:
                 line = resp.readline()
@@ -580,9 +615,14 @@ class Ollama:
                 if not line.strip():
                     continue
                 d = json.loads(line.decode("utf-8"))
+                if not isinstance(d, dict):
+                    raise RuntimeError("the model sent a malformed stream line")
                 if d.get("error"):
                     raise RuntimeError(d["error"])
-                piece = (d.get("message") or {}).get("content") or ""        # the separate 'thinking' field is dropped: raw reasoning is never shown
+                msg = d.get("message") or {}
+                piece = (msg.get("content") or "") if isinstance(msg, dict) else None        # the separate 'thinking' field is dropped: raw reasoning is never shown
+                if not isinstance(piece, str):
+                    raise RuntimeError("the model sent a malformed stream line")
                 if piece:
                     if first is None:
                         first = time.perf_counter() - t0
@@ -592,10 +632,11 @@ class Ollama:
                     break
             if not done:                                                  # the connection ended without Ollama's final message: an interrupted answer is a failure, not a short answer
                 raise RuntimeError("the model stream ended before the answer was complete")
+        except http.client.HTTPException as e:                            # a chunked transfer cut inside a chunk is not an OSError
+            raise RuntimeError(f"the model stream ended before the answer was complete ({type(e).__name__})") from e
         finally:
-            with self._resp_lock:
-                if self._active_resp is resp:
-                    self._active_resp = None
+            if cancel is not None:
+                cancel.detach()
             resp.close()
             if done and self.manager is not None:
                 self.manager.record(use, mode, done, first, time.perf_counter() - t0)
@@ -1396,8 +1437,22 @@ class Copilot:
 
     def chat(self, *, mode: str, page: str, question: str, include: Sequence[str], incident: Optional[str] = None, evidence: Optional[str] = None,
              selection: Optional[Dict[str, Any]] = None, history: Sequence[Dict[str, str]] = (), use_model: bool = True,
-             model: Optional[str] = None, speed: Optional[str] = None, judge: bool = False) -> Iterator[Dict[str, Any]]:
-        """Yields events: meta, token*, final (or error). The caller stops iterating to cancel; closing this generator closes the model request."""
+             model: Optional[str] = None, speed: Optional[str] = None, judge: bool = False, cancel: Optional[Cancel] = None) -> Iterator[Dict[str, Any]]:
+        """Yields events: meta, token*, final. The caller stops iterating to cancel; closing this generator closes the model request (`cancel` also aborts a
+        read that is waiting on a silent model). An unexpected internal failure ends in a final error event, never in a stream that just stops."""
+        try:
+            yield from self._chat(mode=mode, page=page, question=question, include=include, incident=incident, evidence=evidence, selection=selection,
+                                  history=history, use_model=use_model, model=model, speed=speed, judge=judge, cancel=cancel)
+        except IncidentError:
+            raise
+        except Exception as e:                                             # noqa: BLE001 - logged here, only the type reaches the client
+            logging.getLogger("torqva.copilot").exception("the Copilot could not complete an answer")
+            yield {"type": "final", "text": "The Copilot could not complete this answer because of an internal error. Nothing was changed; the monitoring pages are not affected.",
+                   "fallback": True, "reason": f"internal error ({type(e).__name__})", "validation": {"ok": False, "unsupported": [], "checked": 0}}
+
+    def _chat(self, *, mode: str, page: str, question: str, include: Sequence[str], incident: Optional[str], evidence: Optional[str],
+              selection: Optional[Dict[str, Any]], history: Sequence[Dict[str, str]], use_model: bool, model: Optional[str], speed: Optional[str],
+              judge: bool, cancel: Optional[Cancel]) -> Iterator[Dict[str, Any]]:
         question = (question or "").strip()[:2000]
         include = [c for c in include if c in CHIPS]
         t_start = time.perf_counter()
@@ -1547,7 +1602,7 @@ class Copilot:
             t_first: List[float] = []
             if self.real_client:
                 prof = self.manager.profile(res["mode"], st["model"])
-                gen = self.client.stream(msgs, num_ctx=max(prof["num_ctx"], 4096 if judge else 0), num_predict=max(prof["num_predict"], 480 if judge else 0), model=st["model"], think=prof["think"], mode=res["mode"], keep_alive=self.manager.keep_alive(st["model"]))
+                gen = self.client.stream(msgs, num_ctx=max(prof["num_ctx"], 4096 if judge else 0), num_predict=max(prof["num_predict"], 480 if judge else 0), model=st["model"], think=prof["think"], mode=res["mode"], keep_alive=self.manager.keep_alive(st["model"]), cancel=cancel)
             else:
                 gen = self.client.stream(msgs)
             try:

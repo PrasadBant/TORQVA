@@ -22,6 +22,7 @@ from torqva.api.simulation_routes import create_simulation_router
 from torqva.access.auth import TokenAuth
 from torqva.access.hardening import install_access_log_redaction, without_public_dev_token
 from torqva.api.request_guard import RequestGuard
+from torqva.api.software_health import STATS, RequestStats
 from torqva import storage_paths
 from torqva.service import SimulationService
 from torqva.telemetry.recording import recorder as _global_recorder
@@ -98,6 +99,9 @@ class _SmartGZipMiddleware(GZipMiddleware):
 
 # Innermost layer: authenticate a request that carries a body and bound its size before the framework reads it (CORS and compression wrap its answers).
 app.add_middleware(RequestGuard, auth=_auth)
+
+# Counts requests, durations and server errors for GET /api/torqva/health/software.
+app.add_middleware(RequestStats, stats=STATS)
 
 # Compress HTTP payloads > 1 KB (~80-90% wire reduction for JSON state responses).
 app.add_middleware(_SmartGZipMiddleware, minimum_size=1024, compresslevel=6)

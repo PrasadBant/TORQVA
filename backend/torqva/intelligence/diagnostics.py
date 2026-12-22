@@ -89,6 +89,8 @@ class DiagnosticsService:
         self._last_conn_ok: Optional[bool] = None
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
+        from torqva.shared.loop_health import LoopHealth
+        self.loop_health = LoopHealth("diagnostic monitoring")
         self.last_observed: Dict[str, Optional[float]] = {"PHYSICAL": None, "SIMULATION": None}
         from torqva.intelligence.anomaly import AnomalyEngine
         from torqva.intelligence.prediction import PredictionEngine
@@ -116,8 +118,9 @@ class DiagnosticsService:
                 for m in ("PHYSICAL", "SIMULATION"):
                     try:
                         self.observe(m)
-                    except Exception:                                   # noqa: BLE001 - monitoring must never take the API down
-                        pass
+                        self.loop_health.ok()
+                    except Exception as e:                              # noqa: BLE001 - monitoring must never take the API down; the failure is counted and shown
+                        self.loop_health.failed(m, e)
 
         self._thread = threading.Thread(target=loop, name="torqva-diagnostics", daemon=True)
         self._thread.start()

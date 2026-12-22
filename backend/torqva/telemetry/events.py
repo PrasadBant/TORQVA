@@ -11,6 +11,7 @@ class EventHub:
     def __init__(self, max_queue: int = 100):
         self.max_queue = max_queue
         self._clients: List["HubClient"] = []
+        self._dropped_gone = 0                       # events dropped for clients that have left
         self._lock = threading.Lock()
 
     def subscribe(self) -> "HubClient":
@@ -23,6 +24,12 @@ class EventHub:
         with self._lock:
             if c in self._clients:
                 self._clients.remove(c)
+                self._dropped_gone += c.dropped
+
+    @property
+    def dropped_total(self) -> int:
+        with self._lock:
+            return self._dropped_gone + sum(c.dropped for c in self._clients)
 
     def publish(self, name: str, data: Optional[Dict[str, Any]] = None) -> None:
         ev = {"type": "event", "name": name, "data": data or {}, "ts": time.time()}

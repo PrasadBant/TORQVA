@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -76,6 +76,19 @@ def load(version: Optional[str] = None) -> Artifact:
     if fp and fp != S.schema_fingerprint():
         raise ValueError(f"artifact {version} was built for a different feature schema (fingerprint {fp[:12]} != {S.schema_fingerprint()[:12]})")
     return Artifact(version, path, meta, Normalizer.from_json(meta["normalizer"]), Int8Model(layers), list(meta["thresholds"]["int8"]))
+
+
+_status_cache: Dict[str, tuple] = {}
+
+
+def validation_status(version: str) -> Dict[str, Any]:
+    """The `status` block of a loadable artifact. Pages ask for it several times a second, so the (validated) load is repeated only when a file changed."""
+    path = ARTIFACT_DIR / version
+    stamp = tuple((f.stat().st_mtime_ns, f.stat().st_size) for f in (path / "metadata.json", path / "int8_model.npz"))
+    hit = _status_cache.get(str(path))
+    if hit is None or hit[0] != stamp:
+        hit = _status_cache[str(path)] = (stamp, dict((load(version).meta or {}).get("status") or {}))
+    return hit[1]
 
 
 def evaluation(version: Optional[str] = None) -> Dict[str, dict]:

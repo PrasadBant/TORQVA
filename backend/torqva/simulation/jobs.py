@@ -14,6 +14,8 @@ import time
 import uuid
 from typing import Any, Callable, Deque, Dict, List, Optional
 
+from torqva.shared.interpreter import short_turns
+
 QUEUED, RUNNING, DONE, CANCELLED, FAILED = "QUEUED", "RUNNING", "DONE", "CANCELLED", "FAILED"
 FINISHED = (DONE, CANCELLED, FAILED)
 KINDS = ("sweep", "dataset", "evaluation")
@@ -23,8 +25,8 @@ class Cancelled(Exception):
     """Raised by a job function when it observed its cancel event."""
 
 
-class JobQueueFull(RuntimeError):
-    pass
+class JobQueueFull(ValueError):
+    """The bounded queue is full. A refusal of the request (the API answers 422 with this text), not a server error."""
 
 
 class _Job:
@@ -56,7 +58,7 @@ class JobManager:
             if self._closed:
                 raise RuntimeError("job manager is shut down")
             if len(self._queue) >= self._max_queued:
-                raise JobQueueFull(f"{len(self._queue)} jobs already queued (limit {self._max_queued})")
+                raise JobQueueFull(f"{len(self._queue)} jobs already queued (limit {self._max_queued}); wait for one to finish or cancel one")
             job = _Job(kind, fn, spec)
             self._jobs[job.id] = job
             self._queue.append(job.id)
@@ -150,7 +152,8 @@ class JobManager:
                         _j.message = str(message)
 
             try:
-                res = job.fn(cancel=job.cancel, progress=progress)
+                with short_turns():
+                    res = job.fn(cancel=job.cancel, progress=progress)
                 with self._mu:
                     if job.cancel.is_set() and isinstance(res, dict) and res.get("cancelled"):
                         job.status, job.message = CANCELLED, "cancelled"

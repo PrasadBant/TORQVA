@@ -26,6 +26,7 @@ from torqva.simulation.scenarios import SCENARIO_PRESETS, build_sim_params
 from torqva.simulation.clock import SimClock
 from torqva.simulation.sim import MotorSim, SimParams, SimPeripherals, Window
 from torqva.simulation.simdevice import SimDevice
+from torqva.shared.interpreter import short_turns
 from torqva.shared.store import Store
 from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 from torqva.incident_pipeline.domain import operating_domain, speed_outside_fit
@@ -212,7 +213,8 @@ class SimulationService:
                 t0 = time.time()
                 self._research_status = {"state": "fitting", "started_at": t0, "error": None}
                 try:
-                    self._models = build_models(self.c2_variant)
+                    with short_turns():
+                        self._models = build_models(self.c2_variant)
                 except Exception as e:         # noqa: BLE001 - reported, never replaced by another model
                     self._research_status = {"state": "failed", "error": f"{type(e).__name__}: {e}"[:300], "finished_at": time.time()}
                     raise ModelUnavailable(f"the research model set could not be built: {type(e).__name__}: {e}") from e
@@ -276,10 +278,11 @@ class SimulationService:
               params_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         mode = str((params_override or {}).get("bus_voltage_mode") or SimParams().bus_voltage_mode)
         det, tt, hm, dm, pred, model_info = self._models_for(mode)
-        self._start_args = ((fault, severity, clears_below_rpm, seed, setpoint_rpm, inject_after_s, hardware_like_approval),
-                            {"ambient_c": ambient_c, "load_torque_nm": load_torque_nm, "cooling_factor": cooling_factor, "noise_scale": noise_scale,
-                             "params_override": copy.deepcopy(params_override)})      # the clock's Reset replays exactly this start
         with self.lock:
+            # the clock's Reset replays exactly this start: set under the lock, so two overlapping starts cannot leave one running and the other remembered
+            self._start_args = ((fault, severity, clears_below_rpm, seed, setpoint_rpm, inject_after_s, hardware_like_approval),
+                                {"ambient_c": ambient_c, "load_torque_nm": load_torque_nm, "cooling_factor": cooling_factor, "noise_scale": noise_scale,
+                                 "params_override": copy.deepcopy(params_override)})
             sc = self._start_locked(
                 det, tt, hm, dm, pred, fault, severity, clears_below_rpm, seed, setpoint_rpm,
                 inject_after_s, hardware_like_approval, ambient_c=ambient_c, load_torque_nm=load_torque_nm,
@@ -598,8 +601,9 @@ class SimulationService:
             job_fn = lambda cancel, progress: _exp.run_sweep(spec, cancel=cancel, progress=progress)
         elif k == "dataset":
             from torqva.simulation import datasets as _ds
+            ds_spec = _ds.DatasetSpec.from_dict(spec)                   # a wrong spec is refused now (422), not accepted and failed later inside the job
             out_dir = self.sim_datasets_dir
-            job_fn = lambda cancel, progress: _ds.generate_dataset(_ds.DatasetSpec.from_dict(spec) if hasattr(_ds.DatasetSpec, "from_dict") else _ds.DatasetSpec(**spec),
+            job_fn = lambda cancel, progress: _ds.generate_dataset(ds_spec,
                                                                  out_dir, cancel=cancel, progress=progress, forbidden=self._recordings_dirs())
         elif k == "evaluation":
             from torqva.analysis import sim_evaluation as _ev

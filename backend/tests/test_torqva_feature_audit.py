@@ -28,6 +28,7 @@ ENTRIES = [{"sha256": hashlib.sha256(t.encode()).hexdigest(), "user": u, "role":
 
 # The intended minimum role of every HTTP route (README / backend/README.md). A new route must be added here deliberately.
 ROLE = {
+    ("GET", "/health/software"): "viewer",
     ("GET", "/me"): "viewer", ("GET", "/evaluation/latest"): "viewer", ("GET", "/evaluation/c2c4"): "viewer",
     ("GET", "/status"): "viewer", ("GET", "/telemetry"): "viewer", ("GET", "/incidents"): "viewer", ("GET", "/decisions"): "viewer",
     ("GET", "/predictions"): "viewer", ("GET", "/commands"): "viewer", ("GET", "/prediction-checks"): "viewer", ("GET", "/outcomes"): "viewer",

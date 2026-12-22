@@ -7,9 +7,12 @@ command's device acknowledgement (GET /commands) and post-action measurements.
 """
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from torqva.analysis.attestation import AttestationError
@@ -154,6 +157,9 @@ class ActionIn(BaseModel):
     candidate_id: Optional[str] = Field(default=None, max_length=40)
 
 
+SIM_STOP_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="torqva-sim-stop")
+
+
 def install_error_handlers(app) -> None:
     """Validation errors must never become a 500: pydantic echoes the offending input, and a non-finite float (NaN / Infinity, which Python's JSON parser accepts)
     cannot be serialised back, so FastAPI's default 422 body raised. The handler returns location, message and type only."""
@@ -168,7 +174,8 @@ def install_error_handlers(app) -> None:
 def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     r = APIRouter(prefix="/api/torqva", tags=["torqva"])
 
-    def principal(authorization: Optional[str] = Header(default=None)) -> Principal:
+    # The two checks below are coroutines on purpose: a plain function would need a worker thread each, so a busy server could not even authenticate a STOP.
+    async def principal(authorization: Optional[str] = Header(default=None)) -> Principal:
         if not auth.configured:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "authentication is not configured; TORQVA API is disabled")
         token = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else None
@@ -179,9 +186,9 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
         return p
 
     def need(role: Role):
-        def dep(p: Principal = Depends(principal)) -> Principal:
+        async def dep(p: Principal = Depends(principal)) -> Principal:
             if not p.at_least(role):
-                service.store.audit("denied", p.user, {"needed": role.value, "had": p.role.value})
+                await run_in_threadpool(service.store.audit, "denied", p.user, {"needed": role.value, "had": p.role.value})
                 raise HTTPException(status.HTTP_403_FORBIDDEN, f"requires role {role.value}")
             return p
         return dep
@@ -190,6 +197,12 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
         service.store.audit(kind, p.user, {"role": p.role.value, **detail})
 
     # ---------------- reads (viewer) ----------------
+    @r.get("/health/software")
+    def health_software(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        """The state of this backend process: requests, background loops, jobs, queues, stores, resources. Never the condition of the motor."""
+        from torqva.api.software_health import software_health
+        return software_health(service)
+
     @r.get("/me")
     def me(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         return {"user": p.user, "role": p.role.value}
@@ -498,8 +511,12 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
             return {"rejected": True}
 
     @r.post("/commands/stop")
-    def stop(p: Principal = Depends(need(Role.VIEWER))):
-        """STOP is available to any authenticated user: it can only make the system safer."""
+    async def stop(p: Principal = Depends(need(Role.VIEWER))):
+        """STOP is available to any authenticated user: it can only make the system safer. It has its own worker threads, apart from those of the device STOP:
+        this one waits for the simulation lock, and the device STOP must never wait for the simulation."""
+        return await asyncio.get_running_loop().run_in_executor(SIM_STOP_POOL, _stop, p)
+
+    def _stop(p: Principal) -> Dict[str, Any]:
         with service.lock:                      # serialise with step() / start() (the lock is taken per simulated second there)
             o = service.orch
             if o is None:

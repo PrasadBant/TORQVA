@@ -13,7 +13,10 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi import Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -26,6 +29,7 @@ from torqva.telemetry.device_state import Conn
 
 _PORT = re.compile(r"^(COM[0-9]{1,3}|/dev/(tty|cu)[A-Za-z0-9._-]{1,40})$")
 WS_AUTH_TIMEOUT_S = 5.0
+STOP_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="torqva-stop")      # reserved for the device STOP
 WS_PUSH_INTERVAL_S = 0.2                      # at most 5 telemetry updates per second per client
 WS_MAX_CLIENT_MSG = 2048
 
@@ -132,7 +136,13 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
         return {"state": "DISCONNECTED"}
 
     @r.post("/device/commands")
-    def device_command(body: CommandIn, p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+    async def device_command(body: CommandIn, p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
+        # STOP has worker threads of its own: every other route shares the server's 40, and slow requests can occupy all of them (measured: a STOP then waited for them).
+        if body.action == "STOP":
+            return await asyncio.get_running_loop().run_in_executor(STOP_POOL, _device_command, body, p)
+        return await run_in_threadpool(_device_command, body, p)
+
+    def _device_command(body: CommandIn, p: Principal) -> Dict[str, Any]:
         needed = Role.OPERATOR
         if body.action != "STOP" and not p.at_least(needed):
             audit(p, "denied", needed=needed.value, action=body.action)
@@ -506,7 +516,13 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
             msg = json.loads(raw)
             token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
             principal = auth.authenticate(token) if isinstance(token, str) else None
-        except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
+        except asyncio.TimeoutError:
+            try:
+                await websocket.close(code=4408)               # no token arrived in time (a slow page or server): the page tries again. 4401 would sign the user out
+            except RuntimeError:
+                pass
+            return
+        except (ValueError, WebSocketDisconnect):
             principal = None
         if principal is None:
             try:
@@ -515,14 +531,23 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
                 pass
             return
         client = bridge.hub.subscribe()
+        tasks: List[asyncio.Task] = []
+
+        def current() -> Dict[str, Any]:
+            return {"type": "snapshot", "data": bridge.snapshot(), "commands": bridge.command_list()[:20]}
         try:
-            await websocket.send_json({"type": "snapshot", "data": bridge.snapshot(), "commands": bridge.command_list()[:20]})
+            await websocket.send_json(await asyncio.to_thread(current))        # in a thread: the bridge lock may be busy, and waiting for it here would stall every other request
 
             async def sender():
+                seen = 0
                 while True:
                     await asyncio.sleep(WS_PUSH_INTERVAL_S)
-                    for ev in client.drain(include_telemetry=True):
+                    evs = client.drain(include_telemetry=True)
+                    for ev in evs:
                         await websocket.send_json(ev)
+                    if client.dropped != seen:                 # this client was too slow and lost events: the current state, sent last, replaces what it missed
+                        seen = client.dropped
+                        await websocket.send_json(await asyncio.to_thread(current))
 
             async def receiver():
                 while True:
@@ -537,12 +562,12 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
                     await websocket.send_json({"type": "pong"})
 
             tasks = [asyncio.create_task(sender()), asyncio.create_task(receiver())]
-            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for t in pending:
-                t.cancel()
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for t in done:
                 t.exception()
         except (WebSocketDisconnect, RuntimeError):
             pass
         finally:
+            for t in tasks:                                    # also when this handler itself is cancelled (server shutdown)
+                t.cancel()
             bridge.hub.unsubscribe(client)

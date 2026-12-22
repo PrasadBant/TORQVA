@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional
@@ -16,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal
+from torqva.intelligence.copilot import Cancel
 from torqva.intelligence.copilot_models import ModelFitError
 from torqva.intelligence.incidents import IncidentError
 from torqva.intelligence.investigation import InvestigationError
@@ -330,27 +332,37 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
         """Streams NDJSON events: meta, token*, final. Disconnecting stops generation (the model request is closed)."""
         m = _mode(body.mode)
         loop = asyncio.get_running_loop()
+        cancel, gen_lock, sentinel = Cancel(), threading.Lock(), object()
         try:
             gen = cop.chat(mode=m, page=body.page, question=body.question, include=body.include, incident=body.incident, evidence=body.evidence,
-                           selection=body.selection, history=body.history, use_model=body.use_model, model=body.model, speed=body.speed, judge=body.judge)
-            first = await loop.run_in_executor(COPILOT_POOL, next, gen)       # Copilot work runs on its own small pool, never on the shared default executor
+                           selection=body.selection, history=body.history, use_model=body.use_model, model=body.model, speed=body.speed, judge=body.judge, cancel=cancel)
+
+            def step() -> Any:                                                # the lock: a generator cannot be closed while another thread is inside it
+                with gen_lock:
+                    return sentinel if cancel.cancelled else next(gen, sentinel)
+
+            def close() -> None:
+                with gen_lock:
+                    gen.close()
+
+            first = await loop.run_in_executor(COPILOT_POOL, step)            # Copilot work runs on its own small pool, never on the shared default executor
         except IncidentError as e:
             raise _http(e)
         audit(p, "copilot_question", mode=m, page=body.page, incident=body.incident)
 
         async def stream():
-            yield json.dumps(first, default=str) + "\n"
-            sentinel = object()
             try:
+                yield json.dumps(first, default=str) + "\n"
                 while True:
                     if await request.is_disconnected():
                         break
-                    ev = await loop.run_in_executor(COPILOT_POOL, next, gen, sentinel)
+                    ev = await loop.run_in_executor(COPILOT_POOL, step)
                     if ev is sentinel:
                         break
                     yield json.dumps(ev, default=str) + "\n"
             finally:
-                await loop.run_in_executor(COPILOT_POOL, gen.close)
+                cancel.cancel()                                               # aborts a read waiting on the model; harmless after a completed answer
+                COPILOT_POOL.submit(close)                                    # not awaited: on a disconnect this task is already cancelled
 
         return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
