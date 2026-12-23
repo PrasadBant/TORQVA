@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Guards the source layout described in the README: physical-device pages and simulator pages never import each other, and the chart library is
 // imported only by shared/charts.jsx (so it stays out of the initial bundle).
 import { describe, it, expect } from 'vitest';

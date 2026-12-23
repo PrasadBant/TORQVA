@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { planAction, progressOf, proposalOf, rpmTolerance } from '../pages/interventions/actionPlan.js';
 

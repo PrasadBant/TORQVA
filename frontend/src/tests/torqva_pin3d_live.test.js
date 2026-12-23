@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Live layer of the Pin Mapping workspace (pin3d/live.js): the connection indicator and the sensor chips. Pure functions, tested without React or WebGL.
 // The inventory items are composed from the captured backend payloads (fixtures/hw_descriptor.json + hw_states_good.json), so the measurement shapes are real.
 import { describe, it, expect, vi } from 'vitest';

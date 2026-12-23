@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The breadboard wiring workspace (breadboard.js + the scene model): pure data, no Three.js, no DOM. These tests pin what the workspace must never lose:
 // a breadboard conducts the way a real one does (strips, channel, rails), every signal jumper is one firmware row, every power / ground jumper, passive and cable is a
 // documented item with its source, nothing is connected that neither source states, motor power never touches a breadboard, and the output is deterministic.

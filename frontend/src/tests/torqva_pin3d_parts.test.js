@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The 3D parts of the breadboard workspace (parts.js), checked without WebGL: Three.js geometry is built in jsdom, no renderer is created. These tests pin what makes
 // the drawing honest and usable: the breadboard has the holes a real 830/400 board has, at the positions and with the ids the scene model uses (a picked hole is the
 // model's hole), a seated module's pins land exactly in the holes of its placement, resistor colour bands are computed from the documented value, and every new part

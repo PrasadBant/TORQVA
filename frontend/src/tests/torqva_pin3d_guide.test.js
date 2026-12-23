@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Connection list, search, glossary, guide and diagnosis of the wiring studio. Pure data tests over the captured backend payloads (fixtures/hw_*.json).
 import { describe, expect, it } from 'vitest';
 import { buildSceneModel, connectionsOf, searchConnections, searchModel } from '../hardware/pin3d/scene.js';

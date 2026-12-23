@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Graphics quality presets (pin3d/quality.js) and the wire colour convention (pinStyle.js signalCategory).
 import { describe, expect, it } from 'vitest';
 import { AUTO, AutoQuality, QUALITY_KEYS, QUALITY_PRESETS, QUALITY_STORAGE_KEY, readQuality, resolvePreset, writeQuality } from '../hardware/pin3d/quality.js';

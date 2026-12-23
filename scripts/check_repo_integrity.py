@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import functools
 import json
 import os
 import re
@@ -176,10 +177,14 @@ class Repo:
         return [f for f in self.files if (not globs or any(match(f, g) for g in globs)) and (sfx is None or f.endswith(sfx))]
 
 
+@functools.lru_cache(maxsize=None)
+def _glob_rx(glob: str) -> "re.Pattern[str]":
+    return re.compile(re.escape(glob).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]"))
+
+
 def match(path: str, glob: str) -> bool:
     """`**` crosses directories, `*` does not."""
-    rx = re.escape(glob).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
-    return re.fullmatch(rx, path) is not None
+    return _glob_rx(glob).fullmatch(path) is not None
 
 
 # --------------------------------------------------------------------------------------------------------------------------- allowlist
@@ -253,15 +258,30 @@ class PyModel:
                     self.trees[f] = None
                     self.syntax_errors.append((f, e.lineno or 0, e.msg))
 
+        self._name_of: Dict[str, str] = {p: name for name, p in reversed(self.mods.items())}
+        self._imports: Dict[str, list] = {}
+        self._nodes: Dict[str, List[ast.AST]] = {}
+
+    def nodes(self, path: str) -> List[ast.AST]:
+        """Every node of the file in ast.walk order, walked once for all checks."""
+        if path not in self._nodes:
+            tree = self.trees.get(path)
+            self._nodes[path] = [] if tree is None else list(ast.walk(tree))
+        return self._nodes[path]
+
     def modname_of(self, path: str) -> str:
-        for name, p in self.mods.items():
-            if p == path:
-                return name
-        return ""
+        return self._name_of.get(path, "")
 
     def imports(self, path: str, module_level_only: bool = False, with_kind: bool = False):
         """(line, absolute module) for every import in the file; a `from m import n` yields `m` and `m.n`.
         With `with_kind` each item is (line, module, is_from_name): `m.n` of a from-import may be an attribute rather than a module."""
+        if path not in self._imports:                              # several checks ask for the same file; its tree is walked once
+            self._imports[path] = self._walk_imports(path)
+        found = [(ln, m, is_name) for ln, m, is_name, in_func in self._imports[path] if not (module_level_only and in_func)]
+        return found if with_kind else [(ln, m) for ln, m, _ in found]
+
+    def _walk_imports(self, path: str) -> list:
+        """(line, module, is_from_name, inside a function) for every import of the file."""
         tree = self.trees.get(path)
         if tree is None:
             return []
@@ -280,27 +300,24 @@ class PyModel:
                 visit_one(ch, fn)
 
         def visit_one(ch: ast.AST, fn: bool) -> None:
-            if isinstance(ch, ast.Import) and not (module_level_only and fn):
-                out.extend((ch.lineno, a.name, False) for a in ch.names)
-            elif isinstance(ch, ast.ImportFrom) and not (module_level_only and fn):
+            if isinstance(ch, ast.Import):
+                out.extend((ch.lineno, a.name, False, fn) for a in ch.names)
+            elif isinstance(ch, ast.ImportFrom):
                 if ch.level:
                     base = pkg.split(".") if pkg else []
                     base = base[: len(base) - (ch.level - 1)] if ch.level > 1 else base
                     m = ".".join(base + ([ch.module] if ch.module else []))
                 else:
                     m = ch.module or ""
-                out.append((ch.lineno, m, False))
-                out.extend((ch.lineno, f"{m}.{a.name}", True) for a in ch.names)
+                out.append((ch.lineno, m, False, fn))
+                out.extend((ch.lineno, f"{m}.{a.name}", True, fn) for a in ch.names)
             visit(ch, fn)
 
         visit(tree, False)
-        return out if with_kind else [(ln, m) for ln, m, _ in out]
+        return out
 
     def string_refs(self, path: str) -> Set[str]:
-        tree = self.trees.get(path)
-        if tree is None:
-            return set()
-        return {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.startswith("torqva.") and " " not in n.value}
+        return {n.value for n in self.nodes(path) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.startswith("torqva.") and " " not in n.value}
 
     def graph(self, module_level_only: bool = False, strings: bool = True) -> Dict[str, Set[str]]:
         g: Dict[str, Set[str]] = {}
@@ -432,7 +449,7 @@ def check_duplicate_routes(ctx) -> List[Finding]:
         if tree is None:
             continue
         prefixes: Dict[str, str] = {}
-        for n in ast.walk(tree):
+        for n in ctx.py.nodes(f):
             if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", getattr(n.value.func, "attr", "")) == "APIRouter":
                 pref = ""
                 for kw in n.value.keywords:
@@ -441,7 +458,7 @@ def check_duplicate_routes(ctx) -> List[Finding]:
                 for t in n.targets:
                     if isinstance(t, ast.Name):
                         prefixes[t.id] = pref
-        for n in ast.walk(tree):
+        for n in ctx.py.nodes(f):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for d in n.decorator_list:
                     if isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in methods and isinstance(d.func.value, ast.Name):
@@ -479,7 +496,7 @@ def check_dead_branches(ctx) -> List[Finding]:
     for f, tree in ctx.py.trees.items():
         if tree is None or f.startswith(("backend/tests/", "docs/")):
             continue
-        for n in ast.walk(tree):
+        for n in ctx.py.nodes(f):
             if isinstance(n, (ast.If, ast.While)) and isinstance(n.test, ast.Constant) and not isinstance(n.test.value, str) and not (isinstance(n, ast.While) and n.test.value is True):
                 if not ctx.allow.hit("dead_branch_exceptions", file=f):
                     fs.append(Finding("dead_branches", "error", f, n.lineno, f"`{type(n).__name__.lower()} {n.test.value!r}`: the branch is constant, so one side is dead code"))

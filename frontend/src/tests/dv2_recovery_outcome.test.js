@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { OUTCOME_WORD, nextStep } from '../pages/recovery/outcome.js';
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Shared chart rules (shared/charts.jsx): one precision per chart for ticks and tooltips, units shown, intervals as ranges, a missing value never
 // turned into a number. These are display rules only: no metric changes meaning.
 import { describe, it, expect } from 'vitest';

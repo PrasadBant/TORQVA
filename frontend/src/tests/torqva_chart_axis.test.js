@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Chart axis and number display: a reading that rounds to zero never prints a sign, and a nearly flat trace never gets several ticks that print the same number.
 import { describe, it, expect } from 'vitest';
 import { fixed, axisScale } from '../shared/charts.jsx';

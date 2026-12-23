@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { CAUSE_STATUS_KEY, MATRIX_LEGEND, causeStatus, cellState } from '../pages/investigation/causeStatus.js';
 

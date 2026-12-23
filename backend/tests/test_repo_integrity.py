@@ -5,6 +5,7 @@ A last test runs the whole check on this repository, so a change that reintroduc
 orphan module, an unused dependency or a committed secret fails the normal backend test run as well as CI.
 """
 import importlib.util
+import inspect
 import json
 import subprocess
 import sys
@@ -18,6 +19,15 @@ spec = importlib.util.spec_from_file_location("check_repo_integrity", SCRIPT)
 cri = importlib.util.module_from_spec(spec)
 sys.modules["check_repo_integrity"] = cri
 spec.loader.exec_module(cri)
+
+
+@pytest.fixture(autouse=True)
+def _throwaway_repositories_use_their_own_index(request, monkeypatch):
+    """git obeys these variables over `-C`. When they are inherited (pytest started from a git hook, or with a temporary index), `git add` in a throwaway
+    repository replaced the index of the real checkout."""
+    if "tmp_path" in inspect.signature(request.function).parameters:
+        for k in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE"):
+            monkeypatch.delenv(k, raising=False)
 
 
 def make_repo(tmp_path, files, allow=None):

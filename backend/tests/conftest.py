@@ -11,10 +11,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # Hardware isolation for the WHOLE session, set at import time. The autouse fixture below repeats it per test, but module- and session-scoped
 # fixtures (for example a module-wide SimulationService) are created before any function-scoped fixture runs, so without this they would start
 # the USB auto-connector (scan=True), inherit a device port or the unlock flag from the shell, and read the operator's real commissioning record.
-if os.environ.get("PYTEST_XDIST_WORKER"):
-    # N workers each running numpy/torch with one thread per core oversubscribe the CPU several times over (measured: a 33 s fixture took 98 s).
-    for _t in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
-        os.environ.setdefault(_t, "1")
+# N workers each running numpy/torch with one thread per core oversubscribe the CPU several times over (measured: a 33 s fixture took 98 s). The matrices here are
+# small, so a serial run gains nothing from more threads either.
+for _t in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_t, "1")
 
 _ISOLATED = tempfile.mkdtemp(prefix="torqva-tests-")
 from torqva import write_guard              # noqa: E402
@@ -34,6 +34,19 @@ os.environ["TORQVA_INCIDENTS_FILE"] = os.path.join(_ISOLATED, "diagnostic_incide
 os.environ["TORQVA_SESSIONS_DIR"] = os.path.join(_ISOLATED, "sessions")        # recordings made by tests never reach the real sessions folders
 os.environ["TORQVA_REFERENCES_FILE"] = os.path.join(_ISOLATED, "physical_references.json")    # never the operator's real reference registry
 os.environ["TORQVA_COPILOT"] = "0"          # the suite never calls a local language model (tests that need one inject a fake client)
+
+import app_build_cache                       # noqa: E402
+import sim_model_fixtures                    # noqa: E402
+app_build_cache.install()                                                      # several hundred tests build the whole API; see that file
+os.environ["TORQVA_SIM_MODEL_CACHE"] = str(sim_model_fixtures.folder())      # fitted models are reused between tests, workers and runs; see that file
+os.environ["TORQVA_SIM_FIT_PROCESSES"] = "0"                                  # a test that does fit a model does it in its own process, one worker per core
+
+
+def pytest_sessionstart(session):
+    """The controller of a parallel run fits the missing models once; without this every worker would fit the same ones at the same time."""
+    if getattr(session.config.option, "numprocesses", None) and not hasattr(session.config, "workerinput") and not session.config.option.collectonly:
+        sim_model_fixtures.warm()
+
 
 def pytest_sessionfinish(session, exitstatus):
     """The engines catch a failed save, so a refused write would not fail the test that caused it. It fails the run."""
@@ -55,6 +68,7 @@ from torqva.analysis.detection import BaselineDetector, ThermalTracker
 from torqva.analysis.diagnostics import DiagnosticsModel
 from torqva.analysis.hypotheses import HYPS, HypothesisModel
 from torqva.models.schemas import Hypothesis
+from torqva.safety.limits_manager import DEFAULT_LIMITS_CONFIG, limits_mgr
 from torqva.simulation.sim import MotorSim
 
 SPEEDS = [900, 1200, 1500, 1800, 2100]
@@ -107,6 +121,17 @@ def anyio_backend(request):
     return request.param
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _no_shared_state_left_behind():
+    """The recorder and the limits table are process-wide. A recording that a module left active, or a speed limit that it changed, appeared in the physical
+    forecasts of whichever module ran next in the same process."""
+    yield
+    if _recorder.is_active():
+        _recorder.stop_session()
+    if limits_mgr._limits != DEFAULT_LIMITS_CONFIG:
+        limits_mgr.reset_defaults("test isolation")
+
+
 @pytest.fixture(autouse=True)
 def _reset_device_operation_lock():
     """The device operation lock is process-wide. A test that leaves a deployment or job unfinished must not block the next test."""
@@ -135,15 +160,20 @@ def _isolated_device_config_file(tmp_path, monkeypatch):
 # Every module is one scheduling group: its module-scoped fixtures (trained models, simulation stacks, benchmark runs) are built once, on one worker,
 # and its tests keep their file order, exactly as in a serial run. A handful of single tests cost far more than the whole rest of the suite split over
 # the workers, so each of those is given a group of its own and runs beside the rest of its module instead of behind it. Nothing is skipped or
-# deselected and no test is changed; only the worker a test runs on differs. Costs are measured serial call/setup seconds on the 12-core dev laptop
-# (11 Dec 2026, under CPU contention from other work, so a quiet machine is faster) and are scheduling hints only: a wrong hint costs time, never a result.
+# deselected and no test is changed; only the worker a test runs on differs. The order below follows the measured time of each group (seven workers,
+# 23 Dec 2026, docs/reports/performance-engineering-v1) and is a scheduling hint only: a wrong hint costs time, never a result.
 _OWN_GROUP = {
-    "test_torqva_p8_extended_suites.py::test_reference_ablation_arms_use_identical_scenarios": "ablation",      # 166 s
-    "test_torqva_recovery_engine.py::test_independent_28_scenario_benchmark": "recovery28",                      # 85 s
-    "test_torqva_edge_ai.py::test_training_is_deterministic": "edgetrain",                                      # 66 s (14 Dec 2026, six workers)
+    "test_torqva_p8_extended_suites.py::test_reference_ablation_arms_use_identical_scenarios": "ablation",
+    "test_torqva_recovery_engine.py::test_independent_28_scenario_benchmark": "recovery28",
+    "test_torqva_sim_experiments.py::test_every_template_runs_its_full_duration_without_a_protective_trip": "templates",
+    "test_torqva_diagnostics.py::test_a_sustained_condition_does_not_flood_the_incident_history": "flood",
+    "test_torqva_edge_ai.py::test_training_is_deterministic": "edgetrain",
 }
-_START_FIRST = ("ablation", "recovery28", "edgetrain", "test_torqva_p8_extended_suites.py", "test_torqva_eval.py", "test_torqva_recovery_engine.py",
-                "test_torqva_edge_ai.py", "test_torqva_diagnostics.py", "test_torqva_p13.py")
+_START_FIRST = ("test_torqva_firmware.py", "test_torqva_eval.py", "test_torqva_recovery_engine.py", "test_torqva_attestation.py", "test_torqva_p8_extended_suites.py",
+                "test_torqva_performance_evaluation.py", "templates", "test_torqva_p13.py", "test_torqva_sim_reliability.py", "ablation", "test_torqva_edge_ai_workflow.py",
+                "recovery28", "test_repo_integrity.py", "test_torqva_build_pipeline.py", "test_torqva_p2_datasets.py", "test_torqva_p11.py", "test_torqva_p2_harness.py",
+                "test_torqva_deploy_audit.py", "uncached_live_fit", "flood", "test_torqva_diagnostics.py", "test_torqva_device_link.py", "test_torqva_p2c_isolation.py",
+                "test_torqva_c2c4.py", "test_torqva_sim_evaluation.py", "uncached_research_fit", "test_torqva_p3_copilot.py", "edgetrain")
 
 
 @pytest.hookimpl(tryfirst=True)          # before xdist's own hook reads the xdist_group markers

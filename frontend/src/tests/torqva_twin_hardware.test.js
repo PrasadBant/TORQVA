@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Digital Twin hardware upgrade (software only): component inventory, pin map against the firmware header, indicator and RFID semantics, motion state,
 // replay mapping (old and new recording schemas), simulation honesty, and the read-only guarantee of the new modules.
 import { describe, expect, it } from 'vitest';

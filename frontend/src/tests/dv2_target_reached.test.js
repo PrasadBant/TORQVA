@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { TARGET_BAND, deviationOf, deviationText, sustainedAtTarget, targetBand, windowAtTarget } from '../shared/targetReached.js';
 

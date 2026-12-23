@@ -7,6 +7,7 @@ Reads files only. Never prints file contents. Paths are relative to backend/data
 import hashlib
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,18 +15,21 @@ DATA = ROOT / "backend" / "data"
 OTHER = ("backend/sessions", "backend/torqva/data", "sessions")          # recordings and the recording index live outside backend/data
 
 
+def _digest(p: Path) -> dict:
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return {"sha256": h.hexdigest(), "bytes": p.stat().st_size}
+
+
 def snap() -> dict:
-    out = {}
+    """Every file is read and hashed on every call; several at a time, because opening thousands of small files is what takes the time."""
     files = [(p, str(p.relative_to(DATA)).replace("\\", "/")) for p in sorted(DATA.rglob("*"))]
     files += [(p, str(p.relative_to(ROOT)).replace("\\", "/")) for d in OTHER for p in sorted((ROOT / d).rglob("*"))]
-    for p, key in files:
-        if p.is_file():
-            h = hashlib.sha256()
-            with open(p, "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    h.update(chunk)
-            out[key] = {"sha256": h.hexdigest(), "bytes": p.stat().st_size}
-    return out
+    files = [(p, key) for p, key in files if p.is_file()]
+    with ThreadPoolExecutor(8) as pool:
+        return dict(zip((key for _, key in files), pool.map(_digest, (p for p, _ in files))))
 
 
 def main() -> int:

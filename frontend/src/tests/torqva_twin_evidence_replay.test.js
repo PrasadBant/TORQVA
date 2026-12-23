@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Twin gap closure: evidence-to-component association (what it may and may not say), simulation honesty, and replay of a recording written by the REAL recorder
 // (schema v2: acoustic, vibration, accelerometer columns and RFID events) next to an older v1 shape.
 import { describe, expect, it } from 'vitest';

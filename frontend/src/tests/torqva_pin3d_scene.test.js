@@ -1,3 +1,4 @@
+// @vitest-environment node
 // The 3D Pin Mapping scene model: pure data in, pure data out (no Three.js, no DOM). These tests pin the properties the 3D view must never lose:
 // everything derives from the pins payload, unverified wiring is never reported as verified, nothing is invented for what the firmware does not record, and one
 // selection means the same thing to the 3D view, the wiring diagram and the table.
