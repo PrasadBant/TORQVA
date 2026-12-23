@@ -1,0 +1,44 @@
+/* Data Engineering page. Built only on the application's design tokens. */
+.data-page .tq-tabpanel { min-width: 0; }
+.data-page h4 { margin: 0 0 8px; font-size: var(--tq-fs-subhead); font-weight: 600; }
+.data-page code { font-size: .92em; overflow-wrap: anywhere; }
+.data-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.data-line { margin: 0; color: var(--tq-text-2); }
+.data-job { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; border: 1px solid var(--tq-border); border-radius: var(--tq-r); background: var(--tq-s1); }
+.data-job progress { flex: 1 1 160px; height: 8px; accent-color: var(--tq-accent); }
+.data-page .data-layers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.data-layers li { display: grid; gap: 3px; align-content: start; padding: 12px 14px; border: 1px solid var(--tq-border-soft); border-radius: var(--tq-r-s); background: var(--tq-s2); }
+.data-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.data-filters label, .data-examples { display: grid; gap: 4px; font-size: 13px; font-weight: 500; color: var(--tq-text-2); min-width: 0; }
+.data-page select, .data-page input:not([type="checkbox"]), .data-page textarea { font: inherit; font-size: 14px; color: var(--tq-text); background: var(--tq-s1); border: 1px solid var(--tq-border-strong); border-radius: var(--tq-r-s); padding: 7px 10px; max-width: 100%; min-height: 36px; }
+.data-page select:focus-visible, .data-page input:focus-visible, .data-page textarea:focus-visible, .data-list button:focus-visible { outline: none; box-shadow: var(--tq-ring); }
+.data-query { display: grid; gap: 12px; justify-items: start; }
+.data-query textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13.5px; line-height: 1.5; resize: vertical; }
+.data-check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; color: var(--tq-text-2); }
+.data-result { max-height: 560px; overflow: auto; }
+.data-result td { white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.data-result thead th { position: sticky; top: 0; z-index: 1; }
+.data-null { color: var(--tq-muted); font-style: italic; }
+.data-name { margin: 0; text-align: left; overflow-wrap: anywhere; }
+.data-master { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.data-page .data-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.data-list button { display: flex; gap: 8px; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--tq-r-s); background: none; font: inherit; font-size: 14px; color: var(--tq-text); text-align: left; cursor: pointer; }
+.data-list button span:last-child { margin-left: auto; color: var(--tq-muted); font-size: 12.5px; }
+.data-list button:hover { background: var(--tq-s2); }
+.data-list button[aria-pressed="true"] { background: var(--tq-accent-soft); color: var(--tq-accent); font-weight: 600; }
+.data-detail { min-width: 0; }
+.data-detail .tq-table-wrap { max-height: 460px; overflow: auto; margin-top: 10px; }
+.data-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-bottom: 18px; }
+.data-reasons { margin: 0 0 12px; padding-left: 18px; color: var(--tq-text-2); }
+.data-page .data-dims { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 14px; }
+.data-dims li { display: grid; grid-template-columns: 130px minmax(0, 1fr) 84px; gap: 10px; align-items: center; }
+.data-dims li > :last-child { text-align: right; }
+.data-bar { height: 7px; border-radius: 4px; background: var(--tq-s2); overflow: hidden; }
+.data-bar i { display: block; height: 100%; background: var(--tq-accent); }
+.data-page .data-lineage { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.data-lineage li { display: grid; gap: 4px; align-content: start; padding: 12px 14px; border: 1px solid var(--tq-border); border-radius: var(--tq-r-s); font-size: 13.5px; color: var(--tq-text-2); min-width: 0; }
+.data-lineage strong { color: var(--tq-text); text-transform: capitalize; }
+@media (max-width: 820px) {
+  .data-layers, .data-master, .data-cols { grid-template-columns: minmax(0, 1fr); }
+  .data-page .dv2-measures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

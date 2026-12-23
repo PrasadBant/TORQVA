@@ -18,7 +18,8 @@ const PASSIVE_POST = /^\/(diagnostics|anomaly|prediction|recommendations|investi
 const RAW = /^\/simulation\/workbench\/receipts/;
 // Network names, device ids and job text come from the user's router and the board, not from TORQVA's analysis layers. An SSID such as "C4 Lab" must never be
 // reworded into product language, so provisioning responses and their error messages are shown exactly as received.
-const VERBATIM = /^\/(provisioning\/|device\/networks)/;
+// Data platform answers are data (file and column names, query results): rewording a cell would falsify it.
+const VERBATIM = /^\/(provisioning\/|device\/networks|warehouse\/)/;
 
 // Identical reads that are already in flight share one request. Pages poll on a timer and also refresh on every live frame, so while the backend
 // is busy the same URL used to be queued again and again, which made a slow answer slower. A shared read costs the backend nothing extra.
@@ -119,6 +120,22 @@ async function download(path) {
 
 export const api = {
   dropSharedReads,
+  // Data Engineering (torqva/warehouse): reads recordings, writes only its own tables. SQL is read-only and checked by the backend.
+  dataOverview: () => req('/warehouse/overview'),
+  dataSources: () => req('/warehouse/sources'),
+  dataQuality: (id) => req(`/warehouse/sources/${encodeURIComponent(id)}/quality`),
+  dataLineage: (id) => req(`/warehouse/sources/${encodeURIComponent(id)}/lineage`),
+  dataSchemas: () => req('/warehouse/schemas'),
+  dataTables: () => req('/warehouse/tables'),
+  dataQuery: (body) => req('/warehouse/query', { method: 'POST', body }),
+  dataRunDetail: (id) => req(`/warehouse/runs/${encodeURIComponent(id)}`),
+  dataJobs: () => req('/warehouse/jobs'),
+  dataRun: (action) => req('/warehouse/jobs', { method: 'POST', body: { action } }),
+  dataJobCancel: (id) => req(`/warehouse/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  dataLive: (on) => req('/warehouse/live', { method: 'POST', body: { on } }),
+  dataDatasets: () => req('/warehouse/datasets'),
+  dataDatasetBuild: (body) => req('/warehouse/datasets', { method: 'POST', body }),
+  dataDatasetFile: (name, version, part) => downloadBlob(`/warehouse/datasets/${encodeURIComponent(name)}/${version}/${part}`),
   // Firmware Manager: Update Firmware, Code Editor, History. The backend owns every state, percentage and result.
   fwStatus: () => req('/firmware/status'),
   fwHistory: () => req('/firmware/history'),

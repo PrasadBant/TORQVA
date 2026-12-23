@@ -1,7 +1,7 @@
 import Login from '../access/Login.jsx';
 import SimDomainNotice from '../shared/SimDomainNotice.jsx';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Activity, Box, Gauge, ListChecks, Microscope, Workflow, ShieldCheck, LogOut, FlaskConical, Beaker, LineChart, TestTube2, Settings, WifiOff, Usb, SlidersHorizontal, Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen, Cpu, Brain, ChevronDown, Server, HardDrive, AudioWaveform } from 'lucide-react';
+import { Activity, Box, Gauge, ListChecks, Microscope, Workflow, ShieldCheck, LogOut, FlaskConical, Beaker, LineChart, TestTube2, Settings, WifiOff, Usb, SlidersHorizontal, Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen, Cpu, Brain, ChevronDown, Server, HardDrive, AudioWaveform, Database } from 'lucide-react';
 import { api, ApiError } from '../shared/api.js';
 import { setToken, getToken } from '../access/token.js';
 import { SimulationBanner, Pill, Logo, NavContext, PageHead, Empty, AlertPanel, Tabs, TabPanel } from '../components/components.jsx';
@@ -69,6 +69,7 @@ const NAV_GROUPS = [
     heading: 'Engineering', items: [
       ['scenario', 'Scenario Studio', SlidersHorizontal],
       ['lab', 'Lab', Beaker],
+      ['data', 'Data Engineering', Database],
     ]
   },
   {
@@ -118,6 +119,7 @@ const LOADERS = {
   lab: () => import('../pages/simulation/lab.jsx'),
   attestation: () => import('../pages/simulation/attestation.jsx'),
   scenario: () => import('../pages/simulation/scenario.jsx'),
+  data: () => import('../pages/data/DataPage.jsx'),
 };
 const page = (mod, name) => lazy(() => LOADERS[mod]().then((m) => ({ default: m[name] })));
 const LivePage = page('pages', 'LivePage');
@@ -132,6 +134,7 @@ const PhysicalEvaluation = page('physEvaluation', 'PhysicalEvaluation');
 const Lab = page('lab', 'default');
 const Attestation = page('attestation', 'default');
 const ScenarioPage = page('scenario', 'ScenarioPage');
+const DataPage = page('data', 'DataPage');
 // Edge Neural AI (read-only, advisory) is fetched when first opened.
 const EdgeAiPage = lazy(() => import('../pages/edge_ai/EdgeAiPage.jsx').then((m) => ({ default: m.EdgeAiPage })));
 const S = (el) => <Suspense fallback={pageFallback}>{el}</Suspense>;
@@ -454,6 +457,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
         case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={true} />);
         case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={true} />);
         case 'edgeai': return S(<EdgeAiPage key="PHYSICAL" mode="PHYSICAL" go={go} />);
+        case 'data': return S(<DataPage role={user.role} />);
         case 'device': return hardwareManager(false);
         case 'lab': return simOnly('Lab', 'lab-sim-note');
         case 'scenario': return simOnly('Scenario Studio', 'scenario-sim-note');
@@ -474,6 +478,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={false} simView={S(<LearningPage {...ctx} embedded>{S(<Attestation role={user.role} hasSim={d.status?.t !== undefined && d.status?.t !== null} />)}</LearningPage>)} />);
       case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={false} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />);
       case 'edgeai': return S(<EdgeAiPage key="SIMULATION" mode="SIMULATION" go={go} />);
+      case 'data': return S(<DataPage role={user.role} />);
       case 'device': return hardwareManager(true);
       case 'lab': return (<><PageHead title="Lab" sub="Recording sessions and matched experiments." />{S(<Lab role={user.role} isPhys={physicalMode} />)}</>);
       case 'scenario': return S(<ScenarioPage {...ctx} stepSeconds={stepSeconds} />);
