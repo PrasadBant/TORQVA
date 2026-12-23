@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal, TokenAuth
+from torqva.access.hardening import without_paths
 from torqva.models.schemas import Hypothesis, Role
 from torqva.service import SimulationService
 from torqva.simulation.jobs import SIM_KINDS
@@ -166,7 +167,7 @@ def create_simulation_router(
 
     def _errors(exc: Exception) -> HTTPException:
         if isinstance(exc, ModelUnavailable):
-            return HTTPException(409, f"model unavailable: {exc}")
+            return HTTPException(409, without_paths(f"model unavailable: {exc}"))
         if isinstance(exc, KeyError):
             return HTTPException(404, f"not found: {exc.args[0] if exc.args else ''}")
         if isinstance(exc, RuntimeError):

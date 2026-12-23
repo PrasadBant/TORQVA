@@ -16,7 +16,9 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from torqva.analysis.attestation import AttestationError
+from torqva.access import security_log
 from torqva.access.auth import Principal, TokenAuth
+from torqva.access.hardening import without_paths
 from torqva.safety.limits_manager import limits_mgr
 from torqva.models.schemas import ActionType, ProposalSource, ProposedAction, Role
 from torqva.service import SimulationService
@@ -201,7 +203,10 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
     def health_software(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
         """The state of this backend process: requests, background loops, jobs, queues, stores, resources. Never the condition of the motor."""
         from torqva.api.software_health import software_health
-        return software_health(service)
+        out = software_health(service)
+        if p.at_least(Role.ADMIN):                      # refused sign-ins and hosts name the addresses they came from: administrators only
+            out = {**out, "security": security_log.LOG.snapshot()}
+        return out
 
     @r.get("/me")
     def me(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
@@ -361,7 +366,7 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
                 params_override=body.params_override,
             )
         except ModelUnavailable as e:                 # no run starts and no incident pipeline decision is made without its model
-            raise HTTPException(409, f"model unavailable: {e}")
+            raise HTTPException(409, without_paths(f"model unavailable: {e}"))
         audit(p, "simulation_start", scenario=sc)
         return {"mode": "SIMULATION", "scenario": sc}
 
@@ -655,7 +660,7 @@ def create_router(service: SimulationService, auth: TokenAuth) -> APIRouter:
         try:
             service.start(None, 0.0, None, 1, 1200, 0)
         except ModelUnavailable as e:
-            raise HTTPException(409, f"model unavailable: {e}")
+            raise HTTPException(409, without_paths(f"model unavailable: {e}"))
 
     @r.get("/attestation/warmup")
     def att_hold_status(p: Principal = Depends(need(Role.VIEWER))):

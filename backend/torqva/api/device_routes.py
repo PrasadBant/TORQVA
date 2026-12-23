@@ -21,6 +21,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal, TokenAuth
+from torqva.device.hardware_diag import redact
 from torqva.device.discovery import DeviceDiscoveryManager
 from torqva.analysis.physical_adapter import compute_physical_diagnostics  # honest capability report (no scores)
 from torqva.models.schemas import Role
@@ -29,6 +30,8 @@ from torqva.telemetry.device_state import Conn
 
 _PORT = re.compile(r"^(COM[0-9]{1,3}|/dev/(tty|cu)[A-Za-z0-9._-]{1,40})$")
 WS_AUTH_TIMEOUT_S = 5.0
+WS_MAX_PENDING = 64        # sockets that have not signed in yet; far above what reloading tabs produce
+WS_MAX_CLIENTS = 128       # signed-in telemetry sockets; each one costs a sender task and an event buffer
 STOP_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="torqva-stop")      # reserved for the device STOP
 WS_PUSH_INTERVAL_S = 0.2                      # at most 5 telemetry updates per second per client
 WS_MAX_CLIENT_MSG = 2048
@@ -248,13 +251,17 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
         audit(p, "device_remote_restart")
         return {"ok": True, "message": "Remote restart command sent to device."}
 
+    def _device_lines(**q: Any) -> List[Dict[str, Any]]:
+        """The device's own lines without message authentication codes, keys or passphrases, as in every other log a viewer can read."""
+        return [{**x, "msg": redact(x["msg"])} for x in bridge.get_serial_logs(**q)]
+
     @r.get("/device/logs")
     def device_logs(limit: int = Query(300, ge=1, le=2000), search: str = Query("", max_length=120), level: str = Query("", max_length=16), p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
-        return {"logs": bridge.get_serial_logs(limit=limit, search=search, level=level)}
+        return {"logs": _device_lines(limit=limit, search=search, level=level)}
 
     @r.get("/device/logs/download")
     def device_logs_download(format: str = Query("txt", max_length=8), p: Principal = Depends(need(Role.VIEWER))):
-        logs = bridge.get_serial_logs(limit=2000)
+        logs = _device_lines(limit=2000)
         if format == "jsonl":
             text = "\n".join(json.dumps(r, sort_keys=True) for r in logs)
             return PlainTextResponse(text, media_type="application/x-ndjson", headers={"Content-Disposition": "attachment; filename=torqva_device_logs.jsonl"})
@@ -497,19 +504,26 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
                 pass
 
     # ---- read-only WebSocket (authentication by first message: browsers cannot set headers on a WebSocket)
+    pending = 0          # only touched on the event loop
+
     @r.websocket("/ws")
     async def ws(websocket: WebSocket):
+        nonlocal pending
         origin = websocket.headers.get("origin")
         allowed = [o.strip() for o in os.environ.get("TORQVA_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip() and o.strip() != "*"]
         host = websocket.headers.get("host", "")
         if origin and origin not in allowed and not origin.endswith("//" + host):
             await websocket.close(code=4403)                       # cross-site WebSocket from an unlisted origin
             return
-        await websocket.accept()
-        if not auth.configured:
-            await websocket.close(code=4503)
+        if pending >= WS_MAX_PENDING:
+            await websocket.close(code=4429)                       # too many sockets waiting to sign in; this is telemetry only, commands and STOP are HTTP
             return
+        pending += 1                                               # before the first await: sockets that arrive together must see each other
         try:
+            await websocket.accept()
+            if not auth.configured:
+                await websocket.close(code=4503)
+                return
             raw = await asyncio.wait_for(websocket.receive_text(), WS_AUTH_TIMEOUT_S)
             if len(raw) > WS_MAX_CLIENT_MSG:
                 raise ValueError("oversize")
@@ -524,11 +538,16 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
             return
         except (ValueError, WebSocketDisconnect):
             principal = None
+        finally:
+            pending -= 1
         if principal is None:
             try:
                 await websocket.close(code=4401)
             except RuntimeError:
                 pass
+            return
+        if bridge.hub.client_count >= WS_MAX_CLIENTS:
+            await websocket.close(code=4429)
             return
         client = bridge.hub.subscribe()
         tasks: List[asyncio.Task] = []
@@ -542,6 +561,9 @@ def add_device_routes(r, service, need: Callable, audit: Callable, auth: TokenAu
                 seen = 0
                 while True:
                     await asyncio.sleep(WS_PUSH_INTERVAL_S)
+                    if principal.expired():
+                        await websocket.close(code=4401)           # the token ran out while the socket was open
+                        return
                     evs = client.drain(include_telemetry=True)
                     for ev in evs:
                         await websocket.send_json(ev)

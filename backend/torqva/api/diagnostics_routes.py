@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal
+from torqva.access.hardening import without_paths
 from torqva.intelligence.copilot import Cancel
 from torqva.intelligence.copilot_models import ModelFitError
 from torqva.intelligence.incidents import IncidentError
@@ -937,7 +938,7 @@ def add_diagnostics_routes(r, service, need: Callable, audit: Callable) -> None:
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            raise HTTPException(500, {"code": "BAD_RESULTS_FILE", "message": f"applied results file is not readable JSON: {e}"})
+            raise HTTPException(500, {"code": "BAD_RESULTS_FILE", "message": without_paths(f"applied results file is not readable JSON: {e}")})
         if not (isinstance(data, dict) and str(data.get("schema", "")).startswith("torqva.p2.applied.results/")):
             raise HTTPException(500, {"code": "BAD_RESULTS_FILE", "message": "applied results file has an unexpected schema"})
         return data

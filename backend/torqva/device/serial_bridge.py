@@ -11,10 +11,9 @@ acceleration yet (bit 32 is always clear): they are reported as "unavailable". `
 
 TRUST BOUNDARY (explicit): USB serial gives NO authentication, encryption or session. It is treated as inside the physical trust boundary of the host computer; anyone with access to the
 port or the host can talk to the device. Direct operator mode removes APPLICATION approval gates only (AI, diagnostics, learning, recording): START / speed / PWM still need an
-operator or admin role (API) and are bounded by the approved limits, and every non-STOP frame (commands and the 0.5 s dead-man HEARTBEAT) is bound to the authenticated
-session with an HMAC. Without an active session no heartbeat is sent at all and the firmware refuses non-STOP commands (NO_SECURE_SESSION). STOP needs no session and is never
-refused. The device's own protections (current, voltage, temperature, overspeed, rpm loss, heartbeat) stop the motor. There is no physical E-stop input. A web STOP is not an
-emergency stop.
+operator or admin role (API) and are bounded by the approved limits. In an active session a non-STOP frame carries a sequence number and an HMAC. The current firmware source
+checks them for configuration, OTA and Wi-Fi requests but NOT for motion commands, and it evaluates no protective trip (docs/architecture/OPERATING_LIMITS.md): neither the
+session nor the device protects the rig. STOP needs no session and is never refused. There is no physical E-stop input. A web STOP is not an emergency stop.
 """
 from __future__ import annotations
 
@@ -759,7 +758,7 @@ class DeviceBridge:
                          "rp": f["max_rpm"], "dp": f["max_duty_pct"], "m": mac})
 
     # ---- dead-man heartbeat: while an authenticated session is active and the firmware has motor control compiled in, the host proves it is alive every HEARTBEAT_INTERVAL_S with an
-    # authenticated HEARTBEAT command. The firmware stops the motor and latches HEARTBEAT_LOST if it goes quiet while driving, and refuses START without a recent one. It never starts anything.
+    # authenticated HEARTBEAT command. It never starts anything. The current firmware source does not stop the motor when it goes quiet (docs/architecture/OPERATING_LIMITS.md).
     HEARTBEAT_INTERVAL_S = 0.5
 
     def _heartbeat_tick(self, now: float) -> None:

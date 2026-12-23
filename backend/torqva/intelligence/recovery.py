@@ -28,6 +28,7 @@ from torqva.analysis import recovery_evidence as RE
 from torqva.analysis.recovery_evidence import clamp as _clamp, finite as _fin, percentile as _percentile, signal_stats as _signal_stats          # the one shared implementation (names kept for this module and its tests)
 from torqva.intelligence.snapshots import Frozen, clone, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
+from torqva.access.hardening import spreadsheet_safe
 from torqva.telemetry.device_state import (
     NOMINAL_RPM_MAX,
     OVERSPEED_PROTECT_RPM,
@@ -127,6 +128,16 @@ WINDOW_POLICY = {
 
 
 _ROW_FIELDS = ("rpm", "current", "voltage", "power", "housing", "duty", "setpoint", "vib_rms", "vib_o1", "sound_dbfs", "sound_dom_freq")
+
+
+class _SafeWriter:
+    """csv.writer whose text cells a spreadsheet cannot run: action descriptions and names are typed by people."""
+
+    def __init__(self, writer: Any):
+        self._w = writer
+
+    def writerow(self, row: Any) -> None:
+        self._w.writerow([spreadsheet_safe(c) for c in row])
 
 
 def _finite_or_none(row: Dict[str, Any], keys: Tuple[str, ...]) -> List[Any]:
@@ -2814,7 +2825,7 @@ class RecoveryVerificationEngine:
         }
         if fmt == "csv":
             buf = io.StringIO()
-            w = csv.writer(buf)
+            w = _SafeWriter(csv.writer(buf))
             w.writerow(["section", "item", "unit", "before_median", "after_median", "delta_median", "reference_median", "status_or_note"])
             w.writerow(["Meta", "Disclaimer", "", "", "", "", "", report["disclaimer"]])
             w.writerow(["Identity", rec.get("recovery_id") or "", "", "", "", "", "", f"mode={mode}; device={report['section_a_identity']['device_id']}; session={report['section_a_identity']['session_id']}; ver={rec.get('record_version', 1)}"])

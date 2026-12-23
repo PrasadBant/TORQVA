@@ -8,7 +8,8 @@ guard ends the command and everything the command started. Without it a killed l
 parent in particular starts the real server as a child, and once the parent is gone that child is no longer reachable through a process-tree kill.
 
 How the launcher is watched: on Windows the guard opens the launcher's process handle at start (so the process id cannot be reused) and waits on it; elsewhere it notices
-the parent id change. A pipe on stdin was tried first and does not work: Node's stdio pipe handle is inherited by the child, so the write end never closes. No
+the parent id change. In a virtual environment on Windows the parent is only the environment's python.exe, a starter that runs the real interpreter as its child and
+outlives the launcher; the guard then watches the starter's own parent. A pipe on stdin was tried first and does not work: Node's stdio pipe handle is inherited by the child, so the write end never closes. No
 ``os.kill(pid, 0)`` anywhere: on Windows that terminates the target instead of testing it.
 
 The guard exits with the command's exit status (1 when the command was ended by a signal). Ctrl+C reaches the guard too: it ends the command and exits 0. Started by hand
@@ -23,6 +24,33 @@ import threading
 import time
 
 
+def _launcher_pid_windows(k32, parent: int) -> int:
+    """The launcher's process id: the parent, or the parent's parent when the parent is the starter of this virtual environment."""
+    import ctypes
+    if os.path.normcase(sys.executable) == os.path.normcase(getattr(sys, "_base_executable", sys.executable)):
+        return parent
+    k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint32)]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+    query.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    h = k32.OpenProcess(0x1000, 0, parent)                  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return parent
+    try:
+        name, size = ctypes.create_unicode_buffer(32768), ctypes.c_uint32(32768)
+        if not k32.QueryFullProcessImageNameW(h, 0, name, ctypes.byref(size)):
+            return parent
+        try:
+            if not os.path.samefile(name.value, sys.executable):
+                return parent
+        except OSError:
+            return parent
+        info = (ctypes.c_void_p * 6)()                      # PROCESS_BASIC_INFORMATION; the last field is the id of the parent
+        return int(info[5] or parent) if query(h, 0, info, ctypes.sizeof(info), None) == 0 else parent
+    finally:
+        k32.CloseHandle(h)
+
+
 def wait_for_parent_exit() -> None:
     """Return when the process that started this guard has ended."""
     parent = os.getppid()
@@ -32,7 +60,7 @@ def wait_for_parent_exit() -> None:
         k32.OpenProcess.restype = ctypes.c_void_p
         k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
         k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-        h = k32.OpenProcess(0x00100000, 0, parent)          # SYNCHRONIZE
+        h = k32.OpenProcess(0x00100000, 0, _launcher_pid_windows(k32, parent))          # SYNCHRONIZE
         if h:
             k32.WaitForSingleObject(h, 0xFFFFFFFF)          # INFINITE: signalled when the process ends
             return

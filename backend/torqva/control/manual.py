@@ -27,7 +27,7 @@ def is_stop_action(action: str) -> bool:
 def submit_manual_command(bridge: DeviceBridge, action: str, params: Optional[Dict[str, Any]], user: str, role: Role, diagnostic_guard: Optional[tuple],
                           arrival_epoch: Optional[int] = None) -> CommandRecord:
     """arrival_epoch: the bridge's stop epoch when a motion command arrived. If an authorised STOP has been issued since, the command is rejected instead of
-    sent: a command that was waiting (for the manual lock or for a session renewal) must not start the drive again after the operator stopped it. A command
+    sent: a command that was waiting (for the manual lock or for the wire lock) must not start the drive again after the operator stopped it. A command
     submitted after the STOP carries the newer epoch and is an ordinary, deliberate command."""
     transport = bridge._transport
     params = dict(params or {})
@@ -58,9 +58,8 @@ def submit_manual_command(bridge: DeviceBridge, action: str, params: Optional[Di
 
     if action == "STOP":
         # An authorised STOP supersedes every motion command that arrived before it (they are rejected, never sent after it), cancels future diagnostic steps, and goes
-        # to the wire without taking the manual lock and without waiting for a session renewal: the firmware honours STOP with no session (commands.cpp, device.cpp), so
-        # nothing is gained by waiting, and a command that is waiting must not delay it. The only thing a STOP still waits for is the single writer (_command_wire_lock),
-        # because two writers on one transport would interleave lines; that wait is the write already in progress, not a renewal.
+        # to the wire without taking the manual lock: the firmware honours STOP with no session (commands.cpp, device.cpp), and a command that is waiting must not delay
+        # it. What a STOP can still wait for is a write in progress, under _command_wire_lock or the transport's own writer lock: two writers would interleave lines.
         rec.state = CmdState.AUTHORIZED
         bridge._supersede_pending_motion(cancel_diagnostic_steps=diagnostic_guard is None)
         with bridge._command_wire_lock:

@@ -4,7 +4,10 @@ Serves only the TORQVA API (`/api/torqva/*`, including the read-only device WebS
 `/api/motor`, device-command polling, the TCP 5001 telemetry server and its WebSocket) belonged to the retired standalone firmware and was removed.
 
 Run: python -m uvicorn main:app --host 0.0.0.0 --port 8000 (set TORQVA_TOKENS and restrict the host firewall to the trusted LAN).
+Only loopback Host names are answered unless TORQVA_ALLOWED_HOSTS lists the names or addresses other machines use (torqva/access/web_guard.py).
+TORQVA_FRONTEND_DIST points at a built app elsewhere than ../frontend/dist; TORQVA_API_DOCS=1 serves /docs, /redoc and /openapi.json.
 """
+import gc
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -22,6 +25,7 @@ from torqva.api.simulation_routes import create_simulation_router
 from torqva.api.warehouse_routes import create_warehouse_router
 from torqva.access.auth import TokenAuth
 from torqva.access.hardening import install_access_log_redaction, without_public_dev_token
+from torqva.access.web_guard import HostGuard, RefusalLog, SecurityHeaders, content_security_policy
 from torqva.api.request_guard import RequestGuard
 from torqva.api.software_health import STATS, RequestStats
 from torqva import storage_paths
@@ -79,6 +83,10 @@ async def lifespan(app: FastAPI):
     # request, POST /api/torqva/simulation/models/warm) fits or loads them (torqva/sim_model_store.py).
     _torqva_service.diagnostics.start()      # live diagnostic monitoring: reads telemetry about once a second, never writes to the device
     _torqva_service.hardware_watch.start(_torqva_service.bridge.snapshot)    # hardware registry memory: reads the snapshot every 2 s, sends nothing
+    # The modules and routes loaded so far live as long as the process. Without this, every full garbage collection walks all of them and stops every thread for
+    # 60 to 80 ms (measured), a STOP request included.
+    gc.collect()
+    gc.freeze()
     yield
     _torqva_service.hardware_watch.stop()
     _torqva_service.diagnostics.stop()
@@ -87,7 +95,10 @@ async def lifespan(app: FastAPI):
     _torqva_service.close_warehouse()        # last: it may wait for a step of the data platform, and the device must not wait for that
 
 
-app = FastAPI(title="TORQVA API", description="Motor monitoring, diagnostics and intervention platform", version="3.0.0", lifespan=lifespan)
+_api_docs = os.environ.get("TORQVA_API_DOCS") == "1"       # off by default: the pages load scripts from a CDN and describe the whole API to anyone
+app = FastAPI(title="TORQVA API", description="Motor monitoring, diagnostics and intervention platform", version="3.0.0", lifespan=lifespan,
+              docs_url="/docs" if _api_docs else None, redoc_url="/redoc" if _api_docs else None, openapi_url="/openapi.json" if _api_docs else None)
+_dist_dir = os.path.abspath(os.environ.get("TORQVA_FRONTEND_DIST") or os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
 
 class _SmartGZipMiddleware(GZipMiddleware):
     """Compress responses >= minimum_size while bypassing live NDJSON streams so tokens flush immediately."""
@@ -113,6 +124,12 @@ app.add_middleware(_SmartGZipMiddleware, minimum_size=1024, compresslevel=6)
 _cors_origins = [o.strip() for o in os.environ.get("TORQVA_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip() and o.strip() != "*"]
 app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_credentials=False, allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"])
 
+# Added last, so outermost: every answer gets the browser headers, an unknown Host name is refused before anything else looks at the request, and refusals of
+# every inner layer and router are noted in one place.
+app.add_middleware(RefusalLog)
+app.add_middleware(HostGuard)
+app.add_middleware(SecurityHeaders, csp=content_security_policy(os.path.join(_dist_dir, "index.html")))
+
 app.include_router(create_recording_router(_torqva_service, _global_recorder, _auth))
 app.include_router(create_simulation_router(_torqva_service, _auth))
 app.include_router(create_warehouse_router(_torqva_service, _auth))
@@ -132,8 +149,6 @@ def health() -> Dict[str, str]:
     """Liveness only (no data, no device state)."""
     return {"status": "ok"}
 
-
-_dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
 
 @app.get("/")
 def root():

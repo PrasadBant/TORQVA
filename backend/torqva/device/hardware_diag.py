@@ -12,6 +12,8 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from torqva.access.hardening import spreadsheet_safe
+
 
 PASS, WARN, FAIL, INFO, NOT_TESTED = "pass", "warn", "fail", "info", "not_tested"
 TELEMETRY_FRESH_S = 3.0
@@ -264,7 +266,8 @@ def export_logs(rows: List[Dict[str, Any]], fmt: str) -> "tuple[str, str, str]":
         w = csv.writer(buf, lineterminator="\n")
         w.writerow(["time", "type", "source", "device_id", "transport", "component", "text", "error", "recovery"])
         for r in rows:
-            w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["at"])), r["type"], r["source"], r["device_id"] or "", r["transport"] or "", r["component"] or "", r["text"], r["error"] or "", r["recovery"] or ""])
+            w.writerow([spreadsheet_safe(c) for c in (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["at"])), r["type"], r["source"], r["device_id"] or "", r["transport"] or "", r["component"] or "",
+                                                      r["text"], r["error"] or "", r["recovery"] or "")])
         return buf.getvalue(), "text/csv", "torqva_hardware_log.csv"
     return "\n".join(json.dumps(r, sort_keys=True) for r in rows), "application/x-ndjson", "torqva_hardware_log.jsonl"
 

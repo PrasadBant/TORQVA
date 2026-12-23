@@ -3,16 +3,21 @@
 Tokens are never stored in clear: configuration holds SHA-256 digests.
   TORQVA_TOKENS='[{"sha256":"<hex of token>","user":"alice","role":"admin"}]'
 Generate a token + digest:  python -m torqva.access.auth
+An entry may carry "expires" (ISO 8601 with a UTC offset, such as "2027-01-31T00:00:00Z", or unix seconds): from that moment the token is refused, and an open
+WebSocket signed in with it is closed. Without it a token does not expire. An expired token cannot send anything, STOP included, so give it to nobody who must be able to.
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
+import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
 
 from torqva.models.schemas import Role
 
@@ -23,6 +28,10 @@ _ORDER = {Role.VIEWER: 0, Role.OPERATOR: 1, Role.ADMIN: 2}
 class Principal:
     user: str
     role: Role
+    expires: Optional[float] = None                   # unix seconds; None never expires
+
+    def expired(self) -> bool:
+        return self.expires is not None and time.time() >= self.expires
 
     def at_least(self, role: Role) -> bool:
         return _ORDER[self.role] >= _ORDER[role]
@@ -30,6 +39,20 @@ class Principal:
 
 class AuthConfigError(Exception):
     pass
+
+
+def parse_expiry(value: Any) -> float:
+    """Unix seconds of an "expires" value. Anything unclear is an error: a mistyped expiry must not become a token that never expires."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
+        return float(value)
+    if isinstance(value, str):
+        try:
+            at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            at = None
+        if at is not None and at.utcoffset() == timedelta(0):
+            return at.timestamp()
+    raise AuthConfigError("expires must be unix seconds or ISO 8601 UTC, for example 2027-01-31T00:00:00Z")
 
 
 class TokenAuth:
@@ -41,6 +64,8 @@ class TokenAuth:
             Role(e["role"])                              # validates
             if len(e["sha256"]) != 64:
                 raise AuthConfigError("sha256 must be 64 hex chars")
+            if "expires" in e:
+                parse_expiry(e["expires"])
             self._entries.append(dict(e))
 
     @classmethod
@@ -62,8 +87,8 @@ class TokenAuth:
         found: Optional[Principal] = None
         for e in self._entries:                           # constant-time over all entries
             if hmac.compare_digest(digest, e["sha256"].lower()):
-                found = Principal(e["user"], Role(e["role"]))
-        return found
+                found = Principal(e["user"], Role(e["role"]), parse_expiry(e["expires"]) if "expires" in e else None)
+        return None if found is None or found.expired() else found
 
 
 def new_token() -> Dict[str, str]:

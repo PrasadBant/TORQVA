@@ -26,6 +26,7 @@ for _k in ("TORQVA_DEVICE_PORT", "TORQVA_FORCE_UNLOCK", "TORQVA_LAN_HOST", "TORQ
     os.environ.pop(_k, None)
 os.environ["TORQVA_LAN_ADAPTER_FILE"] = os.path.join(tempfile.mkdtemp(prefix="torqva-tests-lan-"), "lan_adapter.json")   # never the operator's saved adapter
 os.environ["TORQVA_AUTOCONNECT"] = "0"
+os.environ["TORQVA_ALLOWED_HOSTS"] = "testserver,t"      # the Host names of the in-process test clients; the backend answers only loopback names by default
 os.environ["TORQVA_DEVICE_CONFIG_FILE"] = os.path.join(_ISOLATED, "device_config.json")
 os.environ["TORQVA_DEVICE_KEYS_FILE"] = os.path.join(_ISOLATED, "device_keys.json")
 os.environ["TORQVA_PROVISIONING_HISTORY"] = os.path.join(_ISOLATED, "wifi_provisioning_history.json")      # tests never touch the operator's real job history

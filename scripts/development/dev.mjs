@@ -136,11 +136,22 @@ const viteBin = path.join(frontendDir, 'node_modules', 'vite', 'bin', 'vite.js')
 if (reachableFromNetwork) {
   console.warn(`TORQVA: listening on ${backendBind} (API :8000) and ${frontendBind} (app :5173): other machines can reach them. Sign in with your TORQVA_DEV_TOKEN; it is not handed to the page.`);
 }
+// The backend answers only loopback Host names unless told which others reach it. The proxy and the TLS gateway use 127.0.0.1; these are for direct access by address.
+const reachedAs = [process.env.TORQVA_ALLOWED_HOSTS, lanHost, isLoopback(backendBind) ? '' : backendBind];
+if (backendBind === '0.0.0.0' || backendBind === '::') {
+  // Listening on every address does not name the one others use: the host name is added, an address has to be given.
+  reachedAs.push(os.hostname());
+  console.warn('TORQVA: to reach the API directly by an address, list it in TORQVA_ALLOWED_HOSTS (the app on :5173 proxies and needs nothing).');
+}
+backendEnv.TORQVA_ALLOWED_HOSTS = reachedAs.filter((h) => h && h !== '0.0.0.0' && h !== '::').join(',');
+// API docs (/docs) are off in the backend by default; a developer on a loopback-only backend keeps them.
+if (isLoopback(backendBind) && backendEnv.TORQVA_API_DOCS === undefined) backendEnv.TORQVA_API_DOCS = '1';
 backendEnv = { ...backendEnv, ...(usingPublicToken ? { TORQVA_ALLOW_PUBLIC_DEV_TOKEN: '1' } : {}) };
+// --ws-max-size: a sign-in message and a device line are both below 2 KB; uvicorn's default would buffer 16 MB from a socket that has not signed in.
 // --no-proxy-headers: the backend must see the real socket peer. The TLS gateway relays the board with an X-Forwarded-For header it builds itself; uvicorn's default would
 // trust the loopback peer and rewrite the client address to the board's, so the device-link route (device_routes.py, link_peer_allowed) would refuse the board as "not the
 // local gateway". The route reads that header itself, and only from a loopback peer.
-run(python, ['-m', 'uvicorn', 'main:app', '--host', backendBind, '--port', '8000', '--reload', '--no-proxy-headers'], { cwd: backendDir, env: backendEnv }, 'backend');
+run(python, ['-m', 'uvicorn', 'main:app', '--host', backendBind, '--port', '8000', '--reload', '--no-proxy-headers', '--ws-max-size', '65536'], { cwd: backendDir, env: backendEnv }, 'backend');
 // The page receives the development token only when the dev server itself is loopback-only.
 const frontendEnv = { ...process.env };
 delete frontendEnv.VITE_TORQVA_DEV_TOKEN;

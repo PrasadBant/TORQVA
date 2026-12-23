@@ -29,6 +29,25 @@ def without_public_dev_token(auth: TokenAuth, env: Optional[Mapping[str, str]] =
     return TokenAuth(kept), len(entries) - len(kept)
 
 
+_ABSOLUTE_PATH = re.compile(r"""(?:[A-Za-z]:[\\/]|\\\\|(?<![\w.])/(?=[\w.~-]+/))[^'"\n:*?<>|]*""")
+
+
+def without_paths(text: object) -> str:
+    """Exception text that goes into a response: an OSError names the file it failed on, and that is this computer's business."""
+    return _ABSOLUTE_PATH.sub("<path>", str(text))
+
+
+def spreadsheet_safe(cell: object) -> object:
+    """A CSV cell that a spreadsheet shows instead of running: text that starts like a formula gets a leading apostrophe. Numbers, also as text, stay what they are."""
+    if not isinstance(cell, str) or not cell.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return cell
+    try:
+        float(cell)
+    except ValueError:
+        return "'" + cell
+    return cell
+
+
 _TOKEN_QUERY = re.compile(r"([?&]t=)[^&\s\"']+")
 
 

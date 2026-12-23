@@ -27,7 +27,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 2500,   // the Monaco editor is lazy-loaded and is the one intentionally large chunk
   },
   server: {
-    host: process.env.TORQVA_FRONTEND_BIND || '0.0.0.0',
+    host: process.env.TORQVA_FRONTEND_BIND || '127.0.0.1',     // loopback unless a bind is asked for
     port: 5173,
     strictPort: true,
     // The browser E2E scripts write many screenshots into e2e-shots/; they are not source, so the dev server does not watch them.

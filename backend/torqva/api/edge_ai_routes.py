@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from torqva.access.auth import Principal, TokenAuth
+from torqva.access.hardening import without_paths
 from torqva.edge_ai import evidence as EV
 from torqva.edge_ai.service import DEVICE_VERSION, SIM_VERSION, EdgeAiService
 from torqva.models.schemas import Role
@@ -49,7 +50,7 @@ def create_edge_ai_router(service: Any, auth: TokenAuth) -> APIRouter:
         try:
             return EV.summary(edge, mode)
         except Exception as e:
-            return {"available": False, "advisory": True, "source": "unavailable", "reason": f"{type(e).__name__}: {e}", "state": "UNAVAILABLE", "score": None}
+            return {"available": False, "advisory": True, "source": "unavailable", "reason": without_paths(f"{type(e).__name__}: {e}"), "state": "UNAVAILABLE", "score": None}
 
     @r.get("/history")
     def history(mode: str = Query("PHYSICAL"), n: int = Query(240, ge=1, le=1800), p: Principal = Depends(principal)) -> Dict[str, Any]:
