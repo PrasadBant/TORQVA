@@ -7,6 +7,7 @@ import { Activity, AlertTriangle, ArrowRight, Brain, CheckCircle2, Clock, FlaskC
 import { api, ApiError } from '../../shared/api.js';
 import { Card, Empty, ErrorBox, PageHead, Pill, canControl, fmt } from '../../components/components.jsx';
 import { AskCopilot } from '../../shared/copilot/Copilot.jsx';
+import { visibleInterval } from '../../shared/visiblePoll.js';
 
 const errText = (e) => (e instanceof ApiError ? e.message : String(e?.message || e));
 const READY_TONE = { ANALYSIS_AVAILABLE: 'ok', REFERENCE_VALIDATED: 'ok', COLLECTING_DATA: 'info', LEARNING_CANDIDATE: 'info', LIMITED: 'warn', INSUFFICIENT_EVIDENCE: 'wait',
@@ -20,7 +21,7 @@ function usePoll(fn, ms = 4000, valid = () => true) {
     if (!data || typeof data !== 'object' || !valid(data)) throw new Error('The backend answered without the expected data (is it older than this page?)');
     set({ data, error: null });
   }).catch((error) => set((s) => ({ data: s.data, error }))), [fn]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); const id = setInterval(load, ms); return () => clearInterval(id); }, [load, ms]);
+  useEffect(() => { load(); return visibleInterval(load, ms); }, [load, ms]);
   return [state, load];
 }
 

@@ -25,6 +25,7 @@ import {
 } from '../../shared/IntelligenceWorkspace.jsx';
 import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import '../../app/styles/learning.css';
+import { visibleInterval } from '../../shared/visiblePoll.js';
 
 const READY_TONE = { ACTIVE_MODEL: 'ok', READY_TO_TRAIN: 'info', CANDIDATES_ONLY: 'warn', INSUFFICIENT_EVIDENCE: 'off' };
 const MODEL_TONE = { ACTIVE: 'ok', VALIDATED: 'info', SUPERSEDED: 'off', REJECTED: 'crit' };
@@ -258,8 +259,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
   const running = jobs.some((j) => j.status === 'RUNNING' || j.status === 'QUEUED');
   const lastLoad = useRef(0);
   useEffect(() => {
-    const id = setInterval(() => { if (Date.now() - lastLoad.current > MIN_GAP_MS) { lastLoad.current = Date.now(); load(); } }, running ? 1000 : 8000);
-    return () => clearInterval(id);
+    return visibleInterval(() => { if (Date.now() - lastLoad.current > MIN_GAP_MS) { lastLoad.current = Date.now(); load(); } }, running ? 1000 : 8000);
   }, [load, running]);
 
   const act = async (key, fn, okMsg) => {

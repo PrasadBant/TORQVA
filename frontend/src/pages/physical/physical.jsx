@@ -8,6 +8,7 @@ import { DeviceLive } from '../../telemetry/DeviceLive.jsx';
 import { STATE_TONE, readingOf, ago, clock, transportOf, tripHeadline } from '../../telemetry/devicePresentation.js';
 import { TEST_SPECS } from '../../shared/diagnostics.js';
 import { useAlarmContext } from '../../safety/alarmContext.jsx';
+import { visibleInterval } from '../../shared/visiblePoll.js';
 
 const WAITING = 'WAITING FOR VALID PHYSICAL TELEMETRY';
 
@@ -665,8 +666,8 @@ function PhysicalIntelligenceSummary({ snap, vals, live, go }) {
       });
     };
     pull();
-    const id = setInterval(pull, 15000);
-    return () => { alive = false; clearInterval(id); };
+    const stopPoll = visibleInterval(pull, 15000);
+    return () => { alive = false; stopPoll(); };
   }, [live]);
 
   const { ov, cont } = intel;

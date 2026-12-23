@@ -26,6 +26,7 @@ import {
 import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import { AppliedResultsPanel } from './AppliedResultsPanel.jsx';
 import '../../app/styles/evaluation.css';
+import { visibleInterval } from '../../shared/visiblePoll.js';
 
 const RUN_TONE = { COMPLETED: 'ok', RUNNING: 'info', QUEUED: 'info', FAILED: 'crit', CANCELLED: 'off' };
 const OUT_TONE = { TP: 'ok', TN: 'ok', FP: 'crit', FN: 'crit' };
@@ -135,8 +136,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
   const runs = state?.runs || [];
   const active = runs.find((r) => r.status === 'RUNNING' || r.status === 'QUEUED');
   useEffect(() => {
-    const id = setInterval(load, active ? 1000 : 10000);
-    return () => clearInterval(id);
+    return visibleInterval(load, active ? 1000 : 10000);
   }, [load, active]);
 
   const onPickRun = useCallback(async (runId) => {

@@ -6,6 +6,7 @@ import { Wifi, Eye, EyeOff, RefreshCw, Usb, ShieldAlert } from 'lucide-react';
 import { api } from '../shared/api.js';
 import { Card, Empty, ErrorBox, Pill, StepTracker, CheckList } from '../components/components.jsx';
 import '../app/styles/wifi.css';
+import { visibleInterval } from '../shared/visiblePoll.js';
 
 const USB_STEPS = [
   ['RELEASING_PORT', 'Preparing USB port'], ['READING_NVS', 'Reading device configuration'], ['WRITING_NVS', 'Writing network settings'],
@@ -208,7 +209,7 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
       if (live) api.provJob(live.id).then(setJob).catch(() => {});
     });
   }, [refresh]);
-  useEffect(() => { const t = setInterval(() => api.provStatus().then(setStatus).catch(() => {}), 5000); return () => clearInterval(t); }, []);
+  useEffect(() => visibleInterval(() => api.provStatus().then(setStatus).catch(() => {}), 5000), []);
   useEffect(() => {
     if (!job || DONE.has(job.state)) return undefined;
     const t = setInterval(() => api.provJob(job.id).then(setJob).catch(setErr), 1000);

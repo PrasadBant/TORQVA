@@ -1,16 +1,26 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// recharts and the packages only it uses.
+const CHART_PACKAGES = /^(recharts|recharts-scale|react-smooth|react-transition-group|react-is|victory-vendor|d3-[a-z-]+|internmap|decimal\.js-light|fast-equals|eventemitter3|lodash|clsx|tiny-invariant|prop-types|dom-helpers|@babel[\\/]runtime)$/;
+
 export default defineConfig({
   plugins: [react()],
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom'],
-          icons: ['lucide-react'],
-          three: ['three'],
-          charts: ['recharts'],
+        // By package directory, not by entry name: with the object form React itself landed in the recharts chunk, so the entry imported
+        // the whole chart library at start-up and lazyCharts.jsx deferred nothing. The bundler's CommonJS and preload helpers are shared
+        // by every chunk, so they live with React.
+        manualChunks(id) {
+          if (id.includes('commonjsHelpers') || id.includes('vite/preload-helper')) return 'react';
+          const pkg = /[\\/]node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(id)?.[1];
+          if (!pkg) return undefined;
+          if (pkg === 'react' || pkg === 'react-dom' || pkg === 'scheduler') return 'react';
+          if (pkg === 'lucide-react') return 'icons';
+          if (pkg === 'three') return 'three';
+          if (CHART_PACKAGES.test(pkg)) return 'charts';
+          return undefined;
         },
       },
     },
@@ -34,5 +44,15 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/tests/setup.js',
+    // Each test file runs in its own jsdom. Pre-bundling the large libraries once means a file loads one module for each instead of
+    // resolving and evaluating hundreds of files again.
+    deps: {
+      optimizer: {
+        web: {
+          enabled: true,
+          include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', '@testing-library/react', '@testing-library/jest-dom', 'recharts', 'lucide-react'],
+        },
+      },
+    },
   },
 });

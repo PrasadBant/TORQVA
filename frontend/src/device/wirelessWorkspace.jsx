@@ -8,6 +8,7 @@ import {
 import { api } from '../shared/api.js';
 import { Card, Empty, ErrorBox, Pill, MetricList, fmt } from '../components/components.jsx';
 import { downloadText } from '../shared/download.js';
+import { visibleInterval } from '../shared/visiblePoll.js';
 
 export function FirmwareAssistantPanel({ context = '', defaultTask = 'code_review' }) {
   const [status, setStatus] = useState(null); const [task, setTask] = useState(defaultTask); const [evidence, setEvidence] = useState(context);
@@ -239,8 +240,7 @@ export function WirelessSerialMonitor() {
   useEffect(() => {
     if (paused) return undefined;
     loadLogs();
-    const iv = setInterval(loadLogs, 1500);
-    return () => clearInterval(iv);
+    return visibleInterval(loadLogs, 1500);
   }, [loadLogs, paused]);
 
   useEffect(() => {

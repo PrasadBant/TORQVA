@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertPanel } from '../components/components.jsx';
 import { api } from './api.js';
+import { visibleInterval } from './visiblePoll.js';
 
 // Simulation-mode intelligence pages: what the ACTIVE live detector was fitted on, and whether the current run is inside that domain
 // (docs/reports/ai-intelligence-v2/MODEL_CARDS.md). Outside it the incident pipeline reports insufficient evidence and takes no corrective action
@@ -19,8 +20,8 @@ export default function SimDomainNotice({ view }) {
     let live = true;
     const load = () => api.simModelsStatus().then((s) => { if (live) { setSt(s); setErr(false); } }).catch(() => { if (live) setErr(true); });
     load();
-    const t = setInterval(load, 15000);
-    return () => { live = false; clearInterval(t); };
+    const stopPoll = visibleInterval(load, 15000);
+    return () => { live = false; stopPoll(); };
   }, [show]);
   if (!show) return null;
   const dom = st?.domain || null;

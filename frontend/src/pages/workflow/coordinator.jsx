@@ -25,6 +25,7 @@ import { WorkflowPage } from './workflow.jsx';
 import { EngineeringSection, Expand, Panel } from '../../shared/v2/blocks.jsx';
 import { SummaryUpper, FindingsMatrix } from './summary.jsx';
 import { downloadJson, downloadText } from '../../shared/download.js';
+import { visibleInterval } from '../../shared/visiblePoll.js';
 
 // The session report is an HTML document the backend builds. It is saved as a file (fetched with the bearer token, never a token in a URL)
 // instead of being rendered as a raw page in a new tab.
@@ -110,7 +111,7 @@ export function DiagnosticWorkflowPage({ mode = 'SIMULATION', d, role, stale, go
   // Live mode: refresh when the shared device stream (physical) or the simulation clock (simulation) moves. No extra connection is opened.
   const tick = physical ? stream?.snap?.last_rx_unix ?? stream?.snap?.connection : d?.status?.t;
   useThrottledOn(tick, load);
-  useEffect(() => { const id = setInterval(load, 10000); return () => clearInterval(id); }, [load]);     // also catches a link that went quiet
+  useEffect(() => visibleInterval(load, 10000), [load]);     // also catches a link that went quiet
 
   const incidents = ov?.incidents || [];
   const openInc = useMemo(() => incidents.filter((i) => i.open), [incidents]);

@@ -4,6 +4,7 @@
 // Nothing is interpolated and no gap is filled. A signal the source does not know yields state 'unavailable', not an empty chart.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { visibleInterval } from '../visiblePoll.js';
 
 const SIM_KEYS = new Set(['rpm', 'current', 'voltage', 'housing', 'vib_rms', 'power', 'setpoint', 'duty', 'ambient']);
 
@@ -25,8 +26,8 @@ export function useSignalSeries({ mode, signal, d, seconds = 300, refreshMs = 50
       .then((r) => { if (!cancelled && alive.current) setPhys({ signal, data: Array.isArray(r?.points) ? r.points : [], error: false }); })
       .catch(() => { if (!cancelled && alive.current) setPhys({ signal, data: null, error: true }); });
     load();
-    const id = setInterval(load, refreshMs);
-    return () => { cancelled = true; clearInterval(id); };       // a newer signal never receives an older answer
+    const stopPoll = visibleInterval(load, refreshMs);
+    return () => { cancelled = true; stopPoll(); };       // a newer signal never receives an older answer
   }, [physical, signal, seconds, refreshMs]);
   const samples = d?.telemetry?.samples;
   return useMemo(() => {
