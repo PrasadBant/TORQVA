@@ -79,7 +79,8 @@ An earlier build of this phase had one pause of 73 to 93 ms per run in the last 
 | Web app, development tools | 8 (3 critical, 2 high, 3 moderate) | 7: `semver` fixed. The others need new major versions of vite and vitest; they are not in the shipped files |
 | Edge AI training extras | Findings in torch, onnx and helper packages | Unchanged; not part of the installation or the container |
 
-New application packages: **none**. New files that pin what was already used: `requirements-runtime.txt`, `requirements.lock`, `docker/app/build-requirements.lock`. Tools used only in CI: pip-audit, gitleaks.
+New application packages: **none**. New files that pin what was already used: `requirements-runtime.txt`, `requirements.lock`, `docker/app/build-requirements.lock`. Tools used only in CI: pip-audit, gitleaks. Test tool now named in
+`requirements.txt`: psutil (it measures the backend's memory while a query asks for gigabytes).
 
 **The system-wide Python of the development computer still has the old versions.** It was not changed, because other programs use it. The checked way to update is a new virtual environment from the lock:
 [installation](../../deployment/INSTALLATION.md).
@@ -155,8 +156,10 @@ The first build took about 5 minutes on this computer, a rebuild after a code ch
 Start (9.7 s), sign-in, simulated START, SET_SPEED and STOP, and shutdown were repeated in that environment with the final code.
 
 **CI** (`.github/workflows/integrity.yml`): read-only permission, actions pinned to commits that were compared with their release tags, no secrets, nothing published. Jobs: integrity, backend
-security tests, dependency audit, secret scan of the history, container build, web app tests and build, firmware host tests. The workflow file passes actionlint. **The workflow itself has NOT been
-run on GitHub**; the first push will show it.
+security tests, dependency audit, secret scan of the history, container build, web app tests and build, firmware host tests. The workflow file passes actionlint. In its first run on GitHub
+(commit `36c2db9`) six of seven jobs passed. The backend job had 301 passed, 34 skipped and one failure: `test_audit_log_is_append_only` needed audit entries that other tests had written, and had none when
+it ran on its own worker. The audit log itself was in order. The test now writes its own entry. That run also skipped six SQL memory tests because `psutil` was missing; it is now a test requirement.
+The result of later runs is shown on GitHub.
 
 **Release**: `scripts/release/build_release.py` writes version information, a CycloneDX bill of materials, checksums and a source archive. It was tried on a clean clone. The archive is 408 MB because
 evidence images are tracked. No release or tag was made.
@@ -219,7 +222,7 @@ cover every check. Firmware host tests were not repeated because no firmware fil
 | 6 | Production-data isolation strengthened and verified within documented boundaries | Met |
 | 7 | Existing control semantics unchanged | Met for commands, permissions and STOP priority. Which addresses reach the backend did change, see section 3 |
 | 8 | Deployment reproducible in tested environments | Met on Windows and with Docker on Windows; other systems NOT VERIFIED |
-| 9 | CI/CD and release procedures documented and verified where possible | Met; the CI workflow is written and linted but has not run on GitHub |
+| 9 | CI/CD and release procedures documented and verified where possible | Met; the CI workflow runs on GitHub, section 8 |
 | 10 | Required regression tests pass | Met |
 | 11 | Production data unchanged | Met |
 | 12 | Quarantines and provenance restrictions intact | Met |
@@ -230,7 +233,7 @@ cover every check. Firmware host tests were not repeated because no firmware fil
 
 ## 13. Files
 
-Changed (47):
+Changed (48):
 
 ```text
 .github/workflows/integrity.yml
@@ -239,6 +242,7 @@ README.md
 backend/main.py
 backend/requirements.txt
 backend/tests/conftest.py
+backend/tests/test_torqva_api.py
 backend/tests/test_torqva_p6_warehouse_access.py
 backend/torqva/access/auth.py
 backend/torqva/access/hardening.py

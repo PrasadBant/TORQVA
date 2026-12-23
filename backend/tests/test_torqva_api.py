@@ -133,10 +133,14 @@ def test_viewer_can_stop_and_it_is_audited(service):
 
 def test_audit_log_is_append_only(service):
     import sqlite3
+    service.store.audit("test_entry", "vera", {})                                        # the guard works per row: an empty log has nothing to refuse
+    before = service.store.audit_log()
+    assert before
     with pytest.raises(sqlite3.DatabaseError):
         service.store._db.execute("DELETE FROM audit")
     with pytest.raises(sqlite3.DatabaseError):
         service.store._db.execute("UPDATE audit SET actor='x'")
+    assert service.store.audit_log() == before
 
 
 def test_step_without_simulation_is_409():

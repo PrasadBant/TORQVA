@@ -4,3 +4,4 @@ opentelemetry-api<1.46  # transitive dependency of fastapi>=0.165: 1.46.0 made g
 pytest>=8.0.0
 httpx>=0.27.0
 pytest-xdist==3.8.0  # parallel backend suite: scripts/development/run_all_checks.py (python -m pytest backend/tests -n 8 --dist loadgroup)
+psutil>=5.9  # tests only: measures the memory of the backend while a query asks for gigabytes (test_torqva_p7_data_sql.py)
