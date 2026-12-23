@@ -208,6 +208,10 @@ class SessionRecorder:
         self._explicit_extra_dirs = [Path(d) for d in extra_dirs] if extra_dirs is not None else None
         self.base_dir = Path(base_dir if base_dir is not None else (os.environ.get("TORQVA_SESSIONS_DIR") or "sessions"))
         self._default_base_dir = None if (base_dir is not None or os.environ.get("TORQVA_SESSIONS_DIR")) else self.base_dir
+        # A relocated data root is known from the start (an environment variable), so an isolated instance never even lists ./sessions: reading a real session there
+        # writes into it (report.html, annotations). Without one, the folder is decided at the first write (write_dir), after main.py has registered the real root.
+        if self._default_base_dir is not None and os.environ.get("TORQVA_DATA_DIR"):
+            self.write_dir()
         self.active_provenance: Dict[str, Any] = {}
         self.active_trigger: Optional[str] = None
         self._idle_since: Optional[float] = None

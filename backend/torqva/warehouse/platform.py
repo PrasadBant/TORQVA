@@ -52,6 +52,9 @@ class Warehouse:
     def close(self) -> None:
         self.live(False)
         with self._mu:
+            if self._analytics is not None:
+                self._analytics.close()                              # ends the idle query processes
+                self._analytics = None
             if self._pipe is not None:
                 self._pipe.close()
                 self._pipe = None
@@ -304,6 +307,8 @@ class Warehouse:
     def analytics(self) -> Analytics:
         with_pipe = self.pipe
         if self._analytics is None or self._analytics.pipe is not with_pipe:
+            if self._analytics is not None:
+                self._analytics.close()
             self._analytics = Analytics(with_pipe)                       # kept, so the limit on parallel queries counts all of them
         return self._analytics
 

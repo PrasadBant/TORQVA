@@ -176,6 +176,7 @@ class Builder:
         con = connect(self.pipe.root, self.store)
         try:
             table = "gold.session_summary" if spec["kind"] == "sessions" else "silver.telemetry"
+            self.store.intact([table, "silver.labels", *(["bronze.features_ext"] if spec["kind"] == "features" else [])], ids)
             paths = self.store.paths(table, ids)
             if not paths:
                 raise DatasetError("the chosen sources have no usable rows")

@@ -11,10 +11,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from torqva.access import security_log
 from torqva.access.auth import Principal, TokenAuth
 from torqva.models.schemas import Role
 from torqva.simulation.jobs import WAREHOUSE_KINDS
 from torqva.warehouse.catalog import WriterBusy
+from torqva.warehouse.store import DamagedFile
 
 _SOURCE = re.compile(r"^(rec|sim|eval):[A-Za-z0-9_.-]{1,120}$")
 
@@ -111,7 +113,7 @@ def create_warehouse_router(service: Any, auth: TokenAuth) -> APIRouter:
             out = wh.forget(known(sid), p.user)
         except KeyError as e:
             raise HTTPException(404, f"not in the warehouse: {sid}") from e
-        except WriterBusy as e:
+        except (WriterBusy, DamagedFile) as e:
             raise HTTPException(409, str(e)) from e
         audit(p, "warehouse_forget", source=sid)
         return out
@@ -143,6 +145,8 @@ def create_warehouse_router(service: Any, auth: TokenAuth) -> APIRouter:
         try:
             return wh.analytics.query(body.sql, limit=body.limit, include_excluded=body.include_excluded)
         except QueryRefused as e:
+            if e.reason:
+                security_log.note("query_refused", p.user, reason=e.reason)
             raise HTTPException(422, str(e)) from e
         except QueryBusy as e:
             raise HTTPException(429, str(e)) from e

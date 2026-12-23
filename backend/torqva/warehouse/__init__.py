@@ -7,7 +7,8 @@
     transforms.py SQL from raw to validated to analytical tables
     pipeline.py   ingest, transform, compact; the same code for batch and for the live recording
     datasets.py   versioned exports with checksums, splits and lineage
-    analytics.py  read-only SQL for users
+    analytics.py  read-only SQL for users: what it may name, and which files it sees
+    query_worker.py  the separate, memory-limited process that runs it
     platform.py   what the API and the command line use
 
 Architecture and guarantees: docs/architecture/DATA_PLATFORM.md. DuckDB and PyArrow are imported on first use, so the application starts without them.

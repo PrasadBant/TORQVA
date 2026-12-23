@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from torqva.access import security_log
 from torqva.device.firmware.source_integrity import BOM, InvalidText, diff_files, normalise_text, paths_changed, prepare_text, structure_warnings, text_stats
 
 SNAP_NAME = re.compile(r"^rev-(\d{6,})\.json$")
@@ -51,10 +52,9 @@ class StudioError(Exception):
 
 def safe_rel_path(raw: str) -> str:
     norm = str(raw).replace("\\", "/").strip()
-    if norm.startswith("/"):
-        raise StudioError("BAD_PATH", f"unsafe relative path: {raw!r}")
     parts = norm.split("/")
-    if not norm or any(p in ("", ".", "..") or p.startswith(".") for p in parts) or ":" in norm or len(norm) > 160 or "\x00" in norm:
+    if not norm or norm.startswith("/") or any(p in ("", ".", "..") or p.startswith(".") for p in parts) or ":" in norm or len(norm) > 160 or "\x00" in norm:
+        security_log.note("file_refused", "firmware_studio", reason="unsafe_path")
         raise StudioError("BAD_PATH", f"unsafe relative path: {raw!r}")
     return norm
 

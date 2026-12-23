@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from torqva import storage_paths
+from torqva.access.hardening import spreadsheet_safe
 from torqva.intelligence.recordings import _channel_info, _is_under, _REPO_ROOT, batch_dir_file_stats, classify_session, load_recording_index
 from torqva.intelligence.snapshots import load_json_store, write_json_atomic
 
@@ -129,6 +130,31 @@ _TEMPLATE_IDS = {t["id"] for t in EXPERIMENT_TEMPLATES}
 
 def validate_session_id(session_id: Optional[str]) -> bool:
     return bool(session_id and SAFE_ID_RE.fullmatch(session_id) and ".." not in session_id)
+
+
+def _defuse_formulas(text: str) -> str:
+    """CSV that a spreadsheet will not execute: a text cell starting with = + - @ gets a leading apostrophe. Numbers are not touched, and a file without such a cell
+    is returned exactly as it was. Imported files only: a recorded file is evidence and its own text never starts that way."""
+    def rows() -> Iterator[List[str]]:                             # row by row: 50 MB of cells held as Python strings would be hundreds of megabytes
+        return csv.reader(io.StringIO(text, newline=""))
+
+    try:
+        if not any(spreadsheet_safe(c) != c for r in rows() for c in r):
+            return text
+        out = io.StringIO()
+        csv.writer(out, lineterminator="\r\n" if "\r\n" in text else "\n").writerows([spreadsheet_safe(c) for c in r] for r in rows())
+    except csv.Error as e:
+        raise ValueError(f"not a readable CSV file: {e}") from e
+    return out.getvalue()
+
+
+def _read_member(z: zipfile.ZipFile, info: zipfile.ZipInfo) -> str:
+    """One archive member as text, never more than the size it declares (which the total limit was checked against). ZipFile.read() decompresses everything a lying
+    header hides before it cuts it; bzip2 and LZMA do not honour a read limit at all."""
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        raise ValueError("unsupported compression inside ZIP archive")
+    with z.open(info) as f:
+        return f.read(info.file_size + 1).decode("utf-8", errors="replace")
 
 
 def _finite_float(val: Any) -> Optional[float]:
@@ -1347,6 +1373,10 @@ class RecordingWorkspace:
                       operator: str) -> Dict[str, Any]:
         """The data files of one import into its reserved directory; returns the session.json content, which the caller writes last."""
 
+        readings_text = _defuse_formulas(readings_text)                  # before the checksums: they describe the stored copy
+        events_text = _defuse_formulas(events_text) if events_text else events_text
+        edge_text = _defuse_formulas(edge_text) if edge_text else edge_text
+
         readings_path = target_dir / "readings.csv"
         readings_path.write_text(readings_text, encoding="utf-8", newline="")
 
@@ -1355,10 +1385,10 @@ class RecordingWorkspace:
             events_path.write_text(events_text, encoding="utf-8", newline="")
             ev_count = max(0, len(events_text.strip().splitlines()) - 1)
         else:
-            events_path.write_text(
-                f"time_s,timestamp_iso,event_type,level,details\n0.000,{datetime.now(timezone.utc).isoformat()},DATASET_IMPORTED,INFO,Imported dataset ({name})\n",
-                encoding="utf-8",
-            )
+            made = io.StringIO()                                        # the name is the uploader's text: quoted, so it cannot add cells or rows
+            csv.writer(made, lineterminator="\n").writerows([["time_s", "timestamp_iso", "event_type", "level", "details"],
+                                                            ["0.000", datetime.now(timezone.utc).isoformat(), "DATASET_IMPORTED", "INFO", f"Imported dataset ({name})"]])
+            events_path.write_text(made.getvalue(), encoding="utf-8")
             ev_count = 1
 
         checksums = {
@@ -1444,7 +1474,7 @@ class RecordingWorkspace:
 
                     by_base = {Path(info.filename).name.lower(): info for info in members if not info.is_dir()}
                     if "readings.csv" in by_base:
-                        readings_text = z.read(by_base["readings.csv"]).decode("utf-8", errors="replace")
+                        readings_text = _read_member(z, by_base["readings.csv"])
                     else:
                         csv_cands = [
                             info for info in members
@@ -1455,15 +1485,15 @@ class RecordingWorkspace:
                             and "edge" not in info.filename.lower()
                         ]
                         if csv_cands:
-                            readings_text = z.read(csv_cands[0]).decode("utf-8", errors="replace")
+                            readings_text = _read_member(z, csv_cands[0])
 
                     if "events.csv" in by_base:
-                        events_text = z.read(by_base["events.csv"]).decode("utf-8", errors="replace")
+                        events_text = _read_member(z, by_base["events.csv"])
                     if "edge.csv" in by_base:
-                        edge_text = z.read(by_base["edge.csv"]).decode("utf-8", errors="replace")
+                        edge_text = _read_member(z, by_base["edge.csv"])
                     if "session.json" in by_base:
                         try:
-                            parsed = json.loads(z.read(by_base["session.json"]).decode("utf-8", errors="replace"))
+                            parsed = json.loads(_read_member(z, by_base["session.json"]))
                             if isinstance(parsed, dict):
                                 source_meta = _clean_meta(parsed)
                         except (ValueError, RecursionError):

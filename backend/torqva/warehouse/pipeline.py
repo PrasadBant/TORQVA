@@ -45,12 +45,13 @@ def _quiet(_f: float, _m: str = "") -> None:
     pass
 
 
-def connect(root: Path, store: Store, *, memory: str = MEMORY, threads: int = THREADS) -> Any:
+def connect(root: Path, store: Optional[Store], *, memory: str = MEMORY, threads: int = THREADS, spill: str = "20GB") -> Any:
     """An in-memory DuckDB with limits. It spills inside the warehouse; the default would be `.tmp` in the working directory."""
     import duckdb
     tmp = Path(root) / "tmp"
-    store.check_writable(tmp)
-    return duckdb.connect(":memory:", config={"memory_limit": memory, "threads": threads, "temp_directory": tmp.as_posix(), "max_temp_directory_size": "20GB",
+    if store is not None:                                            # the query process has no store: the backend checked the folder before it asked
+        store.check_writable(tmp)
+    return duckdb.connect(":memory:", config={"memory_limit": memory, "threads": threads, "temp_directory": tmp.as_posix(), "max_temp_directory_size": spill,
                                               "lambda_syntax": "DISABLE_SINGLE_ARROW", "autoinstall_known_extensions": False, "autoload_known_extensions": False})
 
 
@@ -297,6 +298,7 @@ class Pipeline:
         idl = "(" + ", ".join(T.lit(i) for i in sorted(ids)) + ")"
         new: List[NewFile] = []
         quality: List[Dict[str, Any]] = []
+        self.store.intact([f"bronze.{p}" for p in ("telemetry", "events", "edge", "labels", "evaluation", "rejected")], ids)
         con = connect(self.root, self.store)
         try:
             con.register("src", self._source_table(g))
@@ -392,6 +394,7 @@ class Pipeline:
             new: List[NewFile] = []
             con = connect(self.root, self.store, threads=1)               # several threads add floats in a changing order: the last digits, and every hash over them, would differ per run
             try:
+                self.store.intact(("silver.telemetry", "silver.events"), gids)
                 tel, ev = self.store.paths("silver.telemetry", gids), self.store.paths("silver.events", gids)
                 if tel:
                     con.execute(f"CREATE TEMP VIEW silver AS SELECT * FROM {scan(tel)} WHERE source_id IN {idl}")
@@ -423,7 +426,11 @@ class Pipeline:
             def also(db: Any) -> None:
                 for t in ("state", "quality", "sources"):
                     db.execute(f"DELETE FROM {t} WHERE source_id=?", (source_id,))
-            self._swap(run_id, "", [], {source_id}, tables, also)
+            try:
+                self._swap(run_id, "", [], {source_id}, tables, also)
+            except Exception as e:
+                self.catalog.finish_run(run_id, "FAILED", f"{type(e).__name__}: {e}")
+                raise
             return self.catalog.finish_run(run_id, "SUCCEEDED")
 
 

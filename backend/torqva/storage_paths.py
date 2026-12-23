@@ -12,7 +12,8 @@ Resolution order for a store, first match wins:
 
 `TORQVA_DATA_DIR` relocates the whole data root (used by tests and review environments to work on a COPY of backend/data).
 
-These are defaults. `write_guard.py` is the barrier behind them for tests and probes: it refuses the write itself, and is active here when a parent process armed it.
+These are defaults. `write_guard.py` is the barrier behind them for tests, probes and isolated instances: it refuses the write itself, and is active here when a parent
+process armed it or when TORQVA_DATA_DIR points away from the real folders.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ REAL_DATA_DIR = Path(__file__).resolve().parents[1] / "data"          # backend/
 _app_data_dir: Optional[Path] = None
 _scratch_root: Optional[Path] = None
 write_guard.install_if_armed()
+write_guard.install_if_isolated(os.environ.get("TORQVA_DATA_DIR"))
 
 
 def set_app_data_dir(path: Optional[Path]) -> None:

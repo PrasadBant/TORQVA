@@ -6,6 +6,7 @@ replaced by rewriting only the files that contain it. Reads and writes go throug
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import time
 import uuid
@@ -25,6 +26,11 @@ COMPACT_AFTER = 8                                # small files of one partition 
 KEEP_REMOVED_S = 600.0                           # a query that started before a swap may still read the replaced files
 
 Partition = Tuple[str, str]                      # mode, month
+log = logging.getLogger(__name__)
+
+
+class DamagedFile(RuntimeError):
+    """A stored file is missing or is not what was written."""
 
 
 def file_sha(path: Path) -> str:
@@ -80,6 +86,25 @@ class Store:
     def paths(self, table: str, sources: Optional[Set[str]] = None) -> List[str]:
         return [(self.root / r["path"]).as_posix() for r in self.live(table, sources)]
 
+    def problem(self, f: Dict[str, Any]) -> Optional[str]:
+        """What is wrong with one file of the catalogue, or None."""
+        p = self.root / f["path"]
+        if not p.is_file():
+            return f"{f['path']}: missing"
+        return None if file_sha(p) == f["sha256"] else f"{f['path']}: content differs from its recorded checksum"
+
+    def intact(self, tables: Iterable[str], sources: Set[str]) -> None:
+        """Raise when a file that these sources need is damaged. Every step that writes new files from stored ones asks first: a copy of damaged rows would get a
+        new, valid checksum, and nothing could find the damage any more."""
+        for t in tables:
+            for f in self.live(t, sources):
+                self._refuse_damaged(f)
+
+    def _refuse_damaged(self, f: Dict[str, Any]) -> None:
+        bad = self.problem(f)
+        if bad:
+            raise DamagedFile(f"{bad}; nothing was built from it (see docs/deployment/BACKUP_AND_RECOVERY.md)")
+
     def commit(self, new: Sequence[NewFile], removed: Iterable[str], run_id: str, also: Optional[Callable[[Any], None]] = None) -> None:
         """Swap files. `also` runs in the same transaction (state, counts, quality)."""
         now = time.time()
@@ -102,6 +127,7 @@ class Store:
             others = self.catalog.all("SELECT source_id FROM file_sources WHERE file_id=?", (f["file_id"],))
             if {o["source_id"] for o in others} <= replaced:
                 continue
+            self._refuse_damaged(f)
             with self.writer(table, self._partition(f["path"])) as w:
                 ds = pads.dataset(str(self.root / f["path"]), format="parquet")
                 for b in ds.to_batches(filter=~pc.field("source_id").isin(sorted(replaced)), batch_size=ROW_GROUP, use_threads=False):
@@ -121,10 +147,18 @@ class Store:
         done = {"files_before": 0, "files_after": 0, "rows": 0}
         groups: Dict[Tuple[str, Partition, str], List[Dict[str, Any]]] = {}
         for f in self.catalog.all("SELECT * FROM files WHERE removed IS NULL AND rows < ? ORDER BY created", (SMALL_ROWS,)):
-            schema = pq.read_schema(self.root / f["path"])
+            try:
+                schema = pq.read_schema(self.root / f["path"])
+            except (OSError, ValueError) as e:                           # missing, or a damaged footer: the rest of the partition is still merged
+                log.error("warehouse: not merged, %s: %s", f["path"], type(e).__name__)
+                continue
             groups.setdefault((f["tbl"], self._partition(f["path"]), str(schema)), []).append(f)      # raw tables have one schema per source header
         for (table, part, _), files in sorted(groups.items()):
             if len(files) < (2 if force else COMPACT_AFTER) or cancelled():
+                continue
+            damaged = [b for b in map(self.problem, files) if b]
+            if damaged:
+                log.error("warehouse: not merged, %s", "; ".join(damaged))      # left as they are, so that verify() still names them
                 continue
             with self.writer(table, part) as w:
                 for f in files:
@@ -160,14 +194,7 @@ class Store:
 
     def verify(self) -> List[str]:
         """Every live file against its recorded checksum."""
-        bad = []
-        for f in self.catalog.all("SELECT * FROM files WHERE removed IS NULL"):
-            p = self.root / f["path"]
-            if not p.is_file():
-                bad.append(f"{f['path']}: missing")
-            elif file_sha(p) != f["sha256"]:
-                bad.append(f"{f['path']}: content differs from its recorded checksum")
-        return bad
+        return [b for b in map(self.problem, self.catalog.all("SELECT * FROM files WHERE removed IS NULL")) if b]
 
 
 class TableWriter:

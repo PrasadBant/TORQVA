@@ -13,6 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from torqva.access import security_log
 from torqva.access.auth import Principal, TokenAuth
 from torqva.analysis.report import generate_html_report
 from torqva.models.schemas import Role
@@ -341,9 +342,12 @@ def create_recording_router(
                     raise HTTPException(400, f"Invalid JSON payload: {exc}") from exc
                 parsed = ImportJsonIn.model_validate(raw_json)
                 res = await run_in_threadpool(_ws().import_json_payload, parsed.model_dump(), operator=p.user)
-        except HTTPException:
+        except HTTPException as he:
+            if he.status_code == 413:
+                security_log.note("file_refused", p.user, reason="import_too_large")
             raise
         except ValueError as ve:
+            security_log.note("file_refused", p.user, reason="import_invalid")
             raise HTTPException(422, str(ve))
 
         audit(p, "recording_dataset_imported", session_id=res["session_id"])

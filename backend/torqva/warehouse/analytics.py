@@ -1,8 +1,10 @@
 """Read-only SQL over the analytical tables.
 
-Three barriers, each sufficient for the ordinary case: (1) the statement is parsed first: one SELECT, only the tables below, no table functions that reach outside; (2) DuckDB runs with
-external access off, only the live Parquet files allowed, no extensions and a locked configuration; (3) memory, threads, time, rows and parallel queries are limited. The connection is
-new for every query and in memory, so nothing a query does outlives it. The raw tables are not offered: raw event text holds RFID tag ids and names.
+Three barriers: (1) the statement is parsed first: one SELECT, only the tables below, no table functions that reach outside; (2) DuckDB runs with external access off, only the live
+Parquet files allowed, no extensions and a locked configuration; (3) memory, threads, time, rows, spill and parallel queries are limited. The connection is new for every query and in
+memory. Barrier 2 alone keeps a query away from every other file and from the settings, but NOT from the warehouse's own files: DuckDB still lets it write to an allowed Parquet file
+and inside its temp folder, so "only SELECT" (barrier 1) is what protects those. DuckDB's memory limit does not bound one very long string or list, so every query runs in a
+separate process with a hard memory limit (query_worker.py). The raw tables are not offered: raw event text holds RFID tag ids and names.
 """
 from __future__ import annotations
 
@@ -13,17 +15,19 @@ import re
 import threading
 import time
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
 from torqva.warehouse import schema as S
 from torqva.warehouse import transforms as T
 from torqva.warehouse.pipeline import Pipeline, connect, file_list, scan
+from torqva.warehouse.query_worker import LIMIT_MB, WorkerDied, Workers
 
 MAX_SQL = 10_000
 MAX_ROWS = 5_000
 MAX_BYTES = 8 << 20
 TIMEOUT_S = 20.0
-MEMORY, THREADS, PARALLEL = "512MB", 2, 2
+MEMORY, THREADS, PARALLEL, SPILL = "512MB", 2, 2, "2GB"
 
 FILE_TABLES: Dict[str, Tuple[str, str]] = {
     "telemetry": ("silver.telemetry", "Validated measurements, one row per reading"),
@@ -47,12 +51,19 @@ DIM_TABLES = {
 }
 TABLE_FUNCTIONS = {"range", "generate_series", "unnest"}
 BLOCKED_FUNCTIONS = {"current_setting", "getenv", "getvariable", "current_query", "query", "query_table", "nextval", "currval", "pg_get_viewdef", "pg_get_constraintdef", "sleep_ms",
-                     "write_log", "parse_duckdb_log_message", "current_database", "current_schemas", "current_user", "current_role", "session_user", "user"}
+                     "write_log", "parse_duckdb_log_message", "current_database", "current_schemas", "current_user", "current_role", "session_user", "user",
+                     # these plan or run SQL that is only a string here, so nothing above would see it: the plan folds current_setting() and lists file paths
+                     "json_serialize_plan", "json_execute_serialized_sql"}
+_INTERNAL = {"hidden_sources", "incoming"}
 _SYSTEM = re.compile(r"^(duckdb_|pg_|sqlite_|pragma_|information_schema)", re.I)
 
 
 class QueryRefused(ValueError):
-    """The statement is not allowed or not valid; the text says why."""
+    """The statement is not allowed or not valid; the text says why. `reason` is set when the statement check refused it (a code for the security log, never the text)."""
+
+    def __init__(self, text: str, reason: str = ""):
+        super().__init__(text)
+        self.reason = reason
 
 
 class QueryBusy(RuntimeError):
@@ -82,19 +93,19 @@ def validate(con: Any, sql: str, tables: Set[str]) -> str:
     if not isinstance(sql, str) or not sql.strip():
         raise QueryRefused("the query is empty")
     if len(sql) > MAX_SQL:
-        raise QueryRefused(f"the query is longer than {MAX_SQL} characters")
+        raise QueryRefused(f"the query is longer than {MAX_SQL} characters", "too_long")
     try:
         found = con.extract_statements(sql)
     except duckdb.Error as e:
         raise QueryRefused(str(e).split("\n\n")[0][:400]) from e
     if len(found) != 1:
-        raise QueryRefused("exactly one statement is allowed")
+        raise QueryRefused("exactly one statement is allowed", "statement_count")
     if found[0].type != duckdb.StatementType.SELECT:
-        raise QueryRefused("only SELECT is allowed")
+        raise QueryRefused("only SELECT is allowed", "not_select")
     text = found[0].query
     tree = json.loads(con.execute("SELECT json_serialize_sql(?::VARCHAR)", [text]).fetchone()[0])
     if tree.get("error"):
-        raise QueryRefused(f"only SELECT is allowed ({str(tree.get('error_message'))[:200]})")
+        raise QueryRefused(f"only SELECT is allowed ({str(tree.get('error_message'))[:200]})", "not_select")
     ctes: Set[str] = set()
     nodes: List[Any] = [tree]
     flat: List[Dict[str, Any]] = []
@@ -109,22 +120,25 @@ def validate(con: Any, sql: str, tables: Set[str]) -> str:
             if n.get("type") == "RECURSIVE_CTE_NODE":
                 ctes.add(str(n.get("cte_name", "")).lower())
             nodes += n.values()
-    if any(_SYSTEM.match(c) for c in ctes):
-        raise QueryRefused("this name is reserved")
+    # A CTE name counts for the whole statement here (no scoping), so a name in a sub-query must not be one that means something outside it: an internal table, or a file name.
+    if any(_SYSTEM.match(c) or c in _INTERNAL or set(c) & set("./\\:") for c in ctes):
+        raise QueryRefused("this name is reserved", "reserved_name")
     for n in flat:
         kind = n.get("type")
         if kind == "BASE_TABLE":
             name = str(n.get("table_name", "")).lower()
             if n.get("catalog_name") or n.get("schema_name") or (name not in tables and name not in ctes):
-                raise QueryRefused(f"table {n.get('table_name')!r} is not available; use one of: {', '.join(sorted(tables))}")
+                raise QueryRefused(f"table {n.get('table_name')!r} is not available; use one of: {', '.join(sorted(tables))}", "table")
         elif kind == "TABLE_FUNCTION":
             fn = str((n.get("function") or {}).get("function_name", "")).lower()
             if fn not in TABLE_FUNCTIONS:
-                raise QueryRefused(f"table function {fn!r} is not allowed")
+                raise QueryRefused(f"table function {fn!r} is not allowed", "table_function")
         elif kind in ("SHOW_REF", "COLUMN_DATA", "BOUND_TABLE_REF", "DELIM_GET"):
-            raise QueryRefused("only SELECT over the listed tables is allowed")
-        if n.get("class") == "FUNCTION" and str(n.get("function_name", "")).lower() in BLOCKED_FUNCTIONS:
-            raise QueryRefused(f"function {n['function_name']!r} is not allowed")
+            raise QueryRefused("only SELECT over the listed tables is allowed", "reference")
+        if n.get("class") == "FUNCTION":
+            fn = str(n.get("function_name", "")).lower()
+            if fn in BLOCKED_FUNCTIONS:
+                raise QueryRefused(f"function {n['function_name']!r} is not allowed", "function")
     return text
 
 
@@ -149,11 +163,108 @@ def plain(v: Any) -> Any:
     return v if v is None or isinstance(v, (bool, int, str)) else str(v)
 
 
+# ------------------------------------------------------------------------------------------------ the engine
+def open_engine(root: str, files: Dict[str, List[str]], hidden: List[str], dims: Dict[str, bytes]) -> Tuple[Any, Set[str]]:
+    """A new in-memory DuckDB with the tables of a query, closed to everything else."""
+    import pyarrow as pa
+    con = connect(Path(root), None, memory=MEMORY, threads=THREADS, spill=SPILL)
+    try:
+        con.execute("CREATE TEMP TABLE hidden_sources (source_id VARCHAR)")
+        if hidden:
+            con.execute(f"INSERT INTO hidden_sources SELECT unnest([{', '.join(T.lit(x) for x in hidden)}])")
+        con.execute("SET python_enable_replacements=false")
+        names, allowed = set(), []
+        for name, paths in files.items():
+            allowed += paths
+            con.execute(f"CREATE VIEW {name} AS SELECT * FROM {scan(paths)} WHERE source_id NOT IN (SELECT source_id FROM hidden_sources)")
+            names.add(name)
+        for name, table in dims.items():
+            con.register("incoming", pa.ipc.open_stream(table).read_all())
+            con.execute(f"CREATE TABLE {name} AS SELECT * FROM incoming")
+            con.unregister("incoming")
+            names.add(name)
+        con.execute(f"SET allowed_paths={file_list(allowed)}")
+        con.execute("SET enable_external_access=false")
+        con.execute("SET lock_configuration=true")
+        return con, names
+    except BaseException:
+        con.close()
+        raise
+
+
+def _clean(e: Exception, root: str) -> str:
+    text = str(e)
+    for r in {str(Path(root)), Path(root).as_posix()}:
+        text = text.replace(r, "<warehouse>")
+    return text[:600]
+
+
+def execute(sql: str, limit: int, timeout_s: float, tables: Dict[str, Any]) -> Dict[str, Any]:
+    """One query, from the check of the statement to its rows. Runs in the query process."""
+    import duckdb
+    con, names = open_engine(**tables)
+    late, done = threading.Event(), threading.Event()
+
+    def watch() -> None:
+        if done.wait(timeout_s):
+            return
+        late.set()
+        while not done.is_set():                            # an interrupt between two statements is lost, so it is repeated until the query is over
+            con.interrupt()
+            done.wait(0.1)
+
+    timer = threading.Thread(target=watch, daemon=True)
+    try:
+        timer.start()                                             # the check parses and binds on the same connection, so it is inside the time limit
+        text = validate(con, sql, names)
+        if late.is_set():
+            raise QueryRefused(f"stopped after {timeout_s:g} s; narrow the time range or aggregate first")
+        t0 = time.perf_counter()
+        cur = con.execute(text)
+        cols = [{"name": d[0], "type": str(d[1])} for d in cur.description]
+        rows: List[List[Any]] = []
+        size, cut = 0, None
+        while cut is None:
+            got = cur.fetchone()                                  # one at a time: a cell can be as large as the memory limit, and is only seen after it was fetched
+            if got is None:
+                break
+            if late.is_set():
+                raise QueryRefused(f"stopped after {timeout_s:g} s; narrow the time range or aggregate first")
+            r = [plain(v) for v in got]
+            size += sum(len(v) if isinstance(v, str) else 16 if not isinstance(v, (list, dict)) else len(json.dumps(v)) for v in r)
+            if len(rows) >= limit or size > MAX_BYTES:
+                cut = "rows" if len(rows) >= limit else "size"
+                break
+            rows.append(r)
+        return {"columns": cols, "rows": rows, "row_count": len(rows), "truncated": cut, "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1), "limit": limit,
+                "excluded_sources_hidden": len(tables["hidden"])}
+    except duckdb.InterruptException as e:
+        raise QueryRefused(f"stopped after {timeout_s:g} s; narrow the time range or aggregate first") from e
+    except duckdb.OutOfMemoryException as e:
+        raise QueryRefused(f"the query needs more than its memory limit ({MEMORY})") from e
+    except duckdb.Error as e:
+        if late.is_set():
+            raise QueryRefused(f"stopped after {timeout_s:g} s") from e
+        raise QueryRefused(_clean(e, tables["root"])) from e
+    except QueryRefused:
+        raise
+    except (OverflowError, ValueError, RecursionError, MemoryError) as e:       # a value Python cannot hold (a huge interval) is the query's fault, not a server error
+        raise QueryRefused(f"the result cannot be returned ({type(e).__name__})") from e
+    finally:
+        done.set()
+        if timer.ident is not None:
+            timer.join()
+        con.close()
+
+
 # ------------------------------------------------------------------------------------------------ queries
 class Analytics:
+    isolated = True                                                  # False only in tests that replace a barrier inside this process
+
     def __init__(self, pipe: Pipeline):
         self.pipe = pipe
         self._slots = threading.BoundedSemaphore(PARALLEL)
+        self.workers = Workers()
 
     def _dims(self) -> Dict[str, Any]:
         import pyarrow as pa
@@ -194,90 +305,45 @@ class Analytics:
                                 [("run_id", s), ("kind", s), ("status", s), ("started_at", ts), ("duration_s", f), ("transform_version", s)] + [(n, i) for n in ("rows_in", "rows_out", "rows_rejected", "rows_duplicate", "sources_done", "sources_skipped", "sources_failed")]),
         }
 
-    def _open(self, include_excluded: bool) -> Tuple[Any, Set[str]]:
-        con = connect(self.pipe.root, self.pipe.store, memory=MEMORY, threads=THREADS)
-        try:
-            skip = [] if include_excluded else [r["source_id"] for r in self.pipe.catalog.sources() if r["meta"].get("excluded")]
-            con.execute("CREATE TEMP TABLE hidden_sources (source_id VARCHAR)")
-            if skip:
-                con.execute(f"INSERT INTO hidden_sources SELECT unnest([{', '.join(T.lit(x) for x in skip)}])")
-            con.execute("SET python_enable_replacements=false")
-            names, allowed = set(), []
-            for name, (table, _) in FILE_TABLES.items():
-                paths = self.pipe.store.paths(table)
-                if not paths:
-                    continue
-                allowed += paths
-                con.execute(f"CREATE VIEW {name} AS SELECT * FROM {scan(paths)} WHERE source_id NOT IN (SELECT source_id FROM hidden_sources)")
-                names.add(name)
-            for name, table in self._dims().items():
-                con.register("incoming", table)
-                con.execute(f"CREATE TABLE {name} AS SELECT * FROM incoming")
-                con.unregister("incoming")
-                names.add(name)
-            con.execute(f"SET allowed_paths={file_list(allowed)}")
-            con.execute("SET enable_external_access=false")
-            con.execute("SET lock_configuration=true")
-            return con, names
-        except BaseException:
-            con.close()
-            raise
-
-    def _clean(self, e: Exception) -> str:
-        text = str(e)
-        for r in {str(self.pipe.root), self.pipe.root.as_posix()}:
-            text = text.replace(r, "<warehouse>")
-        return text[:600]
+    def _inputs(self, include_excluded: bool) -> Dict[str, Any]:
+        """What open_engine() needs, as plain values that can be sent to the query process."""
+        import pyarrow as pa
+        self.pipe.store.check_writable(Path(self.pipe.root) / "tmp")
+        dims = {}
+        for name, table in self._dims().items():
+            sink = pa.BufferOutputStream()
+            with pa.ipc.new_stream(sink, table.schema) as w:
+                w.write_table(table)
+            dims[name] = sink.getvalue().to_pybytes()
+        files = {name: self.pipe.store.paths(table) for name, (table, _) in FILE_TABLES.items()}
+        return {"root": str(self.pipe.root), "files": {n: p for n, p in files.items() if p}, "dims": dims,
+                "hidden": [] if include_excluded else [r["source_id"] for r in self.pipe.catalog.sources() if r["meta"].get("excluded")]}
 
     def query(self, sql: str, *, limit: int = 1000, include_excluded: bool = False, timeout_s: float = TIMEOUT_S) -> Dict[str, Any]:
-        import duckdb
         limit = max(1, min(int(limit), MAX_ROWS))
         if not self._slots.acquire(timeout=2.0):
             raise QueryBusy("two queries are already running; try again in a moment")
         try:
-            con, names = self._open(include_excluded)
-            late = threading.Event()
-            timer = threading.Timer(timeout_s, lambda: (late.set(), con.interrupt()))
-            timer.daemon = True
+            request = {"sql": sql, "limit": limit, "timeout_s": timeout_s, "tables": self._inputs(include_excluded)}
+            if not self.isolated:
+                return execute(**request)
             try:
-                text = validate(con, sql, names)
-                timer.start()
-                t0 = time.perf_counter()
-                cur = con.execute(text)
-                cols = [{"name": d[0], "type": str(d[1])} for d in cur.description]
-                rows: List[List[Any]] = []
-                size, cut = 0, None
-                while cut is None:
-                    got = cur.fetchone()                                  # one at a time: a cell can be as large as the memory limit, and is only seen after it was fetched
-                    if got is None:
-                        break
-                    if late.is_set():
-                        raise QueryRefused(f"stopped after {timeout_s:g} s; narrow the time range or aggregate first")
-                    r = [plain(v) for v in got]
-                    size += sum(len(v) if isinstance(v, str) else 16 if not isinstance(v, (list, dict)) else len(json.dumps(v)) for v in r)
-                    if len(rows) >= limit or size > MAX_BYTES:
-                        cut = "rows" if len(rows) >= limit else "size"
-                        break
-                    rows.append(r)
-                return {"columns": cols, "rows": rows, "row_count": len(rows), "truncated": cut, "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1), "limit": limit,
-                        "excluded_sources_hidden": 0 if include_excluded else con.execute("SELECT count(*) FROM hidden_sources").fetchone()[0]}
-            except duckdb.InterruptException as e:
-                raise QueryRefused(f"stopped after {timeout_s:g} s; narrow the time range or aggregate first") from e
-            except duckdb.OutOfMemoryException as e:
-                raise QueryRefused(f"the query needs more than its memory limit ({MEMORY})") from e
-            except duckdb.Error as e:
-                if late.is_set():
-                    raise QueryRefused(f"stopped after {timeout_s:g} s") from e
-                raise QueryRefused(self._clean(e)) from e
-            finally:
-                timer.cancel()
-                con.close()
+                answer = self.workers.ask(request, timeout_s)
+            except WorkerDied as e:
+                raise QueryRefused(f"stopped after {timeout_s:g} s; narrow the time range or aggregate first" if e.late else
+                                   f"the query needs more than its memory limit ({LIMIT_MB} MB)", "time" if e.late else "memory") from e
+            if "refused" in answer:
+                raise QueryRefused(answer["refused"], answer["reason"])
+            return answer["result"]
         finally:
             self._slots.release()
 
+    def close(self) -> None:
+        self.workers.close()
+
     def tables(self) -> List[Dict[str, Any]]:
         """The tables a query can use, with their columns."""
-        con, names = self._open(True)
+        con, names = open_engine(**self._inputs(True))
         try:
             live = {n: self.pipe.store.live(t) for n, (t, _) in FILE_TABLES.items()}
             out = []
