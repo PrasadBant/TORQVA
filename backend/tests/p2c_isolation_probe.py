@@ -17,6 +17,7 @@ RELOCATED = len(sys.argv) > 3 and sys.argv[3] == "relocated"
 REAL_DIRS = [(ROOT / d).resolve() for d in ("backend/data", "backend/torqva/data", "backend/sessions", "sessions")]     # stores, recording index and annotations, recordings
 
 os.environ.pop("PYTEST_CURRENT_TEST", None)
+os.environ.pop("PYTEST_VERSION", None)
 for k in list(os.environ):
     if k.startswith("TORQVA_") and k.endswith(("_FILE", "_DIR", "_CACHE")):
         os.environ.pop(k)

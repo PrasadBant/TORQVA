@@ -43,7 +43,7 @@ def _under_real(p):
 
 def _run(tmp_path, *extra):
     r = subprocess.run([sys.executable, str(PROBE), str(ROOT), str(tmp_path), *extra], capture_output=True, text=True, timeout=300,
-                       env={k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"} | {"PYTHONUTF8": "1", "PYTHONPATH": ""}, cwd=str(tmp_path))
+                       env={k: v for k, v in os.environ.items() if k not in ("PYTEST_CURRENT_TEST", "PYTEST_VERSION")} | {"PYTHONUTF8": "1", "PYTHONPATH": ""}, cwd=str(tmp_path))
     assert r.returncode == 0, r.stderr[-1500:]
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -144,12 +144,22 @@ def test_the_composition_root_is_the_only_caller_of_set_app_data_dir():
 def test_the_application_keeps_its_existing_locations_and_a_relocated_root_gets_its_own(monkeypatch, tmp_path):
     from torqva import storage_paths as sp
     monkeypatch.delenv("TORQVA_DATA_DIR", raising=False)
+    monkeypatch.delenv("PYTEST_VERSION", raising=False)
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)                       # under pytest the resolver refuses the real directory; this test only reads paths
     monkeypatch.setattr(sp, "_app_data_dir", sp.REAL_DATA_DIR)                     # what backend/main.py registers (set_app_data_dir refuses it under pytest)
     assert sp.recording_metadata_store("recording_index.json") == ROOT / "backend" / "torqva" / "data" / "recording_index.json"
     assert sp.recordings_dir() is None and sp.store_or_scratch("device_config.json") == REAL / "device_config.json"
     monkeypatch.setenv("TORQVA_DATA_DIR", str(tmp_path))
     assert sp.recording_metadata_store("recording_index.json") == tmp_path / "recording_index.json" and sp.recordings_dir() == tmp_path / "sessions"
+
+
+def test_between_two_tests_the_real_directory_is_still_refused(monkeypatch):
+    """pytest clears PYTEST_CURRENT_TEST between the phases of a test. A thread or hook that runs then must not get the real stores, whoever registered them."""
+    from torqva import storage_paths as sp
+    monkeypatch.delenv("TORQVA_DATA_DIR", raising=False)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr(sp, "_app_data_dir", sp.REAL_DATA_DIR)
+    assert sp.app_data_dir() is None and sp.default_store("prediction_history.json") is None
 
 
 def test_the_resolver_defaults_to_no_persistence(monkeypatch):

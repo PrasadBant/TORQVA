@@ -11,6 +11,8 @@ Resolution order for a store, first match wins:
   3. `default_store(name)`: `<TORQVA_DATA_DIR or the directory the composition root registered>/<name>`, otherwise None (no persistence).
 
 `TORQVA_DATA_DIR` relocates the whole data root (used by tests and review environments to work on a COPY of backend/data).
+
+These are defaults. `write_guard.py` is the barrier behind them for tests and probes: it refuses the write itself, and is active here when a parent process armed it.
 """
 from __future__ import annotations
 
@@ -19,9 +21,12 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
+from torqva import write_guard
+
 REAL_DATA_DIR = Path(__file__).resolve().parents[1] / "data"          # backend/data: the operator's real state; only the composition root may name it
 _app_data_dir: Optional[Path] = None
 _scratch_root: Optional[Path] = None
+write_guard.install_if_armed()
 
 
 def set_app_data_dir(path: Optional[Path]) -> None:
@@ -35,11 +40,17 @@ def app_data_dir() -> Optional[Path]:
     env = os.environ.get("TORQVA_DATA_DIR")
     if env:
         return Path(env)
-    if _app_data_dir is not None and "PYTEST_CURRENT_TEST" in os.environ and _same_dir(_app_data_dir, REAL_DATA_DIR):
+    if _app_data_dir is not None and _under_pytest() and _same_dir(_app_data_dir, REAL_DATA_DIR):
         # A test that executes backend/main.py in-process (test_torqva_request_guard.py does) registers the real directory for the rest of the pytest
         # session; under pytest the real backend/data is never a default, whoever registered it. TORQVA_DATA_DIR (a copy) is still honoured above.
         return None
     return _app_data_dir
+
+
+def _under_pytest() -> bool:
+    """PYTEST_CURRENT_TEST exists only while a test phase runs; PYTEST_VERSION exists for the whole session, so a background thread or a hook that runs between
+    two tests is covered as well (found 23 Dec 2026: a session hook wrote fixture rows into backend/data after a test had imported main)."""
+    return "PYTEST_CURRENT_TEST" in os.environ or "PYTEST_VERSION" in os.environ
 
 
 def _same_dir(a: Path, b: Path) -> bool:

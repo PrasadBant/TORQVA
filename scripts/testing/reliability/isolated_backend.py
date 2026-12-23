@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import sys
@@ -43,42 +44,12 @@ def isolated_env(state: Path, copilot: str = "0") -> dict:
 
 
 def install_guard(state: Path, repos) -> None:
-    protected = []
-    for r in repos:
-        protected += [os.path.normcase(str(Path(r).resolve() / d)) for d in ("backend/data", "backend/sessions", "backend/torqva/data", "sessions")]
+    """The guard of THIS checkout (backend/torqva/write_guard.py), also when --repo runs an older one. Loaded by path: importing torqva here would fix which checkout runs."""
+    spec = importlib.util.spec_from_file_location("reliability_write_guard", ROOT / "backend" / "torqva" / "write_guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
     log = str(state / "violations.log")
-    busy = threading.local()
-
-    def inside(p) -> bool:
-        if not isinstance(p, (str, bytes, os.PathLike)):
-            return False
-        a = os.path.normcase(os.path.abspath(os.fsdecode(p)))
-        return any(a == d or a.startswith(d + os.sep) for d in protected)
-
-    def hook(event, args):
-        if getattr(busy, "on", False):
-            return
-        if event == "open":
-            mode, flags = args[1], args[2] if len(args) > 2 else 0
-            write = any(c in mode for c in "wax+") if isinstance(mode, str) else bool((flags or 0) & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC))
-            targets = [args[0]] if write else []
-        elif event in ("os.mkdir", "os.remove", "os.rmdir", "os.truncate", "sqlite3.connect", "shutil.rmtree"):
-            targets = [args[0]]
-        elif event == "os.rename":
-            targets = [args[0], args[1]]
-        else:
-            return
-        busy.on = True
-        try:
-            for t in targets:
-                if inside(t):
-                    with open(log, "a", encoding="utf-8") as fh:
-                        fh.write(f"{time.time():.3f} {event} {os.fsdecode(t)}\n")
-                    raise PermissionError(f"isolated backend: write to real data refused ({event}): {t}")
-        finally:
-            busy.on = False
-
-    sys.addaudithook(hook)
+    guard.install(log, repos)
     import serial
 
     def refuse(self, *a, **k):

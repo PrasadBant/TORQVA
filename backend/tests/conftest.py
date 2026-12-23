@@ -17,6 +17,11 @@ if os.environ.get("PYTEST_XDIST_WORKER"):
         os.environ.setdefault(_t, "1")
 
 _ISOLATED = tempfile.mkdtemp(prefix="torqva-tests-")
+from torqva import write_guard              # noqa: E402
+# Every write below the real data folders is refused, in this process, in the xdist workers and in child processes that import torqva. The first process of the run names the
+# log; the others inherit it. It is not lifted between two tests.
+_GUARD_LOG = os.environ.get(write_guard.ENV_LOG) or os.path.join(_ISOLATED, "refused_writes.log")
+write_guard.arm(_GUARD_LOG)
 for _k in ("TORQVA_DEVICE_PORT", "TORQVA_FORCE_UNLOCK", "TORQVA_LAN_HOST", "TORQVA_LAN_ADAPTER", "TORQVA_OTA_PUBLIC_BASE_URL"):        # the address choices of the operator's shell never reach a test
     os.environ.pop(_k, None)
 os.environ["TORQVA_LAN_ADAPTER_FILE"] = os.path.join(tempfile.mkdtemp(prefix="torqva-tests-lan-"), "lan_adapter.json")   # never the operator's saved adapter
@@ -29,6 +34,17 @@ os.environ["TORQVA_INCIDENTS_FILE"] = os.path.join(_ISOLATED, "diagnostic_incide
 os.environ["TORQVA_SESSIONS_DIR"] = os.path.join(_ISOLATED, "sessions")        # recordings made by tests never reach the real sessions folders
 os.environ["TORQVA_REFERENCES_FILE"] = os.path.join(_ISOLATED, "physical_references.json")    # never the operator's real reference registry
 os.environ["TORQVA_COPILOT"] = "0"          # the suite never calls a local language model (tests that need one inject a fake client)
+
+def pytest_sessionfinish(session, exitstatus):
+    """The engines catch a failed save, so a refused write would not fail the test that caused it. It fails the run."""
+    if not hasattr(session.config, "workerinput") and write_guard.refusals(_GUARD_LOG):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter):
+    for line in write_guard.refusals(_GUARD_LOG)[:20]:
+        terminalreporter.write_line(f"WRITE TO REAL DATA REFUSED: {line}", red=True)
+
 
 # The session recorder is a module-level singleton writing to ./sessions (backend/sessions when run from backend/). Tests must never add
 # recordings there: they were appearing as "physical" sessions in historical diagnosis with fixture data and relative timestamps.

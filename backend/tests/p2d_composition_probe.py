@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT, SCRATCH = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 for k in list(os.environ):
-    if k.startswith("TORQVA_") or k == "PYTEST_CURRENT_TEST":
+    if k.startswith("TORQVA_") or k in ("PYTEST_CURRENT_TEST", "PYTEST_VERSION"):
         os.environ.pop(k)
 os.environ.update(TORQVA_AUTOCONNECT="0", TORQVA_COPILOT="0", TORQVA_SECRETS_DIR=str(SCRATCH / "secrets"), TORQVA_DEVICE_KEYS_FILE=str(SCRATCH / "keys.json"))
 backend = SCRATCH / "backend"
