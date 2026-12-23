@@ -1,4 +1,4 @@
-"""Background jobs for the simulation lab (sweeps, dataset generation, evaluation). Bounded, cancellable, no dependencies.
+"""Background jobs (sweeps, dataset generation, evaluation, and the runs of the data platform). Bounded, cancellable, no dependencies.
 
 `submit(kind, fn, spec)` queues `fn(cancel=<threading.Event>, progress=<callable(frac, message)>)` (spec is kept for display) on one of a small, fixed number of worker
 threads. Cancellation is cooperative: `cancel(job_id)` sets the event, the job checks it between experiments and raises `Cancelled` (or returns).
@@ -18,7 +18,9 @@ from torqva.shared.interpreter import short_turns
 
 QUEUED, RUNNING, DONE, CANCELLED, FAILED = "QUEUED", "RUNNING", "DONE", "CANCELLED", "FAILED"
 FINISHED = (DONE, CANCELLED, FAILED)
-KINDS = ("sweep", "dataset", "evaluation")
+SIM_KINDS = ("sweep", "dataset", "evaluation")          # these produce simulated results
+WAREHOUSE_KINDS = ("warehouse", "warehouse_dataset")    # these process what was recorded; their provenance is in their result
+KINDS = SIM_KINDS + WAREHOUSE_KINDS
 
 
 class Cancelled(Exception):
@@ -122,7 +124,7 @@ class JobManager:
     # ---------------------------------------------------------------- internals
     def _public(self, j: _Job, include_result: bool) -> Dict[str, Any]:
         out = {"id": j.id, "kind": j.kind, "status": j.status, "progress": round(j.progress, 4), "message": j.message, "error": j.error,
-               "created": j.created, "started": j.started, "finished": j.finished, "provenance": "SIMULATED",
+               "created": j.created, "started": j.started, "finished": j.finished, "provenance": "SIMULATED" if j.kind in SIM_KINDS else "PIPELINE",
                "spec": copy.deepcopy(j.spec)}
         if include_result and j.status == DONE:
             out["result"] = j.result

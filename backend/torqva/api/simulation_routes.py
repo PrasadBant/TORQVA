@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from torqva.access.auth import Principal, TokenAuth
 from torqva.models.schemas import Hypothesis, Role
 from torqva.service import SimulationService
+from torqva.simulation.jobs import SIM_KINDS
 from torqva.sim_model_store import ModelUnavailable
 
 
@@ -323,7 +324,7 @@ def create_simulation_router(
 
     @r.get("/simulation/jobs")
     def simulation_jobs(p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:
-        return _sim({"jobs": service.jobs.list()})
+        return _sim({"jobs": [j for j in service.jobs.list() if j["kind"] in SIM_KINDS]})
 
     @r.get("/simulation/jobs/{jid}")
     def simulation_job(jid: str, p: Principal = Depends(need(Role.VIEWER))) -> Dict[str, Any]:

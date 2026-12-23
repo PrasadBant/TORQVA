@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from torqva.api.routes import create_router, install_error_handlers
 from torqva.api.recording_routes import create_recording_router
 from torqva.api.simulation_routes import create_simulation_router
+from torqva.api.warehouse_routes import create_warehouse_router
 from torqva.access.auth import TokenAuth
 from torqva.access.hardening import install_access_log_redaction, without_public_dev_token
 from torqva.api.request_guard import RequestGuard
@@ -83,6 +84,7 @@ async def lifespan(app: FastAPI):
     _torqva_service.diagnostics.stop()
     finalize_open_recordings()
     shutdown_torqva_bridge()
+    _torqva_service.close_warehouse()        # last: it may wait for a step of the data platform, and the device must not wait for that
 
 
 app = FastAPI(title="TORQVA API", description="Motor monitoring, diagnostics and intervention platform", version="3.0.0", lifespan=lifespan)
@@ -113,6 +115,7 @@ app.add_middleware(CORSMiddleware, allow_origins=_cors_origins, allow_credential
 
 app.include_router(create_recording_router(_torqva_service, _global_recorder, _auth))
 app.include_router(create_simulation_router(_torqva_service, _auth))
+app.include_router(create_warehouse_router(_torqva_service, _auth))
 app.include_router(create_router(_torqva_service, _auth))
 try:                                    # Edge Neural AI is an optional, read-only extension: a failure here must never stop the rest of the application
     from torqva.api.edge_ai_routes import create_edge_ai_router

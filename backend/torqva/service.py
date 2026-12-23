@@ -8,6 +8,7 @@ import copy
 from collections import deque
 from dataclasses import asdict, fields as _dc_fields, replace
 import json
+import logging
 import os
 import re
 import tempfile
@@ -175,6 +176,8 @@ class SimulationService:
         self._cmd_id = 1_000_000                            # operator-drive / stage command ids: never collide with the dispatcher's ids
         self._domain: Optional[Dict[str, Any]] = None        # validated-domain verdict of the loaded run (incident_pipeline/domain.py)
         self._jobs = None
+        self._warehouse = None
+        self._warehouse_dir = _state_file("TORQVA_WAREHOUSE_DIR", "warehouse", scratch_ok=False)      # None: a throw-away folder, created on first use
         _sd = _state_file("TORQVA_SIM_DATASETS_DIR", "sim_datasets", scratch_ok=False)
         self._sim_datasets_dir: Optional[Path] = Path(_sd) if _sd else None            # no data root: a temporary directory, created on first use
 
@@ -593,6 +596,45 @@ class SimulationService:
             from torqva.simulation.jobs import JobManager
             self._jobs = JobManager()
         return self._jobs
+
+    @property
+    def warehouse(self):
+        """The data platform (torqva/warehouse). Creating the object reads and writes nothing; its folder appears with the first job."""
+        if self._warehouse is None:
+            from torqva import storage_paths
+            from torqva.warehouse.platform import Warehouse
+            root = Path(self._warehouse_dir) if self._warehouse_dir else storage_paths.scratch_dir("torqva-warehouse-") / "warehouse"
+
+            def evaluations() -> Optional[Path]:
+                env = os.environ.get("TORQVA_BENCHMARK_FILE")
+                return Path(env) if env else storage_paths.default_store("benchmark_runs.json")
+            self._warehouse = Warehouse(root, recordings=recorder.all_dirs, sim_datasets=lambda: self._sim_datasets_dir, evaluations=evaluations,
+                                        active=lambda: recorder.active_dir if recorder.is_active() else None)
+        return self._warehouse
+
+    def close_warehouse(self) -> None:
+        """On shutdown: stop the live feed and close the catalogue. A run in progress ends at its next step; what it had committed stays."""
+        try:
+            if self._jobs is not None:
+                self._jobs.shutdown()
+            if self._warehouse is not None:
+                self._warehouse.close()
+        except Exception as e:                                            # shutdown must never raise
+            logging.getLogger(__name__).warning("warehouse shutdown: %s", e)
+
+    def submit_warehouse_job(self, kind: str, spec: Dict[str, Any], user: str) -> str:
+        wh = self.warehouse
+        if kind == "warehouse_dataset":
+            from torqva.warehouse.datasets import normalise
+            normalise(spec)                                           # a wrong specification is refused now, not failed later inside the job
+            fn = lambda cancel, progress: wh.export(spec, user=user, cancel=cancel, progress=progress)
+        else:
+            def fn(cancel, progress):
+                r = wh.update(only=spec.get("sources"), reprocess=spec["action"] == "reprocess", user=user, cancel=cancel, progress=progress)
+                if r["status"] == "FAILED":
+                    raise RuntimeError(r["error"] or "the run failed")
+                return r
+        return self.jobs.submit(kind, fn, spec)
 
     def submit_job(self, kind: str, spec: Dict[str, Any], user: str) -> Dict[str, Any]:
         from torqva.simulation import experiments as _exp
