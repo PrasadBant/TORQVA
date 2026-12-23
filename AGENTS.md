@@ -1,8 +1,10 @@
 # TORQVA: instructions for coding agents
 
 TORQVA is an ESP32-S3 + BTS7960 motor rig with a Python/FastAPI backend and a React/Vite cockpit. The control architecture is **direct manual control**:
-an authenticated operator sends START, STOP, SET_SPEED, SET_PWM and SET_RAMP; the backend validates and forwards them; the firmware validates again and
-enforces the equipment protections. See `docs/architecture/CONTROL_ARCHITECTURE.md`.
+an authenticated operator sends START, STOP, SET_SPEED, SET_PWM and SET_RAMP; the backend validates and forwards them; the firmware validates their
+type and range again. **The current firmware source evaluates no protective trip** (current, voltage, temperature, overspeed, RPM loss, heartbeat), has no start interlock and
+accepts motion commands without a session; several firmware comments still say otherwise. See `docs/architecture/CONTROL_ARCHITECTURE.md` and
+`docs/architecture/OPERATING_LIMITS.md`. An independent review of the physical equipment protection is required before powered operation.
 
 ## Hard rules (they outlive any task)
 
@@ -16,6 +18,8 @@ enforces the equipment protections. See `docs/architecture/CONTROL_ARCHITECTURE.
 
 7. **Scratch scripts write real data.** A probe that does not run under pytest writes `backend/data`. Point it at a temporary directory with the
    environment variables the tests use, or use a throwaway rig. This includes pytest plugins and hooks that run between two tests.
+8. **Secrets stay out of diagnostics.** Command lines and environments of processes can hold keys and tokens of any program on the computer. When you list processes, select name, id,
+   parent and memory only; never print a command line or an environment unfiltered. Print whether a secret is set, never its value. Do not commit transcripts of agent sessions.
 
 ## The No-Legacy policy
 

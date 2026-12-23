@@ -16,6 +16,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from torqva.access.file_acl import write_private  # noqa: E402
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -49,8 +52,8 @@ def main() -> int:
         return '"' + v.replace('"', '""') + '"'
 
     csv = out / "nvs_torqva_ota.csv"
-    csv.write_text("key,type,encoding,value\ntorqva_ota,namespace,,\n"
-                   f"ssid,data,string,{q(a.ssid)}\npass,data,string,{q(pw)}\nbase,data,string,{q(a.base_url.rstrip('/'))}\nca,data,string,{q(ca)}\n", encoding="utf-8")
+    write_private(csv, ("key,type,encoding,value\ntorqva_ota,namespace,,\n"                      # owner-only before the passphrase is written
+                        f"ssid,data,string,{q(a.ssid)}\npass,data,string,{q(pw)}\nbase,data,string,{q(a.base_url.rstrip('/'))}\nca,data,string,{q(ca)}\n").encode("utf-8"))
     print(f"written: {csv} (SECRET: Wi-Fi password)")
     print("Next, by hand (NOT run by this tool), after merging with the authentication-key CSV:")
     print("  python -m esp_idf_nvs_partition_gen generate nvs_merged.csv nvs.bin 0x5000      (pip install esp-idf-nvs-partition-gen)")

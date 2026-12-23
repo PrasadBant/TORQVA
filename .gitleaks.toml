@@ -1,0 +1,38 @@
+# Secret scanning (gitleaks 8.25 or later). The default rules apply; each entry below is one proven false positive with the reason.
+# Keep entries narrow: a rule, a file and the text of the line. Never allow a whole folder.
+title = "TORQVA"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Runbook step that shows the OLD published development token (access/hardening.py) being refused; the value is public and the application rejects it"
+targetRules = ["curl-auth-header"]
+condition = "AND"
+paths = ['''^docs/reports/engineering-excellence-v1/DEPLOYMENT_RUNBOOK\.md$''']
+regexTarget = "line"
+regexes = ['''Authorization: Bearer torqva-local-dev-token''']
+
+[[allowlists]]
+description = "Invented Wi-Fi password of the fake adapter used by provisioning tests"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^backend/tests/wifi_fakes\.py$''', '''^frontend/e2e/wifi-provisioning-review\.mjs$''']
+regexTarget = "line"
+regexes = ['''^\s*PASSWORD = ''', '''^\s*const SECRET = ''']
+
+[[allowlists]]
+description = "Test fixtures: a made-up key_hash field in a recording test and a made-up key fingerprint in a firmware host test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^backend/tests/test_torqva_acceptance_gap_closure\.py$''', '''^firmware/test/test_ota/test_main\.cpp$''']
+regexTarget = "line"
+regexes = ['''"key_hash"''', '''oi\.key_fp = "''']
+
+[[allowlists]]
+description = "UI constants: names of two legend entries in the 3D pin view, not keys"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^frontend/src/hardware/pin3d/Pin3D\.jsx$''']
+regexTarget = "line"
+regexes = ['''const SIDE_KEY = ''']
