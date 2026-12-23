@@ -87,3 +87,14 @@ Source- and test-verified in this repository; **none of it is verified on the ri
 - **OTA base-URL race (firmware R-3): corrected** (the download copies `g_base` under the configuration lock). Compiled only.
 - **Still open:** no throttling or audit of failed bearer/WebSocket authentication; `/docs` and `/openapi.json` are public; a few error responses include exception text; firmware R-4 (the Hall period ring is not
   cleared across a long stop) and R-5 (UART builds can block `loop()` while writing a telemetry line) were read and left unchanged because they sit on the speed-feedback and serial paths and need the rig.
+
+## Update 23 Dec 2026: the items left open above
+
+Source- and test-verified; nothing was run on the rig. Current description: `docs/security/SECURITY_ARCHITECTURE.md`.
+
+- **Refused sign-ins are recorded** (bounded security log, visible to administrators in the software health report).
+- **API description pages** are off unless `TORQVA_API_DOCS=1`.
+- **No request throttling remains**, deliberately: tokens are 256-bit random values, so guessing is not practical, and nothing may delay an authorized STOP. Flooding is not covered.
+- **Key files:** older key files on the development machine that another local group could read were restricted to the owner on 23 December 2026. Replacing those keys is still recommended.
+
+- **Error responses:** the diagnostics, Edge AI and core routes changed in this pass remove local paths from the messages they return.

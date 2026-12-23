@@ -13,7 +13,7 @@
 | **Wi-Fi device link** | **Bench-verified on RIG-1** with firmware **3.2.6**, with motor power disconnected and no motor commands sent | [WIFI_LINK_RELIABILITY_RESULTS_20261127.md](../reports/WIFI_LINK_RELIABILITY_RESULTS_20261127.md) |
 | **Wi-Fi provisioning & network switching** | Implemented: USB provisioning, staged switch with verified rollback, scan, history, recovery. Exercised on RIG-1 on 27 Nov. The formal acceptance procedure has no recorded pass. | [WIFI_PROVISIONING_ACCEPTANCE.md](../hardware/WIFI_PROVISIONING_ACCEPTANCE.md) |
 | **Diagnostic Intelligence V2** (eight diagnostic pages) | Implemented and **software-verified** in Simulation and against a mocked device. No serial port, flashing, OTA or motor was involved. Physical behaviour is **NOT VERIFIED**. | the Diagnostic Intelligence V2 acceptance report and correction addendum (in the `diagnostic-intelligence-v2` report folder; code committed in `ac53c5e`, screenshots still untracked) |
-| **STOP priority (software)** | A STOP no longer waits behind a motion command that is waiting for a session renewal. In process: 1,394 ms → 0.11 ms (one waiting command) and 4,367 ms → 0.10 ms (three queued); no motion line reaches the wire after the STOP. A write already in progress is still waited for (single writer). **Physical STOP latency is NOT VERIFIED.** | [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md) (STOP priority), the addendum above |
+| **STOP priority (software)** | A STOP does not queue behind motion commands. Historical in-process figures, for a renewal wait that no longer exists: 1,394 ms → 0.11 ms (one waiting command) and 4,367 ms → 0.10 ms (three queued); no motion line reaches the wire after the STOP. A write already in progress is still waited for (single writer). **Physical STOP latency is NOT VERIFIED.** | [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md) (STOP priority), the addendum above |
 | **Target reached** | One shared definition: within max(2 % of target, 1.5 × the firmware deadband) and sustained over fresh readings (±20 rpm at 1,000 rpm). It is the firmware's design accuracy, not a bench measurement; the Hall scatter on the rig is **NOT VERIFIED**. Pages 5 and 6 show requested, measured and deviation. | the shared `targetReached.js` module |
 | **Accessibility contrast** | Text and status colours meet 4.5:1 in both themes on all 19 routes (computed against the composited background); focus rings preserved. | the `dv2-a11y.mjs` audit script |
 | **Digital Twin V3** | Committed (`b35b911`). It covers geometry, inspection, status layer, snapshots and faster startup. | §7 below |
@@ -23,7 +23,7 @@
 | **Firmware version** | Source is **3.3.5** (`TORQVA_FW_VERSION` in `firmware/src/drivers/config_pins.h`, committed in `1a5194a`, 10 Dec). RIG-1 last reported **3.3.4** after its Wi-Fi OTA update. Whether 3.3.5 is on the board is **NOT VERIFIED**. | [WIFI_OUTAGE_ANALYSIS_2026-12-10.md](../reports/WIFI_OUTAGE_ANALYSIS_2026-12-10.md) |
 | **Wi-Fi drops (10 Dec)** | Three hotspot losses were the phone switching its hotspot off, not the board. An earlier gap (21:11–21:17) ended in a power-on reset with no panic or watchdog report; its cause is **NOT VERIFIED** (the coredump was not read). A 20:58 drop is unexplained. A 3.3.5 change counts an absent network scan only as an absent scan. | [WIFI_OUTAGE_ANALYSIS_2026-12-10.md](../reports/WIFI_OUTAGE_ANALYSIS_2026-12-10.md) |
 | **Pin Mapping wiring workspace** (uncommitted, 11 Dec) | The 3D view of Hardware Manager → Configuration → Pin Mapping is now a live breadboard wiring workspace. It has Overview, Beginner, Realistic 3D, Inspect and Engineering modes (13 Dec: wiring studio V2, with a guided wiring checklist, a connection table and quality presets), and every part, GPIO pad, jumper, hole, passive and cable can be selected. Its sources are kept apart: **signal jumpers** come only from `pinmap.h`; **power, ground, passives and 24 V cables** come from the documented intent (`hardware_registry.documented_wiring()`, with quotes checked against the docs). Breadboard positions are illustrative. Live values are the components' own readings. The last pin table is cached, so the workspace no longer shows a full-page error when the backend is unreachable. **Software-verified only**; behaviour with the motor running is NOT VERIFIED. | [HARDWARE_MANAGER.md](HARDWARE_MANAGER.md) (Configuration) |
-| **Hardware E-stop** | Not part of the architecture. No E-stop input is configured (`ESTOP_INPUT = UNCONFIGURED`); the firmware protections and STOP are the stop paths | §2 below |
+| **Hardware E-stop** | Not part of the architecture. No E-stop input is configured (`ESTOP_INPUT = UNCONFIGURED`). The current firmware source evaluates no protective trip ([OPERATING_LIMITS.md](OPERATING_LIMITS.md)); the operator STOP is the stop path | §2 below |
 
 ### Wi-Fi link (firmware 3.2.6, measured 27 Nov)
 
@@ -269,7 +269,7 @@ NEVER: active braking / regeneration (INA219 bus limit 26 V)
 
 ### Emergency stop
 
-There is no E-stop input or E-stop state in the current architecture. GPIO 15 is intentionally unused (`ESTOP_INPUT = UNCONFIGURED` in `pinmap.h`), the `EXTERNAL_ESTOP` trip reason and the `TORQVA_ESTOP_INPUT_WIRED` build flag were removed, and the `es` field of the `status` frame is still emitted by firmware. The stop paths are the operator STOP command (it does not wait for a session renewal and supersedes motion commands that arrived before it; see STOP priority in [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md)), the authenticated-session loss stop, the electrical and thermal protections listed below, and the task watchdog. A physical cut-off (power switch or relay) is a rig decision outside TORQVA software.
+There is no E-stop input or E-stop state in the current architecture. GPIO 15 is intentionally unused (`ESTOP_INPUT = UNCONFIGURED` in `pinmap.h`), the `EXTERNAL_ESTOP` trip reason and the `TORQVA_ESTOP_INPUT_WIRED` build flag were removed, and the `es` field of the `status` frame is still emitted by firmware. The stop paths are the operator STOP command (it does not wait for a session renewal and supersedes motion commands that arrived before it; see STOP priority in [CONTROL_ARCHITECTURE.md](CONTROL_ARCHITECTURE.md)), `SET_SPEED 0`, and a controller restart by the task watchdog. **The current firmware source evaluates no electrical or thermal protection and does not stop when the session or the host link is lost** ([OPERATING_LIMITS.md](OPERATING_LIMITS.md)); the values listed below are stored and reported. A physical cut-off (power switch or relay) is a rig decision outside TORQVA software.
 
 > [!IMPORTANT]
 > GPIO 15 is also `XTAL_32K_P` on the ESP32-S3. Confirm on your board's schematic that no 32 kHz crystal or other circuit uses it before wiring.
@@ -721,7 +721,7 @@ Each page opens with a short, plain upper workspace (what is happening, how sure
 
 **Target reached** (Pages 5 and 6; the shared `targetReached.js` module). The band is the larger of 2 % of the target and 1.5 × the firmware's proportional deadband (0.4 % of target, clamped to 3..12 rpm): ±20 rpm at 1,000 rpm, ±10 rpm at 500 rpm. The speed must also stay inside the band on fresh readings (3 s, at least 3 samples spanning 2 s; widened to 2.5 × the median gap when the page is polling). The earlier 40 rpm / 3 % figure is the backend's *saturation* test and now only serves that purpose. The pages show requested speed, measured speed, deviation (rpm and %) and the band. This is the controller's design accuracy; the rig's real Hall scatter is NOT VERIFIED.
 
-**STOP.** A STOP raises the bridge's stop epoch and goes straight to the single writer. Motion commands that arrived earlier are rejected with `SUPERSEDED_BY_STOP` at three points (after the manual lock, after the renewal wait, and inside the wire lock just before the write), so the wire order is never "STOP, then motion". Authentication, sequence numbering and the single-writer rule are unchanged. A diagnostic step's own STOP does not supersede anything; an unauthorised or not-connected STOP supersedes nothing. Measurements: the `stop-contention-before` and `stop-contention-after` JSON files in the report folder's `e2e` directory (regenerate with the `measure_stop_contention.py` script).
+**STOP.** A STOP raises the bridge's stop epoch and goes straight to the single writer. Motion commands that arrived earlier are rejected with `SUPERSEDED_BY_STOP` at two points (after the manual lock, and inside the wire lock just before the write), so the wire order is never "STOP, then motion". Authentication, sequence numbering and the single-writer rule are unchanged. A diagnostic step's own STOP does not supersede anything; an unauthorised or not-connected STOP supersedes nothing. Measurements: the `stop-contention-before` and `stop-contention-after` JSON files in the report folder's `e2e` directory (regenerate with the `measure_stop_contention.py` script).
 
 **Physical command path.** Page 5 sends only `SET_SPEED` or `STOP` through the existing authenticated bridge. The recorded command id is read back from the bridge's command list; a request that left without an answer is "execution uncertain" and is never resent.
 
@@ -957,7 +957,7 @@ See `frontend/src/tests/`. The Diagnostic Intelligence V2 tests are the `dv2_*` 
 - `test_direct_operator_control.py` — Hall sensor never throttles motor; duty and RPM controls are independent
 - `test_torqva_p19_pins.py` — every required GPIO is assigned; none uses a reserved ESP32-S3 N16R8 pin
 - `test_torqva_hardware_wiring_docs.py`: every documented power, ground, passive and cable entry quotes its doc verbatim, and none comes from the historical `HARDWARE_WIRING.md` table. No entry carries a GPIO, and the A3144 supply stays unconnected. `torqva_pin3d_breadboard.test.js`: one jumper per firmware wire, motor power never on a breadboard, and an empty strip means no connection
-- `test_torqva_direct_control_link.py`: a STOP is never queued behind a motion command waiting for a session renewal; a superseded motion command never reaches the wire after the STOP; the single writer and sequence monotonicity hold
+- `test_torqva_direct_control_link.py`: a STOP is never queued behind a motion command; a superseded motion command never reaches the wire after the STOP; the single writer and sequence monotonicity hold
 - `dv2_target_reached.test.js`: 1,036 rpm is not "reached" at a 1,000 rpm target; one reading in the band is not enough
 - `test_torqva_p21_legacy_retired.py` — legacy sketch text (`MOTOR_ON`, `MOTOR_OFF`, old TCP endpoints) is rejected; cannot enter physical mode via old protocol
 
@@ -977,7 +977,7 @@ pip install -r requirements.txt
 # Start (software only — safe, no hardware needed)
 cd frontend
 npm run dev:sim
-# → Backend: http://127.0.0.1:8000  (API docs: /docs)
+# → Backend: http://127.0.0.1:8000  (API docs: /docs, on for a loopback launcher only)
 # → Frontend: http://localhost:5173  (auto-signed-in as admin in dev)
 
 # Start (with hardware — connects to one plugged-in ESP32-S3)
@@ -1125,7 +1125,7 @@ Earlier commits (before 25 Nov):
 
 | Item | Status |
 |---|---|
-| Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. The firmware's own protections (current, voltage, temperature, overspeed, RPM loss, heartbeat) stay active; the values and the link-loss behaviour are in [OPERATING_LIMITS.md](OPERATING_LIMITS.md) (source-defined; NOT VERIFIED for the image on RIG-1). |
+| Direct Motor Operation | Enabled in software. Commands are dispatched instantly, with no human attestation gates. The current firmware source evaluates no protective trip (current, voltage, temperature, overspeed, RPM loss, heartbeat); the stored values and the link-loss behaviour are in [OPERATING_LIMITS.md](OPERATING_LIMITS.md) (source-defined; NOT VERIFIED for the image on RIG-1). |
 | OTA signing keys | `firmware/src/ota_pubkey.h` and `TORQVA_OTA_PUBLIC_KEY` don't match the key RIG-1 trusts. The 3.2.x releases were built from an isolated copy. |
 | Wi-Fi hardware coverage | Not run: power-rail cold boots, and a physical hotspot power-off on 3.2.6. One scan in six failed for an uncaptured reason. The IDF 4.4.7 driver fault is avoided, not fixed. The 10 Dec drops are open (see the status table); 3.3.5 on the board is NOT VERIFIED. |
 | Firmware 3.3.5 deployment | Source at 3.3.5; the board last reported 3.3.4. Not flashed or read back, so NOT VERIFIED. |

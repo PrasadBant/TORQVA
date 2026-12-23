@@ -202,6 +202,7 @@ def test_the_engine_refuses_even_when_the_first_barrier_is_gone(world, monkeypat
     """The parse check and the engine's own lock are independent."""
     w = world[0]
     monkeypatch.setattr(A, "validate", lambda con, sql, names: sql)
+    monkeypatch.setattr(A.Analytics, "isolated", False)              # the replaced check exists only in this process, so the query runs here
     out = (tmp_path / "x.csv").as_posix()
     outside = (tmp_path / "secret.csv")
     outside.write_text("a\n1\n", encoding="utf-8")

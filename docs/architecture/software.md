@@ -44,7 +44,7 @@ The two device environments differ only in which port carries `Serial`; they are
 cd backend
 python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000 --no-proxy-headers      # --no-proxy-headers: the gateway's X-Forwarded-For must not replace the peer address. Loopback; the ESP32 TLS gateway connects from this machine. Another host needs its own token (LAN_WIFI_CONFIGURATION.md)
 ```
-- Swagger API Docs: `http://localhost:8000/docs`
+- Swagger API Docs: `http://localhost:8000/docs`, only when `TORQVA_API_DOCS=1` (the development launcher sets it on loopback)
 - TCP Server automatically listens on Port `5001`.
 
 ### Run Pytest Test Suite:

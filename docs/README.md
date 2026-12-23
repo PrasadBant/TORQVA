@@ -11,6 +11,15 @@ Start with the repository [`README.md`](../README.md) for running, testing and t
 - [No-Legacy development policy](architecture/NO_LEGACY_POLICY.md) and the [compatibility register](architecture/COMPATIBILITY_REGISTER.md) (what is kept on purpose, with owner and removal condition)
 - [Firmware safety library notes](../config/safety/README.md) and the superseded 27 Nov [motor-safety record](reports/MOTOR_SAFETY_OPEN_ITEMS.md) (the former safety and access inventory was retired with the interlock design)
 
+## Security
+
+- [Security architecture](security/SECURITY_ARCHITECTURE.md), [threat model](security/THREAT_MODEL.md), [credentials and rotation](security/CREDENTIALS_AND_ROTATION.md)
+
+## Deployment and operations
+
+- [Installation](deployment/INSTALLATION.md), [configuration](deployment/CONFIGURATION.md), [Docker](deployment/DOCKER.md)
+- [Backup and recovery](deployment/BACKUP_AND_RECOVERY.md), [releases and rollback](deployment/RELEASE_PROCESS.md), [CI and dependencies](deployment/CI_CD.md)
+
 ## Status and readiness
 | Document | Contents |
 |---|---|

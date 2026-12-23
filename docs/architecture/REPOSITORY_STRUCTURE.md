@@ -22,7 +22,7 @@ TORQVA/
     torqva/device/firmware/     Firmware Manager: releases and OTA state machine, source workspace (studio), builder, signing, flash service, jobs, history
     torqva/telemetry/           Device state, history, fan-out and recording
     torqva/safety/              Readiness reporting and operating configuration
-    torqva/access/              Tokens, roles and device keys
+    torqva/access/              Tokens, roles, device keys, host check and security headers, security log
     torqva/models/, shared/     Common models and persistence
     torqva/incident_pipeline/   Simulation incident loop (gate, Safety Supervisor, dispatcher)
     torqva/analysis/             Diagnostics and recommendation engines, and the Diagnostic Workflow (workflow.py)
@@ -36,7 +36,7 @@ TORQVA/
   config/                       Seed data and configuration ownership
   scripts/                      Provisioning, builds, development and test tools; check_repo_integrity.py and its allowlist
   .github/workflows/            CI: repository integrity, frontend tests and build, firmware host tests
-  docker/                       Container toolchain for isolated Experiment firmware builds (the rig's firmware builds on the host with PlatformIO)
+  docker/                       app/: the application image that compose.yaml builds (docs/deployment/DOCKER.md). torqva-pio/: toolchain for isolated Experiment firmware builds (the rig's firmware builds on the host with PlatformIO)
   tests/                        System and hardware acceptance runbooks
   docs/                         Architecture, hardware, testing, reports and history
   AGENTS.md, CLAUDE.md          Instructions for coding agents (hard rules, commands, code-graph rules)

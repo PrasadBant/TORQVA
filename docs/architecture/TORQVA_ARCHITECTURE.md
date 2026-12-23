@@ -22,7 +22,7 @@ Status: firmware layer implemented and host-tested; backend modules below are th
 
 **Rule (simulation incident loop):** nothing downstream of the gate can reach the simulated device except through the Safety Supervisor, and the device firmware re-validates everything. Physical commands do not pass through the gate or the supervisor: they are operator commands validated in `control/manual.py` and again by the firmware. ML/LLM modules emit *proposals* (typed `ProposedAction`); they have no import path to the command dispatcher.
 
-Safety layers (independent): device firmware (`torqva_core::SafetyMonitor`, ✅) → backend Safety Supervisor (simulation incident pipeline) → UI (display only). Manual physical control does not pass through the Supervisor; see `CONTROL_ARCHITECTURE.md`.
+Safety layers (independent): device firmware (`torqva_core::SafetyMonitor`; the current source evaluates **no** trip, see [OPERATING_LIMITS.md](OPERATING_LIMITS.md)) → backend Safety Supervisor (simulation incident pipeline) → UI (display only). Manual physical control does not pass through the Supervisor; see `CONTROL_ARCHITECTURE.md`.
 
 ## 2. Firmware (✅ `firmware`)
 

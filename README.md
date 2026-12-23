@@ -2,7 +2,7 @@
 
 # TORQVA
 
-**Motor monitoring, diagnostics and protected control for an ESP32-S3 + BTS7960 test rig.**
+**Motor monitoring, diagnostics and authenticated control for an ESP32-S3 + BTS7960 test rig.**
 
 One cockpit for a small motor rig. It shows what was requested, what the board acknowledged, what the sensors measured, and what is only simulated or predicted, and it never presents a missing reading as a number.
 
@@ -24,7 +24,7 @@ One cockpit for a small motor rig. It shows what was requested, what the board a
 
 > **Firmware status.** `firmware/` (PlatformIO) is the **sole supported firmware**. The old `smart_motor_monitor` sketch was retired from the current tree, together with its backend (unauthenticated `/api/motor`, `/api/ingest`, TCP port 5001); they exist only in Git history and must not be recovered, built or uploaded. Old serial text such as `STATUS: MOTOR OFF` is **not** valid TORQVA telemetry; the supported firmware must implement the current TORQVA device protocol.
 >
-> **Hardware readiness is unverified; the hardware is not ready for physical motor operation.** Software builds and simulated tests do not prove physical motor behaviour, and the limits of the image on the board have not been read back ([what the source defines](docs/architecture/OPERATING_LIMITS.md)). The software architecture is direct manual control (see [the control architecture](docs/architecture/CONTROL_ARCHITECTURE.md)): START, STOP, manual RPM/PWM, ramps and the Regular/Extended modes are available to an authenticated operator, and the electrical, thermal and feedback protections are enforced by the firmware. Firmware and integration history is in [TORQVA_HARDWARE_READINESS.md](docs/hardware/TORQVA_HARDWARE_READINESS.md).
+> **Hardware readiness is unverified; the hardware is not ready for physical motor operation.** Software builds and simulated tests do not prove physical motor behaviour, and the limits of the image on the board have not been read back ([what the source defines](docs/architecture/OPERATING_LIMITS.md)). The software architecture is direct manual control (see [the control architecture](docs/architecture/CONTROL_ARCHITECTURE.md)): START, STOP, manual RPM/PWM, ramps and the Regular/Extended modes are available to an authenticated operator. **The current firmware source stores and reports electrical and thermal limits but does not evaluate them**: no protective trip, start interlock or heartbeat cut-off, and no session check on motion commands ([operating limits](docs/architecture/OPERATING_LIMITS.md)). Do not rely on this software to protect the rig or a person. Firmware and integration history is in [TORQVA_HARDWARE_READINESS.md](docs/hardware/TORQVA_HARDWARE_READINESS.md).
 
 ## Contents
 
@@ -32,15 +32,15 @@ One cockpit for a small motor rig. It shows what was requested, what the board a
 
 ## Overview
 
-TORQVA is a motor monitoring, diagnostics and protected-control application for an ESP32-S3 and BTS7960/IBT-2 motor-driver test rig. A React cockpit talks to an authenticated FastAPI service. The service reaches the board over USB serial or an authenticated outbound Wi-Fi WebSocket, forwards operator commands, and streams telemetry back.
+TORQVA is a motor monitoring, diagnostics and control application for an ESP32-S3 and BTS7960/IBT-2 motor-driver test rig. A React cockpit talks to an authenticated FastAPI service. The service reaches the board over USB serial or an authenticated outbound Wi-Fi WebSocket, forwards operator commands, and streams telemetry back.
 
 **The problem.** A small motor rig is easy to run and hard to trust. A dashboard can show a requested speed as if it were the real speed, show a dead sensor as zero, or let a stop command wait behind other traffic. Each of these hides what the equipment is doing.
 
-**The approach.** TORQVA keeps those distinctions visible and enforces protections in two places.
+**The approach.** TORQVA keeps those distinctions visible and validates every command in two places.
 
 - Every value carries its origin: measured, derived, commanded, simulated or predicted.
 - Commands report **SENT**, **ACKNOWLEDGED** and **EXECUTED** separately.
-- The backend validates every command and the firmware validates it again. The firmware enforces current, voltage, temperature, overspeed, RPM-loss and heartbeat protections on its own.
+- The backend validates every command and the firmware validates its type and range again. The firmware does not currently enforce current, voltage, temperature, overspeed, RPM-loss or heartbeat protections.
 - **Physical** and **Simulation** are separate modes with separate data paths.
 
 **Who it is for:** engineers and students who build, bench-test and diagnose small motor rigs, and reviewers who need to see exactly what has and has not been verified.
@@ -50,7 +50,7 @@ TORQVA is a motor monitoring, diagnostics and protected-control application for 
 | Area | Capability |
 |---|---|
 | **Direct manual control** | Authenticated operators send START, STOP, SET_SPEED, SET_PWM and SET_RAMP. Role checks, backend validation and firmware validation all apply. |
-| **Prioritised STOP** | A STOP does not wait behind a motion command that is waiting for a session renewal, and no earlier motion command reaches the wire after it. Authentication and the single-writer rule are unchanged. |
+| **Prioritised STOP** | A STOP does not queue behind other commands, and no motion command that arrived before it reaches the wire after it. API sign-in and the single-writer rule are unchanged. |
 | **Live Monitor** | Time-series charts with event marks, provenance, and stale or invalid-data warnings for Hall RPM, PWM, current, bus voltage, power and temperature. |
 | **Digital Twin** | Three.js 3D view with a 2D fallback, component inspection, section and exploded views, and a status layer built only from real readings. |
 | **Diagnostic Intelligence** | Eight pages: Diagnostic Summary, Anomaly Detection, Failure Prediction (continue, reduce-speed and stop what-ifs), Root Cause Analysis, Action Recommendations, Recovery Verification, Continuous Intelligence and Performance Evaluation. |
@@ -101,13 +101,13 @@ flowchart LR
         SIM["Simulation service"]
     end
     subgraph Rig["Test rig"]
-        FW["ESP32-S3 firmware<br/>protections and drive control"]
+        FW["ESP32-S3 firmware<br/>validation and drive control"]
         DRV["BTS7960 driver and motor"]
         SEN["Sensors<br/>Hall, current, voltage, temperature"]
     end
     UI <-->|"REST + WebSocket"| API
     API --> RBAC --> CMD --> BR
-    BR <-->|"USB serial or TLS WebSocket<br/>JSON lines, HMAC-authenticated"| FW
+    BR <-->|"USB serial or TLS WebSocket<br/>JSON lines"| FW
     FW --> DRV
     SEN --> FW
     BR --> TEL --> API
@@ -131,8 +131,8 @@ sequenceDiagram
     UI->>API: POST /device/commands (bearer token)
     API->>API: Role check, then validate the command
     API->>BR: Authenticated command
-    BR->>FW: JSON line with sequence number and HMAC
-    FW->>FW: Validate again, apply protections
+    BR->>FW: JSON line with sequence number (and HMAC in a session)
+    FW->>FW: Validate type and range
     FW-->>BR: ack ACCEPTED, then COMPLETED
     BR-->>API: SENT, ACKNOWLEDGED, EXECUTED
     FW-->>API: Telemetry frames (measured RPM, PWM, current)
@@ -176,10 +176,10 @@ sequenceDiagram
 
 ## Engineering highlights
 
-- **A stop that does not queue.** Motion commands wait on a lock while an idle session renews, which can take up to 1.5 s. A STOP now bypasses that lock, raises a stop epoch that rejects earlier motion commands (`SUPERSEDED_BY_STOP`) at three points, and goes straight to the single writer. Nothing is written concurrently, and no motion line is written after the STOP. This removed a measured in-process wait of about 1.4 s (one waiting command) and 4.4 s (three).
+- **A stop that does not queue.** No command waits for a session renewal. A STOP does not take the lock that serialises the other commands, raises a stop epoch that rejects motion commands which arrived before it (`SUPERSEDED_BY_STOP`), and goes to the single writer; it can still wait for a write already in progress and short internal locks. An earlier design made motion commands wait for a renewal and a STOP queue behind them; that wait is gone ([details](docs/architecture/CONTROL_ARCHITECTURE.md)).
 - **One definition of "target reached".** The band is the larger of 2 % of the target and 1.5 times the firmware's proportional deadband (0.4 % of target, clamped to 3 to 12 rpm), so ±20 rpm at 1,000 rpm. The speed must also stay inside the band on fresh readings. The 40 rpm / 3 % figure that the backend uses to detect a saturated controller is no longer used as a "reached" test.
 - **Honest data semantics.** Invalid or missing readings are `null` or `UNAVAILABLE`. A per-frame quality bitmask marks each channel invalid in the data itself.
-- **Authenticated device link.** Commands carry a sequence number and an HMAC under an authenticated session. Wi-Fi uses TLS, and a standby Wi-Fi link must prove its key before it can take over from USB.
+- **Authenticated device link.** Board and backend prove a per-device key. Configuration, OTA and Wi-Fi requests are checked against it; motion commands carry the HMAC but the current firmware does not require it. Wi-Fi uses TLS, and a standby Wi-Fi link must prove its key before it can take over from USB.
 - **Safe Wi-Fi switching.** The board keeps its working network until the new one is verified, and the computer follows and rolls back on failure.
 - **Signed firmware.** OTA images are ECDSA-signed and SHA-256-checked. The board confirms the new image after self-tests or rolls back automatically.
 - **Layered diagnosis.** In Simulation, a baseline-based anomaly layer, Bayesian fault ranking, conformal prediction intervals and a deterministic decision gate are evaluated end to end. Physical diagnosis makes no model-based claim, because no validated physical model exists yet.
@@ -241,7 +241,7 @@ This starts the same stack plus USB auto-connect and the outbound Wi-Fi device l
 
 - With exactly one USB-serial board present (CH340/CH343, CP210x, FTDI or Espressif), the backend connects by itself. `TORQVA_AUTOCONNECT=0` turns this off and `TORQVA_DEVICE_PORT=COMx` pins one port.
 - Over Wi-Fi, the board also needs the TLS gateway and provisioned network settings: see [the Wi-Fi setup guide](docs/hardware/WIFI_SETUP_GUIDE.md).
-- No motor command is accepted until the board has completed the TORQVA handshake and an authenticated session.
+- The backend sends commands only to a connected board that completed the TORQVA handshake. The firmware does not require an authenticated session for motion commands.
 - `TORQVA_FORCE_UNLOCK`, `TORQVA_DIRECT_MODE` and `TORQVA_REMOVE_BLOCKERS` do not enable a bypass.
 - Follow [the hardware bring-up checklist](docs/hardware/TORQVA_HARDWARE_BRINGUP_CHECKLIST.md) with motor power isolated before any powered run.
 </details>
@@ -254,7 +254,7 @@ cd backend
 python -m uvicorn main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
-Set `TORQVA_TOKENS` first. The API fails closed: without tokens, every request returns 401. Interactive API docs are served at `/docs`. Keep `--no-proxy-headers` whenever the HTTPS gateway fronts this backend: the gateway names the board in `X-Forwarded-For`, and uvicorn's default would rewrite the peer address to it, so the backend would refuse the board's link as "not the local gateway" (`PEER_NOT_ALLOWED`).
+Set `TORQVA_TOKENS` first. The API fails closed: without configured tokens it answers 503, and 401 to an unknown token. API docs at `/docs` are off unless `TORQVA_API_DOCS=1`. Full steps: [installation](docs/deployment/INSTALLATION.md). Keep `--no-proxy-headers` whenever the HTTPS gateway fronts this backend: the gateway names the board in `X-Forwarded-For`, and uvicorn's default would rewrite the peer address to it, so the backend would refuse the board's link as "not the local gateway" (`PEER_NOT_ALLOWED`).
 </details>
 
 <details>
@@ -281,7 +281,10 @@ Settings are environment variables read by the backend. The common ones:
 | Variable | Purpose |
 |---|---|
 | `TORQVA_TOKENS` | JSON list of `{sha256, user, role}` entries (SHA-256 of each token). Required; the API fails closed without it |
-| `TORQVA_CORS_ORIGINS` | Allowed browser origins (development uses a permissive setting; set it explicitly for any other deployment) |
+| `TORQVA_CORS_ORIGINS` | Allowed browser origins; default the local Vite development server, a wildcard is ignored |
+| `TORQVA_ALLOWED_HOSTS` | Host names and addresses answered besides loopback. Until an address is listed, a browser that uses it is refused for everything, STOP included |
+| `TORQVA_API_DOCS` | `1` serves `/docs` (off by default) |
+| `TORQVA_DATA_DIR` | Data root other than `backend/data` |
 | `TORQVA_AUTOCONNECT` | `0` disables USB auto-connect |
 | `TORQVA_DEVICE_PORT` | Pin one serial port, for example `COM7` |
 | `TORQVA_DEVICE_LINK` | `1` accepts the outbound Wi-Fi device link |
@@ -332,7 +335,7 @@ curl -X POST http://127.0.0.1:8000/api/torqva/device/commands \
   -d '{"action": "SET_SPEED", "rpm": 1000}'
 ```
 
-The full list is in [the API reference](docs/architecture/API_REFERENCE.md) and the live OpenAPI page at `/docs`.
+The full list is in [the API reference](docs/architecture/API_REFERENCE.md), and in the OpenAPI page at `/docs` when `TORQVA_API_DOCS=1`. All variables: [configuration](docs/deployment/CONFIGURATION.md).
 
 ## Testing and validation
 
@@ -346,20 +349,19 @@ cd firmware ; python -m platformio test -e native
 python scripts/check_repo_integrity.py                  # static checks; the same job runs in CI
 ```
 
-| Suite | Last recorded result (5 Dec 2026) |
+| Suite | Result |
 |---|---|
-| Backend (pytest) | 1,910 passed, 1 skipped (POSIX file permissions), 1 failed |
-| Frontend (Vitest) | 731 passed; production build succeeds |
-| Firmware (native) | 302 of 302 passed |
-| Browser scenarios | 71 of 71 in Simulation; 44 of 44 against a mocked device |
-| Visual sweep | 80 screenshots, no horizontal overflow, no console errors |
-| Accessibility audit | 16 of 16 page and theme combinations clean |
+| Backend (pytest) | 23 Dec 2026: 3,225 passed, 0 failed, 2 skipped (POSIX file permissions) |
+| Frontend (Vitest) and production build | 23 Dec 2026: 1,063 passed; the build succeeds |
+| Firmware (native) | Historical, 5 Dec 2026: 302 of 302 |
+| Browser scenarios | Historical, 5 Dec 2026: 71 of 71 in Simulation; 44 of 44 against a mocked device |
+| Visual sweep and accessibility | Historical, 5 Dec 2026: 80 screenshots without overflow or console errors; 16 of 16 page and theme combinations clean |
 
-The one backend failure is the repository-integrity test. It reports four errors while `docs/eval/copilot/` is untracked; against an index that includes those files, the check reports none. The browser scenarios run against an isolated backend and, for the Physical pages, against a mocked device. None of these runs opened a serial port, flashed firmware or moved a motor.
+The browser scenarios run against an isolated backend and, for the Physical pages, against a mocked device. None of these runs opened a serial port, flashed firmware or moved a motor.
 
 The three workflows, and what each one does and does not prove, are described in [the testing workflows](docs/testing/TESTING_WORKFLOWS.md).
 
-Continuous integration runs only the fast, hardware-free integrity checks. The full backend suite is run locally because the Edge AI tests need a large toolchain.
+Continuous integration runs hardware-free checks; what it covers is in [CI and dependencies](docs/deployment/CI_CD.md). The full backend suite is run locally because the Edge AI tests need a large toolchain.
 
 ## Performance and measurements
 
@@ -370,40 +372,42 @@ Only measured figures that exist in the repository are listed here.
 | Wi-Fi link, 15-minute run on RIG-1 (firmware 3.2.6) | 0 drops, 0 reboots, telemetry fresh 99.89 % of the time | Motor power disconnected |
 | Cold boots over Wi-Fi | 8 of 8 authenticated on the first link in 9.4 to 11.6 s | Motor power disconnected |
 | USB to Wi-Fi handover | 1.09 s | Motor power disconnected |
-| STOP wait inside the backend, behind one command waiting for a renewal | about 1,394 ms before, 0.11 ms after | In-process software timing only |
-| STOP wait, behind three queued motion commands | about 4,367 ms before, 0.10 ms after | In-process software timing only |
+| STOP wait inside the backend, behind one command waiting for a renewal (historical, 5 Dec 2026) | about 1,394 ms before, 0.11 ms after | In-process software timing only |
+| STOP wait, behind three queued motion commands (historical, 5 Dec 2026) | about 4,367 ms before, 0.10 ms after | In-process software timing only |
 
-The STOP figures time a Python call inside the backend. They do **not** include the transport, the firmware loop, the driver stage or the mechanical stop. Physical STOP latency has not been measured.
+The STOP figures measured a renewal wait that no longer exists; they time a Python call inside the backend. They do **not** include the transport, the firmware loop, the driver stage or the mechanical stop. Physical STOP latency has not been measured.
 
 ## Security, safety and known limitations
 
 **Implemented**
 
 - Bearer-token authentication with role checks, failing closed without configured tokens. The published development token works only when the servers are bound to loopback.
-- HMAC-authenticated device commands with sequence numbers, and an authenticated session with the board.
+- An authenticated session with the board for configuration, OTA and Wi-Fi requests. Details: [security architecture](docs/security/SECURITY_ARCHITECTURE.md).
 - TLS for the Wi-Fi link, signed OTA images, and OTA requests authenticated in every build.
-- Backend and firmware validation of every command, and firmware-side protections for current, voltage, temperature, overspeed, RPM loss and heartbeat. [Operating limits](docs/architecture/OPERATING_LIMITS.md) lists the values the source applies and what a lost host link does.
-- An append-only audit log and a repository integrity check in CI.
+- Backend and firmware validation of every command.
+- A security log of refused requests, an audit log (held in memory, lost at restart) and a repository integrity check in CI.
 
 **Not verified, or not present**
 
 - **Physical motor operation is not verified.** Software builds and simulated tests do not prove physical behaviour, and the limits in the image on the board have not been read back. What was verified on the rig (RIG-1) was the board, its USB and Wi-Fi links and its telemetry, with motor power disconnected.
 - **Physical STOP latency**, real Hall-speed scatter, a real speed reduction and real communication loss are all unmeasured.
-- **There is no emergency-stop input** (`ESTOP_INPUT = UNCONFIGURED`) and no physical power relay. The stop paths are the operator STOP, the session-loss stop and the firmware's electrical and thermal protections.
+- **The firmware does not currently protect the rig**: no current, voltage, temperature, overspeed, RPM-loss or heartbeat trip, no start interlock, and no authentication of motion commands. A lost host link does not stop the drive ([operating limits](docs/architecture/OPERATING_LIMITS.md)).
+- **There is no emergency-stop input** (`ESTOP_INPUT = UNCONFIGURED`) and no physical power relay. The stop paths are listed in [operating limits](docs/architecture/OPERATING_LIMITS.md).
 - Vibration RMS is not measured by the current firmware, so physical anomaly detection is limited; the intelligence models were developed and evaluated in simulation only.
-- Open hardening items: development CORS settings, no API rate limiting and no token expiry.
+- Open hardening items: no API rate limiting, plain HTTP from the backend, tokens expire only if an entry says so, no Secure Boot or flash encryption ([threat model](docs/security/THREAT_MODEL.md)).
 - `firmware/` is the only supported firmware. The old `smart_motor_monitor` sketch and its unauthenticated backend were retired and must not be recovered, built or uploaded.
 
 ## Deployment
 
-There is no production deployment pipeline. The repository supports local and LAN use.
+Installation is manual and nothing is published or deployed automatically. It is built for one computer and a trusted local network.
 
 - **Local:** `npm run dev` or `npm run dev:sim`, as above.
 - **LAN with a device on Wi-Fi:** `npm run dev:lan` starts a gateway that forwards only the device routes to the loopback backend, and `scripts/development/start_lan.ps1` with `configure_lan_firewall.ps1` prepare the host. The gateway stops with the launcher, however the launcher ends. When this computer has two Wi-Fi adapters on the board's network, choose the one the board dials once with `python -m torqva.device.lan_address set "<adapter name>"` (run from `backend/`); its current address is then used by the gateway and by the backend, with no address written down. Follow [the Wi-Fi setup guide](docs/hardware/WIFI_SETUP_GUIDE.md).
 - **Firmware releases:** build with PlatformIO, sign with `scripts/build/sign_firmware.py`, and deliver by guarded USB flash or signed OTA from the Firmware Manager. See [the wireless architecture](docs/architecture/WIRELESS_ARCHITECTURE.md).
-- **Container:** `docker/torqva-pio` is a toolchain image for isolated experiment builds only. The rig's own firmware builds on the host.
+- **Container:** `docker compose` runs the backend and web app for Simulation and analysis ([DOCKER.md](docs/deployment/DOCKER.md)). `docker/torqva-pio` is a toolchain image for isolated experiment builds only; the rig's own firmware builds on the host.
+- **Operations:** [installation](docs/deployment/INSTALLATION.md), [configuration](docs/deployment/CONFIGURATION.md), [backup and recovery](docs/deployment/BACKUP_AND_RECOVERY.md), [releases and rollback](docs/deployment/RELEASE_PROCESS.md).
 
-Before exposing the API beyond a trusted network, set explicit CORS origins, provide tokens, and put TLS in front of it.
+Before exposing the API beyond a trusted network, provide your own tokens, list the host names and origins, and put TLS in front of it.
 
 ## Roadmap
 
@@ -411,7 +415,7 @@ Before exposing the API beyond a trusted network, set explicit CORS origins, pro
 |---|---|
 | Implemented | Direct manual control with the prioritised STOP; Live Monitor; Digital Twin V3; the eight diagnostic pages; Hardware Manager and Firmware Manager (software-verified); Wi-Fi link and provisioning (bench-verified on RIG-1 with motor power disconnected); Edge Neural AI (software only) |
 | Needs the rig | Measure physical STOP latency on USB and Wi-Fi, including during a session renewal; measure Hall-speed scatter at several speeds; run a real speed reduction; test real communication loss; read back the operating limits from the board |
-| Open work | Align the OTA signing key trusted by RIG-1 with the repository; measure vibration so physical anomaly detection can be validated; production CORS configuration; token expiry and API rate limiting; a power relay or emergency-stop input if the rig requires one |
+| Open work | Align the OTA signing key trusted by RIG-1 with the repository; measure vibration so physical anomaly detection can be validated; API rate limiting; firmware protection evaluation and device-side authentication of motion commands (owner decision); a power relay or emergency-stop input if the rig requires one |
 
 Open items are gaps recorded in [the project overview](docs/architecture/PROJECT_OVERVIEW.md#13-known-gaps--open-work), not scheduled commitments.
 

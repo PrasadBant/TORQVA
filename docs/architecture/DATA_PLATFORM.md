@@ -162,9 +162,11 @@ SELECT source_id, avg(rpm) AS rpm, max(housing_c) AS housing_c FROM telemetry
 WHERE event_time >= TIMESTAMP '2026-12-05 17:00:00' AND event_time < TIMESTAMP '2026-12-05 18:00:00' GROUP BY source_id;
 ```
 
-The page has twelve more. What a query may do: one `SELECT` over the tables listed on the page. Files, other databases, settings, extensions and any change are refused twice: by the check of
-the parsed statement, and by DuckDB itself with external access off and its configuration locked. Limits: 512 MB, 2 threads, 2 queries at a time, 20 s, 5,000 rows, 8 MB. Bronze is not offered,
-because raw event text holds RFID tag ids and names.
+The page has twelve more. What a query may do: one `SELECT` over the tables listed on the page. The parsed statement is checked first; DuckDB then runs with external
+access off, only the live Parquet files allowed and its configuration locked. That second barrier still allows writing to an allowed file, so the parse check is what keeps
+a query read only. Each query runs in a **separate process** (`warehouse/query_worker.py`) with a 1 GB memory cap, below normal priority, without `TORQVA_` or
+credential-like environment variables, and is killed when it misses the time limit. Limits: 512 MB DuckDB memory, 2 threads, 2 queries at a time, 20 s, 5,000 rows, 8 MiB.
+Bronze is not offered, because raw event text holds RFID tag ids and names.
 
 | Role | May |
 |---|---|

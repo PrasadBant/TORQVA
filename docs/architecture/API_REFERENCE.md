@@ -4,7 +4,7 @@ All paths below use the `/api/torqva` prefix. Website routes enforce bearer-toke
 
 | Method and path | Minimum role | Actual behavior |
 |---|---|---|
-| `GET /health/software` | Viewer | Health of the backend process only, never of the motor: uptime, request counts and latency, recent server errors, WebSocket clients and dropped events, background loops, simulation jobs and clock, model state, recorder queue, stores that could not be read or saved, memory and threads. `state` is `OK` or `DEGRADED` with `reasons`; it blocks nothing. |
+| `GET /health/software` | Viewer | Health of the backend process only, never of the motor: uptime, request counts and latency, recent server errors, WebSocket clients and dropped events, background loops, simulation jobs and clock, model state, recorder queue, stores that could not be read or saved, memory and threads; for administrators also the security events under `security`. `state` is `OK` or `DEGRADED` with `reasons`; it blocks nothing. |
 | `GET /device/status` | Viewer | Real bridge connection, transport, device handshake, session and telemetry validity. |
 | `GET /device/history` | Viewer | Physical signal history with null gaps for unavailable readings. |
 | `POST /device/connect` | Admin | Open a named USB serial port (`CONNECTING` until a real `status` frame arrives). |

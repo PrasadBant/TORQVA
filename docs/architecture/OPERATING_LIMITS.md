@@ -69,6 +69,20 @@ The drive stops on `STOP` (always honoured, `control/commands.cpp:28-29`), `SET_
 (`shared/device.cpp:582`). The 27 Nov record that said "`heartbeat_timeout_ms` is 0 in direct mode and losing the link does not stop the drive"
 (`docs/reports/MOTOR_SAFETY_OPEN_ITEMS.md`, marked superseded) describes today's behaviour again, although for a different reason: the value is 2000 ms, nothing reads it.
 
+**Before powered operation.** Because no protection is evaluated, the physical equipment protection (supply current limit or fuse, a way to cut motor power, thermal and mechanical
+protection) needs an independent review by a qualified person. No software test in this repository replaces it.
+
+**Firmware comments that still describe the removed protections** (found 23 December 2026; no firmware file was changed, because a comment edit already changes the source hash of the image).
+To correct at the next firmware review, together with the decision whether protections return:
+
+| File | Comment says |
+|---|---|
+| `firmware/lib/torqva_core/safety/safety.h:2, 20-25, 35-39` | trips latch; sensor, power-loss and thermal stops act |
+| `firmware/lib/torqva_core/safety/interlock.h:2-3` | a start needs a session, a watchdog, no trip and valid sensors |
+| `firmware/lib/torqva_core/shared/device.h:33, 45, 50, 164` | non-STOP commands need a session; boot faults latch |
+| `firmware/lib/torqva_core/sensors/rfid_auth.h:2`, `sensors/sample_guard.h:4` | a tap never bypasses a latch; invalid samples latch a fault |
+| `firmware/src/main.cpp:172, 940` | latched-trip alarm; motion needs a session, fresh feedback and heartbeat |
+
 ## 4. What is not verified
 
 | Item | Why it is open |
