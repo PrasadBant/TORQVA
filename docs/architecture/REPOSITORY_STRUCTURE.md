@@ -27,6 +27,7 @@ TORQVA/
     torqva/incident_pipeline/   Simulation incident loop (gate, Safety Supervisor, dispatcher)
     torqva/analysis/             Diagnostics and recommendation engines, and the Diagnostic Workflow (workflow.py)
     torqva/research/, simulation/ Evaluation studies and simulator
+    torqva/warehouse/           Data platform: recordings and synthetic data as Parquet tables, SQL, dataset versions (see DATA_PLATFORM.md)
     data/, tests/               Runtime state and pytest suites
   firmware/                     PlatformIO project
     src/                        ESP32 entry point and board drivers/communication

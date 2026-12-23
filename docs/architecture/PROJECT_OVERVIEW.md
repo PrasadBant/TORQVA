@@ -87,7 +87,7 @@ The application shell groups the pages into Monitor, Diagnose, Intelligence, Eng
 - **Monitor**: Overview, Live Monitor, Digital Twin.
 - **Diagnose**: Diagnostic Summary, Anomaly Detection, Failure Prediction, Root Cause Analysis, Action Recommendations.
 - **Intelligence**: Recovery Verification, Continuous Intelligence, Performance Evaluation, Edge Neural AI.
-- **Engineering**: Scenario Studio and Lab, primarily simulation research tools.
+- **Engineering**: Scenario Studio and Lab, primarily simulation research tools, and Data Engineering (both modes; see `DATA_PLATFORM.md`).
 - **Hardware & Device**: Hardware Manager and Firmware Manager.
 
 The Physical Overview combines essential readings, active condition and recent activity with direct manual controls. Live Monitor provides time-series charts, event marks, current readings, provenance, and stale or invalid data warnings. The read-only Digital Twin provides a 3D view with a 2D fallback, component inspection, findings, sensor details, section and exploded views, and image export. Diagnostic pages support evidence review, hypotheses, predictions, recommendations, investigation, and recovery verification. Simulation pages provide scenario experiments, workflows, and evaluation tools.
@@ -644,7 +644,8 @@ Intelligence
 
 Engineering
   ├── Scenario Studio
-  └── Lab
+  ├── Lab
+  └── Data Engineering
 
 Hardware & Device
   ├── Hardware Manager  (#/device/<tab>[/<section>])

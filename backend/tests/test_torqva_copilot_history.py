@@ -27,7 +27,8 @@ def make(base: Path, sid: str, mode: str, rpm: float, vib: float, n: int = 60, t
     d = base / sid
     d.mkdir(parents=True)
     d.joinpath("session.json").write_text(json.dumps({"session_id": sid, "mode": mode, "started_at_unix": 1.8e9, "stopped_at_unix": 1.8e9 + n, "duration_s": n, "sample_count": n}), encoding="utf-8")
-    rows = [f"{1.8e9 + i},{rpm},1,2.0,1,12.0,1,24.0,1,{temp + i * 0.01},1,,0,40,1,{vib},1" for i in range(n)]
+    t0 = 0.0 if mode == "SIMULATION" else 1.8e9                              # the simulator stamps seconds since its start
+    rows = [f"{t0 + i},{rpm},1,2.0,1,12.0,1,24.0,1,{temp + i * 0.01},1,,0,40,1,{vib},1" for i in range(n)]
     d.joinpath("readings.csv").write_text(HEAD + "\n".join(rows) + "\n", encoding="utf-8")
     d.joinpath("events.csv").write_text("time_s,kind\n", encoding="utf-8")
 

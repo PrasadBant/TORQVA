@@ -169,6 +169,7 @@ sequenceDiagram
 | `backend/torqva/analysis/` and `intelligence/` | Anomaly detection, prediction, root-cause hypotheses, recovery verification, the Diagnostic Workflow and the Copilot |
 | `backend/torqva/edge_ai/` | The Edge Neural AI workflow: dataset, features, model, parity and verification |
 | `backend/torqva/simulation/` | The deterministic simulator behind Simulation mode |
+| `backend/torqva/warehouse/` | The data platform: checked Parquet tables from recordings, read-only SQL, dataset versions ([details](docs/architecture/DATA_PLATFORM.md)) |
 | `firmware/lib/torqva_core/` | Shared firmware core: communication, control, drivers, safety and telemetry |
 | `frontend/src/pages/` | The diagnostic pages, the Digital Twin and the physical overview |
 | `frontend/src/device/` | Hardware Manager, Firmware Manager, Wi-Fi provisioning |

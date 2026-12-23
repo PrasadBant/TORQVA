@@ -42,7 +42,7 @@ def make_session(root: Path, name: str, *, mode="PHYSICAL", seed=1, rpm=1625.0, 
         rnd = random.Random(seed)
         lines = ["time_s,rpm[rpm],rpm_valid,current[A],current_valid,voltage[V],voltage_valid,power[W],power_valid,housing_temp[C],housing_temp_valid,ambient_temp[C],ambient_temp_valid,duty[%],duty_valid,vib_rms[g],vib_rms_valid,score,score_status"]
         for i in range(n):
-            t = (T0 + i * 0.25) if unix else i * 0.25
+            t = (T0 + i * 0.25) if unix and mode == "PHYSICAL" else i * 0.25          # the simulator never stamps Unix time
             r = rpm + rnd.gauss(0, 8 * noise)
             cur = 0.4 + r / 2500.0 + cur_shift + rnd.gauss(0, 0.02 * noise)
             volt = 24.0 + rnd.gauss(0, 0.05 * noise)

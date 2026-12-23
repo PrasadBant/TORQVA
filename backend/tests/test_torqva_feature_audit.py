@@ -16,6 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from torqva.api.recording_routes import create_recording_router
+from torqva.api.warehouse_routes import create_warehouse_router
 from torqva.api.routes import create_router, install_error_handlers
 from torqva.access.auth import TokenAuth
 from torqva.service import SimulationService
@@ -28,6 +29,11 @@ ENTRIES = [{"sha256": hashlib.sha256(t.encode()).hexdigest(), "user": u, "role":
 
 # The intended minimum role of every HTTP route (README / backend/README.md). A new route must be added here deliberately.
 ROLE = {
+    # Data platform (docs/architecture/DATA_PLATFORM.md)
+    **{("GET", f"/warehouse/{x}"): "viewer" for x in ("overview", "sources", "sources/{sid}/quality", "sources/{sid}/lineage", "schemas", "tables", "runs", "runs/{run_id}", "jobs", "datasets",
+                                                      "datasets/{name}/{version}/{part}")},
+    ("POST", "/warehouse/query"): "viewer", ("POST", "/warehouse/jobs"): "operator", ("POST", "/warehouse/jobs/{jid}/cancel"): "operator", ("POST", "/warehouse/live"): "operator",
+    ("POST", "/warehouse/datasets"): "operator", ("POST", "/warehouse/sources/{sid}/forget"): "admin",
     ("GET", "/health/software"): "viewer",
     ("GET", "/me"): "viewer", ("GET", "/evaluation/latest"): "viewer", ("GET", "/evaluation/c2c4"): "viewer",
     ("GET", "/status"): "viewer", ("GET", "/telemetry"): "viewer", ("GET", "/incidents"): "viewer", ("GET", "/decisions"): "viewer",
@@ -144,6 +150,7 @@ def make(service):
     app = FastAPI()
     auth = TokenAuth(ENTRIES)
     app.include_router(create_recording_router(service, recorder, auth))                        # the same routers, in the same order, as main.py mounts
+    app.include_router(create_warehouse_router(service, auth))
     app.include_router(create_router(service, auth))
     install_error_handlers(app)                                                                 # as main.py does
     return app, TestClient(app)

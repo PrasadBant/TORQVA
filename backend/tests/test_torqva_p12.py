@@ -3,6 +3,7 @@ import ast
 import inspect
 import json
 import os
+import shutil
 import time
 
 import pytest
@@ -56,10 +57,11 @@ def test_committed_confirmation_artifact_is_fresh_and_adopts_nothing():
         assert set(v["abstention_by_regime"]) == set(v["supported_fraction_by_regime"])
 
 
-def test_latest_evaluation_run_selection_does_not_depend_on_file_modification_time():
+def test_latest_evaluation_run_selection_does_not_depend_on_file_modification_time(tmp_path, monkeypatch):
     import hashlib
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+    from torqva.api import routes
     from torqva.api.routes import create_router
     from torqva.access.auth import TokenAuth
     from torqva.service import SimulationService
@@ -67,14 +69,17 @@ def test_latest_evaluation_run_selection_does_not_depend_on_file_modification_ti
     app.include_router(create_router(SimulationService(), TokenAuth([{"sha256": hashlib.sha256(b"v-tok").hexdigest(), "user": "v", "role": "viewer"}])))
     c = TestClient(app)
     H = {"Authorization": "Bearer v-tok"}
-    run1 = os.path.join(DOCS, "eval_sim_run1.json"); st = os.stat(run1)
-    try:
-        os.utime(run1, (time.time() + 3600, time.time() + 3600))      # make the OLDER run look newest by mtime
-        r = c.get("/api/torqva/evaluation/latest", headers=H)
-        assert r.status_code == 200
-        j = r.json()
-        assert j["file"] == "eval_sim_run2.json", j["file"]
-        files = [x["file"] for x in j["available_runs"]]
-        assert files == sorted(files) and "eval_sim_run1.json" in files
-    finally:
-        os.utime(run1, (st.st_atime, st.st_mtime))
+    # A copy of the runs: the test changes a modification time and never touches the repository's own evidence files. The route finds docs/eval from its own path.
+    copy = tmp_path / "docs" / "eval"
+    copy.mkdir(parents=True)
+    for name in os.listdir(DOCS):
+        if name.endswith(".json"):
+            shutil.copy2(os.path.join(DOCS, name), copy / name)
+    monkeypatch.setattr(routes, "__file__", str(tmp_path / "backend" / "torqva" / "api" / "routes.py"))
+    os.utime(copy / "eval_sim_run1.json", (time.time() + 3600, time.time() + 3600))      # make the OLDER run look newest by mtime
+    r = c.get("/api/torqva/evaluation/latest", headers=H)
+    assert r.status_code == 200
+    j = r.json()
+    assert j["file"] == "eval_sim_run2.json", j["file"]
+    files = [x["file"] for x in j["available_runs"]]
+    assert files == sorted(files) and "eval_sim_run1.json" in files

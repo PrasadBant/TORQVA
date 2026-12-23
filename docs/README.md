@@ -5,6 +5,7 @@ Start with the repository [`README.md`](../README.md) for running, testing and t
 ## Current architecture
 
 - [Repository structure](architecture/REPOSITORY_STRUCTURE.md)
+- [Data platform](architecture/DATA_PLATFORM.md) (recordings and synthetic data as checked tables: flow, data model, quality rules, SQL, dataset versions, lineage, commands)
 - [Direct motor control](architecture/CONTROL_ARCHITECTURE.md)
 - [Operating limits and link-loss behaviour](architecture/OPERATING_LIMITS.md) (which limit the source applies, in what order, and what is not verified on the board)
 - [No-Legacy development policy](architecture/NO_LEGACY_POLICY.md) and the [compatibility register](architecture/COMPATIBILITY_REGISTER.md) (what is kept on purpose, with owner and removal condition)
