@@ -1,0 +1,16 @@
+# What the backend needs to run. A deployment installs the exact, hashed set in backend/requirements.lock (docs/deployment/DOCKER.md);
+# the floors here are for development. Developers install requirements.txt, which includes this file and adds the test tools.
+# After a change here, regenerate the lock with the command in docs/deployment/CI_CD.md.
+fastapi>=0.110.0
+starlette>=1.3.1  # security floor: 1.0.0 has published advisories fixed up to 1.3.1 (pip-audit, Dec 2026); installed with fastapi; imported directly by backend/tests/test_torqva_device_link.py
+uvicorn>=0.28.0
+pydantic>=2.6.0
+websockets>=12.0
+numpy>=1.26.0
+duckdb>=1.5,<2  # data platform (torqva/warehouse): SQL over Parquet inside the process, no server; its parse tree and access settings are part of the query barrier, so a new major version is checked first
+pyarrow>=17  # data platform: reads the recordings' CSV and writes the Parquet files
+cryptography>=42.0.0  # firmware release signature verification (ECDSA P-256, torqva/firmware.py); also the test-only certificates of the secure-transport tests
+python-multipart>=0.0.9  # firmware upload (multipart/form-data)
+pyserial>=3.5  # USB serial bridge (opened only on an explicit admin connect request)
+esptool>=4.8,<5  # Wi-Fi provisioning: in-process NVS read/write over USB (API verified on 4.11-4.14; 5.x changed it)
+esp-idf-nvs-partition-gen>=0.3.0  # Wi-Fi provisioning: builds the NVS image in memory
