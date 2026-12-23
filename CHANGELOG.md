@@ -1,0 +1,28 @@
+# Changelog
+
+Summarised from the commit history; the reports under `docs/reports/` hold the evidence and the limits of each phase. No release has been published.
+
+## Unreleased
+
+- Security hardening: a Host allowlist, browser security headers, optional token expiry, API description pages off by default, a log of refused requests.
+- Data platform and imports: user SQL runs in a separate process with its own memory limit, archive reads are bounded, damaged warehouse files are
+  refused instead of copied, and exported text cells cannot run as spreadsheet formulas.
+- Opened by a network address, the backend answers only after that address is listed in `TORQVA_ALLOWED_HOSTS`. See `docs/deployment/CONFIGURATION.md`.
+- Deployment: a Docker image and compose file for Simulation and analysis, hashed Python locks, raised minimum for `starlette`, extended CI, release
+  script. See `docs/deployment/`.
+
+## 2026-12-23
+
+- Data engineering (Phase 6): incremental data platform with quality checks, read-only SQL, versioned datasets, and stricter data isolation.
+- Performance (Phase 5): 45 percent less initial JavaScript; display polls pause in a hidden tab.
+- Software reliability (Phase 3): stress and endurance runner; development-complete with endurance verification outstanding.
+
+## 2026-12-21 to 2026-12-22
+
+- AI evaluation (Phase 2): frozen evaluation suites and core model fixes; experimental candidates were not promoted.
+- Simulation Engine V2 (Phase 1): physics-based 12 V engine, scenarios, faults and synthetic datasets.
+
+## 2026-10-10 to 2026-12-14
+
+- Direct manual control architecture, Firmware Manager, Hardware Manager, Pin Mapping 3D Studio, eight diagnostic pages, signed OTA updates and the
+  Wi-Fi device link.
