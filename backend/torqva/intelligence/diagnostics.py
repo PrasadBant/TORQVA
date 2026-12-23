@@ -1068,7 +1068,7 @@ class DiagnosticsService:
                                 "request it explicitly to inspect it")
         res = analyze_readings(rd, d / "events.csv", simulated=(mode == "SIMULATION"))
         # Only a recording that carries a provenance block naming a handshaken physical device is MEASURED physical data.
-        res["source"] = "SIMULATED" if mode == "SIMULATION" else ("MEASURED" if cl["class"] == "VERIFIED_PHYSICAL" else "UNVERIFIED_RECORDING")
+        res["source"] = "SIMULATED" if cl["class"] == "SIMULATION" else ("MEASURED" if cl["class"] == "VERIFIED_PHYSICAL" else "UNVERIFIED_RECORDING")
         res["classification"] = {"class": cl["class"], "reason": cl["reason"], "evidence": cl["evidence"], "allowed": cl["allowed"]}
         rec = self.registry.add_assessment(mode, {"kind": "historical", "session": sid, "requested_by": user, "at": self.wall(), **res,
                                                   "report_url": f"/recording/sessions/{sid}/report"})

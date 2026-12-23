@@ -456,6 +456,8 @@ def analyze_session_quality(
         notes.append("Simulated recording (SIMULATED); never physical evidence.")
     elif cls in ("TEST_GENERATED_PHYSICAL", "DEVELOPMENT_RUN"):
         notes.append(f"Excluded from production history ({cls}).")
+    elif str(audit.get("reason") or "").startswith("contaminated"):
+        notes.append(f"Excluded from every use: {audit['reason']}.")
     else:
         notes.append("Unrecognized or incomplete session provenance.")
 

@@ -14,9 +14,10 @@ Classes (a session gets exactly one):
                              recordings made before provenance was stored are here. Never treated as verified physical data.
   TEST_GENERATED_PHYSICAL    labelled physical but written by a test run: rows stamped in seconds since start (the recorder writes Unix time for real frames),
                              alone or mixed with Unix-time rows.
-  SIMULATION                 labelled simulation (simulated data; never physical evidence).
+  SIMULATION                 labelled simulation, all rows on the simulator's clock (simulated data; never physical evidence).
   DEVELOPMENT_RUN            named in the development log as created by the assistant while building or reviewing (screenshots, benchmarks, test runs).
-  UNKNOWN                    anything else: missing or unreadable files, unrecognised mode.
+  UNKNOWN                    anything else: missing or unreadable files, unrecognised mode, or a simulation recording with rows stamped in Unix time. The simulator stamps
+                             seconds since its start, so those rows came from another source; which one was not recorded, so they are not called physical either.
 
 Exclusion is logical: the manifest lists, per session, the uses it is excluded from. Original files are never changed (a SHA-256 per file is stored, and
 ``audit()`` reports any later change).
@@ -36,7 +37,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from torqva import storage_paths
 from torqva.intelligence.snapshots import write_json_atomic
 
-INDEX_VERSION = 6                   # v6: authenticated-key-session identity evidence, generic mixed/non-monotonic time-base contamination, lifecycle
+INDEX_VERSION = 7                   # v7: a simulation recording with device-clock rows is UNKNOWN and excluded. v6: authenticated-key-session identity evidence, generic mixed/non-monotonic time-base contamination, lifecycle
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _STAT_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rec_stat")
 _TRACKED_FILES = frozenset(("session.json", "readings.csv", "events.csv", "edge.csv"))
@@ -230,6 +231,15 @@ def identity_evidence(prov: Optional[Dict[str, Any]], build_ok: bool) -> Tuple[b
     return False, None
 
 
+def own_clock_rows(mode: str, rows: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
+    """The rows of a recording that can belong to its mode, and how many cannot. The simulator stamps seconds since its start; a device row is stamped in Unix time. A physical
+    recording without any Unix-time row (an old import or a fixture) is returned whole, as its classification already says what it is."""
+    unix = [r for r in rows if r["t"] >= ABSOLUTE_TIME]
+    rel = [r for r in rows if r["t"] < ABSOLUTE_TIME]
+    own = rel if mode == "SIMULATION" or not unix else unix
+    return own, len(rows) - len(own)
+
+
 def classify_session(d: Path) -> Dict[str, Any]:
     """Classification with its evidence for one session directory. Pure: reads files, changes nothing."""
     meta_p, rd = d / "session.json", d / "readings.csv"
@@ -296,6 +306,9 @@ def classify_session(d: Path) -> Dict[str, Any]:
         cls, why = "UNKNOWN", "session.json or readings.csv missing or unreadable, or the mode is not recognised"
     elif t["absolute_rows"] + t["relative_rows"] == 0:
         cls, why = "UNKNOWN", "the recording contains no readings, so its origin cannot be assessed"
+    elif label == "SIMULATION" and t["absolute_rows"] > 0:
+        cls, why = "UNKNOWN", (f"contaminated: {t['absolute_rows']} of {n_rows} rows are stamped in Unix time, but the simulator stamps seconds since its start, so they came from another source "
+                               "that was not recorded; the original file is preserved but the session is excluded from every use")
     elif label == "SIMULATION":
         cls, why = "SIMULATION", "imported simulation dataset" if is_imported else "labelled simulation"
     elif is_imported:
@@ -337,6 +350,8 @@ def classify_session(d: Path) -> Dict[str, Any]:
         qual_flag = "UNQUALIFIED_INFLATED_HALL"
     elif (t.get("relative_rows") or 0) > 0 and (t.get("absolute_rows") or 0) > 0:
         qual_flag = "UNQUALIFIED_CONTAMINATED_MIXED_TIME_BASE"
+    elif label == "SIMULATION" and (t.get("absolute_rows") or 0) > 0:
+        qual_flag = "UNQUALIFIED_CONTAMINATED_FOREIGN_CLOCK"
     else:
         qual_flag = f"UNQUALIFIED_{cls}"
     origin = "imported" if is_imported else ((prov or {}).get("origin") or ("simulation" if label == "SIMULATION" else "unknown"))

@@ -409,7 +409,7 @@ export function ContinuousIntelligencePage({ mode = 'PHYSICAL', role = 'viewer',
     ['TEST_GENERATED_PHYSICAL', 'Test-generated', 'No', 'warn', 'Written by a test run, not by the motor.'],
     ['SIMULATION', 'Simulation', 'Simulation research only', 'accent', 'Simulated data. It never counts as evidence about the physical motor.'],
     ['DEVELOPMENT_RUN', 'Development run', 'No', 'warn', 'Created while the system was being built or reviewed.'],
-    ['UNKNOWN', 'Unknown', 'No', 'warn', 'Missing, unreadable or unrecognised.'],
+    ['UNKNOWN', 'Unknown', 'No', 'warn', 'Missing, unreadable, unrecognised, or a simulation recording that holds rows of another source.'],
   ];
   const evidenceRows = [
     ...CLASS_ROWS.map(([k, label, may, tone, why]) => ({

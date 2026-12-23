@@ -1865,9 +1865,7 @@ class PredictionEngine:
         classification = REC.classify_session(sdir)
         rows = self.diag.anomaly._read_csv_rows(sdir / "readings.csv")
         clocks = [r for r in rows if _fin(r.get("t"))]
-        abs_r = [r for r in clocks if r["t"] >= REC.ABSOLUTE_TIME]
-        rel_r = [r for r in clocks if r["t"] < REC.ABSOLUTE_TIME]
-        clean = (rel_r if len(rel_r) >= len(abs_r) else abs_r) if (abs_r and rel_r) else clocks
+        clean, _ = REC.own_clock_rows(mode, clocks)
 
         by_sec: Dict[int, Dict[str, Any]] = {}
         for r in clean:

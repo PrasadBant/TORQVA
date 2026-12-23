@@ -11,6 +11,11 @@
     --endurance-minutes N  release: length of the endurance run (default 60)
     --native               full, release: ALSO the firmware host tests, as a separate step AFTER everything else
     --e2e SCRIPT ...       full, release: ALSO these browser scenarios (servers must already run)
+    --no-sandbox           run the checks without the operating-system sandbox
+
+On Windows the backend, frontend, build and integrity checks run in the sandbox of scripts/testing/sandbox.py: they cannot write to the repository or to
+the real data, whatever program does the writing. The production build then goes to a scratch folder and frontend/dist is left as it was. The native,
+release and --e2e steps run outside the sandbox.
 
 The complete regression counts: every test pytest collects must appear in the results exactly once, or the workflow fails. Results are never cached.
 Nothing here opens a serial port or touches hardware. docs/testing/TESTING_WORKFLOWS.md says when to use which workflow.
@@ -22,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import json
 import os
 import re
 import shutil
@@ -34,6 +40,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "testing"))
+import sandbox                                              # noqa: E402
+
 NPX = "npx.cmd" if os.name == "nt" else "npx"
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-rs"]
 # About 30 tests skip silently without these binaries, so a complete regression does not start without them.
@@ -60,8 +69,9 @@ def default_workers() -> int:
 
 
 class Check:
-    def __init__(self, name: str, cmd: list[str], cwd: Path, env: dict | None = None):
+    def __init__(self, name: str, cmd: list[str], cwd: Path, env: dict | None = None, scratch: Path | None = None):
         self.name, self.cmd, self.cwd, self.env = name, cmd, cwd, env or {}
+        self.scratch = scratch                              # set: the check runs in the sandbox and can write only there
         self.code: int | None = None
         self.seconds = 0.0
         self.peak_mb = 0.0
@@ -98,10 +108,17 @@ def run_check(c: Check, logdir: Path) -> None:
         with open(c.log, "w", encoding="utf-8", errors="replace") as fh:
             fh.write("$ " + " ".join(c.cmd) + f"\n(cwd {c.cwd})\n\n")
             fh.flush()
-            p = subprocess.Popen(c.cmd, cwd=c.cwd, env=env, stdout=fh, stderr=subprocess.STDOUT)
-            threading.Thread(target=sample_memory, args=(p.pid, c, stop), daemon=True).start()
-            c.code = p.wait()
-    except FileNotFoundError as e:
+            if c.scratch:
+                p = sandbox.start(c.cmd, c.cwd, env, c.scratch, fh)
+            else:
+                p = subprocess.Popen(c.cmd, cwd=c.cwd, env=env, stdout=fh, stderr=subprocess.STDOUT)
+            try:
+                threading.Thread(target=sample_memory, args=(p.pid, c, stop), daemon=True).start()
+                c.code = p.wait()
+            finally:
+                if c.scratch:
+                    p.close()                               # nothing the check started stays behind
+    except (FileNotFoundError, sandbox.SandboxError) as e:
         c.code = 127
         c.log.write_text(f"could not start: {e}\n", encoding="utf-8")
     finally:
@@ -136,13 +153,31 @@ def tail(path: Path, n: int = 25) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------------------- complete regression
-def full_checks(a, logdir: Path) -> list[Check]:
+def frontend_command(tool: str, args: list[str], scratch: Path | None) -> list[str]:
+    """Vite and Vitest write beside their config, under node_modules and into dist. Sandboxed, they get a config in the scratch that imports the real one
+    and moves the cache and the build output there; node runs them directly, because npx writes to the npm cache."""
+    if not scratch:
+        return [NPX, tool, *args]
+    entry = {"vite": "node_modules/vite/bin/vite.js", "vitest": "node_modules/vitest/vitest.mjs"}[tool]
+    return ["node", entry, *args, "--config", str(scratch / "vite.sandbox.config.mjs")]
+
+
+def write_frontend_config(scratch: Path) -> None:
+    path = lambda p: json.dumps(p.as_posix())
+    (scratch / "vite.sandbox.config.mjs").write_text(
+        f"import base from {path(ROOT / 'frontend' / 'vite.config.js')};\n"
+        f"export default {{ ...base, root: {path(ROOT / 'frontend')}, cacheDir: {path(scratch / 'vite-cache')},\n"
+        f"  build: {{ ...base.build, outDir: {path(scratch / 'dist')}, emptyOutDir: true }},"
+        f"  test: {{ ...base.test, cache: {{ dir: {path(scratch / 'vitest-cache')} }} }} }};\n", encoding="utf-8")
+
+
+def full_checks(a, logdir: Path, scratch: Path | None = None) -> list[Check]:
     par = ["-n", str(a.workers), "--dist", "loadgroup"] if a.workers > 1 else []
     checks = {
-        "backend": Check("backend", [*PYTEST, "backend/tests", "--durations=15", *par, f"--junitxml={logdir / 'backend.xml'}"], ROOT),
+        "backend": Check("backend", [*PYTEST, "backend/tests", "--durations=15", *par, f"--junitxml={(scratch or logdir) / 'backend.xml'}"], ROOT),
         "backend-manifest": Check("backend-manifest", [sys.executable, "-m", "pytest", "backend/tests", "--collect-only", "-q", "-p", "no:cacheprovider", "-p", "no:xdist"], ROOT),
-        "vitest": Check("vitest", [NPX, "vitest", "run"], ROOT / "frontend"),
-        "vite-build": Check("vite-build", [NPX, "vite", "build"], ROOT / "frontend"),
+        "vitest": Check("vitest", frontend_command("vitest", ["run"], scratch), ROOT / "frontend"),
+        "vite-build": Check("vite-build", frontend_command("vite", ["build"], scratch), ROOT / "frontend"),
         "integrity": Check("integrity", [sys.executable, "scripts/check_repo_integrity.py"], ROOT),
     }
     names = list(checks) if not a.only else [n for n in checks if n in a.only or (n == "backend-manifest" and "backend" in a.only)]
@@ -213,7 +248,7 @@ def related_backend_tests(changed: list[str]) -> list[str]:
     return sorted(f"backend/tests/{n}" for n in pick)
 
 
-def fast_checks(a) -> list[Check]:
+def fast_checks(a, scratch: Path | None = None) -> list[Check]:
     changed = changed_files(a.since)
     tests = related_backend_tests(changed)
     workers = min(a.workers, 6, max(1, len(tests)))
@@ -221,17 +256,17 @@ def fast_checks(a) -> list[Check]:
               Check("integrity", [sys.executable, "scripts/check_repo_integrity.py"], ROOT)]
     fe = [f[len("frontend/"):] for f in changed if f.startswith("frontend/") and f.endswith((".js", ".jsx", ".css")) and "/e2e/" not in f and (ROOT / f).exists()]
     if fe:
-        checks.append(Check("vitest-related", [NPX, "vitest", "related", "--run", *fe], ROOT / "frontend"))
+        checks.append(Check("vitest-related", frontend_command("vitest", ["related", "--run", *fe], scratch), ROOT / "frontend"))
     print(f"fast workflow: {len(changed)} changed files, {len(tests)} backend test files, {len(fe)} frontend files", flush=True)
     return checks
 
 
 # ------------------------------------------------------------------------------------------------------------------- release workflow
-def release_checks(a, logdir: Path) -> list[Check]:
+def release_checks(a, logdir: Path, dist: str = "dist") -> list[Check]:
     """After the complete regression, one at a time: these measure time and memory, so nothing else may run beside them."""
     rel = ROOT / "scripts" / "testing" / "reliability"
     py = sys.executable
-    return [Check("browser-3d-lifecycle", ["node", "e2e/reliability-3d.mjs", "dist", str(logdir / "reliability-3d.json")], ROOT / "frontend"),
+    return [Check("browser-3d-lifecycle", ["node", "e2e/reliability-3d.mjs", dist, str(logdir / "reliability-3d.json")], ROOT / "frontend"),
             Check("stress", [py, "stress.py", "--out", str(logdir / "stress.json")], rel),
             Check("crash-recovery", [py, "recovery.py", "--out", str(logdir / "recovery.json")], rel),
             Check("endurance", [py, "endurance.py", "--minutes", str(a.endurance_minutes), "--out", str(logdir / "endurance.json")], rel)]
@@ -248,6 +283,7 @@ def main() -> int:
     ap.add_argument("--e2e", nargs="+", metavar="SCRIPT")
     ap.add_argument("--plan", action="store_true")
     ap.add_argument("--logdir", type=Path, help="where the logs go (default: a new temp folder)")
+    ap.add_argument("--no-sandbox", action="store_true", help="let the checks write wherever the code tells them to")
     a = ap.parse_args()
     if a.only and a.workflow != "full":
         ap.error("--only applies to the full workflow")
@@ -255,13 +291,44 @@ def main() -> int:
 
     logdir = (a.logdir or Path(tempfile.mkdtemp(prefix="torqva-checks-"))).resolve()
     logdir.mkdir(parents=True, exist_ok=True)
-    checks = fast_checks(a) if a.workflow == "fast" else full_checks(a, logdir)
-    after = release_checks(a, logdir) if a.workflow == "release" else []
+    sandboxed = not a.no_sandbox and sandbox.available()
+    if a.no_sandbox:
+        print("WARNING: --no-sandbox: nothing at operating-system level stops a test or a program it starts from writing the real data.", flush=True)
+    elif not sandboxed:
+        print(f"no operating-system sandbox: {sandbox.unavailable_reason()}", flush=True)
+    scratch, models = None, None
+    try:
+        if sandboxed:
+            if a.plan:
+                scratch = Path("<scratch>")
+            else:
+                try:
+                    scratch = sandbox.new_scratch()
+                    # The fitted models outlive the run: every run would otherwise fit them again.
+                    models = sandbox.low_folder(Path(tempfile.gettempdir()) / "torqva-sandbox-models")
+                    sandbox.run([sys.executable, "-c", "pass"], ROOT, scratch=scratch, timeout=120)
+                except sandbox.SandboxError as e:
+                    print(f"sandbox: {e}\nNothing was run. --no-sandbox runs the checks unprotected.")
+                    return 2
+                write_frontend_config(scratch)
+        return run_workflow(a, logdir, scratch, models)
+    finally:
+        if scratch and scratch.is_dir():
+            sandbox.remove_tree(scratch)
+
+
+def run_workflow(a, logdir: Path, scratch: Path | None, models: Path | None) -> int:
+    checks = fast_checks(a, scratch) if a.workflow == "fast" else full_checks(a, logdir, scratch)
+    for c in checks:
+        c.scratch = scratch
+        if models:
+            c.env["TORQVA_TEST_MODEL_CACHE"] = str(models)
+    after = release_checks(a, logdir, str(scratch / "dist") if scratch else "dist") if a.workflow == "release" else []
     after += [Check(f"e2e-{Path(s).stem}", ["node", str(Path(s).resolve())], ROOT / "frontend") for s in a.e2e or []]
     after += native_checks() if a.native else []
     if a.plan:
         for c in checks + after:
-            print(f"{c.name}: {' '.join(c.cmd)}")
+            print(f"{c.name}{' [sandbox]' if c.scratch else ''}: {' '.join(c.cmd)}")
         return 0
     lost = [b for b in BINARIES if not (ROOT / b).exists()]
     if lost and any(c.name == "backend" for c in checks):
@@ -271,7 +338,12 @@ def main() -> int:
     t_all = time.monotonic()
     print(f"{a.workflow}: {len(checks)} checks together, {len(after)} after them (pytest workers {a.workers}, cpus {os.cpu_count()}, "
           f"free memory {free_gb() or 0:.1f} GB); logs: {logdir}", flush=True)
+    if scratch:
+        print("the checks run in the operating-system sandbox" + (f"; not sandboxed: {', '.join(c.name for c in after)}" if after else ""), flush=True)
+    (logdir / "backend.xml").unlink(missing_ok=True)         # never reconcile the results of an earlier run
     run_together(checks, logdir)
+    if scratch and (scratch / "backend.xml").is_file():
+        shutil.copyfile(scratch / "backend.xml", logdir / "backend.xml")
     notes = {}
     for c in checks:
         if c.name == "backend-manifest" and c.code == 0:

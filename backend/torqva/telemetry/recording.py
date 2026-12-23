@@ -604,7 +604,8 @@ class SessionRecorder:
         # recording is active, the cause of the mixed 20261201_192509_physical session) and is never written.
         kind = "unix" if float(t) >= _ABSOLUTE_TIME else "relative"
         if self._clock_kind is None:
-            self._clock_kind = kind
+            # A simulation recording is on the simulator's clock whatever arrives first: a device row that came first used to make the simulator's own rows foreign (20261202_090719).
+            self._clock_kind = "relative" if self.active_mode == "SIMULATION" else kind
         if kind != self._clock_kind:
             self.rejected_foreign_rows += 1
             if self.rejected_foreign_rows == 1:

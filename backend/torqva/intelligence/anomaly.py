@@ -2464,14 +2464,10 @@ class AnomalyEngine:
         rows = self._read_csv_rows(rd)
         # Filter to clean time base (avoid mixing clock domains)
         clocks = [r for r in rows if _fin(r.get("t"))]
-        abs_rows = [r for r in clocks if r["t"] >= REC.ABSOLUTE_TIME]
-        rel_rows = [r for r in clocks if r["t"] < REC.ABSOLUTE_TIME]
+        clean_rows, foreign = REC.own_clock_rows(mode, clocks)
         time_base_warning = None
-        if abs_rows and rel_rows:
-            time_base_warning = f"Session mixes {len(rel_rows)} relative-clock rows with {len(abs_rows)} Unix-time rows; only the primary segment is analyzed."
-            clean_rows = rel_rows if len(rel_rows) >= len(abs_rows) else abs_rows
-        else:
-            clean_rows = clocks
+        if foreign:
+            time_base_warning = f"{foreign} of {len(clocks)} rows are on another clock than a {mode.lower()} recording uses, so they came from another source; they are not analyzed."
 
         if not clean_rows:
             return {
@@ -2589,7 +2585,7 @@ class AnomalyEngine:
             cand = root / session_id
             if cand.is_dir() and (cand / "readings.csv").exists():
                 cls = REC.classify_session(cand)
-                cls_mode = "SIMULATION" if cls["class"] == "SIMULATION" else ("PHYSICAL" if cls["class"] in ("VERIFIED_PHYSICAL", "PHYSICAL_UNVERIFIED", "TEST_GENERATED_PHYSICAL") else None)
+                cls_mode = cls["label"] if cls["label"] in ("PHYSICAL", "SIMULATION") else None      # the recorded mode, also when the class says the recording is unusable
                 if cls_mode and cls_mode != mode:
                     raise ValueError(f"Session {session_id} belongs to {cls_mode}, not {mode}")
                 return cand
