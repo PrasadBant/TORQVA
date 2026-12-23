@@ -336,8 +336,9 @@ The full list is in [the API reference](docs/architecture/API_REFERENCE.md) and 
 ## Testing and validation
 
 ```powershell
-cd backend  ; python -m pytest -q                       # about 12 minutes; needs backend/requirements-edge-ai.txt
-python -m pytest backend/tests -q -n 6 --dist loadgroup # from the repo root: 4.4 to 6.4 minutes on 6 physical cores, depending on other load (measured 14 Dec 2026)
+python scripts/development/run_all_checks.py fast       # while developing: tests of what you changed; not a regression run
+python scripts/development/run_all_checks.py            # complete regression: all backend and frontend tests, build, integrity; about 4 to 6 minutes on 6 physical cores
+python scripts/development/run_all_checks.py release    # the complete regression, then browser, stress, crash-recovery and endurance checks
 cd frontend ; npx vitest run ; npm run build            # run from frontend/, not the repo root
 cd frontend ; node e2e/torqva-app.e2e.mjs               # needs the servers running and Chrome
 cd firmware ; python -m platformio test -e native
@@ -354,6 +355,8 @@ python scripts/check_repo_integrity.py                  # static checks; the sam
 | Accessibility audit | 16 of 16 page and theme combinations clean |
 
 The one backend failure is the repository-integrity test. It reports four errors while `docs/eval/copilot/` is untracked; against an index that includes those files, the check reports none. The browser scenarios run against an isolated backend and, for the Physical pages, against a mocked device. None of these runs opened a serial port, flashed firmware or moved a motor.
+
+The three workflows, and what each one does and does not prove, are described in [the testing workflows](docs/testing/TESTING_WORKFLOWS.md).
 
 Continuous integration runs only the fast, hardware-free integrity checks. The full backend suite is run locally because the Edge AI tests need a large toolchain.
 

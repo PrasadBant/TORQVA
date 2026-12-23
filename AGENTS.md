@@ -15,7 +15,7 @@ enforces the equipment protections. See `docs/architecture/CONTROL_ARCHITECTURE.
    runtime files, secrets or generated build output.
 
 7. **Scratch scripts write real data.** A probe that does not run under pytest writes `backend/data`. Point it at a temporary directory with the
-   environment variables the tests use, or use a throwaway rig.
+   environment variables the tests use, or use a throwaway rig. This includes pytest plugins and hooks that run between two tests.
 
 ## The No-Legacy policy
 
@@ -38,7 +38,9 @@ If the check flags something intentional, fix the code or document first; add an
 
 | What | Command |
 |---|---|
-| Backend tests (all) | `python -m pytest backend/tests -q` (about 12 minutes; needs the Edge AI toolchain in `backend/requirements-edge-ai.txt`: torch, onnx, onnxruntime, scipy, scikit-learn) |
+| While developing | `python scripts/development/run_all_checks.py fast` (tests of what you changed; **not** a regression run) |
+| Complete regression | `python scripts/development/run_all_checks.py` (every backend and frontend test, production build, integrity; about 4 to 6 minutes). See `docs/testing/TESTING_WORKFLOWS.md` |
+| Backend tests (all, serial) | `python -m pytest backend/tests -q` (slow; the complete regression runs the same tests in parallel; needs the Edge AI toolchain in `backend/requirements-edge-ai.txt`: torch, onnx, onnxruntime, scipy, scikit-learn) |
 | Firmware host tests | `cd firmware && python -m platformio test -e native` |
 | Firmware-in-the-loop binary | `cd firmware && python -m platformio run -e fitl` (rebuild it after `pio test -e native`, which deletes it, or the p14 and p18 tests skip silently) |
 | Frontend tests and build | `cd frontend && npx vitest run && npx vite build` |
