@@ -125,7 +125,7 @@ class LimitsManager:
 
     def get_limits(self) -> Dict[str, Any]:
         return {
-            "limits": copy.deepcopy(self._limits),
+            "limits": {k: dict(v) for k, v in self._limits.items()},          # one flat record per limit: an independent copy, read on every analysis tick
             "change_log": list(self._change_log),
             "operating_range": copy.deepcopy(HARDWARE_INVENTORY_V12["operating_range"]),
         }

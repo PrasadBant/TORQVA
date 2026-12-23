@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from torqva.analysis import recovery_evidence as RE
 from torqva.analysis.recovery_evidence import clamp as _clamp, finite as _fin, percentile as _percentile, signal_stats as _signal_stats          # the one shared implementation (names kept for this module and its tests)
-from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
+from torqva.intelligence.snapshots import Frozen, clone, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import (
     NOMINAL_RPM_MAX,
@@ -124,6 +124,20 @@ WINDOW_POLICY = {
     "flatline_min_samples": RE.FLATLINE_MIN_SAMPLES,
     "flatline_min_span_s": RE.FLATLINE_MIN_SPAN_S,
 }
+
+
+_ROW_FIELDS = ("rpm", "current", "voltage", "power", "housing", "duty", "setpoint", "vib_rms", "vib_o1", "sound_dbfs", "sound_dom_freq")
+
+
+def _finite_or_none(row: Dict[str, Any], keys: Tuple[str, ...]) -> List[Any]:
+    """``row[k] if finite(row[k]) else None`` for each key, without a function call for the ordinary float: a connected rig's history is thousands of rows."""
+    out = []
+    for k in keys:
+        x = row.get(k)
+        if x is not None and not (x.__class__ is float and x - x == 0.0) and not _fin(x):
+            x = None
+        out.append(x)
+    return out
 
 
 class RecoveryError(Exception):
@@ -268,7 +282,7 @@ class _ModeRecStore:
         self.rev_seq: int = 0
         self.ho_seq: int = 0
         self.cache_key: Optional[Any] = None
-        self.cache_value: Optional[Dict[str, Any]] = None
+        self.cache_value: Optional[Frozen] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -473,13 +487,27 @@ class RecoveryVerificationEngine:
             out.append({k: (round(v, 4) if isinstance(v, float) and k != "t" else v) for k, v in r.items() if v is not None})
         return out
 
-    def _window_rows(self, mode: str) -> List[Dict[str, Any]]:
-        """Read normalized historical telemetry rows from the authoritative buffer (PHYSICAL) or simulator."""
+    def _window_rows(self, mode: str, tail: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Read normalized historical telemetry rows from the authoritative buffer (PHYSICAL) or simulator.
+
+        ``tail`` (PHYSICAL only) builds just the newest rows, equal to the last ``tail`` rows of the full result, for a caller that reads no more."""
         if mode == "PHYSICAL":
             hist, acc = self.diag._history() if hasattr(self.diag, "_history") else ([], [])
+            timed: List[Tuple[Any, Dict[str, Any]]] = []               # (time, history row), oldest first
+            for r in reversed(hist or []):
+                ts = r.get("t")
+                if not _fin(ts):
+                    ts = r.get("received_unix")
+                    if not _fin(ts):
+                        continue
+                timed.append((ts, r))
+                if tail is not None and len(timed) >= tail:
+                    break
+            timed.reverse()
+            wanted = None if tail is None else {int(ts) for ts, _ in timed}        # the other buffers are joined by whole second
             acc_map: Dict[int, List[float]] = {}
             for ts, mag in (acc or []):
-                if _fin(ts) and _fin(mag):
+                if _fin(ts) and (wanted is None or int(ts) in wanted) and _fin(mag):
                     acc_map.setdefault(int(ts), []).append(float(mag))
             model = getattr(self.diag._bridge(), "model", None) if hasattr(self.diag, "_bridge") else getattr(getattr(self.diag, "service", None), "bridge", None)
             if hasattr(model, "model"):
@@ -487,7 +515,7 @@ class RecoveryVerificationEngine:
             vib_map: Dict[int, Dict[str, float]] = {}
             for vh in (getattr(model, "vib_history", None) or ()):
                 vt = vh.get("t") if isinstance(vh, dict) else None
-                if not _fin(vt):
+                if not _fin(vt) or (wanted is not None and int(vt) not in wanted):
                     continue
                 bucket = vib_map.setdefault(int(vt), {})
                 if _fin(vh.get("vib_rms")):
@@ -497,7 +525,7 @@ class RecoveryVerificationEngine:
             aud_map: Dict[int, Dict[str, float]] = {}
             for ah in (getattr(model, "audio_history", None) or ()):
                 at = ah.get("t") if isinstance(ah, dict) else None
-                if not _fin(at):
+                if not _fin(at) or (wanted is not None and int(at) not in wanted):
                     continue
                 bucket = aud_map.setdefault(int(at), {})
                 if _fin(ah.get("sound_dbfs")):
@@ -505,13 +533,11 @@ class RecoveryVerificationEngine:
                 if _fin(ah.get("sound_dom_freq")):
                     bucket["sound_dom_freq"] = float(ah["sound_dom_freq"])
             rows: List[Dict[str, Any]] = []
-            for idx, r in enumerate(hist or []):
-                ts = r.get("t") if _fin(r.get("t")) else (r.get("received_unix") if _fin(r.get("received_unix")) else None)
-                if ts is None:
-                    continue
-                cur = r.get("current")
-                volt = r.get("voltage")
-                pwr = r.get("power") if _fin(r.get("power")) else ((float(cur) * float(volt)) if _fin(cur) and _fin(volt) else None)
+            for ts, r in timed:
+                rpm, cur, volt, pwr, housing, duty, setpoint, v_rms, v_o1, s_db, s_f0 = _finite_or_none(r, _ROW_FIELDS)
+                valid = rpm is not None or cur is not None or volt is not None or housing is not None
+                if pwr is None and cur is not None and volt is not None:
+                    pwr = float(cur) * float(volt)
                 av = r.get("accel_variability")
                 if av is None:
                     # Short rolling std-dev around sample time
@@ -519,27 +545,29 @@ class RecoveryVerificationEngine:
                     if len(pts) >= 3:
                         m = sum(pts) / len(pts)
                         av = math.sqrt(sum((x - m) ** 2 for x in pts) / len(pts))
-                vb = vib_map.get(int(ts)) or {}
-                ab = aud_map.get(int(ts)) or {}
-                v_rms = r.get("vib_rms") if _fin(r.get("vib_rms")) else vb.get("vib_rms")
-                v_o1 = r.get("vib_o1") if _fin(r.get("vib_o1")) else vb.get("vib_o1")
-                s_db = r.get("sound_dbfs") if _fin(r.get("sound_dbfs")) else ab.get("sound_dbfs")
-                s_f0 = r.get("sound_dom_freq") if _fin(r.get("sound_dom_freq")) else ab.get("sound_dom_freq")
+                if v_rms is None or v_o1 is None:
+                    vb = vib_map.get(int(ts)) or {}
+                    v_rms = vb.get("vib_rms") if v_rms is None else v_rms
+                    v_o1 = vb.get("vib_o1") if v_o1 is None else v_o1
+                if s_db is None or s_f0 is None:
+                    ab = aud_map.get(int(ts)) or {}
+                    s_db = ab.get("sound_dbfs") if s_db is None else s_db
+                    s_f0 = ab.get("sound_dom_freq") if s_f0 is None else s_f0
                 rows.append({
                     "t": float(ts),
-                    "rpm": r.get("rpm") if _fin(r.get("rpm")) else None,
-                    "current": cur if _fin(cur) else None,
-                    "voltage": volt if _fin(volt) else None,
-                    "housing": r.get("housing") if _fin(r.get("housing")) else None,
+                    "rpm": rpm,
+                    "current": cur,
+                    "voltage": volt,
+                    "housing": housing,
                     "power": pwr,
-                    "duty": r.get("duty") if _fin(r.get("duty")) else None,
-                    "setpoint": r.get("setpoint") if _fin(r.get("setpoint")) else None,
-                    "vib_rms": float(v_rms) if _fin(v_rms) else None,
-                    "vib_o1": float(v_o1) if _fin(v_o1) else None,
-                    "accel_variability": av if _fin(av) else None,
-                    "sound_dbfs": float(s_db) if _fin(s_db) else None,
-                    "sound_dom_freq": float(s_f0) if _fin(s_f0) else None,
-                    "valid": any(_fin(r.get(k)) for k in ("rpm", "current", "voltage", "housing")),
+                    "duty": duty,
+                    "setpoint": setpoint,
+                    "vib_rms": None if v_rms is None else float(v_rms),
+                    "vib_o1": None if v_o1 is None else float(v_o1),
+                    "accel_variability": av if av is not None and _fin(av) else None,
+                    "sound_dbfs": None if s_db is None else float(s_db),
+                    "sound_dom_freq": None if s_f0 is None else float(s_f0),
+                    "valid": valid,
                 })
             return rows
 
@@ -2130,14 +2158,14 @@ class RecoveryVerificationEngine:
             edge_sig = (len(edge_rows), edge_rows[-1]["t"] if edge_rows else None, edge_rows[-1]["state"] if edge_rows else None)
             cache_key = (mode, online, stamp, sess_now, target_iv_id, len(ivs), len(st.records), len((up["anom"] or {}).get("anomalies") or []), ref_ver_key, edge_sig)
             if not force and not is_custom_win and st.cache_key == cache_key and st.cache_value is not None:
-                return clone(st.cache_value)
+                return st.cache_value.thaw()
 
             if iv is not None:
                 up["pred"] = self.diag.prediction.state(mode, horizon_s=60) if hasattr(self.diag, "prediction") else {}
                 up["rec_state"] = self.diag.recommendation.state(mode) if hasattr(self.diag, "recommendation") else {}
                 up["inv_state"] = self.diag.investigation.state(mode) if hasattr(self.diag, "investigation") else {}
 
-            rows = self._window_rows(mode)
+            rows = self._window_rows(mode, tail=120 if iv is None else None)      # without an intervention only the last 120 are read
             anom = up["anom"] or {}
             sq = anom.get("sensor_quality") or {}
             miss_sig = sorted(x["signal"] if isinstance(x, dict) else str(x) for x in (sq.get("unavailable") or sq.get("missing_signals") or []))
@@ -2222,7 +2250,7 @@ class RecoveryVerificationEngine:
                     "engine_meta": {"version": ENGINE_VERSION, "policy_version": POLICY_VERSION, "page4_contract": CONTRACT_PAGE4_IN, "page5_contract": CONTRACT_PAGE5_IN, "page7_contract": CONTRACT_PAGE7_OUT, "physical_autonomy_enabled": False},
                 }
                 st.cache_key = cache_key
-                st.cache_value = clone(payload)
+                st.cache_value = Frozen(payload)
                 return payload
 
             iid = iv["intervention_id"]
@@ -2595,7 +2623,7 @@ class RecoveryVerificationEngine:
                 },
             }
             st.cache_key = cache_key
-            st.cache_value = clone(payload)
+            st.cache_value = Frozen(payload)
             return payload
 
     def verify_manual(

@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 import torqva.safety.operating_policy as _operating_policy
-from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
+from torqva.intelligence.snapshots import Frozen, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.intelligence import recordings as REC
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
@@ -393,7 +393,8 @@ class _ModePredState:
     # series since the mark: a series is trustworthy again once every stored value has been replaced.
     residual_provenance: Optional[Dict[str, Any]] = None
     cache_key: Optional[Tuple[Any, ...]] = None
-    cache_value: Optional[Dict[str, Any]] = None
+    cache_value: Optional[Frozen] = None
+    verified_against: Optional[Tuple[Any, ...]] = None                  # inputs of the last completed forecast verification
     forecast_seq: int = 0
 
 
@@ -565,7 +566,7 @@ class PredictionEngine:
             now = self.wall()
             cache_key = (mode, online, frame_stamp, horizon_s, target, force, len(st.forecasts))
             if not force and st.cache_key == cache_key and st.cache_value is not None:
-                return clone(st.cache_value)
+                return st.cache_value.thaw()
 
             # Throttle new immutable bundle generation to every REFRESH_COOLDOWN_S unless forced / first / duty jump
             need_fresh_bundle = force or st.latest_bundle is None or st.latest_bundle.get("requested_horizon_s") != horizon_s or duty_jump or (
@@ -579,7 +580,7 @@ class PredictionEngine:
                     self._flush(force=False)
                 payload = self._offline_payload(mode, st, meas, anom, ref_info, horizon_s, now)
                 st.cache_key = cache_key
-                st.cache_value = clone(payload)
+                st.cache_value = Frozen(payload)
                 return payload
 
             if need_fresh_bundle:
@@ -638,7 +639,7 @@ class PredictionEngine:
 
             payload = self._assemble_state_payload(mode, st, meas, anom, ref_info, horizon_s, now)
             st.cache_key = cache_key
-            st.cache_value = clone(payload)
+            st.cache_value = Frozen(payload)
             return payload
 
     # ------------------------------------------------------------------ Forecast generation
@@ -1153,6 +1154,16 @@ class PredictionEngine:
         if mode == "SIMULATION" and o is not None and getattr(o, "inc", None) is not None:
             intervention_active = bool(getattr(o.inc, "state", "") in ("APPROVED", "EXECUTING", "VERIFYING_RECOVERY"))
 
+        # Every page request verifies, and several engines ask for this state while serving one. Verification is idempotent, so the same
+        # observation against the same forecasts has nothing left to do. Everything the loop below reads is in this key; the first and last
+        # forecast are compared as objects, so a cleared, refilled or restored list is seen.
+        seen = (now_t, sess_now, dev_now, op_state, regime_now, intervention_active, len(st.forecasts),
+                tuple((k, v.get("source"), v.get("stale"), v.get("value")) for k, v in vals.items() if isinstance(v, dict)))
+        ends = (st.forecasts[0], st.forecasts[-1])
+        last = st.verified_against
+        if last is not None and last[0] == seen and last[1][0] is ends[0] and last[1][1] is ends[1]:
+            return False
+
         changed_any = False
         for fc in st.forecasts:
             sig = fc["signal"]
@@ -1209,6 +1220,7 @@ class PredictionEngine:
             seen_h = {row["horizon_s"] for row in fc["verified_rows"]}
             target_ts = fc.get("target_ts") or fc.get("target_timestamps") or []
             dt_est = float(fc.get("dt_est_s") or 1.0)
+            n_before = len(fc["verified_rows"])
             for idx, (ts_target, c_pred, lo_p, hi_p) in enumerate(zip(target_ts, fc["central"], fc["lo"], fc["hi"])):
                 h_s = int(round(ts_target - fc["issue_t"]))
                 if h_s in seen_h or h_s <= 0:
@@ -1242,7 +1254,8 @@ class PredictionEngine:
                             rep[rk] = min(120, int(rep.get(rk, 0)) + 1)
                     changed_any = True
 
-            if fc["verified_rows"]:
+            # the figures below depend only on the rows: unchanged rows, unchanged figures (a restored forecast without them gets them once)
+            if fc["verified_rows"] and (len(fc["verified_rows"]) > n_before or fc.get("mae") is None):
                 aes = [r["abs_error"] for r in fc["verified_rows"]]
                 es = [r["error"] for r in fc["verified_rows"]]
                 paes = [r["persistence_abs_error"] for r in fc["verified_rows"] if r["persistence_abs_error"] is not None]
@@ -1254,6 +1267,7 @@ class PredictionEngine:
                 fc["covered_fraction"] = _r(float(np.mean(covs)), 3) if covs else None
                 fc["verification_status"] = "verified" if len(fc["verified_rows"]) >= len(target_ts) else "partially_verified"
 
+        st.verified_against = (seen, ends)
         return changed_any
 
     # ------------------------------------------------------------------ What-If Scenario Comparison (Passive)

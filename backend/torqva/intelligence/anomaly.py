@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 import torqva.safety.operating_policy as _operating_policy
-from torqva.intelligence.snapshots import clone
+from torqva.intelligence.snapshots import Frozen
 from torqva.intelligence import measurements as M
 from torqva.intelligence import recordings as REC
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
@@ -326,31 +326,29 @@ def _correlation_matrix(rows: Sequence[Dict[str, Optional[float]]], signals: Seq
     matrix: List[List[Optional[float]]] = []
     pair_counts: List[List[int]] = []
     notes: List[str] = []
-    for i, si in enumerate(sigs):
-        row_vals: List[Optional[float]] = []
-        row_cnts: List[int] = []
-        for j, sj in enumerate(sigs):
-            if i == j:
-                valid_n = sum(1 for r in rows if _fin(r.get(si)))
-                row_vals.append(1.0 if valid_n >= 2 else None)
-                row_cnts.append(valid_n)
+    cols = [[r.get(s) for r in rows] for s in sigs]
+    vals = np.array([[float(v) if _fin(v) else 0.0 for v in c] for c in cols], dtype=float)
+    ok = np.array([[_fin(v) for v in c] for c in cols], dtype=bool)
+    n_sig = len(sigs)
+    matrix = [[None] * n_sig for _ in range(n_sig)]
+    pair_counts = [[0] * n_sig for _ in range(n_sig)]
+    for i in range(n_sig):
+        valid_n = int(ok[i].sum())
+        matrix[i][i] = 1.0 if valid_n >= 2 else None
+        pair_counts[i][i] = valid_n
+        for j in range(i + 1, n_sig):
+            both = ok[i] & ok[j]
+            n = int(both.sum())
+            pair_counts[i][j] = pair_counts[j][i] = n
+            if n < min_pairs:
                 continue
-            pairs = [(float(r[si]), float(r[sj])) for r in rows if _fin(r.get(si)) and _fin(r.get(sj))]
-            row_cnts.append(len(pairs))
-            if len(pairs) < min_pairs:
-                row_vals.append(None)
+            xs, ys = vals[i][both], vals[j][both]
+            if float(np.std(xs)) <= 1e-9 or float(np.std(ys)) <= 1e-9:
                 continue
-            xs = np.array([p[0] for p in pairs], dtype=float)
-            ys = np.array([p[1] for p in pairs], dtype=float)
-            sx = float(np.std(xs))
-            sy = float(np.std(ys))
-            if sx <= 1e-9 or sy <= 1e-9:
-                row_vals.append(None)
-                continue
-            r_val = float(np.corrcoef(xs, ys)[0, 1])
-            row_vals.append(round(r_val, 3) if math.isfinite(r_val) else None)
-        matrix.append(row_vals)
-        pair_counts.append(row_cnts)
+            c = np.corrcoef(xs, ys)
+            # c[1, 0] divides by the two deviations in the other order, exactly as computing the mirrored pair on its own would
+            for a, b, r_val in ((i, j, float(c[0, 1])), (j, i, float(c[1, 0]))):
+                matrix[a][b] = round(r_val, 3) if math.isfinite(r_val) else None
     if len(rows) < min_pairs:
         notes.append(f"Collecting aligned samples ({len(rows)}/{min_pairs} minimum) before correlation pairs stabilize.")
     return {
@@ -398,7 +396,7 @@ class _ModeState:
     acknowledged: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     # Cache for identical telemetry ticks
     cache_key: Optional[Tuple[Any, ...]] = None
-    cache_value: Optional[Dict[str, Any]] = None
+    cache_value: Optional[Frozen] = None
 
 
 class AnomalyEngine:
@@ -490,11 +488,11 @@ class AnomalyEngine:
             cache_key = (mode, online, frame_stamp, ref_ver, ref_state, ack_epoch, meas.get("stop_reason"), pwm_sat_key, (p7_ref or {}).get("id"), (p7_ref or {}).get("digest"),
                          self._sim_domain()[0] if mode == "SIMULATION" else None)
             if not sync_incidents and st.cache_key == cache_key and st.cache_value is not None:
-                return clone(st.cache_value)
+                return st.cache_value.thaw()
 
             result = self._evaluate_uncached(mode, st, meas, ref_info, online, frame_stamp, sync_incidents=sync_incidents)
             st.cache_key = cache_key
-            st.cache_value = clone(result)
+            st.cache_value = Frozen(result)
             return result
 
     def _evaluate_uncached(

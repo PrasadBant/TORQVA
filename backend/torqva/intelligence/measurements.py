@@ -85,6 +85,18 @@ def _median(xs: Sequence[float]) -> Optional[float]:
     return s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
 
 
+def _recent_bus_voltages(history: Sequence[Dict[str, Any]], n: int = 60) -> List[float]:
+    """The newest ``n`` plausible bus voltages of the history (newest first). Scans backwards: the history is thousands of rows, asked several times a second."""
+    out: List[float] = []
+    for r in reversed(history or ()):
+        v = r.get("voltage") if isinstance(r, dict) else None
+        if _finite(v) and 8.0 <= float(v) < 26.0:
+            out.append(float(v))
+            if len(out) == n:
+                break
+    return out
+
+
 def infer_supply_profile(
     snapshot: Optional[Dict[str, Any]] = None,
     *,
@@ -113,8 +125,7 @@ def infer_supply_profile(
     cfg_lim = (snap.get("config") or {}).get("limits") or {}
     if _finite(cfg_lim.get("max_voltage_v")) and 0.0 < float(cfg_lim["max_voltage_v"]) <= 15.5:
         return "12V"
-    hist_vs = [float(r["voltage"]) for r in (history or ()) if isinstance(r, dict) and _finite(r.get("voltage")) and 8.0 <= float(r["voltage"]) < 26.0]
-    med_v = _median(hist_vs[-60:]) if hist_vs else None
+    med_v = _median(_recent_bus_voltages(history))
     probe_v = med_v if med_v is not None else (float(voltage_val) if _finite(voltage_val) else None)
     if probe_v is not None:
         if 8.0 <= probe_v <= 15.5:
@@ -193,8 +204,7 @@ def resolve_voltage_bounds(
     sp_tag = v_entry.get("supply_profile") or cmd_st.get("supply_profile")
     ref_v_blk = (ref_summary or {}).get("voltage") if isinstance(ref_summary, dict) else None
     ref_v = (ref_v_blk.get("median") if isinstance(ref_v_blk, dict) else None) or (ref_v_blk.get("mean") if isinstance(ref_v_blk, dict) else None)
-    hist_vs = [float(r["voltage"]) for r in (history or ()) if isinstance(r, dict) and _finite(r.get("voltage")) and 8.0 <= float(r["voltage"]) < 26.0]
-    hist_med = _median(hist_vs[-60:]) if hist_vs else None
+    hist_med = _median(_recent_bus_voltages(history))
 
     if sp_tag == "12V":
         return (10.0, 14.5, 12.0)

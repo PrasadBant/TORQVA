@@ -33,7 +33,7 @@ import torqva.safety.operating_policy as _operating_policy
 from torqva.analysis.diagnostics import DiagnosticsModel
 from torqva.analysis.hypotheses import HYPS
 from torqva.intelligence.anomaly import operational_signals
-from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
+from torqva.intelligence.snapshots import Frozen, clone, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
 
@@ -216,7 +216,7 @@ class _ModeInvStore:
         self.handover_seq: int = 0
         self.handover_snapshots: Dict[str, Dict[str, Any]] = {}      # oldest first
         self.cache_key: Optional[Any] = None
-        self.cache_value: Optional[Dict[str, Any]] = None
+        self.cache_value: Optional[Frozen] = None
         self._last_similar_cache: Optional[Tuple[Any, Dict[str, Any]]] = None
 
     def trim_handover_snapshots(self) -> None:
@@ -2122,7 +2122,7 @@ class InvestigationEngine:
             inc_target = incident_id or (open_incs[0]["id"] if open_incs else (rec.get("investigation_context") or {}).get("incident_id"))
             cache_key = (mode, online, stamp, sess_now, inc_target, len(st.observations), len(st.experiments), st.selected_hypothesis_id)
             if not force and st.cache_key == cache_key and st.cache_value is not None:
-                return clone(st.cache_value)
+                return st.cache_value.thaw()
 
             sq = (anom or {}).get("sensor_quality") or {}
             miss_norm = sorted(x["signal"] if isinstance(x, dict) else str(x) for x in (sq.get("unavailable") or sq.get("missing_signals") or []))
@@ -2381,7 +2381,7 @@ class InvestigationEngine:
                 },
             }
             st.cache_key = cache_key
-            st.cache_value = clone(payload)
+            st.cache_value = Frozen(payload)
             return payload
 
     def _calibration_readiness(self, mode: str, bayes: Dict[str, Any]) -> Dict[str, Any]:

@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from torqva.intelligence.anomaly import operational_contributions, operational_signals
-from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
+from torqva.intelligence.snapshots import Frozen, clone, load_json_store, write_json_atomic
 from torqva.intelligence import measurements as M
 from torqva.telemetry.device_state import classify_operating_severity, operating_envelope_dict
 
@@ -162,7 +162,7 @@ class _ModeStore:
     dec_seq: int = 0
     int_seq: int = 0
     cache_key: Optional[Tuple[Any, ...]] = None
-    cache_value: Optional[Dict[str, Any]] = None
+    cache_value: Optional[Frozen] = None
 
 
 class RecommendationError(Exception):
@@ -2092,7 +2092,7 @@ class RecommendationEngine:
                 open_incs = [i for i in open_incs if i["id"] == incident_id] or open_incs
             cache_key = (mode, online, stamp, sess_now, incident_id, len(st.interventions), len(st.decisions), st.selected_id, tuple(i["id"] for i in open_incs[:3]))
             if not force and st.cache_key == cache_key and st.cache_value is not None:
-                return clone(st.cache_value)
+                return st.cache_value.thaw()
 
             # Throttle passive background ticks unless forced or offline transition / zero recs yet
             sim_wb = self._sim_workbench_context() if mode == "SIMULATION" else {"active": False}
@@ -2254,7 +2254,7 @@ class RecommendationEngine:
                 },
             }
             st.cache_key = cache_key
-            st.cache_value = clone(payload)
+            st.cache_value = Frozen(payload)
             return payload
 
     def _attach_latest_recovery_state(self, st: _ModeStore, mode: str, recs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

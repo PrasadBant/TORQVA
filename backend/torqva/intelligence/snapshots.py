@@ -32,6 +32,22 @@ def clone(obj: T) -> T:
         return copy.deepcopy(obj)
 
 
+class Frozen:
+    """An engine's cached result, kept already serialised. ``thaw()`` returns what ``clone()`` of the original would, for about half the work: the
+    pickling happens once when the result is stored, not again for every caller that reads it."""
+
+    __slots__ = ("_blob", "_obj")
+
+    def __init__(self, obj: Any):
+        try:
+            self._blob, self._obj = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL), None
+        except Exception:                                                # noqa: BLE001 - unpicklable content: keep a private copy instead
+            self._blob, self._obj = None, copy.deepcopy(obj)
+
+    def thaw(self) -> Any:
+        return copy.deepcopy(self._obj) if self._blob is None else pickle.loads(self._blob)
+
+
 # --------------------------------------------------------------------------------------------------------------------------------------------------
 # JSON stores: one way to load, one way to save, one place that knows when either did not work (GET /api/torqva/health/software shows it)
 # --------------------------------------------------------------------------------------------------------------------------------------------------

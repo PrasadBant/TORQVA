@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from torqva.intelligence.snapshots import load_json_store, write_json_atomic
+from torqva.intelligence.snapshots import clone, load_json_store, write_json_atomic
 
 SIGNALS = ("rpm", "current", "voltage", "housing")
 OPTIONAL_SIGNALS = ("vib_rms", "sound_dbfs", "sound_dom_freq")
@@ -238,8 +238,10 @@ class ReferenceRegistry:
             return {"state": "NO_REFERENCE", "detail": "no reference has been captured from this motor", "active_version": None}
 
     def active(self) -> Optional[Dict[str, Any]]:
+        """The active reference without its raw window (up to 6,000 rows), as get() and list() return it. Every physical analysis tick reads this."""
         with self._mu:
-            return next((copy.deepcopy(c) for c in self.candidates.values() if c["state"] == "ACTIVE"), None)
+            c = next((c for c in self.candidates.values() if c["state"] == "ACTIVE"), None)
+            return None if c is None else clone({k: v for k, v in c.items() if k != "window"})
 
     def list(self) -> List[Dict[str, Any]]:
         with self._mu:
