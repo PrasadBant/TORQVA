@@ -1,0 +1,49 @@
+# Allowlist: nothing enters the build context unless a line below re-includes it. The repository root holds device keys, recordings, firmware build
+# folders, node_modules and .git, so a new folder must stay out until someone adds it here on purpose. Docker applies the last matching line.
+**
+
+!README.md
+!config/copilot_models.json
+!config/defaults/device_config.json
+
+!backend/main.py
+!backend/requirements.lock
+!backend/torqva/**
+
+# Documents the running backend reads: the Copilot's index and the read-only evaluation results.
+!docs/**/*.md
+!docs/eval/**/*.json
+!docs/reports/ai-intelligence-v2/evidence/applied_results.json
+!docs/reports/copilot_bench/**
+
+# Firmware sources the pin map, hardware pages and the firmware studio read. Nothing is compiled in this image.
+!firmware/platformio.ini
+!firmware/tools/**
+!firmware/src/**
+!firmware/include/**
+!firmware/lib/**
+
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/public/**
+!frontend/src/**
+
+!docker/app/**
+
+# Never, even inside an allowed folder (these lines must stay last).
+backend/torqva/data
+docs/history
+frontend/src/tests
+**/*.test.js
+**/*.test.jsx
+**/__pycache__
+**/*.py[cod]
+**/.pio
+firmware/src/ota_pubkey.h
+**/*.pem
+**/*.key
+**/.env
+**/*.env
+**/device_keys.json

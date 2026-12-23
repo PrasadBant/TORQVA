@@ -1,0 +1,13 @@
+# Optional: give the token list as a Docker secret file instead of an environment variable. Leave TORQVA_TOKENS unset and run from the repository root:
+#   TORQVA_TOKENS_JSON=<path to the file> docker compose -f compose.yaml -f docker/app/compose.token-file.yaml up -d
+# The file holds the JSON list. It keeps its host permissions inside the container, so on Linux it must be readable by uid 10001.
+services:
+  torqva:
+    environment:
+      TORQVA_TOKENS_FILE: /run/secrets/torqva_tokens
+    secrets:
+      - torqva_tokens
+
+secrets:
+  torqva_tokens:
+    file: ${TORQVA_TOKENS_JSON:?set TORQVA_TOKENS_JSON to the path of the token file}

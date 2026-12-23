@@ -1,0 +1,34 @@
+# TORQVA for Simulation and analysis, on this computer only. First use and token setup: docs/deployment/DOCKER.md.
+#   docker compose run --rm torqva python -m torqva.access.auth     (make a token, then put its entry in TORQVA_TOKENS, for example in .env)
+#   docker compose up --build
+# No device is mapped and the container never auto-connects: it cannot reach the motor rig over USB.
+name: torqva
+
+services:
+  torqva:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+    image: torqva-app:local
+    ports:
+      - "127.0.0.1:${TORQVA_PORT:-8080}:8000"       # loopback only: the connection is plain HTTP
+    environment:
+      TORQVA_TOKENS: ${TORQVA_TOKENS:-}             # SHA-256 digests, not tokens; there is no default
+      TORQVA_ALLOWED_HOSTS:                         # passed through only when set in the shell or .env
+      TORQVA_API_DOCS:
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    pids_limit: 512                                 # counts threads; numeric libraries start one per processor
+    mem_limit: 3g                                   # user SQL runs in child processes of up to 1 GB each, two at a time, next to the backend
+    restart: unless-stopped                         # with no valid token it restarts and prints the reason again: see `docker compose logs`
+    stop_grace_period: 20s                          # an open recording is finalized on shutdown
+
+volumes:
+  data:
