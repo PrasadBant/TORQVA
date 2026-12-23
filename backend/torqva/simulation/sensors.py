@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -56,6 +57,19 @@ def hermite_theta(rec: WindowRec, ts: np.ndarray) -> Tuple[np.ndarray, np.ndarra
     return th, w0 + (w1 - w0) * s
 
 
+@lru_cache(maxsize=8)
+def _accel_axis(n: int, fs: float) -> Tuple[np.ndarray, float, np.ndarray, Tuple[slice, ...], slice]:
+    """What the vibration spectrum of an n-sample window needs and no window changes: Hann window, its power, frequencies, band slices, the >= 150 Hz slice."""
+    win = np.hanning(n)
+    freqs = np.fft.rfftfreq(n, 1.0 / fs)
+    cut = [int(np.searchsorted(freqs, e, side="left")) for e in SPEC_EDGES_HZ]
+    bands = tuple(slice(a, b) for a, b in zip(cut, cut[1:]))
+    hf = slice(int(np.searchsorted(freqs, 150.0, side="left")), int(np.searchsorted(freqs, fs / 2.0, side="right")))
+    for a in (win, freqs):
+        a.setflags(write=False)
+    return win, float((win * win).sum()), freqs, bands, hf
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------
 class HallSensor:
     """A3144 + firmware pulse timing (main.cpp hall_timer_isr / control task): 41 us ISR tick, 2.5 ms debounce, median of the last 5 periods,
@@ -72,6 +86,7 @@ class HallSensor:
         self.pulses: List[Tuple[float, int]] = []     # (time, absolute pulse index) kept for ~2 s
         self.last_t: Optional[float] = None
         self.periods: List[float] = []
+        self._med = 0.0                                # median of `periods`
         self.filt = 0.0
         self.new_pulse = False
         self.count_total = 0
@@ -128,8 +143,10 @@ class HallSensor:
             return
         if not self.periods:
             return
-        srt = sorted(self.periods)
-        med = srt[len(srt) // 2]
+        if new:                                                   # the periods change only with a pulse
+            srt = sorted(self.periods)
+            self._med = srt[len(srt) // 2]
+        med = self._med
         if elapsed >= 0.35 and elapsed > 2.0 * med:
             coast = 60.0 / (elapsed * self.ppr)
             self.filt = 0.0 if coast < 60.0 else self.filt * 0.7 + coast * 0.3
@@ -296,15 +313,22 @@ class SensorBank:
         a1 = base1 * (1.0 + 6.0 * imb)
         a2 = p.a2x_ratio * base1 + loose * 1.2e-4 * rpm_s * (0.6 + 0.8 * u[0]) + over * 0.012 + mis * 0.06 * (rpm_s / 1800.0)
         a3 = p.a3x_ratio * base1 + loose * 0.8e-4 * rpm_s * (0.6 + 0.8 * u[1])
-        ah = loose * 0.6e-4 * rpm_s
         ph = self._ph
-        ang = np.stack([th + ph[0], 2.0 * th + ph[1], 3.0 * th + ph[2], 0.5 * th + ph[3]])
+        ang = [th + ph[0], 2.0 * th + ph[1], 3.0 * th + ph[2]]
+        if loose > 0.0:                                         # the half-order line exists only with looseness: without it the term is exactly zero
+            ang.append(0.5 * th + ph[3])
+        ang = np.stack(ang)
         c = np.cos(ang)
         sn = np.sin(ang)
         s2 = 0.70710678
-        x = s2 * a1 * c[0] + 0.7 * a2 * c[1] + 0.5 * a3 * c[2] + 0.6 * ah * c[3]
-        y = s2 * a1 * sn[0] + 0.5 * a2 * sn[1] + 0.6 * a3 * c[2] + 0.5 * ah * sn[3]
-        z = 0.5099 * a2 * c[1] + 0.6245 * a3 * sn[2] + 0.5 * ah * c[3]
+        x = s2 * a1 * c[0] + 0.7 * a2 * c[1] + 0.5 * a3 * c[2]
+        y = s2 * a1 * sn[0] + 0.5 * a2 * sn[1] + 0.6 * a3 * c[2]
+        z = 0.5099 * a2 * c[1] + 0.6245 * a3 * sn[2]
+        if loose > 0.0:
+            ah = loose * 0.6e-4 * rpm_s
+            x = x + 0.6 * ah * c[3]
+            y = y + 0.5 * ah * sn[3]
+            z = z + 0.5 * ah * c[3]
         # impacts: once per revolution (looseness) and at BPFO / BPFI (bearing)
         imp = np.zeros(n)
         if loose > 0.0:
@@ -387,18 +411,12 @@ class SensorBank:
             amp = np.sqrt((np.abs(m) ** 2).sum(axis=0))
             v1, v2, v3 = float(amp[0]), float(amp[1]), float(amp[2])
         # spectrum (Hann), band RMS summed over the three axes
-        win = np.hanning(n)
-        sw = float((win * win).sum())
+        win, sw, freqs, band_slices, hf = _accel_axis(n, fs)
         X = np.fft.rfft(dyn * win, axis=1)
         P = (2.0 * (np.abs(X) ** 2) / (n * sw)).sum(axis=0)
         P[0] = 0.0
-        freqs = np.fft.rfftfreq(n, 1.0 / fs)
-        bands = []
-        for k in range(len(SPEC_EDGES_HZ) - 1):
-            msk = (freqs >= SPEC_EDGES_HZ[k]) & (freqs < SPEC_EDGES_HZ[k + 1])
-            bands.append(math.sqrt(float(P[msk].sum())))
-        msk_hf = (freqs >= 150.0) & (freqs <= fs / 2.0)
-        vhf = math.sqrt(float(P[msk_hf].sum()))
+        bands = [math.sqrt(float(P[b].sum())) for b in band_slices]
+        vhf = math.sqrt(float(P[hf].sum()))
         if rpm_true <= 5.0:
             dom = 0.0
         else:
@@ -424,7 +442,10 @@ class SensorBank:
             aero = ((f >= 300.0) & (f <= 8000.0)).astype(float) * (1.0 + f / 3000.0) ** -0.5
             loose = ((f >= 400.0) & (f <= 6000.0)).astype(float) * np.exp(-0.5 * ((f - 2000.0) / 1500.0) ** 2)
             over = ((f >= 200.0) & (f <= 2500.0)).astype(float)
-            self._audio_shapes = {"bg": bg, "aero": aero, "loose": loose, "over": over, "f": f}
+            shapes = {"bg": bg, "aero": aero, "loose": loose, "over": over}
+            at = lambda hz: int(np.searchsorted(f, hz, side="left"))
+            self._audio_shapes = {**shapes, "f": f, "power": {k: float((v * v).sum()) for k, v in shapes.items()},
+                                  "bands": [slice(at(lo), at(hi)) for lo, hi in AUDIO_BANDS_HZ], "k30": at(30.0)}
         return self._audio_shapes
 
     def inmp441(self, rec: WindowRec, nm: float, fc: FaultCtx, drop: bool, rpm_true: float, ibus_mean: float, driven: bool,
@@ -454,7 +475,7 @@ class SensorBank:
             if s <= 0.0:
                 continue
             shp = sh[key]
-            tot += s * s * shp * shp / float((shp * shp).sum())
+            tot += s * s * shp * shp / sh["power"][key]
         g = rng.standard_normal((2, nf))
         X = (n / 2.0) * np.sqrt(tot) * (g[0] + 1j * g[1])
         # tonal lines (exact at 1 Hz resolution): rotational orders, commutation, imbalance, looseness tone
@@ -480,21 +501,18 @@ class SensorBank:
             x[rng.integers(0, n, 3)] += 2.6 * float(x.std())
         if drift:
             x = x * (10.0 ** (drift / 20.0))
-        rms_raw = float(np.sqrt((x * x).mean()))
         peak_raw = float(np.abs(x).max())
         clipping = peak_raw >= 1.0
-        xc = np.clip(x, -1.0, 1.0)
+        xc = np.clip(x, -1.0, 1.0) if clipping else x
         rms = max(1e-5, float(np.sqrt((xc * xc).mean())))
-        peak = float(np.abs(xc).max())
+        peak = 1.0 if clipping else peak_raw
         Pw = np.abs(np.fft.rfft(xc)) ** 2
         Pw[0] = 0.0
         f = sh["f"]
-        bands = []
-        for lo, hi in AUDIO_BANDS_HZ:
-            bands.append(float(Pw[(f >= lo) & (f < hi)].sum()))
+        bands = [float(Pw[b].sum()) for b in sh["bands"]]
         tb = max(sum(bands), 1e-30)
-        valid_f = f >= 30.0
-        pv = Pw * valid_f
+        pv = Pw
+        pv[: sh["k30"]] = 0.0                                   # the dominant tone and the centroid start at 30 Hz (the bands above are already summed)
         dom = float(f[int(np.argmax(pv))])
         cent = float((f * pv).sum() / max(float(pv.sum()), 1e-30))
         dbfs = max(-120.0, min(0.0, 20.0 * math.log10(max(rms, 1e-6))))

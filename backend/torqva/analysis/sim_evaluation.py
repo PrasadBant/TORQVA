@@ -318,22 +318,24 @@ LIVE_FIT_SEEDS = (0,)
 LIVE_FIT_DURATION_S = 480                            # long enough to span most of the housing warm-up
 
 
+def _live_fit_run(job: Tuple[int, float, int, float]) -> List[Window]:
+    """The windows of one healthy scenario run of the live fit. Runs are independent of each other: each has its own seed and engine."""
+    sd, sp, duration_s, supply_v = job
+    sc = {"schema": "torqva.sim.scenario/1", "id": f"livefit_{int(sd)}_{int(sp)}", "name": "live detector fit (healthy)", "engine": ex.ENGINE,
+          "seed": int(10007 * (int(sd) + 1) + int(sp)), "duration_s": int(duration_s), "initial": {"supply_v": float(supply_v)},
+          "stages": [{"at_s": 0, "command": "SET_SPEED", "rpm": float(sp)}], "faults": [], "comms": {"latency_s": 0.0, "loss_rate": 0.0}}
+    return [row_to_window(r) for r in ex.run_scenario(sc)["windows"]]
+
+
 def fit_live_bench_models(*, supply_v: float = 12.0, speeds: Sequence[float] = LIVE_FIT_SPEEDS_RPM, seeds: Sequence[int] = LIVE_FIT_SEEDS,
-                          duration_s: int = LIVE_FIT_DURATION_S, thermal: str = "fit") -> Tuple[Any, Any, Dict[str, Any]]:
+                          duration_s: int = LIVE_FIT_DURATION_S, thermal: str = "fit", run_all: Callable[..., Any] = map) -> Tuple[Any, Any, Dict[str, Any]]:
     """Detector and thermal tracker for the LIVE simulation service, fitted on healthy SCENARIO runs (experiments.run_scenario: the device, timeline and
     telemetry path a live scenario run uses, and the one the benchmark datasets are generated through), at the run's supply voltage. Phase 2 found the
     earlier live fit (fit_engine_models on a bare engine at its 13.4 V nominal, one 720 s run) scoring healthy 12.0 V scenario runs 16-30x over threshold
-    (docs/reports/ai-intelligence-v2/ROOT_CAUSE.md). Deterministic; never writes to disk. Returns (det, tt, info)."""
+    (docs/reports/ai-intelligence-v2/ROOT_CAUSE.md). Deterministic; never writes to disk. Returns (det, tt, info).
+    `run_all` maps the independent runs (a process pool's map gives the same windows in the same order)."""
     t0 = time.perf_counter()
-    seqs: List[List[Window]] = []
-    for sd in seeds:
-        for sp in speeds:
-            sc = {"schema": "torqva.sim.scenario/1", "id": f"livefit_{int(sd)}_{int(sp)}", "name": "live detector fit (healthy)", "engine": ex.ENGINE,
-                  "seed": int(10007 * (int(sd) + 1) + int(sp)), "duration_s": int(duration_s), "initial": {"supply_v": float(supply_v)},
-                  "stages": [{"at_s": 0, "command": "SET_SPEED", "rpm": float(sp)}], "faults": [], "comms": {"latency_s": 0.0, "loss_rate": 0.0}}
-            ws = [row_to_window(r) for r in ex.run_scenario(sc)["windows"]]
-            if len(ws) >= 60:
-                seqs.append(ws)
+    seqs = [ws for ws in run_all(_live_fit_run, [(sd, sp, duration_s, supply_v) for sd in seeds for sp in speeds]) if len(ws) >= 60]
     det, tt, tt_ok, healthy, thermal_info = _fit_healthy_sequences(seqs, thermal)
     info = {"engine": ex.ENGINE, "fit_source": "healthy scenario runs (experiments.run_scenario)", "supply_v": float(supply_v),
             "speeds_rpm": [float(x) for x in speeds], "seeds": [int(x) for x in seeds], "duration_s": int(duration_s), "healthy_sequences": len(seqs),
@@ -436,11 +438,12 @@ _DEPLOYED_LOCK = threading.Lock()
 
 
 def deployed_models() -> Dict[str, Any]:
-    """The live model set: analysis.evaluation.build_models() (compat_24v-fitted). Built once per process and cached in memory (slow: minutes)."""
+    """The live model set: analysis.evaluation.build_models() (compat_24v-fitted), from the versioned store the live service uses."""
     with _DEPLOYED_LOCK:
         if not _DEPLOYED:
             from torqva.analysis.evaluation import build_models
-            det, tt, hm, dm, pred, sizes = build_models("noise_aware")
+            from torqva.sim_model_store import RESEARCH
+            (det, tt, hm, dm, pred, sizes), _ = RESEARCH.get("noise_aware", build_models)
             _DEPLOYED.update(det=det, tt=tt, hm=hm, pred=pred, info={"fitted_on": "compat_24v engine (analysis.evaluation.build_models)", **sizes,
                                                                     "detector_version": det.version, "hypothesis_version": hm.version})
         return dict(_DEPLOYED)

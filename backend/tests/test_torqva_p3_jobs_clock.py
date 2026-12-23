@@ -90,6 +90,34 @@ def test_finished_runs_leave_no_thread_or_event_and_the_list_is_bounded(eng, mon
     assert len(eng.runs) <= 6 and len(eng._threads) <= 1 and len(eng._cancel) <= 1
 
 
+def test_the_time_reported_after_a_pause_is_final():
+    """A tick may owe several windows. A pause ends that batch at the next window and returns only when the window in progress is counted (Phase 5: the clock
+    reported PAUSED at t = 13 s and still moved to 14 s, seen on a busy machine)."""
+    now, stepped, entered, release = [0.0], [], threading.Event(), threading.Event()
+
+    def step(n):
+        entered.set()
+        assert release.wait(20)
+        stepped.append(n)
+        return n
+    c = SimClock(step, time_fn=lambda: now[0], autostart_thread=False)
+    c.attach()
+    c.run(10)
+    now[0] = 0.5                                             # five windows are due
+    ticker = threading.Thread(target=c.tick)
+    ticker.start()
+    assert entered.wait(20)
+    seen = []
+    pauser = threading.Thread(target=lambda: (c.pause(), seen.append((c.status()["steps_total"], sum(stepped)))))
+    pauser.start()
+    while c.status()["state"] != "PAUSED":                   # the request is in; the first window is still being computed
+        time.sleep(0.001)
+    release.set()
+    pauser.join(20)
+    ticker.join(20)
+    assert seen == [(1, 1)] and sum(stepped) == 1 == c.status()["steps_total"] and c.status()["state"] == "PAUSED"
+
+
 def test_a_full_job_queue_is_a_clear_refusal_not_a_server_error(tmp_path):
     from torqva.service import SimulationService
     svc = SimulationService(store=":memory:")

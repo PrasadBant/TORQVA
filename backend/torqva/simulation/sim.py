@@ -602,6 +602,7 @@ class MotorSim:
         rpm_ok = not drops["hall"]
         v_ok = not drops["ina"]
         th_prev, w_prev = pl.theta, pl.w
+        rows: List[Tuple[float, ...]] = []                    # collected as plain floats and written to the arrays once
         for k in range(n):
             tk = t0 + k * h
             if have_faults:
@@ -611,9 +612,8 @@ class MotorSim:
             pl.advance(h, D, enable, vs, mods)
             hall.step(tk, tk + h, th_prev, pl.theta, w_prev, pl.w)
             th_prev, w_prev = pl.theta, pl.w
-            k1 = k + 1
-            a_i[k1] = pl.i; a_w[k1] = pl.w; a_th[k1] = pl.theta; a_T[k1] = pl.T
-            a_vb[k1] = pl.last_vbus; a_ib[k1] = pl.last_ibus; a_du[k1] = D * 100.0
+            rows.append((pl.i, w_prev, th_prev, pl.T, pl.last_vbus, pl.last_ibus, D * 100.0))
+        a_i[1:], a_w[1:], a_th[1:], a_T[1:], a_vb[1:], a_ib[1:], a_du[1:] = zip(*rows)
         self.t = t0 + dt
         self.rpm = pl.w * W2RPM
         self.housing = pl.T

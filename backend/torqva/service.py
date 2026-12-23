@@ -26,11 +26,10 @@ from torqva.simulation.scenarios import SCENARIO_PRESETS, build_sim_params
 from torqva.simulation.clock import SimClock
 from torqva.simulation.sim import MotorSim, SimParams, SimPeripherals, Window
 from torqva.simulation.simdevice import SimDevice
-from torqva.shared.interpreter import short_turns
 from torqva.shared.store import Store
 from torqva.incident_pipeline.supervisor import SafetySupervisor, SupervisorLimits
 from torqva.incident_pipeline.domain import operating_domain, speed_outside_fit
-from torqva.sim_model_store import LIVE as _LIVE_FITS, ModelUnavailable
+from torqva.sim_model_store import LIVE as _LIVE_FITS, RESEARCH as _RESEARCH, ModelUnavailable, prefit as _prefit
 from torqva import storage_paths
 
 DEFAULT_LIMITS = SupervisorLimits(vib_rms_stop_g=2.0, max_rpm=3000.0)
@@ -213,12 +212,11 @@ class SimulationService:
                 t0 = time.time()
                 self._research_status = {"state": "fitting", "started_at": t0, "error": None}
                 try:
-                    with short_turns():
-                        self._models = build_models(self.c2_variant)
+                    self._models, source = _RESEARCH.get(self.c2_variant, build_models)       # this service's own copy; built only when no valid cache entry exists
                 except Exception as e:         # noqa: BLE001 - reported, never replaced by another model
                     self._research_status = {"state": "failed", "error": f"{type(e).__name__}: {e}"[:300], "finished_at": time.time()}
                     raise ModelUnavailable(f"the research model set could not be built: {type(e).__name__}: {e}") from e
-                self._research_status = {"state": "ready", "elapsed_s": round(time.time() - t0, 2), "finished_at": time.time(), "c2_variant": self.c2_variant}
+                self._research_status = {"state": "ready", "source": source, "elapsed_s": round(time.time() - t0, 2), "finished_at": time.time(), "c2_variant": self.c2_variant}
             return self._models
 
     def _models_for(self, mode: str, supply_v: Optional[float] = None):
@@ -227,13 +225,16 @@ class SimulationService:
         diagnostics and intervention models are the research set, applied in z-space and labelled as transferred (the Engineering Lab evaluation
         measures how well that transfer holds; nothing here claims it does). Raises ModelUnavailable when a model cannot be initialised: no other model is
         substituted and the caller must not start a run."""
+        key = round(float(supply_v if supply_v is not None else SimParams().nominal_voltage_v), 3)
+        if self._models is None:
+            self._research_status = {"state": "fitting", "started_at": time.time(), "error": None}
+        _prefit(self.c2_variant if self._models is None else None, (key,) if mode == "bench_12v" else ())
         det, tt, hm, dm, pred, sizes = self._ensure_models()
         if mode != "bench_12v":
             return det, tt, hm, dm, pred, {"engine": mode, "detector_fitted_on": "compat_24v", "hypotheses_fitted_on": "compat_24v"}
         # The detector is fitted on healthy SCENARIO runs at the supply the run uses (a scenario's initial supply_v; start() runs the bare engine at its
         # nominal). Phase 2 found (docs/reports/ai-intelligence-v2/ROOT_CAUSE.md) the earlier fit (bare engine at 13.4 V, one 720 s run) scoring healthy
         # 12.0 V scenario runs 16-30x over threshold, so the simulated incident pipeline opened incidents and slowed a healthy motor.
-        key = round(float(supply_v if supply_v is not None else SimParams().nominal_voltage_v), 3)
         bdet, btt, info = _LIVE_FITS.get(key)
         return bdet, btt, hm, dm, pred, {"engine": mode, "detector_fitted_on": "bench_12v", "detector_fit": info,
                                           "hypotheses_fitted_on": "compat_24v (transferred in z-space; see the Engineering Lab evaluation)"}
@@ -253,11 +254,15 @@ class SimulationService:
         background so the first start does not wait. Idempotent; a second request while one runs starts nothing. Touches no device."""
         def _fit_all() -> None:
             from torqva.simulation.experiments import INITIAL_DEFAULTS
+            supplies = (INITIAL_DEFAULTS["supply_v"], SimParams().nominal_voltage_v)          # scenario runs, then start(): the bare engine's nominal supply
+            self._research_status = {"state": "fitting", "started_at": time.time(), "error": None} if self._models is None else self._research_status
+            _prefit(self.c2_variant if self._models is None else None, supplies[:1])          # what the first scenario needs comes first
+            _prefit(None, supplies[1:])
             try:
                 self._ensure_models()
             except ModelUnavailable:
                 return
-            for sv in (INITIAL_DEFAULTS["supply_v"], SimParams().nominal_voltage_v):          # scenario runs, then start(): the bare engine's nominal supply
+            for sv in supplies:
                 try:
                     _LIVE_FITS.get(round(float(sv), 3))
                 except ModelUnavailable:

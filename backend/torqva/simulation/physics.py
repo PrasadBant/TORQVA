@@ -150,6 +150,7 @@ class Plant:
         self._cache: Dict[tuple, _Entry] = {}
         self._decay_key = None
         self._decay = 0.0
+        self._b_raw = self._b_q = self._ra_raw = self._ra_q = self._cool_raw = self._cool_q = None      # last fault factors and their rounded cache-key values
         # ledger (J)
         self.E_in = 0.0; self.E_cu = 0.0; self.E_fric = 0.0; self.E_load = 0.0; self.E_path = 0.0; self.E_freewheel = 0.0
         self.E_to_ambient = 0.0
@@ -204,11 +205,15 @@ class Plant:
     def advance(self, h: float, D: float, enabled: bool, vs: float, mods: Mods) -> None:
         """Advance the plant by h seconds with the duty D (0..1, already quantised) held."""
         pp = self.pp
-        b = pp.b * round(mods.b_fac, 2)             # quantised factors: they are part of the cache key
+        if mods.b_fac != self._b_raw:                  # quantised factors: they are part of the cache key; rounded again only when they change
+            self._b_raw, self._b_q = mods.b_fac, round(mods.b_fac, 2)
+        if mods.ra_extra != self._ra_raw:
+            self._ra_raw, self._ra_q = mods.ra_extra, round(mods.ra_extra, 4)
+        b = pp.b * self._b_q
         tc = pp.tc * mods.tc_fac
         tl = self.load + mods.tl_add
         self._tb = round(self.T)                       # temperature bin (1 K): the cached entry and the ledger use the same R_a
-        ra = self.ra_at(self._tb, round(mods.ra_extra, 4))
+        ra = self.ra_at(self._tb, self._ra_q)
         self.last_tl = tl
         heat0 = self.E_cu + self.E_fric + self.E_freewheel
         rem = h
@@ -235,7 +240,9 @@ class Plant:
         pp = self.pp
         cool = max(0.03, self.cool * mods.cool_fac)
         r_eff = pp.r_th / cool
-        key = (round(cool, 5), h)
+        if cool != self._cool_raw:
+            self._cool_raw, self._cool_q = cool, round(cool, 5)
+        key = (self._cool_q, h)
         if key != self._decay_key:
             self._decay_key = key
             self._decay = math.exp(-h / (r_eff * pp.c_th))
@@ -264,7 +271,7 @@ class Plant:
         Vin = D * vs
         Tf = tc + tl
         cache = abs(rem - h) < 1e-15
-        key = (round(D * DUTY_LEVELS), self._tb, round(mods.b_fac, 2), round(mods.ra_extra, 4), h)
+        key = (round(D * DUTY_LEVELS), self._tb, self._b_q, self._ra_q, h)
         e = self._entry(key, R, ra, b, rem, cache)
         i0, w0 = self.i, self.w
         i1 = e.p11 * i0 + e.p12 * w0 + e.gv1 * Vin + e.gt1 * Tf
@@ -462,6 +469,7 @@ class DriveController:
         self.bumpless = False
         self.demand = 0.0
         self.saturated = False
+        self._tgt: Tuple[Optional[float], float, float, float] = (None, 0.0, 0.0, 0.0)      # last target rpm, its table duty, deadband and hysteresis
 
     def stop(self) -> None:
         self.mode = "IDLE"; self.target_duty = 0.0; self.target_rpm = 0.0; self.requested_rpm = 0.0
@@ -495,11 +503,12 @@ class DriveController:
         if self.mode == "CLOSED":
             self.target_rpm = min(self.requested_rpm, rpm_cap)
 
-    def _ff(self, rpm: float, v: float, v_valid: bool) -> float:
-        base = ff_interpolate(rpm)
-        if v_valid and v >= FW["v_comp_min"]:
-            base *= _clamp(FW["v_nom"] / v, FW["vs_min"], FW["vs_max"])
-        return base
+    def _target_terms(self, tgt: float) -> Tuple[Optional[float], float, float, float]:
+        """(target rpm, feed-forward table duty, deadband, hysteresis): they depend on the target only, which rarely changes between steps."""
+        if self._tgt[0] != tgt:
+            db = _clamp(tgt * FW["db_pct"], FW["db_min"], FW["db_max"])
+            self._tgt = (tgt, ff_interpolate(tgt), db, db * FW["db_hyst_frac"])
+        return self._tgt
 
     def update(self, dt: float, rpm: float, rpm_valid: bool, new_pulse: bool, v: float, v_valid: bool) -> Tuple[float, bool]:
         """One control cycle -> (applied duty %, driver enabled)."""
@@ -509,14 +518,15 @@ class DriveController:
             demand = self.target_duty
         elif self.mode == "CLOSED":
             tgt = self.target_rpm
+            _, base, db, hyst = self._target_terms(tgt)
+            gain = 1.0                                          # supply compensation, of the feed-forward duty and of both PI gains
+            if v_valid and v >= FW["v_comp_min"]:
+                gain = _clamp(FW["v_nom"] / v, FW["vs_min"], FW["vs_max"])
+            ff = _clamp(base * gain, 0.0, cap)
             if not rpm_valid:
                 self.dt_acc = 0.0; self.last_pi = 0.0; self.in_db = False; self.bumpless = False
-                demand = _clamp(self._ff(tgt, v, v_valid), 0.0, cap)
+                demand = ff
             else:
-                ff = _clamp(self._ff(tgt, v, v_valid), 0.0, cap)
-                gain = 1.0
-                if v_valid and v >= FW["v_comp_min"]:
-                    gain = _clamp(FW["v_nom"] / v, FW["vs_min"], FW["vs_max"])
                 kp, ki = self.kp * gain, self.ki * gain
                 trim = FW["max_trim"]
                 lo = _clamp(-ff, -trim, 0.0)
@@ -526,8 +536,6 @@ class DriveController:
                     self.integ = _clamp(self.ramp - ff - kp * (tgt - rpm), lo, hi)
                     self.bumpless = False
                 err_abs = abs(tgt - rpm)
-                db = _clamp(tgt * FW["db_pct"], FW["db_min"], FW["db_max"])
-                hyst = db * FW["db_hyst_frac"]
                 if self.in_db:
                     if err_abs > db + hyst:
                         self.in_db = False

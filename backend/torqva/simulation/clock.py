@@ -36,6 +36,7 @@ class SimClock:
         self._autostart = autostart_thread
         self._lock = threading.Lock()
         self._thread_mu = threading.Lock()
+        self._batch_mu = threading.Lock()               # held by a tick while it steps, so pause() can wait for the window in progress
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -79,10 +80,14 @@ class SimClock:
         self._wake.set()
 
     def pause(self) -> None:
+        """Stop virtual time. Returns after the window in progress is finished and counted (the batch of a tick ends at the next window), so the time
+        reported after a pause is final. The wait is bounded: a caller that holds the lock the step needs gets its pause without it."""
         with self._lock:
             if self.state == self.RUNNING:
                 self.state = self.PAUSED
                 self._samples.clear()
+        if self._batch_mu.acquire(timeout=2.0):
+            self._batch_mu.release()
 
     def set_rate(self, rate: float) -> None:
         with self._lock:
@@ -167,6 +172,10 @@ class SimClock:
 
     def tick(self) -> int:
         """One scheduling decision (the background thread calls this; tests call it directly with a fake time source)."""
+        with self._batch_mu:
+            return self._tick_once()
+
+    def _tick_once(self) -> int:
         with self._lock:
             if self.state != self.RUNNING:
                 return 0
@@ -184,16 +193,22 @@ class SimClock:
                 due = -1                                              # maximum rate: as many as fit in the tick budget
         if due == 0:
             return 0
-        done = 0
+        done, dry = 0, False
         t0 = self._now()
         try:
             if due > 0:
-                done = self._call(due, gen)
-            else:
-                while self._now() - t0 < self._burst_wall:
+                while done < due and self.state == self.RUNNING:      # window by window: a pause ends the batch here
                     k = self._call(1, gen)
                     done += k
                     if k == 0:
+                        dry = done == 0
+                        break
+            else:
+                while self._now() - t0 < self._burst_wall and self.state == self.RUNNING:
+                    k = self._call(1, gen)
+                    done += k
+                    if k == 0:
+                        dry = done == 0
                         break
         except Exception as exc:                                      # a failing step pauses the clock and says why; it never kills the thread
             with self._lock:
@@ -206,6 +221,6 @@ class SimClock:
                 return done                                           # the run was reloaded during this tick: nothing to count against the new one
             self.steps_total += done
             self._samples.append((self._now(), self.steps_total))
-            if done == 0 and due != 0 and self.state == self.RUNNING:
+            if dry and self.state == self.RUNNING:
                 self.state = self.PAUSED                              # nothing could run (simulation unloaded underneath)
         return done

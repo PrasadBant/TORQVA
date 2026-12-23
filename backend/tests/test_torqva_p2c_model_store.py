@@ -178,7 +178,7 @@ def test_nothing_is_fitted_at_boot_main_has_no_warm_up_and_the_service_fits_noth
     assert svc.model_status()["state"] == "not_initialised" and svc.model_status()["physical_mode_fits_models"] is False
 
 
-def test_a_start_with_no_model_reports_unavailable_and_runs_no_pipeline(monkeypatch, tmp_path):
+def test_a_start_with_no_model_reports_unavailable_and_runs_no_pipeline(cache, monkeypatch, tmp_path):
     import torqva.service as svc_mod
     fresh = S.LiveFitManager()
     monkeypatch.setattr(svc_mod, "_LIVE_FITS", fresh)
