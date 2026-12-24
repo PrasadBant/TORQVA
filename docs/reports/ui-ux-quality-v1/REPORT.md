@@ -10,7 +10,7 @@ This is not a certification of accessibility or of safety. What was not checked 
 ## 1. Result in short
 
 - All 23 page addresses (15 pages, the Hardware Manager with its tabs, the Firmware Manager) and 5 shell surfaces were inspected. Section 9 lists each one and section 10 lists what was not reached.
-- 99 defects are recorded: 0 critical, 19 high (section 3), 48 medium and 32 low (section 15). All are corrected.
+- 99 defects are recorded: 0 critical, 19 high (section 3), 48 medium and 32 low (section 15). All are corrected. One more misleading text is known and was left (simulated ramp in the Action Recommendations, section 11).
   Section 11 lists the known leftovers, which are not in that number.
 - The most serious group was **untrue statements**: texts that claimed protections the firmware does not evaluate, and values shown as current, simulated or stopped when that was not known.
 - Commands were not changed. START, STOP, SET_SPEED, SET_PWM and SET_RAMP are sent under the same conditions, with the same ranges and the same routing as before.
@@ -125,7 +125,7 @@ New in this phase, on the final code:
 |---|---|
 | Complete frontend regression | 1,072 tests in 90 files passed (1,063 before this phase) |
 | Production build | Succeeded |
-| Backend tests that cover the changed files | 434 tests in 15 files passed, and the 53 tests of the integrity check, run with a temporary index because the new files are not yet known to Git |
+| Backend tests that cover the changed files | 434 tests in 15 files passed, and the 53 tests of the integrity check |
 | Production-served smoke test: backend with its security headers, 21 addresses in Simulation and 21 with the simulated board | No console error, no HTTP error; light by default, saved dark theme kept |
 | Interaction script: navigation, persistence, keyboard, manual control, failures | 294 of 294 checks passed |
 | Interaction script: 3D views opened and closed, on the build before the last three text corrections | 15 of 15 checks passed |
@@ -266,17 +266,18 @@ The complete frontend and backend suites were not run again on the computer. The
 A checksum list of the production data folder was made before the first test and compared at the end.
 
 - 3,458 files. None was added or removed. At 01:10, after most of the tests, none had changed.
-- **Four files changed between 01:18:05 and 01:18:53:** `action_recommendations.json`, `diagnostic_investigations.json`, `prediction_history.json` and `recovery_verifications.json`. Copies were kept. Nothing was restored, changed or deleted.
-  A second investigation gave this:
-  - **Origin: the running application, not a test.** This is concluded by exclusion, not read from a request log.
-    - The records belong to a new simulation at 1,500 rpm that went from 28 s to 224 s of simulated time, and continue the application's own numbering. The application's earlier runs of 21 and 23 December have the same speed.
-    - The application had written the same files four seconds after its own start on 23 December at 22:26:43.
-    - The complete request log of the isolated simulation shows one start (another scenario, 1,200 rpm), two clock commands, six what-if calculations and one device command, which has
-      no device in that stack. Its own files hold only that run. The isolated simulated board has no simulated
-      forecast at all.
+- **Four files changed between 01:18:05 and 01:18:53:** `action_recommendations.json`, `diagnostic_investigations.json`, `prediction_history.json` and `recovery_verifications.json`. Nothing was restored, changed or deleted. A second
+  investigation gave this:
+  - **Origin: most likely the running application.** No test was found that could have written them. This is concluded by exclusion, not read from a request log.
+    - The isolated backends write files with other names (`predictions.json`, `recovery.json` and others) into their own folders, and those files were found there.
+    - The complete request log of the isolated simulation shows one start (another scenario, 1,200 rpm), two clock commands, six what-if calculations and one device command, which has no device in that stack. Its own files hold only
+      that run. The isolated simulated board has no simulated forecast at all. The records in question are from a simulation at 1,500 rpm.
     - Only browser checks against the isolated addresses ran in that minute, and no test suite.
+    - Supporting only: the application wrote the same files four seconds after its own start on 23 December at 22:26:43, the numbering continues, and its earlier runs had the same speed.
   - **Not established: who or what started it.** The application keeps its audit log in memory, its output was not saved to a file, and the computer was restarted at 12:02. The change falls inside the time of one browser check
     (01:17:46 to 01:19:14). No connection was found, but the coincidence is stated here.
+  - **The earlier contents cannot be restored exactly.** The copies kept were made at 01:25, after the change. Of the state before it only size, time and checksum exist, and no file with those checksums was found. The change also removed
+    records: most lists in these files have a fixed length and are full (for example 120 recommendations, 80 investigations, 80 recovery records), so new records push out the oldest.
 - All 3,458 files were compared again after the final corrections. Only these four differ from the first list, and they are the same as the copies kept.
 - The 20 contaminated Physical models are still quarantined. The 7 recordings of mixed origin are still excluded. No production warehouse exists.
 - No test was found to have reached the running application, its data or its credentials.
