@@ -4,6 +4,9 @@ Summarised from the commit history; the reports under `docs/reports/` hold the e
 
 ## Unreleased
 
+- Interface quality (Phase 8A): 99 corrected defects. Texts no longer claim protections the firmware does not evaluate, old values and forecasts are marked as old, and layouts
+  hold from 800 px to 3840 px. See `docs/reports/ui-ux-quality-v1/REPORT.md`.
+- Device frames: a reported ramp above 1,000 %/s no longer discards the speed, current and voltage of the same frame.
 - Security hardening: a Host allowlist, browser security headers, optional token expiry, API description pages off by default, a log of refused requests.
 - Data platform and imports: user SQL runs in a separate process with its own memory limit, archive reads are bounded, damaged warehouse files are
   refused instead of copied, and exported text cells cannot run as spreadsheet formulas.
