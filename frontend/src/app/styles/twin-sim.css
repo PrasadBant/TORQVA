@@ -42,7 +42,7 @@
 .tq-tw-kpi-value small, .tq-tw-reading-value small { font-size: 12px; font-weight: 500; color: var(--tq-muted); margin-left: 4px; }
 .tq-tw-kpi.is-na .tq-tw-kpi-value { font-size: 13px; font-weight: 650; letter-spacing: .02em; color: var(--tq-faint); padding: 4px 0 3px; }
 .tq-tw-kpi-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tq-tw-tag { font-size: 10.5px; font-weight: 650; letter-spacing: .05em; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; line-height: 1.5; }
+.tq-tw-tag { font-size: 11px; font-weight: 650; letter-spacing: .05em; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; line-height: 1.5; }
 .tq-tw-tag-ok { color: var(--tq-ok); } .tq-tw-tag-stale { color: var(--tq-warn); } .tq-tw-tag-invalid { color: var(--tq-crit); } .tq-tw-tag-unavailable { color: var(--tq-off); }
 
 /* Workspace: drawing + detail panel */
@@ -188,7 +188,7 @@
 .tq-tw-partlist button:focus-visible { outline: none; box-shadow: var(--tq-ring); }
 .tq-tw-partlist-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .tq-tw-partlist-name strong { font-size: 13px; font-weight: 600; }
-.tq-tw-partlist-name small { font-size: 11.5px; color: var(--tq-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tq-tw-partlist-name small { font-size: 11.5px; color: var(--tq-muted); overflow-wrap: anywhere; }
 .tq-tw-partlist-val { font-size: 13px; font-weight: 600; white-space: nowrap; color: var(--tq-text-2); }
 .tq-tw-partlist button > svg { color: var(--tq-faint); flex: none; }
 
@@ -229,8 +229,7 @@
 :root[data-theme="dark"], .tq-theme-dark { --tq-t3-bg-hi: #1B2028; --tq-t3-bg-lo: #0C0E12; --tq-t3-glass: color-mix(in srgb, #14171C 82%, transparent); }
 .tq-t3 { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .tq-t3-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.tq-t3-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-right: 10px; border-right: 1px solid var(--tq-border-soft); }
-.tq-t3-group:last-child { border-right: 0; padding-right: 0; }
+.tq-t3-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--tq-border-soft); border-radius: var(--tq-r); }
 .tq-t3-tool { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 9px; border: 1px solid var(--tq-border); border-radius: 8px; background: var(--tq-s2);
   color: var(--tq-text-2); font: inherit; font-size: 12.5px; cursor: pointer; transition: border-color .15s var(--tq-ease), background .15s var(--tq-ease); }
 .tq-t3-tool:hover:not(:disabled) { border-color: var(--tq-border-strong); color: var(--tq-text); }
@@ -238,7 +237,7 @@
 .tq-t3-tool:disabled { opacity: .45; cursor: not-allowed; }
 .tq-t3-tool:focus-visible, .tq-t3-seg-btn:focus-visible { outline: none; box-shadow: var(--tq-ring); }
 .tq-t3-seg { display: inline-flex; flex-wrap: wrap; gap: 0; padding: 2px; border: 1px solid var(--tq-border); border-radius: 9px; background: var(--tq-s2); }
-.tq-t3-group.tq-t3-seg { padding: 2px; border-right: 1px solid var(--tq-border); }
+.tq-t3-group.tq-t3-seg { gap: 0; border-color: var(--tq-border); }
 .tq-t3-seg-btn { min-height: 26px; padding: 3px 10px; border: 0; border-radius: 7px; background: none; color: var(--tq-muted); font: inherit; font-size: 12.5px; cursor: pointer; }
 .tq-t3-seg-btn:hover { color: var(--tq-text); }
 .tq-t3-seg-btn.is-on { background: var(--tq-s1); color: var(--tq-text); box-shadow: var(--tq-shadow-1); font-weight: 600; }
@@ -251,7 +250,7 @@
 .tq-t3-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .tq-t3-lines path { fill: none; stroke: var(--tq-border-strong); stroke-width: 1.2; visibility: hidden; }
 .tq-t3-lines path.is-sel { stroke: var(--tq-accent); stroke-width: 1.6; }
-.tq-t3-card { position: absolute; left: 0; top: 0; width: 170px; height: 50px; visibility: hidden; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-items: center;
+.tq-t3-card { position: absolute; left: 0; top: 0; width: 186px; height: 50px; visibility: hidden; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-items: center;
   gap: 1px 6px; padding: 6px 9px; text-align: left; cursor: pointer; font: inherit; color: var(--tq-text); background: var(--tq-t3-glass); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   border: 1px solid var(--tq-border); border-radius: 9px; box-shadow: var(--tq-shadow-2); will-change: transform; --tw-c: var(--tq-off); }
 .tq-t3-card.is-sel { border-color: var(--tq-accent); box-shadow: var(--tq-ring), var(--tq-shadow-2); }
@@ -259,8 +258,8 @@
 .tq-t3-card-name .tq-tw-dot { background: var(--tw-c); }
 .tq-t3-card-val { font-size: 14.5px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tq-t3-card-meta { display: inline-flex; align-items: center; gap: 4px; }
-.tq-t3-card-meta .tq-prov { font-size: 9.5px; padding: 0 4px; }
-.tq-t3-card-meta .tq-tw-tag { font-size: 9.5px; padding: 0 4px; }
+.tq-t3-card-meta .tq-prov { font-size: 11px; padding: 0 3px; letter-spacing: 0; }
+.tq-t3-card-meta .tq-tw-tag { font-size: 11px; padding: 0 3px; letter-spacing: 0; }
 .tq-t3-hot { position: absolute; left: 0; top: 0; width: 30px; height: 30px; margin: -15px 0 0 -15px; padding: 0; border: 0; background: none; cursor: pointer; visibility: hidden;
   will-change: transform; transition: opacity .2s var(--tq-ease); --tw-c: var(--tq-off); }
 .tq-t3-hot-ring { position: absolute; inset: 7px; border-radius: 50%; background: color-mix(in srgb, var(--tq-s1) 85%, transparent); border: 2.5px solid var(--tw-c);
@@ -274,8 +273,8 @@
 .tq-t3-hot-label { position: absolute; left: 28px; top: 50%; transform: translateY(-50%); white-space: nowrap; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
   color: var(--tq-text); background: var(--tq-t3-glass); border: 1px solid var(--tq-border); box-shadow: var(--tq-shadow-1); pointer-events: none; }
 .tq-t3-hot.is-sel .tq-t3-hot-label { border-color: var(--tq-accent); }
-.tq-t3-hot-alert { position: absolute; right: -2px; top: -2px; width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; line-height: 1;
-  color: #fff; background: var(--tw-c); box-shadow: 0 0 0 2px var(--tq-s1); }
+.tq-t3-hot-alert { position: absolute; right: -2px; top: -2px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 800; line-height: 1;
+  color: var(--tq-s1); background: var(--tw-c); box-shadow: 0 0 0 2px var(--tq-s1); }
 .tq-t3-hover { position: absolute; left: 0; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 1px; max-width: 220px; padding: 6px 9px; pointer-events: none; border-radius: 8px;
   font-size: 12px; color: var(--tq-text); background: var(--tq-s1); border: 1px solid var(--tq-border); box-shadow: var(--tq-shadow-2); }
 .tq-t3-hover span { color: var(--tq-muted); }
@@ -311,7 +310,6 @@
   .tq-t3-host, .tq-t3-loading { height: clamp(300px, 54vh, 440px); }
   .tq-t3-tool-text { display: none; }
   .tq-t3-tool { padding: 4px 7px; min-width: 34px; min-height: 34px; justify-content: center; }
-  .tq-t3-group { padding-right: 6px; }
   .tq-t3-help { display: none; }
   .tq-t3-hot { width: 36px; height: 36px; margin: -18px 0 0 -18px; }
   .tq-t3-hot-ring { inset: 9px; }
@@ -499,3 +497,21 @@
 /* Edge Neural AI section of the INMP441 panel (read-only, advisory): a column of facts, then the statement, incidents and the advisory line */
 .tq-tw-edge { display: flex; flex-direction: column; gap: 8px; }
 .tq-tw-edge .tq-pill { white-space: normal; text-align: left; max-width: 100%; }
+
+/* Twin links: a 24 px target that stays beside its sentence. */
+.tq-tw-findings .tq-linkbtn { min-height: 24px; }
+.tq-tw-findings li > .tq-muted { flex: 1 1 240px; min-width: 0; }
+.tq-tw-aside .tq-linkbtn { min-height: 24px; vertical-align: middle; }
+
+/* Pin Mapping Studio interface (hardware/pin3d): target sizes, contrast, wrapped state text and a readable hint over the model. */
+.pin3d .pin3d-gizmo-ax { width: 24px; height: 24px; margin: -12px 0 0 -12px; font-size: 11.5px; line-height: 24px; }
+.pin3d .pin3d-gizmo-ax.is-y { background: #2b7a37; }
+.pin3d .pin3d-legend-head { min-height: 24px; }
+.pin3d .pin3d-legend-about summary { display: inline-block; min-height: 24px; line-height: 24px; }
+.pin3d .pin3d-explorer-state { white-space: normal; overflow: visible; text-align: left; }
+.pin3d .pin3d-dock .pin3d-hint { margin: 0; padding: 4px 12px; border: 1px solid var(--tq-border); border-radius: var(--tq-r); background: color-mix(in srgb, var(--tq-s1) 94%, transparent); text-shadow: none; }
+/* a narrow stage (laptop widths): tighter tool groups, so the model stays on the first screen */
+@media (max-width: 1500px) { .tq-t3-toolbar { gap: 4px 6px; } .tq-t3-group { gap: 2px; padding: 2px; } .tq-t3-tool { min-height: 28px; padding: 3px 7px; } .tq-t3-seg-btn { padding: 3px 8px; } }
+.tq-tw-nowrap { white-space: nowrap; }
+.tq-tw-replay { margin-bottom: 14px; }
+.pin3d .pin3d-side-tabs button { padding: 4px 6px; }

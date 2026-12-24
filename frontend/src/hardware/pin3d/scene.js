@@ -48,7 +48,7 @@ export const BEGINNER = {
   rc522: 'An RFID reader. A registered card presented to it starts or stops the motor through the normal authenticated path.',
   sh1106: 'A small status display. It only shows information; nothing is read back from it.',
   leds: 'Five status LEDs, one per sensor, mirroring each sensor-health state.',
-  buzzer: 'Sounds on a new sensor fault and while a protective trip is latched.',
+  buzzer: 'Sounds for a short time on a new sensor fault. Its state is not reported back.',
 };
 
 /**

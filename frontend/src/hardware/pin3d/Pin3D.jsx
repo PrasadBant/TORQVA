@@ -482,6 +482,8 @@ const SIDE_TABS = [
   { key: 'guide', label: 'Guide', icon: BookOpen },
 ];
 
+const NARROW_FREE_PX = 320;      // part of a narrow stage that no toolbar, sheet or legend may cover
+
 export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, conn = null }) {
   const theme = useTheme();
   const [mode, setMode] = useState(sel ? 'inspect' : 'overview');
@@ -585,14 +587,17 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
 
   // The stage takes the rest of the window below the page header, so the model is in view without scrolling. The floating toolbar, the explorer, the details panel and the
   // Engineering table cover part of it; the engine frames the scene in what they leave free.
+  const narrowNeed = useRef(0);                                         // height a narrow stage needs: what covers it plus the free part of the bench
+  const resize = useRef(null);
   useLayoutEffect(() => {
     const el = wrap.current; if (!el) return undefined;
     const size = () => {
       if (document.fullscreenElement === el) { el.style.height = ''; return; }
       const top = el.getBoundingClientRect().top + window.scrollY;
-      // A narrow stage wraps its toolbar onto more rows and turns the panels into sheets: give it more height (the page scrolls).
-      el.style.height = `${Math.max(el.clientWidth < 520 ? 640 : el.clientWidth < 760 ? 560 : 460, Math.round(window.innerHeight - top - 10))}px`;
+      // A narrow stage wraps its toolbar onto more rows and turns the panels into sheets: it grows with what covers it (the page scrolls).
+      el.style.height = `${Math.max(el.clientWidth < 760 ? Math.max(640, narrowNeed.current) : 460, Math.round(window.innerHeight - top - 10))}px`;
     };
+    resize.current = size;
     size();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(size) : null; ro?.observe(el.parentElement || el);
     window.addEventListener('resize', size);
@@ -610,7 +615,15 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
       const sheet = engineering ? (sheetEl.current?.offsetHeight || 0) + 12 : 0;
       wrap.current?.style.setProperty('--pin3d-sheet-h', `${sheet}px`);
       wrap.current?.style.setProperty('--pin3d-dock-h', `${dock.current?.offsetHeight || 0}px`);   // the narrow explorer sheet stands on the dock
-      const bottom = Math.max(sheet, panelOpen && narrow ? (panelEl.current?.offsetHeight || 0) + 16 : 0, side && narrow && !panelOpen && !engineering ? (sideEl.current?.offsetHeight || 0) + (dock.current?.offsetHeight || 0) + 24 : 0);
+      // the camera row and the legend also cover the stage: frame the bench above them, with a fixed allowance for the hint so it does not refit when the hint goes
+      const hintH = dock.current?.querySelector('.pin3d-hint')?.offsetHeight || 0;
+      const dockH = Math.max(0, (dock.current?.offsetHeight || 0) - (hintH ? hintH + 6 : 0)) + 32;
+      const controls = engineering && !narrow ? 0 : dockH;            // wide Engineering keeps its own framing: the table already takes most of the height; a narrow stage has grown for it
+      const bottom = Math.max(sheet + controls, panelOpen && narrow ? (panelEl.current?.offsetHeight || 0) + 16 : 0, side && narrow && !panelOpen && !engineering ? (sideEl.current?.offsetHeight || 0) + (dock.current?.offsetHeight || 0) + 24 : 0);
+      // Narrow: the sheets have fixed maximum heights (hardware.css), so this does not feed back. The hint counts as a fixed allowance: the stage must not shrink under the first drag.
+      const cover = panelOpen ? (panelEl.current?.offsetHeight || 0) + 16 : (engineering ? sheet : side ? (sideEl.current?.offsetHeight || 0) + 8 : 0) + dockH + 16;
+      narrowNeed.current = narrow ? top + cover + NARROW_FREE_PX : 0;
+      if (narrow) resize.current?.();
       eng.current?.setInsets(top, right, bottom, left);
     };
     measure();
@@ -659,7 +672,8 @@ export default function Pin3D({ data, inventory, snap, sel, onSel, fallback, con
   if (status.state === 'failed') return fallback(status.reason);
   return (
     <div className={`pin3d${full ? ' is-full' : ''}${side ? ' has-side' : ''}`} ref={wrap} data-testid="pin3d" data-side={side || 'none'} data-status={status.state} data-mode={mode} data-projection={projection}
-      onPointerDown={(e) => { setTouched(true); setTouch(e.pointerType === 'touch'); }}>
+      onPointerDown={(e) => { setTouched(true); setTouch(e.pointerType === 'touch'); }}
+      onKeyDown={(e) => { if (e.key === 'Escape' && panelOpen && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) closePanel(); }}>
       <div className="pin3d-stage" ref={host}>
         <div className="pin3d-labels" ref={layer} aria-hidden="true" />
         {(status.state === 'loading' || warming) && <p className="pin3d-loading tq-small" role="status">{warming ? 'Preparing the 3D scene…' : 'Starting the 3D view…'}</p>}

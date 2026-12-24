@@ -1071,7 +1071,8 @@ export class PinTwinEngine {
       const text = this.wanted.get(s.id).full === false && s.short ? s.short : s.text;
       const big = (s.kind === 'component' ? 1.12 : 1) * (this.mode === 'beginner' ? 1.25 : 1);       // Beginner draws larger labels (CSS); the collision box follows
       const lh = this.mode === 'beginner' ? 27 : 22;
-      const rect = { x: x - (text.length * 3.5 * big + 8), y: y - lh - 2, w: text.length * 7 * big + 16, h: lh };
+      const dot = s.kind === 'component' ? 14 : 0;                                                  // a part name carries a status dot before the text
+      const rect = { x: x - (text.length * 3.5 * big + 8 + dot / 2), y: y - lh - 2, w: text.length * 7 * big + 16 + dot, h: lh };
       const prio = this.wanted.get(s.id).prio;
       if (ok && idle && prio > 0 && s.kind !== 'component') ok = !this.occluded(s.pos);
       // overlap management: selected labels always win. A part's name is never dropped for a neighbour's: it steps up a tier and keeps a thin leader line to its part.

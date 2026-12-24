@@ -45,8 +45,8 @@
 .hw-comp { border: 1px solid var(--tq-border); border-left-width: 4px; border-radius: 10px; background: var(--tq-s1); padding: 8px 12px 10px; min-width: 0; }
 .hw-comp.hw-s-ok { border-left-color: var(--tq-ok); } .hw-comp.hw-s-warn { border-left-color: var(--tq-warn); } .hw-comp.hw-s-crit { border-left-color: var(--tq-crit); }
 .hw-comp.hw-s-info { border-left-color: var(--tq-accent); } .hw-comp.hw-s-off { border-left-style: dashed; }
-.hw-comp-head { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
-.hw-comp-name { display: grid; flex: 1; min-width: 0; }
+.hw-comp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.hw-comp-name { display: grid; flex: 1 1 104px; min-width: min(104px, 100%); }
 .hw-comp-line { margin: 2px 0 6px; font-size: 13px; color: var(--tq-text-2); }
 .hw-comp-pins { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
 .hw-comp-pins code { font-size: 11.5px; padding: 1px 6px; border-radius: 6px; background: var(--tq-s2); border: 1px solid var(--tq-border); }
@@ -128,6 +128,7 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 /* connections */
 .hw-shell .hw-strip { padding: 8px 14px; gap: 6px 14px; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); border-radius: 10px; }
 .hw-shell .hw-strip > div { gap: 1px; }
+@media (max-width: 900px) { .hw-shell .hw-strip { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } }
 .hw-shell .hw-strip strong { font-size: 13.5px; }
 .hw-adv { display: grid; gap: 12px; }
 .hw-netlist { gap: 6px; margin-bottom: 8px; }
@@ -301,7 +302,7 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 .pin3d-dot.tq-ok { color: var(--tq-ok, #077A54); } .pin3d-dot.tq-warn { color: var(--tq-warn, #AC4F09); } .pin3d-dot.tq-crit { color: var(--tq-crit, #C7291D); }
 .pin3d-shotmsg { padding: 0 6px; color: var(--tq-text-2); }
 .pin3d-quality { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--tq-text-2); }
-.pin3d-quality select { font-size: 12.5px; padding: 2px 6px; min-height: 28px; }
+.pin3d-quality select { font-size: 12.5px; padding: 2px 28px 2px 8px; min-height: 28px; }
 .pin3d-gizmo { position: absolute; right: 12px; top: calc(var(--pin3d-bar-h, 48px) + 20px); z-index: 3; width: 80px; height: 80px; border-radius: 50%; overflow: hidden; }
 .pin3d-stage:has(.pin3d-panel) .pin3d-gizmo { right: calc(var(--pin3d-panel-w) + 20px); }
 .pin3d-gizmo-ax { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; padding: 0; border: 0; border-radius: 50%; font: 700 10px/20px system-ui, sans-serif; color: #fff; cursor: pointer;
@@ -341,6 +342,7 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 /* connection list and Engineering table */
 .pin3d-conntable { display: grid; gap: 6px; font-size: 12.5px; min-width: 0; }
 .pin3d-conn-search { width: 100%; font-size: 12.5px; padding: 4px 8px; }
+.pin3d-conntable:not(.is-compact) .pin3d-conn-search { position: sticky; left: 0; width: min(100%, 420px); }   /* stays in view while the wide table scrolls sideways */
 .pin3d-conn-table { width: 100%; border-collapse: collapse; }
 .pin3d-conn-table caption { caption-side: bottom; text-align: left; padding-top: 6px; }
 .pin3d-conn-table th { position: sticky; top: -8px; z-index: 1; background: var(--tq-s1); text-align: left; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--tq-muted); padding: 4px 6px; border-bottom: 1px solid var(--tq-border); white-space: nowrap; }
@@ -422,12 +424,15 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
 }
 @container pin3d (max-width: 759px) {
   /* bottom sheet: never taller than what the toolbar leaves free, so the toolbar stays usable */
-  .pin3d-panel, .pin3d-bar ~ .pin3d-panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: min(45vh, 50%, calc(100% - var(--pin3d-bar-h, 48px) - 24px)); border-radius: 14px 14px 12px 12px; }
+  .pin3d-panel, .pin3d-bar ~ .pin3d-panel { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: min(45vh, 400px); border-radius: 14px 14px 12px 12px; }
   .pin3d-stage:has(.pin3d-panel) .pin3d-dock, .pin3d-stage:has(.pin3d-panel) .pin3d-side, .pin3d-stage:has(.pin3d-panel) .pin3d-gizmo, .pin3d-stage:has(.pin3d-sheet) .pin3d-side { display: none; }
   /* the dock and the explorer take the full width; the explorer is a sheet standing on the dock */
   .pin3d-dock, .pin3d.has-side .pin3d-dock, .pin3d-stage:has(.pin3d-panel) .pin3d-dock { left: 8px; right: 8px; }
   .pin3d-sheet, .pin3d.has-side .pin3d-sheet, .pin3d-stage:has(.pin3d-panel) .pin3d-sheet { left: 8px; right: 8px; }
-  .pin3d-side { top: auto; left: 8px; right: 8px; width: auto; bottom: calc(var(--pin3d-dock-h, 40px) + 16px); max-height: 36%; }
+  .pin3d-side { top: auto; left: 8px; right: 8px; width: auto; bottom: calc(var(--pin3d-dock-h, 40px) + 16px); max-height: 240px; }
+  .pin3d-sheet { max-height: 280px; }
+  /* full screen has a fixed height: there the sheets take a share of it instead of making the stage taller */
+  .pin3d.is-full .pin3d-panel { max-height: min(45vh, 50%, calc(100% - var(--pin3d-bar-h, 48px) - 24px)); } .pin3d.is-full .pin3d-side { max-height: 36%; } .pin3d.is-full .pin3d-sheet { max-height: 38%; }
   .pin3d-legend { margin-left: 0; }
   .pin3d.has-side .pin3d-gizmo { display: none; }   /* the explorer sheet covers its corner */
   /* two rows: modes, filter and count; then search beside the toggles and the indicator */
@@ -478,3 +483,12 @@ tr.is-sel td { background: color-mix(in srgb, var(--tq-accent) 12%, transparent)
   .hw-shell .hw-page ul.hw-comps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hw-shell .hw-comp { grid-template-columns: minmax(190px, 250px) minmax(0, 1fr); column-gap: 14px; }
 }
+
+/* Diagnostics and Peripherals: values stay near their labels, the log search uses the app's input style. */
+.hw-diag .tq-kv { max-width: 860px; }
+.hw-wrap { overflow-wrap: anywhere; }
+.tq-shell .hw-search input[type="search"] { min-height: 34px; padding: 6px 10px; border: 1px solid var(--tq-border-strong); border-radius: var(--tq-r); background: var(--tq-s1); color: var(--tq-text); font: inherit; font-size: 13.5px; }
+.tq-shell .hw-filters select { width: auto; min-width: 180px; }
+.tq-shell [data-testid="dev-rfid-manager"] .tq-row label { display: inline-flex; align-items: center; gap: 4px; }
+.tq-shell [data-testid="dev-rfid-manager"] .tq-row label select { width: auto; }
+.tq-shell [data-testid="dev-rfid-manager"] h4.tq-dg-label { margin-top: 18px; }
