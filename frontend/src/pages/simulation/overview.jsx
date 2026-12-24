@@ -14,7 +14,7 @@ export function SimStatusStrip({ d, running, stale }) {
   const s = d.status || {}; const hasSim = hasSimOf(s); const sc = s.scenario || {};
   const life = lifecycle(d, running, stale);
   const w = s.last_window;
-  const tel = stale ? ['crit', 'stale: backend unreachable'] : !hasSim || !w ? ['off', 'no telemetry'] : w.valid === false ? ['warn', 'latest window invalid'] : ['ok', 'live (simulated)'];
+  const tel = stale ? ['crit', 'stale: backend unreachable'] : !hasSim || !w ? ['off', 'no telemetry'] : w.valid === false ? ['warn', 'latest window invalid'] : running ? ['ok', 'live (simulated)'] : ['off', 'last values (not running)'];
   const injected = sc.fault && finite(s.t) && finite(sc.inject_after_s) ? s.t >= sc.inject_after_s : null;
   const inc = s.incident;
   const T = (tone) => (tone === 'wait' ? 'warn' : tone === 'sim' ? 'info' : tone);     // StatTile tones
@@ -76,6 +76,7 @@ export function simHealth(d, running, stale) {
   const s = d.status || {}; const w = s.last_window; const inc = s.incident; const pend = s.pending_approval;
   const samples = d.telemetry?.samples || []; const last = samples[samples.length - 1];
   if (stale) return { status: 'Unavailable', why: 'The backend is unreachable.', next: null };
+  if (d.readError) return { status: 'Unavailable', why: 'The simulator state could not be read.', next: null };
   if (!hasSimOf(s)) return { status: 'Unavailable', why: 'No simulation is running.', next: ['scenario', 'Start a scenario in Scenario Studio'] };
   if (w && w.valid === false) return { status: 'Unavailable', why: 'The latest simulated window is flagged invalid; its values are not shown as numbers.', next: ['live', 'Check the readings in Live Monitor'] };
   if (pend) return { status: 'Action Verification', why: `TORQVA recommends ${title(pend.action)}; it waits for your decision.`, next: ['interventions', 'Review the recommendation'] };

@@ -32,7 +32,7 @@ export const ZONE_META = {
   LOW: { label: 'LOW', color: 'var(--tq-warn)', desc: 'Low speed (<1100 rpm) while running' },
   NORMAL: { label: 'NORMAL', color: 'var(--tq-ok)', desc: 'Speed in the normal band (1100–2000 rpm)' },
   WARNING: { label: 'WARNING', color: 'var(--tq-warn)', desc: 'PWM saturation, supply sag or speed deviation' },
-  CRITICAL: { label: 'CRITICAL', color: 'var(--tq-crit)', desc: 'Speed above 2000 rpm, or a latched protective trip' },
+  CRITICAL: { label: 'CRITICAL', color: 'var(--tq-crit)', desc: 'Speed above 2000 rpm, or a trip state reported by the device' },
   UNKNOWN: { label: 'SPEED UNAVAILABLE', color: 'var(--tq-warn)', desc: 'The drive is active but the Hall speed reading is invalid or missing: the speed is unknown, not zero' },
 };
 
@@ -113,7 +113,7 @@ function useAlarm(zone) {
 }
 
 // ── Speed Status banner ───────────────────────────────────────────────────────
-export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, modeName, snap = null }) {
+export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, modeName, snap = null, stale = false }) {
   const alarm = useAlarmContext();
   const isMuted = propMuted !== undefined ? (propMuted || alarm.muted) : alarm.muted;
   const zone = classifyRpm(rpm, isRunning, { mode: modeName });
@@ -144,12 +144,14 @@ export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, mo
 
   return (
     <>
-      <div data-testid="speed-status" role="status" aria-live="polite" className={`tq-speed tq-speed--${noPulsesSeen ? 'WARNING' : zone}`}>
+      <div data-testid="speed-status" role="status" aria-live="polite" className={`tq-speed tq-speed--${stale ? 'UNKNOWN' : noPulsesSeen ? 'WARNING' : zone}`}>
         <span className="tq-speed-dot" aria-hidden="true" />
-        <strong className="tq-speed-zone">{noPulsesSeen ? 'WAITING FOR PULSES' : meta.label}</strong>
+        <strong className="tq-speed-zone">{stale ? 'STALE' : noPulsesSeen ? 'WAITING FOR PULSES' : meta.label}</strong>
         <span className="tq-speed-rpm tq-num">{known ? <>{Number(rpm).toFixed(0)}<small>rpm</small></> : 'UNAVAILABLE'}</span>
         <span className="tq-speed-desc">
-          {noPulsesSeen
+          {stale
+            ? 'Telemetry is stale: the last reading is shown, and the motor state is not known.'
+            : noPulsesSeen
             ? (noMotorPower
               ? `Motor power off/low (${vBus.toFixed(1)} V) — switch on the motor supply so the shaft spins`
               : 'Motor drive active — waiting for Hall speed pulses (warning only — motor is not stopped by speed)')
@@ -165,7 +167,7 @@ export function SpeedStatus({ rpm, isRunning, muted: propMuted, onToggleMute, mo
       <div className="tq-row" style={{ gap: '8px', marginTop: '4px', fontSize: '0.78rem', alignItems: 'center' }}>
         <span className="tq-muted">Tachometer Only (Hall sensor on GPIO 9)</span>
         <span className="tq-banner-sep">·</span>
-        <span className="tq-muted">Confidence: <strong style={{ color: hallConfidence === 'HIGH' ? 'var(--tq-ok)' : hallConfidence === 'LOW' ? 'var(--tq-warn)' : 'var(--tq-muted)' }}>{hallConfidence}</strong></span>
+        <span className="tq-muted">Confidence: <strong style={{ color: stale ? 'var(--tq-muted)' : hallConfidence === 'HIGH' ? 'var(--tq-ok)' : hallConfidence === 'LOW' ? 'var(--tq-warn)' : 'var(--tq-muted)' }}>{stale ? 'not current' : hallConfidence}</strong></span>
         <span className="tq-banner-sep">·</span>
         <span className="tq-muted">Spike Filter: <strong style={{ color: 'var(--tq-ok)' }}>ACTIVE</strong></span>
       </div>
@@ -213,7 +215,7 @@ export function PhysicalBanner({ snap }) {
       : (!snap || snap.connection === 'DISCONNECTED')
         ? 'DEVICE DISCONNECTED'
         : snap?.state_label || snap?.connection || 'DISCONNECTED';
-  const detail = live ? 'Physical device connected.' : 'Physical readings are unavailable.';
+  const detail = !live ? 'Physical readings are unavailable.' : snap?.telemetry_fresh ? 'Readings are measured on the device.' : 'The last readings are old, not live.';
 
   return (
     <div className={`tq-banner tq-banner--${live ? (snap?.telemetry_fresh ? 'ok' : 'warn') : snap?.handshake ? 'warn' : snap?.connection === 'ERROR' ? 'crit' : 'off'}`} role="status" aria-live="polite" data-testid="phys-banner">
@@ -238,6 +240,8 @@ const SENSOR_DISPLAY_NAME = {
   housing: 'Motor temperature',
   acceleration: 'Accelerometer',
   vibration_rms: 'Vibration RMS',
+  voltage: 'DC bus voltage',
+  power: 'Motor power',
   duty: 'Drive duty',
   setpoint: 'Setpoint',
 };
@@ -470,7 +474,7 @@ export function OfflineSetupGuide({ onSwitchToSim }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
         <div style={{ padding: '0.85rem', background: 'rgba(255,255,255,0.02)', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
           <strong style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem', color: 'var(--tq-accent)' }}>
-            <span style={{ display: 'inline-block', width: '20px', height: '20px', borderRadius: '50%', background: 'var(--tq-accent)', color: '#000', textAlign: 'center', lineHeight: '20px', fontSize: '0.75rem', fontWeight: 700 }}>1</span>
+            <span className="tq-mon-stepnum">1</span>
             USB Link &amp; Serial Port
           </strong>
           <p className="tq-small tq-muted" style={{ margin: 0 }}>
@@ -480,7 +484,7 @@ export function OfflineSetupGuide({ onSwitchToSim }) {
 
         <div style={{ padding: '0.85rem', background: 'rgba(255,255,255,0.02)', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
           <strong style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem', color: 'var(--tq-accent)' }}>
-            <span style={{ display: 'inline-block', width: '20px', height: '20px', borderRadius: '50%', background: 'var(--tq-accent)', color: '#000', textAlign: 'center', lineHeight: '20px', fontSize: '0.75rem', fontWeight: 700 }}>2</span>
+            <span className="tq-mon-stepnum">2</span>
             Firmware v3.1.0+
           </strong>
           <p className="tq-small tq-muted" style={{ margin: 0 }}>
@@ -490,7 +494,7 @@ export function OfflineSetupGuide({ onSwitchToSim }) {
 
         <div style={{ padding: '0.85rem', background: 'rgba(255,255,255,0.02)', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
           <strong style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem', color: 'var(--tq-accent)' }}>
-            <span style={{ display: 'inline-block', width: '20px', height: '20px', borderRadius: '50%', background: 'var(--tq-accent)', color: '#000', textAlign: 'center', lineHeight: '20px', fontSize: '0.75rem', fontWeight: 700 }}>3</span>
+            <span className="tq-mon-stepnum">3</span>
             Motor Power &amp; Direct Drive
           </strong>
           <p className="tq-small tq-muted" style={{ margin: 0 }}>
@@ -521,7 +525,7 @@ export function OfflineSetupGuide({ onSwitchToSim }) {
 }
 
 /** Experimental Physical AI health score widget evaluating measured signals with per-speed rolling baselines */
-export function ExperimentalPhysicalAiWidget({ vals, live, isRunning }) {
+export function ExperimentalPhysicalAiWidget({ vals, live, isRunning, stale = false }) {
   const current = readingOf(vals?.current);
   const temp = readingOf(vals?.housing);
   const rpm = readingOf(vals?.rpm);
@@ -540,6 +544,12 @@ export function ExperimentalPhysicalAiWidget({ vals, live, isRunning }) {
     tone = 'off';
     learningProgress = 0;
     learningLabel = 'Offline';
+  } else if (stale) {
+    score = null;
+    status = 'Telemetry is stale: not assessed';
+    tone = 'off';
+    learningProgress = 0;
+    learningLabel = 'Stale';
   } else if (!isRunning) {
     score = 100;
     status = 'Motor Idle (Baseline locked; zero false alarms on idle telemetry)';
@@ -603,11 +613,11 @@ export function ExperimentalPhysicalAiWidget({ vals, live, isRunning }) {
       </div>
 
       <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', fontSize: '0.8rem', padding: '0.5rem 0.75rem', background: 'rgba(255,255,255,0.02)', borderRadius: '6px' }}>
-        <span className="tq-muted">Signals Evaluated:</span>
-        <span>Hall RPM: <strong style={{ color: rpm !== null ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{rpm !== null ? `${fmt(rpm, 0)} rpm` : 'UNAVAILABLE'}</strong></span>
-        <span>Current: <strong style={{ color: current !== null ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{current !== null ? `${fmt(current, 2)} A` : 'UNAVAILABLE'}</strong></span>
-        <span>Voltage: <strong style={{ color: voltage !== null ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{voltage !== null ? `${fmt(voltage, 1)} V` : 'UNAVAILABLE'}</strong></span>
-        <span>Housing Temp: <strong style={{ color: temp !== null ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{temp !== null ? `${fmt(temp, 1)} °C` : 'UNAVAILABLE'}</strong></span>
+        <span className="tq-muted">{stale ? 'Last readings (stale):' : 'Signals Evaluated:'}</span>
+        <span>Hall RPM: <strong style={{ color: rpm !== null && !stale ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{rpm !== null ? `${fmt(rpm, 0)} rpm` : 'UNAVAILABLE'}</strong></span>
+        <span>Current: <strong style={{ color: current !== null && !stale ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{current !== null ? `${fmt(current, 2)} A` : 'UNAVAILABLE'}</strong></span>
+        <span>Voltage: <strong style={{ color: voltage !== null && !stale ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{voltage !== null ? `${fmt(voltage, 1)} V` : 'UNAVAILABLE'}</strong></span>
+        <span>Housing Temp: <strong style={{ color: temp !== null && !stale ? 'var(--tq-ok)' : 'var(--tq-muted)' }}>{temp !== null ? `${fmt(temp, 1)} °C` : 'UNAVAILABLE'}</strong></span>
         <span style={{ color: 'var(--tq-muted)' }}>Vibration RMS: <em>Not Fitted on HW (Physical Adapter Active)</em></span>
       </div>
 
@@ -683,8 +693,8 @@ function PhysicalIntelligenceSummary({ snap, vals, live, go }) {
   const calValue = calDone
     ? 'Reference validated'
     : totalTasks > 0
-      ? `CALIBRATION_PENDING (${readyTasks}/${totalTasks})`
-      : 'CALIBRATION_PENDING';
+      ? `Pending (${readyTasks}/${totalTasks})`
+      : 'Pending';
   const calSub = calDone
     ? 'Active physical reference available'
     : refReady?.detail || 'Uncalibrated on hardware — awaiting verified physical evidence';
@@ -713,8 +723,9 @@ function PhysicalIntelligenceSummary({ snap, vals, live, go }) {
           icon={History}
           tone={verifiedCount > 0 ? 'ok' : 'off'}
           label="Verified physical data"
-          value={`${verifiedCount} VERIFIED_PHYSICAL`}
-          sub={verifiedCount === 0 ? 'Physical model training requires VERIFIED_PHYSICAL recordings' : 'Verified physical recordings available'}
+          value={String(verifiedCount)}
+          unit={verifiedCount === 1 ? 'recording' : 'recordings'}
+          sub={verifiedCount === 0 ? 'Physical model training requires recordings classed VERIFIED_PHYSICAL' : `Classed VERIFIED_PHYSICAL by the backend. A recording count is not a validated model${activeModel ? '' : ': none is active'}.`}
           testid="phys-ov-verified"
         />
         <StatTile
@@ -730,15 +741,15 @@ function PhysicalIntelligenceSummary({ snap, vals, live, go }) {
           tone={calDone ? 'ok' : 'warn'}
           label="Calibration readiness"
           value={calValue}
-          sub={calSub}
+          sub={calDone ? calSub : `Calibration pending: ${calSub}`}
           testid="phys-ov-calibration"
         />
         <StatTile
           icon={Waves}
           tone={vibOk && audOk ? 'ok' : (vibOk || audOk) ? 'info' : 'off'}
           label="400 Hz & INMP441 channels"
-          value={`Vib ${vibOk ? 'LIVE' : 'UNAVAILABLE'} · Mic ${audOk ? 'LIVE' : 'UNAVAILABLE'}`}
-          sub="400 Hz ADXL345 FIFO vibration & INMP441 I2S acoustic (dBFS)"
+          value={vibOk && audOk ? 'Both live' : vibOk ? 'Vibration only' : audOk ? 'Microphone only' : 'Unavailable'}
+          sub={`Vibration (ADXL345, 400 Hz): ${vibOk ? 'live' : 'unavailable'} · Microphone (INMP441, dBFS): ${audOk ? 'live' : 'unavailable'}`}
           testid="phys-ov-modalities"
         />
       </StatGrid>
@@ -774,7 +785,7 @@ export function PhysicalOverview({ stream, go, role }) {
         <div className="tq-stack">
         {/* Speed status — zone, alarm and the Hall-sensor note. It sits beside the motor controls it describes (and above the live readings),
             which also brings STOP up the page: with this band above the grid the STOP button started below the fold on a 1366x768 screen. */}
-        {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} snap={snap} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} modeName={getOperatingMode(snap).mode} /></div>}
+        {live && <div className="tq-speed-slot"><SpeedStatus rpm={rpm} isRunning={isRunning} snap={snap} muted={alarmMuted} onToggleMute={() => setAlarmMuted((m) => !m)} modeName={getOperatingMode(snap).mode} stale={!snap.telemetry_fresh || !!vals.rpm?.stale} /></div>}
         <Card title="Live telemetry" id="p-meas" icon={Activity} sub={live ? 'Last 2 minutes; gaps are invalid readings' : 'No physical readings'}
           right={<><SourceTag kind={!live ? 'UNKNOWN' : snap?.telemetry_fresh ? 'PHYSICAL' : 'STALE'} /></>}
           foot={<><LinkButton onClick={() => go('live')}>Open live charts</LinkButton><LinkButton onClick={() => go('twin')}>See the sensors on the Digital Twin</LinkButton></>}>
@@ -794,7 +805,7 @@ export function PhysicalOverview({ stream, go, role }) {
       </div>
 
       <PhysicalIntelligenceSummary snap={snap} vals={vals} live={live} go={go} />
-      {live && <div className="tq-mt"><ExperimentalPhysicalAiWidget vals={vals} live={live} isRunning={isRunning} /></div>}
+      {live && <div className="tq-mt"><ExperimentalPhysicalAiWidget vals={vals} live={live} isRunning={isRunning} stale={!snap.telemetry_fresh} /></div>}
     </>
   );
 }

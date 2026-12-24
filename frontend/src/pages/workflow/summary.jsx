@@ -1,6 +1,7 @@
 // Diagnostic Summary (page 1), upper workspace. It re-presents what GET /diagnostics/overview already computed: the condition, the situation, the
 // measurements with their source, the specialist findings and the recommended next steps. It calculates no score, health figure or condition of its
 // own. A condition that is not "normal" because analysis is unavailable is shown as unavailable, never as normal.
+import { readableCodes } from '../../telemetry/devicePresentation.js';
 import React, { useMemo, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { TimeSeriesChart } from '../../shared/viz/charts.jsx';
@@ -34,7 +35,7 @@ export function nextAction(ov, act) {
   if (cond.state === 'TELEMETRY_UNAVAILABLE') {
     return { title: 'Restore measurements first', text: ov?.situation?.next || 'No fresh measurements are available, so no condition can be assessed.',
       label: primary?.label || 'Open Hardware Manager', onClick: primary ? () => act(primary.action) : open('device'),
-      secondary: withSteps([{ label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), testid: 'dv2-next-diagnostics' }]),
+      secondary: withSteps([{ label: 'Continue to Anomaly Detection', onClick: open('diagnostics'), testid: 'dv2-next-diagnostics' }], primary?.label || 'Open Hardware Manager'),
       goTestid: primary ? `dg-step-${primary.id}` : undefined };
   }
   if ((ov?.active_incidents || 0) > 0 || hot(byKey.detection)) {
@@ -68,7 +69,7 @@ export function SummaryUpper({ ov, mode, d, act, selectedIncident, onIncident })
   const quiet = (f) => f.tone === 'off' || (f.tone === 'info' && /^(no |nothing|awaiting|continue monitoring)/i.test(f.headline || ''));
   const items = (ov.findings || []).filter((f) => !quiet(f));
   const findingItems = (items.length ? items : (ov.findings || []).slice(0, 2)).slice(0, 3).map((f) => ({
-    id: f.key, testid: `dg-find-${f.key}`, title: f.headline, text: [f.label, f.detail].filter(Boolean).join(' · '), tone: f.tone === 'warn' || f.tone === 'crit' ? f.tone : undefined,
+    id: f.key, testid: `dg-find-${f.key}`, title: plainHeadline(f.headline), text: [f.label, readableCodes(withoutRepeat(f.headline, f.detail))].filter(Boolean).join(' · '), tone: f.tone === 'warn' || f.tone === 'crit' ? f.tone : undefined,
     action: f.page ? { label: `Open ${PAGE_NAME[f.page] || f.page}`, onClick: () => act({ type: 'navigate', page: f.page }) } : undefined,
   }));
   const liveWord = physical ? 'Physical device telemetry' : 'Simulated telemetry (not hardware evidence)';
@@ -79,7 +80,7 @@ export function SummaryUpper({ ov, mode, d, act, selectedIncident, onIncident })
         actions={<AskCopilot selection={{ kind: 'situation', label: 'Current situation', headline: sit.what, summary: sit.why }} question="Explain the current situation in plain language" testid="dg-ask-situation" />}>
         {(sit.what || '') !== (cond.label || '') && <span data-testid="dg-what">{sit.what || cond.explanation || 'Monitoring active telemetry.'}</span>}
         {(sit.what || '') === (cond.label || '') && <span data-testid="dg-what" hidden>{sit.what}</span>}
-        {sit.why && sit.why !== sit.what ? `${(sit.what || cond.explanation) && (sit.what || '') !== (cond.label || '') ? ' ' : ''}${sit.why[0].toUpperCase()}${sit.why.slice(1)}${/[.!?]$/.test(sit.why) ? '' : '.'}` : ''}
+        {sit.why && sit.why !== sit.what ? `${(sit.what || cond.explanation) && (sit.what || '') !== (cond.label || '') ? '. ' : ''}${sentence(readableCodes(withoutRepeat(sit.what, sit.why)))}` : ''}
       </Assessment>
 
       <MeasureGrid cols={Math.max(2, Math.min(5, featured.length + 1))}>
@@ -114,6 +115,19 @@ export function SummaryUpper({ ov, mode, d, act, selectedIncident, onIncident })
     </>
   );
 }
+
+const sentence = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}` : '');
+/** The backend names a simulated incident twice ("... S1/INC-003" then "... INC-003 in session S1 is ..."): the second naming becomes "It". */
+const withoutRepeat = (what, why) => {
+  const m = /^Simulated incident (\S+)\/(\S+)$/.exec(what || '');
+  const lead = m ? `Simulated incident ${m[2]} in session ${m[1]} is ` : null;
+  return lead && String(why || '').startsWith(lead) ? `It is ${why.slice(lead.length)}` : why;
+};
+/** "stop: risk 0.00" (action code and score) in words. */
+const plainHeadline = (h) => {
+  const m = /^([a-z][a-z ]*): risk ([\d.]+)$/i.exec(h || '');
+  return m ? `${sentence(m[1]).slice(0, -1)}: predicted risk ${m[2]}` : h;
+};
 
 /** One compact index of the specialist findings, with each page's own state; it duplicates no calculation. */
 export function FindingsMatrix({ ov }) {

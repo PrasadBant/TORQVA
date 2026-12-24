@@ -155,7 +155,7 @@ export function ScenarioEditor({ role, actions, stale, busy: appBusy, onLoaded }
     <Card title="Scenario editor" id="scn-editor-h" icon={Layers} testid="scn-editor" right={<ProvBadge kind="SIMULATED" />}
       sub="Pick a template or start blank, edit it, then load it into the live run. Nothing starts until you press Run.">
       {!ctl && <p className="tq-callout info" role="note">Your role ({role}) can view and export scenarios, but not change them or start a run.</p>}
-      <div className="tq-sx-grid">
+      <div className="tq-sx-grid is-head">
         <label>Template or saved scenario
           <select aria-label="Scenario template" value={selId} onChange={(e) => pick(e.target.value)} disabled={off} data-testid="scn-template">
             <option value="">New blank scenario</option>

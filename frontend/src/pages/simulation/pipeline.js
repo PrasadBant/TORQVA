@@ -13,6 +13,7 @@ export const hasSimOf = (s) => !!s && s.t !== undefined && s.t !== null;
 export function lifecycle(d, running, stale) {
   const s = d?.status || {};
   if (stale) return { key: 'unknown', tone: 'crit', label: 'State unknown', detail: 'The backend is not answering; the values shown are the last ones received.' };
+  if (!d?.status && d?.readError) return { key: 'unknown', tone: 'crit', label: 'Could not be read', detail: `The backend answered with an error (HTTP ${d.readError}).` };
   if (!d?.status) return { key: 'loading', tone: 'off', label: 'Loading', detail: 'Waiting for the simulator state.' };
   if (!hasSimOf(s)) return { key: 'idle', tone: 'off', label: 'No simulation', detail: 'Configure a scenario and start it.' };
   if (s.pending_approval) return { key: 'approval', tone: 'wait', label: 'Awaiting human approval', detail: `Proposed: ${title(s.pending_approval.action)}.` };

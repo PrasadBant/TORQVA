@@ -13,6 +13,8 @@ import { bytes, f, int, methodName, methodNote, ms, num } from './vocab.js';
 
 const COLORS = ['var(--tq-viz-1)', 'var(--tq-viz-2)', 'var(--tq-viz-3)', 'var(--tq-viz-4)', 'var(--tq-viz-5)', 'var(--tq-viz-6)', 'var(--tq-viz-7)'];
 const NEURAL = 'neural_int8';
+// Line pattern per method, so two curves never differ by colour alone.
+const DASHES = ['', '7 4', '2 3', '10 3 2 3'];
 
 function Resources({ version, model: modelProp, loading: loadingProp = false }) {
   const managed = modelProp !== undefined;
@@ -97,9 +99,9 @@ export function EvaluationTab({
   const curves = useMemo(() => {
     const roc = []; const pr = [];
     names.forEach((n, i) => {
-      const m = methods[n]; const isN = n === NEURAL; const color = isN ? 'var(--tq-text)' : COLORS[i % COLORS.length];
-      if (m.roc?.fpr) roc.push({ id: n, label: methodName(n), color, width: isN ? 3 : 1.5, faint: !isN, points: m.roc.fpr.map((x, j) => [x, m.roc.tpr[j]]) });
-      if (m.pr?.recall) pr.push({ id: n, label: methodName(n), color, width: isN ? 3 : 1.5, faint: !isN, points: m.pr.recall.map((x, j) => [x, m.pr.precision[j]]) });
+      const m = methods[n]; const isN = n === NEURAL; const color = isN ? 'var(--tq-text)' : COLORS[i % COLORS.length]; const dash = isN ? undefined : DASHES[i % DASHES.length] || undefined;
+      if (m.roc?.fpr) roc.push({ id: n, label: methodName(n), color, dash, width: isN ? 3 : 1.5, faint: !isN, points: m.roc.fpr.map((x, j) => [x, m.roc.tpr[j]]) });
+      if (m.pr?.recall) pr.push({ id: n, label: methodName(n), color, dash, width: isN ? 3 : 1.5, faint: !isN, points: m.pr.recall.map((x, j) => [x, m.pr.precision[j]]) });
     });
     return { roc, pr };
   }, [names, methods]);

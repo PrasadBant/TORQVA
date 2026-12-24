@@ -1,6 +1,21 @@
 /* Simulation Engine V2 panels (clock, drive, scenario editor, live sensors, engineering lab). Design tokens only; both themes. */
-.tq-sx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; }
-.tq-sx-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--tq-text-2); }
+.tq-sx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; align-items: start; }
+.tq-sx-grid label { display: grid; gap: 4px; align-content: start; font-size: 13px; color: var(--tq-text-2); }
+.tq-sx-grid.is-head { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.tq-scn-config label.tq-mt { display: grid; gap: 4px; font-size: 13px; color: var(--tq-text-2); }
+/* Scenario Studio: run review sits under the editor, so neither column ends far above the other. One column keeps editor, live control, review. */
+.tq-scn-layout { grid-template-areas: "config live" "review live"; grid-template-rows: auto 1fr; }
+.tq-scn-layout > .tq-scn-config { grid-area: config; }
+.tq-scn-layout > .tq-scn-live { grid-area: live; }
+.tq-scn-layout > .tq-scn-review-col { grid-area: review; }
+.tq-scn-live, .tq-scn-review-col { align-content: start; }
+@media (max-width: 1100px) { .tq-scn-layout { grid-template-areas: "config" "live" "review"; grid-template-rows: none; } }
+.tq-sx-filter { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
+.tq-shell .tq-sx-filter input[type="search"] { flex: 1 1 220px; min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--tq-border-strong); border-radius: var(--tq-r); background: var(--tq-s1); color: var(--tq-text); font: inherit; font-size: 13.5px; }
+.tq-shell .tq-sx-filter select { width: auto; }
+.tq-lab-grid { align-items: start; }
+.tq-lab-step { align-items: flex-end; }
+.tq-lab-stepno { padding-bottom: 10px; min-width: 48px; }
 .tq-sx-grid input, .tq-sx-grid select { width: 100%; }
 .tq-sx-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 16px; margin: 0; }
 .tq-sx-kv > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -22,3 +37,4 @@
 .tq-sx-progress > span { display: block; height: 100%; background: var(--tq-accent); }
 .tq-sx-pre { font-family: var(--tq-mono, monospace); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .tq-sx-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tq-shell .tq-scn-live select[data-testid="sim-rate"] { min-width: 84px; }

@@ -175,6 +175,11 @@ export function AcousticLive({ acoustic }) {
   const tfmt = (v) => (num(v) && v > 1e9 ? new Date(v * 1000).toLocaleTimeString([], { minute: '2-digit', second: '2-digit' }) : `${Math.round(v)}`);
   const sh = (v) => (num(v) ? v / 100 : null);
 
+  // Why a trend can be empty: the simulator keeps no acoustic history; a device only has one once summaries arrive.
+  const noTrend = a.origin === 'SIMULATED'
+    ? 'No trend in Simulation mode: the simulator supplies only its latest acoustic summary and keeps no history.'
+    : 'No readings yet. The trend starts when acoustic summaries arrive.';
+
   if (!a.available) {
     return (
       <AlertPanel tone="warn" icon={Mic} title="No live microphone measurement" role="note" testid="eai-acoustic-unavailable">
@@ -198,13 +203,13 @@ export function AcousticLive({ acoustic }) {
       <WorkspaceSection stepLabel="Level 1" title="Live acoustic monitoring" helpTerm="signal_health"
         summary={`${ORIGIN_TEXT[a.origin] || a.origin}. ${a.provenance || ''}`} compact>
         <div className="eai-sig-grid">
-          <Card icon={Mic} title="Latest microphone reading" sub={l.stale ? 'Stale: no fresh reading' : `Received ${num(l.age_s) ? `${f(l.age_s, 1)} s ago` : '—'}`} testid="eai-acoustic-latest">
+          <Card icon={Mic} title="Latest microphone reading" sub={l.stale ? 'Stale: no fresh reading' : num(l.age_s) ? `Received ${f(l.age_s, 1)} s ago` : 'Latest summary; its age is not reported'} testid="eai-acoustic-latest">
             {l.stale && <Pill tone="warn">Stale</Pill>}
             <MetricList items={items} label="Latest acoustic measurements" />
           </Card>
           <div>
             <LineChart title="Amplitude trend" description={`${rows.length} readings, bounded history (${a.history?.source || 'device model'})`} series={level}
-              xLabel="time" yLabel="dBFS" xFormat={tfmt} height={240} testid="eai-acoustic-amplitude" />
+              xLabel="time" yLabel="dBFS" xFormat={tfmt} height={240} testid="eai-acoustic-amplitude" emptyText={noTrend} />
             <ChartGuide title="How to read the amplitude trend" shows="Relative sound level of each microphone summary over time."
               howToRead="Steps up or down usually follow speed or load changes; compare with the speed reported at the same time."
               reading={`Latest ${f(l.dbfs, 1)} dBFS${l.clipping ? ' (clipped)' : ''}.`}
@@ -215,7 +220,7 @@ export function AcousticLive({ acoustic }) {
       <WorkspaceSection stepLabel="Level 2" title="Classical acoustic intelligence" helpTerm="signal_health"
         summary="Frequency features computed on the device, trended and compared with this session's recent readings on the host." compact>
         <div className="eai-sig-grid">
-          <LineChart title="Frequency trend" description="Dominant frequency and spectral centroid" series={freq} xLabel="time" yLabel="Hz" xFormat={tfmt} height={190} testid="eai-acoustic-freq" />
+          <LineChart title="Frequency trend" description="Dominant frequency and spectral centroid" series={freq} xLabel="time" yLabel="Hz" xFormat={tfmt} height={190} testid="eai-acoustic-freq" emptyText={noTrend} />
           <Card icon={Waves} title="Energy by band" sub="Share of the signal energy, latest reading" testid="eai-acoustic-bands">
             <ul className="eai-shares">
               <ShareBar label="Low" value={sh(l.band_low_pct)} />
@@ -225,8 +230,8 @@ export function AcousticLive({ acoustic }) {
           </Card>
         </div>
         <div className="eai-sig-grid">
-          <LineChart title="Band split trend" description={a.detail?.note || 'Band shares over time'} series={bands} xLabel="time" yLabel="%" xFormat={tfmt} height={190} testid="eai-acoustic-band-trend" />
-          <LineChart title="Crest factor trend" description="Impulsiveness of the sound" series={crest} xLabel="time" yLabel="crest" xFormat={tfmt} height={190} testid="eai-acoustic-crest-trend" />
+          <LineChart title="Band split trend" description={a.detail?.note || 'Band shares over time'} series={bands} xLabel="time" yLabel="%" xFormat={tfmt} height={190} testid="eai-acoustic-band-trend" emptyText={noTrend} />
+          <LineChart title="Crest factor trend" description="Impulsiveness of the sound" series={crest} xLabel="time" yLabel="crest" xFormat={tfmt} height={190} testid="eai-acoustic-crest-trend" emptyText={noTrend} />
         </div>
         <StatsBlock stats={a.stats} />
         <SpectrumBlock acoustic={a} />

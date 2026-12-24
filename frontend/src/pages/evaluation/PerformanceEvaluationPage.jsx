@@ -23,7 +23,7 @@ import {
   useAnalysisContext,
   useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
-import { Assessment, EngineeringSection, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
+import { Assessment, EngineeringSection, EvidenceSource, Matrix, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import { AppliedResultsPanel } from './AppliedResultsPanel.jsx';
 import '../../app/styles/evaluation.css';
 import { visibleInterval } from '../../shared/visiblePoll.js';
@@ -576,7 +576,7 @@ export function PerformanceEvaluationPage({ mode = 'PHYSICAL', role = 'viewer', 
                   title="Observed physical motor & link summary"
                   icon={Activity}
                   testid="p8-phys-summary"
-                  right={<ProvBadge kind={state?.motor?.status === 'OBSERVED' ? 'MEASURED' : 'UNAVAILABLE'} />}
+                  right={<EvidenceSource kind={state?.motor?.status === 'OBSERVED' ? 'MEASURED' : 'UNAVAILABLE'} />}
                 >
                   {state?.motor?.status === 'OBSERVED' ? (
                     <Kpis

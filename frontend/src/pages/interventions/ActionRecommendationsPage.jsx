@@ -23,6 +23,7 @@ import {
 import { Assessment, EngineeringSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 import { ActionWorkspace } from './ActionWorkspace.jsx';
 import { planAction, planSimulationAction } from './actionPlan.js';
+import { readableCodes } from '../../telemetry/devicePresentation.js';
 import { useActionExecutor } from './useActionExecutor.js';
 
 const MIN_GAP_MS = 2500;
@@ -642,6 +643,7 @@ export function ActionRecommendationsPage({
               </span>{!/[.!?…]$/.test(String(state?.situation?.what || '')) && state?.situation?.what && (state?.situation?.what || '') !== (recs[0]?.title || state?.overall?.label || '') ? '.' : ''}
               {' '}
               {selectedRec?.ranking_rationale || state?.situation?.why || ''}
+              {/[^.!?…\s]$/.test(String(selectedRec?.ranking_rationale || state?.situation?.why || '')) ? '.' : ''}
               {' '}
               <span data-testid="rc4-calib-note" className="tq-muted">
                 {physical
@@ -772,7 +774,7 @@ export function ActionRecommendationsPage({
                     <div className="tq-rc4-ev-box">
                       <h4>Supporting facts</h4>
                       {selectedRec.supporting_evidence?.length ? (
-                        <ul>{selectedRec.supporting_evidence.map((s, idx) => <li key={idx}>{s}</li>)}</ul>
+                        <ul>{selectedRec.supporting_evidence.map((s, idx) => <li key={idx}>{readableCodes(s)}</li>)}</ul>
                       ) : <p className="tq-muted">No extra observations listed.</p>}
                     </div>
                     <div className="tq-rc4-ev-box">

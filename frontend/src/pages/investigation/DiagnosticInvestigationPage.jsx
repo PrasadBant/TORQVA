@@ -25,7 +25,7 @@ import {
   AdvancedDisclosure, AnalysisStatusBar, ChartGuide, ConclusionBanner, GuidedNextStep, RelatedPagesBar,
   TermHelp, WorkspaceSection, getAnalysisContext, useAnalysisContext, useGuidedAnalysis,
 } from '../../shared/IntelligenceWorkspace.jsx';
-import { Assessment, EngineeringSection, Expand as ExpandSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
+import { Assessment, EngineeringSection, EvidenceSource, Expand as ExpandSection, Measure, MeasureGrid } from '../../shared/v2/blocks.jsx';
 
 const MIN_GAP_MS = 2500;
 
@@ -182,7 +182,7 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
           <div className="tq-inv5-graph-filters">
             <label className="tq-inline" style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 8, fontSize: 'var(--tq-fs-desc)' }}>
               <Search size={15} aria-hidden="true" />
-              <input className="tq-input" style={{ minWidth: 180, width: 'auto', minHeight: 'var(--tq-ctrl-h-sm)', padding: '6px 12px' }} placeholder="Search nodes…" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="inv5-graph-search" />
+              <input className="tq-input" style={{ minWidth: 180, width: 'auto', minHeight: 'var(--tq-ctrl-h-sm)', padding: '6px 12px' }} placeholder="Search nodes…" aria-label="Search graph nodes" value={search} onChange={(e) => setSearch(e.target.value)} data-testid="inv5-graph-search" />
             </label>
             <button type="button" className="tq-inv5-chip" aria-pressed={focusSel} onClick={() => setFocusSel((f) => !f)} data-testid="inv5-graph-focus">Focus selected</button>
             <button type="button" className="tq-inv5-chip" aria-pressed={collapseMinor} onClick={() => setCollapseMinor((c) => !c)}>Hide low-support</button>
@@ -337,7 +337,7 @@ function FaultKnowledgeGraph({ graph, selectedHypId, onSelectHyp, cp, incidentId
               {selNode ? (
                 <>
                   <strong>{selNode.label}</strong> <Pill tone="info">{selNode.type.replaceAll('_', ' ')}</Pill>
-                  {selNode.provenance && <> <ProvBadge kind={selNode.provenance} /></>}
+                  {selNode.provenance && <> <EvidenceSource kind={selNode.provenance} /></>}
                   <div className="tq-muted tq-small">{selNode.detail || 'Selected network element'}</div>
                 </>
               ) : (
@@ -616,6 +616,8 @@ export function DiagnosticInvestigationPage({
   const overall = state?.overall || { state: online ? 'INVESTIGATION_ACTIVE' : 'WAITING_FOR_TELEMETRY', label: online ? 'Evaluating competing hypotheses' : 'Waiting for telemetry', tone: online ? 'info' : 'off' };
   const summary = state?.summary || { what: 'Inspecting investigation evidence', leading: '—', alternatives: [], contradicting: [], missing: [], next: 'Review evidence' };
   const mat = state?.evidence_matrix || { rows: [], row_ids: [], columns: [], values: [], cell_notes: [], cell_states: [] };
+  // The leading cause the headline names; the hypothesis the user has selected belongs to the selection panel.
+  const leadHyp = hypotheses.find((h) => h.title && String(summary.leading || '').startsWith(h.title)) || null;
   const bayes = state?.bayesian_inference || {};
   const simCases = state?.similar_cases || { cases: [], note: '' };
   const temporal = state?.temporal_analysis || { cues: [], onsets: [] };
@@ -802,7 +804,7 @@ export function DiagnosticInvestigationPage({
 
         <Assessment tone={toConclusionTone(OVERALL_TONE[overall.state] || overall.tone) === 'neutral' ? (overall.tone === 'off' ? 'off' : 'neutral') : toConclusionTone(OVERALL_TONE[overall.state] || overall.tone)}
           state={overall.state} testid="inv5-conclusion-banner" title={overall.label || 'Root cause analysis summary'}>
-          {summary.what}{' '}
+          {summary.what}{/[^.!?…\s]$/.test(String(summary.what || '')) ? '.' : ''}{' '}
           {summary.leading
             ? `Most likely: ${summary.leading}${summary.alternatives?.length ? `; also possible: ${summary.alternatives.join(', ')}` : ''}${coexistingText}. `
             : 'The sensor channels and competing explanations are being evaluated. '}
@@ -816,11 +818,11 @@ export function DiagnosticInvestigationPage({
         )}
 
         <MeasureGrid cols={4} label="Root cause analysis summary">
-          <Measure testid="inv5-tile-leading" label="Most likely cause" value={selectedHyp ? selectedHyp.title : (summary.leading || 'Evaluating')}
-            tone={selectedHyp && (STATUS_TONE[selectedHyp.status] === 'warn' || STATUS_TONE[selectedHyp.status] === 'crit') ? STATUS_TONE[selectedHyp.status] : undefined}
+          <Measure testid="inv5-tile-leading" label="Most likely cause" value={leadHyp?.title || (state ? (summary.leading && summary.leading !== '—' ? summary.leading : 'Not determined') : 'Evaluating')}
+            tone={leadHyp && (STATUS_TONE[leadHyp.status] === 'warn' || STATUS_TONE[leadHyp.status] === 'crit') ? STATUS_TONE[leadHyp.status] : undefined}
             note={`${hypotheses.length} possible cause(s)${state?.investigation_id ? ` · ${state.investigation_id}` : ''}`} />
-          <Measure testid="inv5-tile-confidence" label="How well it is supported" value={selectedHyp ? String(selectedHyp.qualitative_support || causeStatus(selectedHyp.status).label) : 'Pending'}
-            note={`${selectedHyp ? `support score ${numFmt(selectedHyp.support_score, 2)} (not a probability) · ` : ''}${topMargin !== null ? `margin ${numFmt(topMargin, 2)} over #2 · ` : ''}${selectedHyp?.independent_evidence_groups?.length || 0} independent evidence group(s)${!physical && bayes.available ? ` · Sim Bayes: ${bayes.label}` : ''}`} />
+          <Measure testid="inv5-tile-confidence" label="How well it is supported" value={leadHyp ? String(leadHyp.qualitative_support || causeStatus(leadHyp.status).label) : 'Pending'}
+            note={`${leadHyp ? `support score ${numFmt(leadHyp.support_score, 2)} (not a probability) · ` : ''}${topMargin !== null ? `margin ${numFmt(topMargin, 2)} over #2 · ` : ''}${leadHyp?.independent_evidence_groups?.length || 0} independent evidence group(s)${!physical && bayes.available ? ` · Sim Bayes: ${bayes.label}` : ''}`} />
           <Measure testid="inv5-tile-next" label="Next distinguishing check" value={primaryCheck?.action || summary.next || 'Continue monitoring'}
             tone={(state?.sensor_quality?.missing_signals?.length || state?.sensor_quality?.stale_signals?.length || state?.sensor_quality?.degraded?.length) ? 'warn' : undefined}
             note={`${state?.sensor_quality?.missing_signals?.length ? `${state.sensor_quality.missing_signals.length} missing sensor(s)` : state?.sensor_quality?.stale_signals?.length ? `${state.sensor_quality.stale_signals.length} stale channel(s)` : state?.sensor_quality?.degraded?.length ? `${state.sensor_quality.degraded.length} degraded channel(s)` : 'Primary channels active'}${primaryCheck?.separates?.length ? ` · separates ${primaryCheck.separates.join(' vs ')}` : ''}`} />
@@ -869,10 +871,10 @@ export function DiagnosticInvestigationPage({
                                     <Pill tone="sim">Sim Bayes p={numFmt(h.calibrated_probability, 2)}</Pill>
                                   )}
                                   {!physical && !h.probability_calibrated && typeof h.synthetic_posterior === 'number' && online && (
-                                    <Pill tone="info">Sim est {numFmt(h.synthetic_posterior, 2)} (uncalib)</Pill>
+                                    <Pill tone="info">Simulation estimate {numFmt(h.synthetic_posterior, 2)} (not calibrated)</Pill>
                                   )}
                                   <span className="tq-small tq-muted">
-                                    +{h.supporting_evidence?.length || 0} sup · −{h.contradicting_evidence?.length || 0} con · ?{h.missing_evidence?.length || 0} miss
+                                    Evidence: {h.supporting_evidence?.length || 0} supporting · {h.contradicting_evidence?.length || 0} contradicting · {h.missing_evidence?.length || 0} missing
                                   </span>
                                 </div>
                               </button>
@@ -928,7 +930,7 @@ export function DiagnosticInvestigationPage({
                             <ul>
                               {selectedHyp.supporting_evidence.map((e, i) => (
                                 <li key={i}>
-                                  {e.summary} <Pill tone="ok">{e.evidence_group.replaceAll('_', ' ')}</Pill> <ProvBadge kind={e.provenance} />
+                                  {e.summary} <Pill tone="ok">{e.evidence_group.replaceAll('_', ' ')}</Pill> <EvidenceSource kind={e.provenance} />
                                 </li>
                               ))}
                             </ul>
@@ -1062,7 +1064,7 @@ export function DiagnosticInvestigationPage({
             tone={selectedHyp && STATUS_TONE[selectedHyp.status] === 'crit' ? 'crit' : (selectedHyp && STATUS_TONE[selectedHyp.status] === 'warn' ? 'warn' : 'info')}
             title="Continue to Action Recommendations"
             why={selectedHyp
-              ? `Carry leading explanation "${selectedHyp.title}" (${causeStatus(selectedHyp.status).label}) and ${hypotheses.length} ranked cause(s) to evaluate safe corrective options.`
+              ? `Carry the ${selectedHyp.hypothesis_id === leadHyp?.hypothesis_id ? 'leading' : 'selected'} explanation "${selectedHyp.title}" (${causeStatus(selectedHyp.status).label}) and ${hypotheses.length} ranked cause(s) to evaluate safe corrective options.`
               : 'Open Action Recommendations to review inspection, maintenance, and operating options.'}
             continueLabel="Continue to Action Recommendations"
             continueTestId="inv5-solutions"
@@ -1279,7 +1281,7 @@ export function DiagnosticInvestigationPage({
                           {simCases.cases.map((c) => (
                             <tr key={c.case_id}>
                               <th scope="row">{c.case_id}</th>
-                              <td><ProvBadge kind={c.verified_physical ? 'MEASURED' : (physical ? 'UNVERIFIED' : 'SIMULATED')} /> <span className="tq-muted">{c.provenance}</span></td>
+                              <td><EvidenceSource kind={c.verified_physical ? 'MEASURED' : (physical ? 'UNVERIFIED' : 'SIMULATED')} /> <span className="tq-muted">{c.provenance}</span></td>
                               <td className="tq-num">{numFmt(c.similarity_score, 3)} ({c.qualitative_match})</td>
                               <td>Match: {(c.matching_features || []).join(', ') || '—'} · Diff: {(c.different_features || []).join(', ') || '—'}</td>
                               <td>{c.previous_conclusion} <Pill tone={c.verified_outcome === 'RECOVERED' ? 'ok' : 'off'}>{c.verified_outcome}</Pill></td>

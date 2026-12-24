@@ -100,16 +100,19 @@ export const LineChart = React.memo(function LineChart({
     setHx(base[nx][0]);
   };
   const plotBottom = M.t + ph;
+  // A value above a fixed top of scale is marked at the edge: a line that leaves the plot must not read as "no data".
+  const offScale = useMemo(() => (yDomain ? clean.flatMap((s) => s.points.filter((p) => num(p[1]) && num(p[0]) && p[1] > yd[1]).map((p) => ({ x: p[0], color: s.color }))) : []), [clean, yd, yDomain]);
   const legendItems = [
-    ...clean.map((s) => ({ key: s.id || s.label, label: s.label, color: s.color, dashed: s.dashed })),
+    ...clean.map((s) => ({ key: s.id || s.label, label: s.label, color: s.color, dashed: s.dashed, dash: s.dash })),
     ...bandLegend.map((b) => ({ key: `b-${b.label}`, label: b.label, color: b.color, swatch: true, hatch: b.hatch })),
     ...lanes.map((l) => ({ key: `l-${l.label}`, label: l.label, color: l.color, swatch: true })),
+    ...(offScale.length ? [{ key: 'off-scale', label: 'Above the top of the scale', color: clean[0]?.color, above: true }] : []),
   ];
   return (
     <figure className="tq-viz eai-chart" aria-label={title} data-testid={testid}>
       <figcaption><span><strong>{title}</strong>{description && <small>{description}</small>}</span>{right}</figcaption>
-      <div className="eai-plot" ref={ref} style={{ height: chartHeight }}>
-        {!hasValues && <div className="eai-plot-empty" role="status">{emptyText}</div>}
+      {!hasValues && <p className="eai-plot-note" role="status">{emptyText}</p>}
+      <div className="eai-plot" ref={ref} style={{ height: hasValues ? chartHeight : 0, overflow: hasValues ? undefined : 'hidden' }} hidden={!hasValues}>
         <svg width={W} height={chartHeight} role="img" tabIndex={0} aria-label={`${title}. ${xLabel ? `Horizontal axis ${xLabel}. ` : ''}${yLabel ? `Vertical axis ${yLabel}. ` : ''}Left and right arrow keys move the cursor.`}
           onPointerMove={onMove} onPointerLeave={() => setHx(null)} onKeyDown={onKey} onBlur={() => setHx(null)}>
           <defs>
@@ -129,8 +132,9 @@ export const LineChart = React.memo(function LineChart({
           <g clipPath={`url(#clip-${uid})`}>
             {hlines.map((h) => (num(h.y) && h.y >= yd[0] && h.y <= yd[1]) ? <line key={h.label} x1={M.l} x2={M.l + pw} y1={sy(h.y)} y2={sy(h.y)} style={{ stroke: h.color || 'var(--tq-warn)', strokeWidth: 1.5, strokeDasharray: h.dashed === false ? undefined : '6 4' }} /> : null)}
             {clean.map((s) => { const v = s.points.filter((p) => num(p[1])); return v.length === 1 ? <circle key={`pt-${s.id}`} cx={sx(v[0][0])} cy={sy(v[0][1])} r="4" style={{ fill: s.color }} /> : null; })}
-            {paths.map(({ s, d }) => <path key={s.id || s.label} d={d} className="tq-viz-line" style={{ stroke: s.color, strokeWidth: s.width || 2, strokeDasharray: s.dashed ? '6 4' : undefined, opacity: s.faint ? 0.75 : 1 }} data-series={s.id || s.label} />)}
+            {paths.map(({ s, d }) => <path key={s.id || s.label} d={d} className="tq-viz-line" style={{ stroke: s.color, strokeWidth: s.width || 2, strokeDasharray: s.dash || (s.dashed ? '6 4' : undefined), opacity: s.faint ? 0.75 : 1 }} data-series={s.id || s.label} />)}
           </g>
+          {offScale.map((o, i) => <path key={i} className="eai-offscale" d={`M${sx(o.x).toFixed(1)} ${M.t + 1}l4 7h-8z`} style={{ fill: o.color }} />)}
           {hlines.map((h) => (num(h.y) && h.y >= yd[0] && h.y <= yd[1]) ? <text key={`t${h.label}`} className="tq-viz-axis eai-hline-label" x={M.l + pw - 6} y={Math.max(M.t + 13, sy(h.y) - 6)} textAnchor="end" style={{ fill: h.color || 'var(--tq-warn)' }}>{h.label}</text> : null)}
           {lanes.map((l, i) => (
             <g key={l.label}><title>{l.label}</title>
@@ -146,11 +150,13 @@ export const LineChart = React.memo(function LineChart({
             {tip.notes.map((n) => <span key={n}>{n}</span>)}
           </div>)}
       </div>
-      {legendItems.length > 0 && (
+      {hasValues && legendItems.length > 0 && (
         <div className="eai-legend" aria-label="Legend">
           {legendItems.map((it) => (
             <span key={it.key}>
-              {it.swatch
+              {it.above ? <b aria-hidden="true" style={{ color: it.color }}>▲</b> : it.dash
+                ? <svg className="eai-dash" width="22" height="4" aria-hidden="true"><line x1="0" y1="2" x2="22" y2="2" style={{ stroke: it.color, strokeWidth: 2, strokeDasharray: it.dash }} /></svg>
+                : it.swatch
                 ? <i className="eai-swatch" style={it.hatch ? { background: 'repeating-linear-gradient(45deg, var(--tq-off) 0 1.5px, transparent 1.5px 5px)' } : { background: it.color, opacity: 0.6 }} />
                 : <i className="eai-line" style={{ borderTopColor: it.color, borderTopStyle: it.dashed ? 'dashed' : 'solid' }} />}
               {it.label}

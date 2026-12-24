@@ -289,7 +289,7 @@ export function ScenarioPage({ d, role, actions, running, busy, error, stale, st
   const life = lifecycle(d, running, stale);
   const eng = s.engine || null;
   // Direct Manual Control in Simulation mode: the same panel as the physical page, fed by the simulation status (see control/simDriveAdapter.js).
-  const driveStream = useMemo(() => ({ snap: simSnapshot(d.status), commands: [], refresh: () => {}, ws: 'open', unreachable: !!stale }), [d.status, stale]);
+  const driveStream = useMemo(() => ({ snap: simSnapshot(d.status), commands: [], refresh: () => {}, ws: undefined, unreachable: !!stale }), [d.status, stale]);   // no stream here: the status is polled
   return (
     <div className="tq-scn-page" data-testid="scenario-page">
       <PageHead title="Scenario Studio" sub="Build a scenario, load it into the live run, drive it and review it." right={<SourceTag kind="SIMULATED" />} />
@@ -300,7 +300,7 @@ export function ScenarioPage({ d, role, actions, running, busy, error, stale, st
           <ScenarioEditor role={role} actions={actions} stale={stale} busy={busy} />
           <AdvancedEngineering />
         </div>
-        <div className="tq-scn-results" id="scn-s6">
+        <div className="tq-scn-results tq-scn-live" id="scn-s6">
           <Card title="Simulation status" id="scn-status-h" icon={Gauge} right={<ProvBadge kind="SIMULATED" />} testid="scn-status" sub="As the backend reports it">
             <SimState d={d} life={life} />
             <ClockControls d={d} role={role} actions={actions} busy={busy} stale={stale} stepSeconds={stepSeconds} life={life} />
@@ -309,6 +309,8 @@ export function ScenarioPage({ d, role, actions, running, busy, error, stale, st
           <Disclosure summary="Mid-run environment controls and virtual peripherals" meta="load, cooling, sensor dropouts, RFID taps" testid="scn-midrun-disc">
             <MidRunControlsCard d={d} role={role} actions={actions} stale={stale} />
           </Disclosure>
+        </div>
+        <div className="tq-scn-results tq-scn-review-col">
           <RunResults d={d} stale={stale} go={go} />
           <Card title="Scenario description" id="scn-desc-h" icon={Activity}>
             <RunDescription d={d} go={go} />

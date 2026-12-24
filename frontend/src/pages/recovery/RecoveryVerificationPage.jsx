@@ -1,6 +1,7 @@
 // Page 6 — Recovery Verification workspace: evaluates pre/post intervention telemetry,
 // 3-way healthy-reference comparison, Immediate / Sustained / Long-Term verification checklist,
 // custom window & rolling MAD stability diagnostics, history & timeline, and Page 7 learning handover.
+import { readableCodes } from '../../telemetry/devicePresentation.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AcousticLevelsNote from '../../shared/AcousticLevelsNote.jsx';
 import EdgeEvidence from '../../shared/EdgeEvidence.jsx';
@@ -16,6 +17,7 @@ import {
 } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { TimeSeriesChart } from '../../shared/viz/charts.jsx';
+import { isCalendar } from '../../shared/viz/scale.js';
 import {
   AdvancedDisclosure, AnalysisStatusBar, ChartGuide, GuidedNextStep,
   TermHelp, WorkspaceSection, useAnalysisContext, useGuidedAnalysis,
@@ -85,7 +87,7 @@ const STAGE_TONE = {
 
 const MIN_GAP_MS = 2500;
 const numFmt = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : fmt(v, d));
-const clock = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
+const clock = (ts) => (ts && !isCalendar(ts) ? `${Math.round(ts)} s` : ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
 const downloadCsvText = (name, csvText) => downloadText(name, csvText, 'text/csv');
 
 function buildMarkdownReport({ mode, overall, summary, selectedInt, rec, baRows, criteria, p7, edgeComparison }) {
@@ -599,7 +601,7 @@ export function RecoveryVerificationPage({
                 >
                   {interventions.map((iv) => (
                     <option key={iv.intervention_id} value={iv.intervention_id}>
-                      {iv.intervention_id} · {String(iv.action_description || '').slice(0, 36)} ({iv.execution_state})
+                      {iv.intervention_id} · {readableCodes(String(iv.action_description || '').replace(/\s*\(status:[^)]*\)/i, '')).slice(0, 40)} ({String(iv.execution_state || '').toLowerCase().replace(/_/g, ' ')})
                     </option>
                   ))}
                 </select>
@@ -679,14 +681,14 @@ export function RecoveryVerificationPage({
 
         <Assessment tone={VERDICT_TONE[overall.verdict] || 'neutral'} state={overall.verdict} testid="rec6-conclusion-banner"
           title={needsMorePostTelemetry ? 'Collecting motor response data' : (OUTCOME_WORD[overall.verdict] || title(overall.verdict))}>
-          {[summary.what || overall.label, summary.changed && summary.changed !== '—' ? summary.changed : ''].filter(Boolean).map((x) => String(x).trim().replace(/[\s.·]+$/, '')).filter(Boolean).join('. ')}{'. '}
+          {[summary.what || overall.label, summary.changed && summary.changed !== '—' ? summary.changed : ''].filter(Boolean).map((x) => readableCodes(x).trim().replace(/[\s.·]+$/, '')).filter(Boolean).join('. ')}{'. '}
           {needsMorePostTelemetry ? (
             <span className="dv2-note" data-testid="rec6-collecting-requirement">
               Collected {postSamples} post-action sample(s) over {numFmt(postCovS, 1)} s{rec?.post_n_eff != null ? ` (n_eff=${numFmt(postNeff, 1)})` : ''}. At least 12–{Math.round(targetSustainedS)} s of steady post-action telemetry (≥3 effective samples under comparable speed/load) is required before confirming recovery; evidence refreshes automatically.
             </span>
           ) : (
             rec
-              ? `Stage: ${rec.sustained_assessment?.state || state?.stages?.sustained?.state || 'MONITORING'}.`
+              ? `Stage: ${String(rec.sustained_assessment?.state || state?.stages?.sustained?.state || 'MONITORING').toLowerCase().replace(/_/g, ' ')}.`
               : (online ? 'Collecting post-action window.' : 'Telemetry offline: history remains reviewable.')
           )}
           {selectedInt?.execution_provenance === 'DEVICE_COMMAND' && <span className="dv2-note" data-testid="rec6-commanded-note"> {COMMANDED_NOTE}</span>}
@@ -698,7 +700,7 @@ export function RecoveryVerificationPage({
             tone={VERDICT_TONE[overall.verdict] === 'ok' || VERDICT_TONE[overall.verdict] === 'warn' || VERDICT_TONE[overall.verdict] === 'crit' ? VERDICT_TONE[overall.verdict] : undefined}
             note={overall.attribution_scope ? `Scope: ${overall.attribution_scope.replaceAll('_', ' ')}` : 'Passive evaluation'} />
           <Measure testid="rec6-tile-int" label="Action verified" value={selectedInt ? selectedInt.intervention_id : 'None recorded'}
-            note={selectedInt ? `${selectedInt.execution_state} · ${selectedInt.execution_provenance}` : 'Optional: manual controls stay unblocked'} />
+            note={selectedInt ? readableCodes(`${selectedInt.execution_state} · ${selectedInt.execution_provenance}`) : 'Optional: manual controls stay unblocked'} />
           <Measure testid="rec6-tile-criteria" label="Checks passed" value={`${overall.criteria_passed ?? 0} / ${overall.criteria_evaluated ?? 0}`}
             note={rec?.comparability ? `Regime: ${rec.comparability.classification.replaceAll('_', ' ').toLowerCase()}` : 'Awaiting evaluation window'} />
           <Measure testid="rec6-tile-duration" label="Observed after action" value={rec ? `${numFmt(rec.post_coverage_s, 1)} s` : '0.0 s'}
@@ -741,7 +743,7 @@ export function RecoveryVerificationPage({
                 title="How to read the three-way trace"
                 shows={`Pre-intervention readings (amber), post-intervention readings (green), and the validated healthy reference band (dashed) for ${sigTab}.`}
                 howToRead="Look for post-intervention readings settling from the amber pre-intervention level into the dashed healthy reference band without drifting back up."
-                reading={selectedInt ? `Tracking ${selectedInt.intervention_id} · Verdict: ${overall.verdict}` : 'Passive baseline monitoring'}
+                reading={selectedInt ? `Tracking ${selectedInt.intervention_id} · Verdict: ${readableCodes(overall.verdict)}` : 'Passive baseline monitoring'}
                 limitations="Gaps show missing telemetry (never interpolated). Non-comparable speed/load regimes prevent valid gap closure."
                 onExplain={cp ? () => cp.ask(
                   { selection: { kind: 'three_way_signal', page: 'recovery', signal: sigTab }, incident: rec?.incident_id || undefined },
@@ -798,7 +800,7 @@ export function RecoveryVerificationPage({
                     <div key={lbl} className="tq-rec6-stage-box">
                       <div className="tq-rec6-stage-head">
                         <span>{lbl}</span>
-                        <Pill tone={STAGE_TONE[stg?.state] || 'info'}>{stg?.state || 'WAITING'}</Pill>
+                        <Pill tone={STAGE_TONE[stg?.state] || 'info'} title={stg?.state}>{readableCodes(stg?.state || 'WAITING')}</Pill>
                       </div>
                       <div className="tq-small tq-muted">{stg?.detail || '—'}</div>
                     </div>
@@ -1119,10 +1121,10 @@ export function RecoveryVerificationPage({
               <div className="tq-rec6-hist-grid">
                 <Card title="Recovery verification records" icon={History}>
                   <div className="tq-rec6-filters">
-                    <input className="tq-input" placeholder="Search records…" value={histFilter} onChange={(e) => setHistFilter(e.target.value)} data-testid="rec6-hist-search" />
-                    <select className="tq-input" value={histVerdict} onChange={(e) => setHistVerdict(e.target.value)} data-testid="rec6-hist-verdict">
+                    <input className="tq-input" placeholder="Search records…" aria-label="Search verification records" value={histFilter} onChange={(e) => setHistFilter(e.target.value)} data-testid="rec6-hist-search" />
+                    <select className="tq-input" value={histVerdict} onChange={(e) => setHistVerdict(e.target.value)} data-testid="rec6-hist-verdict" aria-label="Filter records by verdict">
                       <option value="">All verdicts</option>
-                      {Object.keys(VERDICT_TONE).map((v) => <option key={v} value={v}>{v}</option>)}
+                      {Object.keys(VERDICT_TONE).map((v) => <option key={v} value={v}>{v.toLowerCase().replace(/_/g, ' ')}</option>)}
                     </select>
                   </div>
                   {!histRows.length ? (

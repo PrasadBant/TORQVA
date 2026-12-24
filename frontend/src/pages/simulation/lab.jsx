@@ -117,7 +117,7 @@ export default function Lab({ role, isPhys = false }) {
             <fieldset className="tq-fieldset"><legend>Speed profile</legend>
               {form.profile.map((p, i) => (
                 <div className="tq-row tq-lab-step" key={i}>
-                  <span className="tq-scn-num" aria-hidden="true">{i + 1}</span>
+                  <strong className="tq-small tq-lab-stepno" aria-hidden="true">Step {i + 1}</strong>
                   <label className="tq-inline">rpm<input type="number" aria-label={`step ${i + 1} rpm`} value={p.rpm} onChange={(e) => patchProfile(i, 'rpm', e.target.value)} disabled={!ctl} /></label>
                   <label className="tq-inline">hold s<input type="number" aria-label={`step ${i + 1} hold seconds`} value={p.hold_s} onChange={(e) => patchProfile(i, 'hold_s', e.target.value)} disabled={!ctl} /></label>
                   <button type="button" className="tq-btn tq-ghost" onClick={() => setForm({ ...form, profile: form.profile.filter((_, j) => j !== i) })} disabled={!ctl || form.profile.length < 2}>Remove</button>

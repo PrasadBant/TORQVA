@@ -149,7 +149,7 @@ function TablesTab({ revision }) {
             <li key={x.name}><button type="button" aria-pressed={x.name === table?.name} onClick={() => setName(x.name)}><Database size={13} aria-hidden="true" /><span>{x.name}</span><span className="tq-num">{int(x.rows)}</span></button></li>))}</ul>
           {table && (
             <div className="data-detail">
-              <h4>{table.name}</h4><p className="dv2-sub">{table.about}{table.files != null && `. ${int(table.files)} files, ${bytes(table.bytes)}.`}</p>
+              <h4>{table.name}</h4><p className="dv2-sub">{table.about}{table.files != null && `. ${int(table.files)} file${table.files === 1 ? '' : 's'}, ${bytes(table.bytes)}.`}</p>
               <DataTable caption={`Columns of ${table.name}`} rows={table.columns} rowKey={(c) => c.name} columns={[{ key: 'name', label: 'Column', render: (c) => <code>{c.name}</code> }, { key: 'type', label: 'Type', render: (c) => c.type.toLowerCase() }, { key: 'unit', label: 'Unit', render: (c) => c.unit || '' }]} />
             </div>)}
         </div>

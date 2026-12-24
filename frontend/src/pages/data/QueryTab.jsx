@@ -39,7 +39,7 @@ export function QueryTab({ revision }) {
       </Panel>
       {state.error && <AlertPanel tone="warn" title="The query was not run" testid="data-query-error" role="alert">{state.error.message}</AlertPanel>}
       {r && (
-        <Panel title="Result" testid="data-result" sub={`${int(r.row_count)} rows in ${r.elapsed_ms} ms${r.truncated === 'rows' ? `; stopped at ${int(r.limit)} rows` : r.truncated ? '; stopped at the size limit' : ''}${r.excluded_sources_hidden ? `. Hidden from analysis and not part of it: ${int(r.excluded_sources_hidden)}` : ''}.`}
+        <Panel title="Result" testid="data-result" sub={`${int(r.row_count)} row${r.row_count === 1 ? '' : 's'} in ${r.elapsed_ms} ms${r.truncated === 'rows' ? `; stopped at ${int(r.limit)} rows` : r.truncated ? '; stopped at the size limit' : ''}${r.excluded_sources_hidden ? `. Hidden from analysis and not part of it: ${int(r.excluded_sources_hidden)}` : ''}.`}
           right={r.row_count > 0 && <button type="button" className="tq-btn" onClick={() => downloadText('query-result.csv', toCsv(r.columns, r.rows), 'text/csv')}><Download size={14} aria-hidden="true" />CSV</button>}>
           {r.row_count === 0 ? <Empty>The query found no rows.</Empty> : (
             <div className="tq-table-wrap data-result"><table className="tq-table"><caption className="tq-sr">Query result</caption>

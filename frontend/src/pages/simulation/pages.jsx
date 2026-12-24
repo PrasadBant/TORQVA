@@ -128,7 +128,7 @@ export function LivePage({ d, role, actions, running, setRunning, busy, error, s
       <div className="tq-mon-livegrid">
         <div className="tq-stack">
           {!data.length ? <Card title="Live telemetry" id="c-live"><Empty>No telemetry yet.</Empty></Card> : (
-            <div className="tq-mon-charts">
+            <div className="tq-mon-charts tq-mon-charts--pairs">
               {shown.has('rpm') && panel('rpm', 'c-rpm', 'Speed over time', [{ key: 'rpm', name: `rpm (${isPhys ? 'HW' : 'sim'})`, color: 'var(--tq-sig-rpm)' }, { key: 'setpoint', name: 'setpoint', color: 'var(--tq-chart-ink)', dash: '4 3' }])}
               {shown.has('housing') && panel('housing', 'c-th', 'Housing temperature over time', [{ key: 'housing', name: 'housing °C', color: 'var(--tq-sig-temp)' }])}
               {shown.has('vib') && panel('vib_rms', 'c-vib', 'Vibration over time', [{ key: 'vib_rms', name: 'vibration g', color: 'var(--tq-sig-vib)' }])}
@@ -152,7 +152,7 @@ export function LivePage({ d, role, actions, running, setRunning, busy, error, s
             ]} />
           </Card>
           {/* The simulator is configured, run, paused and stepped only in Scenario Studio; Live Monitor shows what happened. */}
-          <Card title="Event timeline" id="c-live-events" icon={History} right={<ProvBadge kind={provKind} />} sub="Newest first"
+          <Card title="Event timeline" id="c-live-events" className="tq-mon-events" icon={History} right={<ProvBadge kind={provKind} />} sub="Newest first"
             foot={go ? <LinkButton onClick={() => go('scenario')} testid="live-to-studio">Control the run in Scenario Studio</LinkButton> : null}>
             <EventTimeline log={d.log} limit={10} />
           </Card>

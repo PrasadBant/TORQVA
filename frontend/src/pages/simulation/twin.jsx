@@ -193,5 +193,5 @@ export function SimTwinPage({ d, running, stale, go }) {
   if (waiting && probeErr) return <TwinUnavailable error={probeErr} onRetry={retry} />;
   const model = simTwin(d, { running, stale });
   return <DigitalTwin model={model} go={go} replay={{ mode: 'SIMULATION', map: (snap) => physTwin(snap) }}
-    aside={<p className="tq-muted tq-tw-aside">Read-only. Runs are controlled in <button type="button" className="tq-linkbtn" onClick={() => go('scenario')}>Scenario Studio</button>.</p>} />;
+    aside={<p className="tq-muted tq-tw-aside">Read-only. Runs are controlled in <span className="tq-tw-nowrap"><button type="button" className="tq-linkbtn" onClick={() => go('scenario')}>Scenario Studio</button>.</span></p>} />;
 }

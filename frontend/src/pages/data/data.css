@@ -2,6 +2,7 @@
 .data-page .tq-tabpanel { min-width: 0; }
 .data-page h4 { margin: 0 0 8px; font-size: var(--tq-fs-subhead); font-weight: 600; }
 .data-page code { font-size: .92em; overflow-wrap: anywhere; }
+.data-page td > code[title] { white-space: nowrap; }
 .data-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
 .data-line { margin: 0; color: var(--tq-text-2); }
 .data-job { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px; border: 1px solid var(--tq-border); border-radius: var(--tq-r); background: var(--tq-s1); }

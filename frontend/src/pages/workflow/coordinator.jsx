@@ -14,6 +14,7 @@ import { getToken } from '../../access/token.js';
 import { Card, Empty, ErrorBox, PageHead, Pill, canControl, fmt, title } from '../../components/components.jsx';
 import { AskCopilot, useCopilot } from '../../shared/copilot/Copilot.jsx';
 import { DiagnosticTimeline } from '../../shared/viz/charts.jsx';
+import { isCalendar } from '../../shared/viz/scale.js';
 import {
   AnalysisStatusBar,
   TermHelp,
@@ -56,8 +57,8 @@ const GROUPS = [['all', 'All'], ['detection', 'Detection'], ['evidence', 'Eviden
 const MIN_GAP_MS = 2000;
 
 const errText = (e) => (e instanceof ApiError ? e.message : String(e?.message || e));
-const clock = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
-const day = (ts) => (ts ? new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const clock = (ts) => (ts && !isCalendar(ts) ? `${Math.round(ts)} s` : ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—');
+const day = (ts) => (ts && !isCalendar(ts) ? `${Math.round(ts)} s` : ts ? new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 export function ago(ts, now = Date.now() / 1000) {
   if (!ts) return 'never';
   const s = Math.max(0, Math.round(now - ts));

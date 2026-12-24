@@ -33,18 +33,32 @@ export function useEngine() {
 const cell = (v) => (finite(v) ? fmt(v, Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 1 ? 3 : 5) : v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 /** Motor and environment parameters with the provenance label each one carries. */
+const PROV_WORD = { REPO_DEFAULT: 'REPOSITORY DEFAULT', FIRMWARE_DERIVED: 'FROM FIRMWARE' };
+const provWord = (p) => PROV_WORD[p] || p;
+
 export function ParameterTable({ parameters = [] }) {
+  const [q, setQ] = useState('');
+  const [prov, setProv] = useState('');
   if (!parameters.length) return <Empty>The backend reported no parameters.</Empty>;
+  const kinds = [...new Set(parameters.map((p) => p.provenance).filter(Boolean))];
+  const needle = q.trim().toLowerCase();
+  const shown = parameters.filter((p) => (!prov || p.provenance === prov) && (!needle || `${p.name} ${p.description || p.note || p.source || ''}`.toLowerCase().includes(needle)));
   return (
     <div data-testid="param-table">
-      <DataTable caption="Engine parameters and where each value comes from" rows={parameters} rowKey={(p) => p.name} stack
+      <div className="tq-sx-filter">
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name or meaning" aria-label="Filter parameters" />
+        <select value={prov} onChange={(e) => setProv(e.target.value)} aria-label="Filter by provenance">
+          <option value="">All provenance</option>{kinds.map((k) => <option key={k} value={k}>{provWord(k)}</option>)}</select>
+        <span className="tq-small tq-muted" role="status">{shown.length} of {parameters.length} parameters</span>
+      </div>
+      <DataTable caption="Engine parameters and where each value comes from" empty="No parameter matches this filter." rows={shown} rowKey={(p) => p.name} stack
         columns={[
           { key: 'name', label: 'Parameter', render: (p) => <code>{p.name}</code> },
           { key: 'value', label: 'Value', align: 'num', render: (p) => `${cell(p.value)}${p.unit ? ` ${p.unit}` : ''}` },
-          { key: 'provenance', label: 'Provenance', render: (p) => (p.provenance ? <Pill tone={PROVENANCE[p.provenance] || 'off'} title={PROVENANCE_HELP[p.provenance]}>{p.provenance}</Pill> : '—') },
+          { key: 'provenance', label: 'Provenance', render: (p) => (p.provenance ? <Pill tone={PROVENANCE[p.provenance] || 'off'} title={`${p.provenance}: ${PROVENANCE_HELP[p.provenance] || ''}`}>{provWord(p.provenance)}</Pill> : '—') },
           { key: 'note', label: 'Meaning', render: (p) => p.description || p.note || p.source || '' },
         ]} />
-      <ul className="tq-small tq-muted tq-mt">{Object.entries(PROVENANCE_HELP).map(([k, v]) => <li key={k}><strong>{k}</strong>: {v}</li>)}</ul>
+      <ul className="tq-small tq-muted tq-mt">{Object.entries(PROVENANCE_HELP).map(([k, v]) => <li key={k}><strong>{provWord(k)}</strong>: {v}</li>)}</ul>
     </div>
   );
 }
@@ -61,8 +75,9 @@ function PhysicsPanel() {
             <div data-testid="lab-equations">
               {engine.equations.map((q, i) => <div key={i} className="tq-mt">{q.name && <h4 className="tq-small">{q.name}</h4>}<pre className="tq-sx-pre">{q.text}</pre>{q.note && <p className="tq-small tq-muted">{q.note}</p>}</div>)}
             </div>) : <p className="tq-small tq-muted">The backend sent no equation text.</p>}
-          <h4 className="tq-mt">Parameters</h4>
-          <ParameterTable parameters={engine.parameters} />
+          <Disclosure summary="Parameters" meta={`${engine.parameters.length} values with their source`} testid="lab-parameters">
+            <ParameterTable parameters={engine.parameters} />
+          </Disclosure>
           <p className="tq-small tq-muted tq-mt">No value is a manufacturer specification.{engine.calibrated_to_physical_rig === false ? ' The engine is not calibrated to the physical rig.' : ''}</p>
         </>)}
     </Card>

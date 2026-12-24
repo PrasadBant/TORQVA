@@ -87,6 +87,8 @@ const SIGNALS_CHART_PHYS = [
 ];
 
 const numFmt = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? fmt(v, d) : '—');
+const SIGNAL_WORD = { rpm: 'Shaft speed', current: 'Motor current', voltage: 'Bus voltage', housing: 'Housing temperature', vib_rms: 'Vibration RMS', vhf: 'Broadband vibration', i_per_krpm: 'Current per 1000 rpm', v1x: 'Vibration at 1x running speed', v2x: 'Vibration at 2x running speed', v3x: 'Vibration at 3x running speed', thermal_resid: 'Thermal model residual' };
+
 const fmtPairs = (obj) => {
   if (!obj || typeof obj !== 'object') return '—';
   const entries = Object.entries(obj).filter(([, v]) => v != null && v !== '');
@@ -319,7 +321,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
     }
     return [
       { id: 'max_z', label: 'Peak robust deviation |z|', unit: 'σ', source: physical ? 'DERIVED' : 'SIMULATED', color: 'var(--tq-viz-2)', data: maxZPts },
-      { id: 'z_thr', label: 'Statistical alert threshold', unit: 'σ', source: 'rule (3.5σ)', color: 'var(--tq-warn)', step: true, data: seriesRaw.map((p) => [p.t, p.t != null ? 3.5 : null]) },
+      { id: 'z_thr', label: 'Statistical alert threshold', unit: 'σ', source: 'rule (3.5σ)', color: 'var(--tq-crit)', step: true, dashed: true, data: seriesRaw.map((p) => [p.t, p.t != null ? 3.5 : null]) },
     ];
   }, [seriesRaw, physical]);
 
@@ -402,7 +404,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
     : (online ? 'Unreferenced — tracking peak per-signal |z| against 3.5σ rule.' : 'Telemetry offline.');
   const heatGuideReading = heatCell
     ? `Selected: ${heatCell.row} at ${heatCell.column} (${heatCell.value != null ? `${numFmt(heatCell.value, 2)}σ` : 'unavailable'}).`
-    : (contributions[0] ? `Largest driver: ${contributions[0].label} (${numFmt(contributions[0].z_score, 2)}σ).` : 'Click any cell to inspect.');
+    : (contributions[0] ? `Largest driver: ${SIGNAL_WORD[contributions[0].signal] || contributions[0].label} (${numFmt(contributions[0].z_score, 2)}σ).` : 'Click any cell to inspect.');
   const corrGuideReading = corrCell
     ? `Selected pair: ${corrCell.row} × ${corrCell.column} (r = ${corrCell.value != null ? numFmt(corrCell.value, 3) : 'unavailable'}).`
     : `${corr.window_samples || 0} aligned sample(s) evaluated.`;
@@ -518,7 +520,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
         />
 
         <Assessment tone={STATE_TONE[overall.state] || (overall.tone === 'off' ? 'off' : overall.tone) || 'neutral'} state={overall.state} testid="an2-conclusion" title={overall.label}>
-          <span data-testid="an2-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="an2-why">{summary.why}</span>
+          <span data-testid="an2-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : /[.!?:]$/.test(summary.what || '') ? ' ' : '. '}</span><span data-testid="an2-why">{summary.why ? `${summary.why[0].toUpperCase()}${summary.why.slice(1)}` : ''}</span>
         </Assessment>
 
         {state?.authority?.explanation && (
@@ -654,7 +656,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                           >
                             <div className="tq-an2-item-top">
                               <span className="tq-an2-item-title">{a.title}</span>
-                              <Pill tone={a.severity === 'crit' ? 'crit' : a.severity === 'warn' ? 'warn' : 'info'}>{a.severity}</Pill>
+                              <Pill tone={a.severity === 'crit' ? 'crit' : a.severity === 'warn' ? 'warn' : 'info'} title={a.severity}>{a.severity === 'crit' ? 'Critical' : a.severity === 'warn' ? 'Warning' : a.severity}</Pill>
                             </div>
                             <div className="tq-an2-item-meta">
                               <span>{a.layer}</span>
@@ -677,7 +679,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                         <p className="tq-small" style={{ margin: 0 }}>{selectedAnomaly.summary}</p>
                         <dl className="tq-an2-dl">
                           <dt>Method</dt><dd>{selectedAnomaly.layer} — {selectedAnomaly.method}</dd>
-                          <dt>Affected signals</dt><dd>{(selectedAnomaly.affected_signals || []).join(', ') || '—'}</dd>
+                          <dt>Affected signals</dt><dd title={(selectedAnomaly.affected_signals || []).join(', ')}>{(selectedAnomaly.affected_signals || []).map((k) => SIGNAL_WORD[k] || k.replaceAll('_', ' ')).join(', ') || '—'}</dd>
                           <dt>Deviation</dt><dd className="tq-num">{selectedAnomaly.deviation || '—'}</dd>
                           <dt>Persistence</dt><dd>{selectedAnomaly.persistence_count} observation(s) · {selectedAnomaly.persistence_s} s · {selectedAnomaly.episodes} episode(s)</dd>
                           <dt>Observed values</dt><dd className="tq-num">{fmtPairs(selectedAnomaly.measured)}</dd>
@@ -847,7 +849,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                             }, `Why is ${c.label.toLowerCase()} contributing ${c.z_score}σ?`)}
                           >
                             <div className="tq-an2-contrib-head">
-                              <span><strong>{c.label}</strong>{c.value != null ? ` · ${numFmt(c.value, 2)} ${c.unit}` : ''}</span>
+                              <span title={c.signal}><strong>{SIGNAL_WORD[c.signal] || c.label}</strong>{c.value != null ? ` · ${numFmt(c.value, 2)} ${c.unit}` : ''}</span>
                               <span className="tq-num">
                                 {c.z_score > 0 ? '+' : ''}{numFmt(c.z_score, 2)}σ · {numFmt(c.share_pct, 1)} % Σz²
                                 {c.mahalanobis_share_pct != null ? ` · ${numFmt(c.mahalanobis_share_pct, 1)} % zᵀPz` : ''}
@@ -1030,7 +1032,7 @@ export function AnomalyDetectionPage({ mode = 'PHYSICAL', stream, d, role = 'vie
                     <tbody>
                       {contributions.map((c) => (
                         <tr key={c.signal}>
-                          <th scope="row">{c.label}</th>
+                          <th scope="row" title={c.signal}>{SIGNAL_WORD[c.signal] || c.label}</th>
                           <td className="tq-num">{c.z_score != null ? `${c.z_score > 0 ? '+' : ''}${numFmt(c.z_score, 2)}σ` : '—'}</td>
                           <td className="tq-num">{c.share_pct != null ? `${numFmt(c.share_pct, 1)} %` : '—'}</td>
                           <td className="tq-num">{c.mahalanobis_share_pct != null ? `${numFmt(c.mahalanobis_share_pct, 1)} %` : '—'}</td>

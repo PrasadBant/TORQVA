@@ -102,7 +102,7 @@ export function AccelWaveform({ rows }) {
         {shown.map((a) => <polyline key={a.k} fill="none" stroke={a.color} strokeWidth="1.2" vectorEffect="non-scaling-stroke"
           points={a.pts.filter((r) => finite(r[a.k])).map((r) => `${X(r.t).toFixed(1)},${Y(r[a.k]).toFixed(1)}`).join(' ')} />)}
       </svg>
-      <p className="tq-small tq-muted">{shown.map((a) => <span key={a.k} style={{ color: a.color, marginRight: 12 }}>{a.name}</span>)}g · decimated to the extremes of each bucket</p>
+      <p className="tq-small tq-muted">{shown.map((a) => <span key={a.k} style={{ marginRight: 12 }}><span aria-hidden="true" style={{ display: 'inline-block', width: 12, height: 3, marginRight: 4, verticalAlign: 'middle', background: a.color }} />{a.name}</span>)}g · decimated to the extremes of each bucket</p>
     </div>
   );
 }
