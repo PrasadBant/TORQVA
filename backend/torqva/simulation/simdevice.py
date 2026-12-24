@@ -149,7 +149,7 @@ class SimDevice:
             self._ack(cid, "ACCEPTED", "OK")
             return self._ack_update(cid, "COMPLETED", "SETPOINT_APPLIED")
         if bench and typ == "SET_RAMP":
-            if not (p >= 0.001 and p2 >= 0.001):
+            if not (0.001 <= p <= 3.0e38 and 0.001 <= p2 <= 3.0e38):      # the firmware validator's range (control/commands.cpp); refuses NaN and infinity
                 return self._ack(cid, "REJECTED", "RAMP_OUT_OF_RANGE")
             self.sim.set_ramp(p, p2)
             self._ack(cid, "ACCEPTED", "OK")

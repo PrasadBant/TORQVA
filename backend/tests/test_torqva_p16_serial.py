@@ -2,6 +2,7 @@
 (fitl CLI, SimPlant) behind a pipe adapter. Nothing here is hardware validation."""
 import hashlib
 import json
+import math
 from torqva.device import serial_bridge
 from torqva.telemetry import device_state
 import subprocess
@@ -370,6 +371,47 @@ def test_bridge_with_the_real_firmware_core_telemetry_identity_interlock_reason_
     rec = b.request_command("STOP", {}, "vera", Role.VIEWER)                                   # STOP needs no key and no session: the real core accepts and completes it
     assert wait(lambda: rec.state == CmdState.EXECUTED), (rec.state, rec.reasons)
     b.disconnect(); tr.close()
+
+
+@pytest.mark.parametrize("ramp", [0.001, 300.0, 1000.0, 1000.001, 1e6 + 1, 1e8, 1e9, 3.0e38])
+def test_a_reported_ramp_never_discards_the_measurements_of_its_frame(ramp):
+    """The parser refused a whole `fast` frame when its ramp was above 1,000 %/s, although SET_RAMP accepts more: speed, current and voltage then went stale."""
+    f = parse_frame(json.dumps({"t": "fast", "seq": 1, "ts": 100, "rpm": 1786.2, "sp": 0.0, "duty": 40.0, "v": 23.59, "i": 1.35, "p": 31.85, "q": 55,
+                                "pwm_req": 40.0, "ramp_up": ramp, "ramp_down": ramp, "stop_reason": "NONE"}))
+    assert (f["rpm"], f["i"], f["v"]) == (1786.2, 1.35, 23.59) and f["ramp_up"] == f["ramp_down"] == ramp
+    x = parse_frame(json.dumps({"t": "cfgx", "seq": 2, "ts": 100, "elf": "a", "build": "b", "src": "c", "kp": 0.008, "ki": 0.024, "max_rpm": 3000, "max_duty": 100, "vmin": 0,
+                                "vmax": 25.5, "ru": ramp, "rd": ramp, "db": 20, "dbh": 5, "vnom": 12, "trim": 30, "ff": 1, "pg": 1, "ffn": 8, "nvs": 0, "nl": 0}))
+    assert x["ru"] == x["rd"] == ramp
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-1", "1e39", "1e999", '"300"', "true", "null"])
+def test_an_impossible_ramp_report_is_still_refused(bad):
+    line = '{"t":"fast","seq":1,"ts":100,"rpm":0,"sp":0,"duty":0,"v":12,"i":0,"p":0,"q":55,"pwm_req":0,"ramp_up":%s,"ramp_down":300}' % bad
+    with pytest.raises(FrameError):
+        parse_frame(line)
+
+
+@pytest.mark.skipif(not FITL.exists(), reason="fitl CLI not built (pio run -e fitl)")
+@pytest.mark.parametrize("ramp", [300.0, 1500.0, 1e8, 1e9])
+def test_every_accepted_ramp_leaves_the_simulated_board_readings_valid(ramp):
+    tr = FitlTransport()
+    b = DeviceBridge(expected_device_id="FITL-1"); b.connect(tr)
+    try:
+        for _ in range(3):
+            tr.advance(500)
+        assert wait(lambda: b.model.conn == Conn.CONNECTED and b.model.values.get("rpm"))
+        rec = b.request_command("SET_RAMP", {"ramp_up": ramp, "ramp_down": ramp}, "olga", Role.ADMIN)
+        assert wait(lambda: rec.state == CmdState.EXECUTED), (rec.state, rec.reasons)
+        assert b.request_command("START", {"duty_pct": 40}, "olga", Role.ADMIN).state == CmdState.SENT
+        for _ in range(12):
+            tr.advance(500)
+        assert wait(lambda: (b.snapshot()["values"].get("rpm") or {}).get("value", 0) and b.snapshot()["values"]["rpm"]["value"] > 1000)
+        v = b.snapshot()["values"]
+        assert all(v[k]["valid"] and math.isfinite(v[k]["value"]) for k in ("rpm", "current", "voltage", "power"))
+        assert 0 < v["current"]["value"] < 10 and 10 < v["voltage"]["value"] < 30 and v["duty"]["value"] == pytest.approx(40) and v["ramp_up"]["value"] == ramp
+        assert b.model.counters["malformed"] == 0
+    finally:
+        b.request_command("STOP", {}, "olga", Role.ADMIN); b.disconnect(); tr.close()
 
 
 # =============================================================================================== REST + WebSocket

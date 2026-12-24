@@ -10,6 +10,9 @@ WIRE_PROTOCOL = 1
 OTA_STATES = {"IDLE", "REFUSED", "AUTHORIZED", "PREPARING", "WIFI", "MANIFEST", "DOWNLOADING", "VERIFYING", "READY", "REBOOTING", "SELF_TEST", "CONFIRMED", "ROLLBACK", "FAILED"}
 Q_BITS = {"current": 1, "voltage": 2, "housing": 4, "rpm": 16, "vibration": 32}
 UINT32 = 2 ** 32 - 1
+# Largest ramp a device can report: the firmware accepts SET_RAMP up to 3.0e38 %/s (control/commands.cpp) and reports it as a 32-bit float. This is the range of a number on
+# the wire, not an operating limit. A lower bound here would reject the whole frame, and with it the measured speed, current and voltage.
+RAMP_REPORT_MAX = 3.4028235e38
 
 def escape_sample(raw: bytes, limit: int = 120) -> str:
     """Printable, truncated rendering of a rejected line so an operator can recognise what the device is actually sending. Never parsed, never trusted."""
@@ -96,9 +99,9 @@ def parse_frame(line: "bytes | str") -> Dict[str, Any]:
     if t == "fast":
         base = {"t": t, "seq": _uint(o, "seq"), "ts": _uint(o, "ts"), "rpm": _num(o, "rpm", 0, 70000), "sp": _num(o, "sp", 0, 70000), "duty": _num(o, "duty", 0, 100),
                 "v": _num(o, "v", -1, 60), "i": _num(o, "i", -50, 50), "p": _num(o, "p", -3000, 3000), "q": _uint(o, "q", 63)}
-        for key in ("pwm_req", "ramp_up", "ramp_down"):
+        for key, hi in (("pwm_req", 1000), ("ramp_up", RAMP_REPORT_MAX), ("ramp_down", RAMP_REPORT_MAX)):
             if key in o:
-                base[key] = _num(o, key, 0, 1000)
+                base[key] = _num(o, key, 0, hi)
         if "stop_reason" in o:
             base["stop_reason"] = _str(o, "stop_reason", 32)
         return base
@@ -117,8 +120,10 @@ def parse_frame(line: "bytes | str") -> Dict[str, Any]:
         return out
     if t == "cfgx":                                               # effective configuration and image identity (additive; encode_cfgx)
         out = {"t": t, "seq": _uint(o, "seq"), "ts": _uint(o, "ts"), "elf": _str(o, "elf", 80), "build": _str(o, "build", 40), "src": _str(o, "src", 40)}
-        for k in ("kp", "ki", "max_rpm", "max_duty", "vmin", "vmax", "ru", "rd", "db", "dbh", "vnom", "trim"):
+        for k in ("kp", "ki", "max_rpm", "max_duty", "vmin", "vmax", "db", "dbh", "vnom", "trim"):
             out[k] = _num(o, k, -1000000, 1000000)
+        for k in ("ru", "rd"):
+            out[k] = _num(o, k, 0, RAMP_REPORT_MAX)
         for k in ("ff", "pg", "ffn", "nvs", "nl"):
             out[k] = _uint(o, k, 255)
         if "dbp" in o:

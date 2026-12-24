@@ -588,6 +588,43 @@ def test_set_opmode_resets_a_set_ramp_like_the_firmware_limits_do():
     assert (dev.sim.drive_state()["ramp_up"], dev.sim.drive_state()["ramp_down"]) == (300.0, 300.0)
 
 
+@pytest.mark.parametrize("ramp", [0.001, 30.0, 300.0, 1000.0, 1e8, 1e9, 3.0e38])
+def test_readings_stay_finite_plausible_and_deterministic_for_every_accepted_ramp(ramp):
+    def run():
+        dev = SimDevice(_bench())
+        dev.send_line(_line(1, "SET_RAMP", 1, ramp, ramp)); assert _acks(dev)[-1]["status"] == "COMPLETED"
+        out = []
+        for cid, typ, p in ((2, "START", 60), (3, "SET_PWM", 5), (4, "SET_SPEED", 1500), (5, "STOP", 0)):
+            dev.send_line(_line(cid, typ, cid, p)); assert _acks(dev)[-1]["status"] in ("ACCEPTED", "COMPLETED")
+            out += [(w.rpm, w.current, w.voltage, w.power, w.duty) for w in (dev.sim.step(1.0) for _ in range(4))]
+        return out
+    a = run()
+    assert a == run()                                                                     # same seed, same commands, same numbers
+    assert all(math.isfinite(x) for row in a for x in row)
+    assert all(0 <= rpm < 3000 and abs(i) < 6 and 5 < v < 16 and 0 <= d <= 70 for rpm, i, v, _p, d in a), a
+
+
+def test_a_ramp_above_one_control_step_acts_as_an_instant_step():
+    # Above 70 % per 10 ms step the limiter has nothing left to limit, so larger values change nothing.
+    def run(ramp):
+        s = _bench(); s.set_ramp(ramp, ramp); s.set_duty(60)
+        return [(w.rpm, w.current, w.voltage) for w in (s.step(1.0) for _ in range(5))]
+    assert run(1e5) == run(1e8) == run(3.0e38)
+
+
+@pytest.mark.parametrize("up,down", [("NaN", "300"), ("300", "NaN"), ("Infinity", "300"), ("300", "Infinity"), ("1e39", "300"), ("0", "300"), ("300", "-5")])
+def test_a_refused_ramp_leaves_the_simulation_exactly_as_it_was(up, down):
+    dev, ref = SimDevice(_bench()), SimDevice(_bench())
+    for d in (dev, ref):
+        d.send_line(_line(1, "SET_RAMP", 1, 40, 50)); d.send_line(_line(2, "START", 2, 45)); d.sim.step(1.0); _acks(d)
+    dev.send_line('{"id":3,"type":"SET_RAMP","p":%s,"p2":%s,"p3":0,"ttl":5000,"age":0,"seq":3,"k":"sim-key"}' % (up, down))
+    assert (_acks(dev)[-1]["status"], dev.sim.drive_state()) == ("REJECTED", ref.sim.drive_state())
+    for bad in ((float("nan"), 1.0), (1.0, float("inf"))):
+        with pytest.raises(ValueError):
+            dev.sim.set_ramp(*bad)
+    assert [(w.rpm, w.current, w.voltage) for w in (dev.sim.step(1.0) for _ in range(4))] == [(w.rpm, w.current, w.voltage) for w in (ref.sim.step(1.0) for _ in range(4))]
+
+
 def test_bench_device_has_no_threshold_trips_while_the_research_mode_keeps_its_own():
     # The deployed firmware evaluates no threshold (safety.cpp:46-58). Bench: a 6 A current, a 70 degC housing, a 3 V bus and a silent host trip nothing.
     dev = SimDevice(_bench())

@@ -402,8 +402,10 @@ class MotorSim:
         self.driven = True
 
     def set_ramp(self, up: float, down: float) -> None:
-        """Duty ramp limits in %/s (bench_12v only)."""
+        """Duty ramp limits in %/s (bench_12v only). A value that is not a finite number is refused and the present ramp stays."""
         self._need_bench("set_ramp")
+        if not (math.isfinite(float(up)) and math.isfinite(float(down))):
+            raise ValueError("ramp rates must be finite numbers")
         self._ctl.set_ramp(max(0.001, float(up)), max(0.001, float(down)))
 
     def set_supply_voltage(self, volts: float) -> None:
