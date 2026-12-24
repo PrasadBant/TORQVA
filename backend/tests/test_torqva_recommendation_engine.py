@@ -10,6 +10,7 @@ and Page 4 Copilot grounding.
 from __future__ import annotations
 
 import collections
+import json
 import sys
 from pathlib import Path
 
@@ -840,6 +841,8 @@ def test_simulation_isolated_action_execution_and_physical_refusal(tmp_path):
 
         r_ramp = diag.recommendation.apply_simulation_action("SIMULATION", "op", action="SET_RAMP", params={"ramp_up": 400, "ramp_down": 500})
         assert r_ramp["receipt"]["command_action"] == "SET_RAMP"
+        said = json.dumps(r_ramp)                                   # the value is stored, not sent to the simulator: the text must say so
+        assert "Not sent to the simulator" in said and "Configured simulated ramp" not in said
 
         r_stop = diag.recommendation.apply_simulation_action("SIMULATION", "op", action="STOP")
         assert r_stop["receipt"]["command_action"] == "STOP"

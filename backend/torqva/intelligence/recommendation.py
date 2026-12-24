@@ -2856,8 +2856,9 @@ class RecommendationEngine:
             with svc.lock:
                 if svc.orch is not None:
                     svc.scenario["ramp"] = {"ramp_up": float(ru), "ramp_down": float(rd)}
-            desc = f"Configured simulated ramp rates up={float(ru):.0f}, down={float(rd):.0f} (SET_RAMP)"
-            intended = "Damp transient acceleration/deceleration demand swings"
+            # the value is only recorded on the scenario: nothing on this path hands it to the simulator, so the text must not claim an effect
+            desc = f"Ramp rates recorded with this action: up {float(ru):.0f} %/s, down {float(rd):.0f} %/s (SET_RAMP). Not sent to the simulator, so the simulated motor keeps its current ramp"
+            intended = "Record the requested ramp rates; no change in the simulated response is expected"
             requested_cond.update({"ramp_up": float(ru), "ramp_down": float(rd)})
 
         # Advance simulator briefly so post-command response is actually observed
