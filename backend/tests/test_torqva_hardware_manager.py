@@ -718,3 +718,16 @@ def test_needs_firmware_list_names_only_commands_the_firmware_lacks():
     inv = hr.evaluate_inventory(snap(), 1000.0, {}, {})
     assert hcfg.peripheral_config(snap(), inv)["needs_firmware"] == hcfg.NEEDS_FIRMWARE
     assert {n["area"] for n in hcfg.motor_config(snap(), None, None)["needs_firmware"]} == {"Motor controller", "Hall sensor", "Current sense", "Physical emergency stop"}
+
+def test_the_motor_page_shows_what_the_motor_build_sets_and_claims_no_protection():
+    """The motor build overrides the compiled defaults (main.cpp), and the firmware source evaluates no protective trip (docs/architecture/OPERATING_LIMITS.md)."""
+    main = hr.MAIN_CPP.read_text(encoding="utf-8")
+    s = hcfg.motor_source_facts()
+    for name in ("ramp_pct_per_s", "max_duty_pct", "volt_min_v", "volt_max_v"):
+        assert f"lim.{name} = {s[name]:.1f}f;" in main, name
+    assert s["rpm_loss_ms"] == 3000 and "lim.rpm_loss_ms = HALL_FAULT_MS;" in main                       # config_pins.h, not the compiled default of 1000
+    m = hcfg.motor_config(snap(), None, None)
+    rows = {r["key"]: r["firmware"] for r in m["rows"]}
+    assert rows["duty"]["value"] == s["max_duty_pct"] and rows["ramp"]["value"] == s["ramp_pct_per_s"]
+    assert "evaluates no protective trip" in m["protections"]["effective_text"]
+    assert all("not evaluated" in p["note"] for p in m["protections"]["source"])

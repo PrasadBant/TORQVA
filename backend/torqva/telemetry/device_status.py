@@ -6,9 +6,8 @@ Every consumer (the snapshot, the Diagnostic Workflow, alerts, the twin, firmwar
 * Last status frame older than STALE_S  -> state STALE; the last reported values are kept and labelled with their age.
 * Otherwise                             -> the reported state (OK / WARN / EMERGENCY_STOP), reason and fault mask, exactly as sent.
 
-Trip evaluation. The firmware evaluates every protective trip in every mode, direct mode included, and reports the state it holds (device_telemetry.cpp: the status frame
-carries safety_.state(), the reason and the fault mask). A hardware-mode "OK" therefore means that no trip is latched, as reported by the device; firmware simulation mode (FITL)
-evaluates trips the same way.
+Trip evaluation. The status frame carries safety_.state(), the reason and the fault mask (device_telemetry.cpp). The current firmware source evaluates no protective trip
+(docs/architecture/OPERATING_LIMITS.md), so "OK" is the device's own report and says nothing about protection. A board with an older image can still report a latched trip; it is shown as sent.
 """
 from __future__ import annotations
 
@@ -32,10 +31,10 @@ def device_status(status: Optional[Dict[str, Any]], received_unix: Optional[floa
     mode = status.get("mode")
     if mode == "HW":
         trip_eval = "REPORTED_BY_DEVICE"
-        note = "reported by the device, which evaluates its protective trips in every mode"
+        note = "the device's own report; the current firmware source evaluates no protective trip, so OK does not mean that the motor is protected"
     else:
         trip_eval = "EVALUATED"
-        note = "firmware simulation mode evaluates trips"
+        note = "firmware simulation mode; the report of the simulated controller"
     out = {"state": (reported or "UNKNOWN") if fresh else "STALE", "reported_state": reported, "reason": (status.get("reason") or None),
            "fault_mask": status.get("fm"),
            "drive": status.get("drive") or None, "firmware_mode": mode, "received_unix": received_unix, "age_s": None if age is None else round(age, 1),

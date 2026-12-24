@@ -27,8 +27,8 @@ DEFAULT_LIMITS_CONFIG = {
     "duty": {
         "name": "Max Duty Cycle",
         "description": (
-            f"Absolute motor PWM drive duty limit ({EFFECTIVE_PWM_LIMIT_PCT:.0f}% current effective cap; "
-            f"{EXTENDED_PWM_CANDIDATE_MIN_PCT:.0f}-{EXTENDED_PWM_CANDIDATE_MAX_PCT:.0f}% candidate only after hardware qualification)"
+            f"Highest motor PWM duty qualified so far ({EFFECTIVE_PWM_LIMIT_PCT:.0f}%); "
+            f"{EXTENDED_PWM_CANDIDATE_MIN_PCT:.0f}-{EXTENDED_PWM_CANDIDATE_MAX_PCT:.0f}% needs hardware qualification. A configured value: the firmware applies no lower ceiling than 100%"
         ),
         "unit": "%",
         "value": EFFECTIVE_PWM_LIMIT_PCT,
@@ -57,7 +57,7 @@ DEFAULT_LIMITS_CONFIG = {
     },
     "current": {
         "name": "Sustained Over-Current",
-        "description": "Continuous motor current trip threshold",
+        "description": "Highest continuous motor current; a configured value, not evaluated by the current firmware source",
         "unit": "A",
         "value": 4.0,
         "default": 4.0,
@@ -66,8 +66,8 @@ DEFAULT_LIMITS_CONFIG = {
         "max": 50.0,
     },
     "temp": {
-        "name": "Housing Temperature Stop",
-        "description": "Emergency thermal trip threshold",
+        "name": "Housing Temperature Limit",
+        "description": "Highest housing temperature; a configured value, not evaluated by the current firmware source",
         "unit": "°C",
         "value": 60.0,
         "default": 60.0,
@@ -77,7 +77,7 @@ DEFAULT_LIMITS_CONFIG = {
     },
     "voltage_min": {
         "name": "Minimum DC Bus Voltage",
-        "description": "Low supply voltage trip",
+        "description": "Lowest supply voltage; a configured value, not evaluated by the current firmware source",
         "unit": "V",
         "value": 20.0,
         "default": 20.0,
@@ -87,7 +87,7 @@ DEFAULT_LIMITS_CONFIG = {
     },
     "voltage_max": {
         "name": "Maximum DC Bus Voltage",
-        "description": "High supply voltage trip",
+        "description": "Highest supply voltage; a configured value, not evaluated by the current firmware source",
         "unit": "V",
         "value": 25.5,
         "default": 25.5,
@@ -97,7 +97,7 @@ DEFAULT_LIMITS_CONFIG = {
     },
     "rpm_loss": {
         "name": "RPM Loss Stall Timeout",
-        "description": "Stall or sensor disconnect duration before trip",
+        "description": "Time without Hall pulses that counts as lost speed; a configured value, not evaluated by the current firmware source",
         "unit": "ms",
         "value": 1000.0,
         "default": 1000.0,
@@ -107,7 +107,7 @@ DEFAULT_LIMITS_CONFIG = {
     },
     "heartbeat": {
         "name": "Heartbeat Timeout",
-        "description": "Host-device communication dead-man timeout",
+        "description": "Time without a host message that counts as a lost link; a lost link does not stop the drive",
         "unit": "ms",
         "value": 2000.0,
         "default": 2000.0,

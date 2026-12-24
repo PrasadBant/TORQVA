@@ -11,8 +11,8 @@ export function originOf(snap) {
 export function tripHeadline(snap) {
   const reason = snap?.trip_reason && snap.trip_reason !== 'NONE' ? snap.trip_reason : null;
   const title = snap?.protective_trip?.title;
-  if (title) return `Protective trip: ${title}${reason ? ` (${reason})` : ''}`;
-  return `Protective trip latched${reason ? `: ${reason}` : ''}`;
+  if (title) return `Protective trip: ${title}${reason ? ` (${reason})` : ''}, as reported by the device`;
+  return `Protective trip reported by the device${reason ? `: ${reason}` : ''}`;
 }
 export const ago = (unix) => (unix ? `${fmt(Math.max(0, Date.now() / 1000 - unix), 1)} s ago` : 'never');
 /** Wall-clock time of a unix timestamp (seconds), or '—'. */
@@ -27,6 +27,9 @@ export function transportOf(snap) {
   if (t === 'usb') return 'USB';
   return null;
 }
+
+/** Backend prose with machine codes (REQUEST_MORE_DATA) written as words. Display only; the codes themselves are never changed. */
+export const readableCodes = (s) => String(s ?? '').replace(/\b[A-Z]{2,}(?:_[A-Z]+)+\b/g, (c) => c.toLowerCase().replace(/_/g, ' '));
 
 export const readingOf = (v) => (v && v.valid && v.value !== null && v.value !== undefined && Number.isFinite(Number(v.value)) ? Number(v.value) : null);
 export const STATE_TONE = { REQUESTED: 'info', REJECTED: 'crit', AUTHORIZED: 'wait', SENT: 'wait', ACKNOWLEDGED: 'info', EXECUTED: 'ok', FAILED: 'crit', TIMED_OUT: 'warn', UNKNOWN_OUTCOME: 'warn' };
@@ -67,8 +70,8 @@ export const SEVERITY_TIER_TONE = {
  *    sustained RPM deviation, limit proximity, or fault evidence.
  *  - WARNING: 2400–3000 RPM when saturated/sagging/deviating/unqualified/high-duty, >3000..3599 RPM
  *    overspeed warning, supply sag, approaching limits, or minor/suspect acoustic/vib warning.
- *  - CRITICAL: a latched protective trip (EMERGENCY_STOP), >=3600 RPM overspeed protection, stall while driving, or verified
- *    protection violation. Never classifies healthy >2400 RPM as CRITICAL.
+ *  - CRITICAL: a trip state reported by the device (EMERGENCY_STOP), speed above the display band, or stall while driving.
+ *    Display only: the current firmware evaluates no protective trip, and nothing here limits a command.
  */
 export function classifyOperatingSeverity(snap) {
   if (!snap || !snap.handshake || !snap.telemetry_fresh || snap.connection === 'DISCONNECTED' || snap.connection === 'ERROR') {

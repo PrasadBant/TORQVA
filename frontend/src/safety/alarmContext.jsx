@@ -138,33 +138,21 @@ export function AlarmProvider({ children }) {
   return <AlarmContext.Provider value={value}>{children}</AlarmContext.Provider>;
 }
 
-/** Shared Overspeed Warning (>3000 / >=3150 RPM) & Protection (>=3600 RPM) Advisory Banner */
+/** Shared advisory overspeed banner (warning from 3150 rpm, critical wording from 3600 rpm). It warns; it stops nothing. */
 export function RpmAlarmBanner({ rpm, className = '' }) {
   const { active, hallInvalid, threshold, critThreshold = 3600, clearThreshold, muted, muteRemaining, mute, unmute, setThreshold } = useAlarmContext();
+  // What is being typed, until it is a complete threshold: committing every keystroke would clamp "3" of "3500" to the minimum.
+  const [draft, setDraft] = useState(null);
 
   if (!active && !hallInvalid) return null;
 
   if (hallInvalid) {
     return (
-      <div
-        className={`tq-callout warn ${className}`.trim()}
-        role="alert"
-        data-testid="hall-invalid-warning"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '10px 16px',
-          margin: '8px 0',
-          background: 'rgba(245, 158, 11, 0.12)',
-          border: '1px solid rgba(245, 158, 11, 0.4)',
-          borderRadius: '6px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <AlertTriangle size={18} style={{ color: '#f59e0b' }} aria-hidden="true" />
+      <div className={`tq-callout warn tq-alarm ${className}`.trim()} role="alert" data-testid="hall-invalid-warning">
+        <div className="tq-alarm-main">
+          <AlertTriangle size={18} aria-hidden="true" />
           <div>
-            <strong style={{ color: '#f59e0b' }}>SPEED UNAVAILABLE: </strong>
+            <strong>SPEED UNAVAILABLE: </strong>
             <span>The drive is active but the Hall speed reading is invalid or missing. Speed is unknown, never zero.</span>
           </div>
         </div>
@@ -173,68 +161,52 @@ export function RpmAlarmBanner({ rpm, className = '' }) {
   }
 
   const isCrit = rpm != null && Number.isFinite(Number(rpm)) && Number(rpm) >= critThreshold;
-  const accent = isCrit ? '#ef4444' : '#f59e0b';
-  const bg = isCrit ? 'rgba(239, 68, 68, 0.12)' : 'rgba(245, 158, 11, 0.12)';
-  const bdr = isCrit ? 'rgba(239, 68, 68, 0.4)' : 'rgba(245, 158, 11, 0.4)';
 
   return (
-    <div
-      className={`tq-callout ${isCrit ? 'crit' : 'warn'} ${className}`.trim()}
-      role="alert"
-      data-testid="rpm-alarm-banner"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '10px 16px',
-        margin: '8px 0',
-        background: bg,
-        border: `1px solid ${bdr}`,
-        borderRadius: '6px',
-        flexWrap: 'wrap',
-        gap: '8px',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        {isCrit ? <ShieldAlert size={18} style={{ color: accent }} aria-hidden="true" /> : <AlertTriangle size={18} style={{ color: accent }} aria-hidden="true" />}
+    <div className={`tq-callout ${isCrit ? 'crit' : 'warn'} tq-alarm ${className}`.trim()} role="alert" data-testid="rpm-alarm-banner">
+      <div className="tq-alarm-main">
+        {isCrit ? <ShieldAlert size={18} aria-hidden="true" /> : <AlertTriangle size={18} aria-hidden="true" />}
         <div>
-          <strong style={{ color: accent }}>{isCrit ? 'CRITICAL OVERSPEED PROTECTION: ' : 'SPEED ADVISORY WARNING: '}</strong>
+          <strong>{isCrit ? 'CRITICAL OVERSPEED WARNING: ' : 'SPEED ADVISORY WARNING: '}</strong>
           <span>
-            Measured speed {rpm != null ? `${Math.round(rpm)} rpm` : ''} {isCrit ? `reached protection limit (${critThreshold} rpm)` : `exceeded advisory threshold (${threshold} rpm)`}. Clears &lt; {clearThreshold} rpm (hysteresis).
+            Measured speed {rpm != null ? `${Math.round(rpm)} rpm` : ''} {isCrit ? `reached the critical level (${critThreshold} rpm)` : `exceeded advisory threshold (${threshold} rpm)`}. Clears &lt; {clearThreshold} rpm (hysteresis).
           </span>
           <span className="tq-small tq-muted" style={{ display: 'block' }}>
-            {isCrit ? 'Overspeed protection band active.' : 'Advisory warning only — does not cut motor power.'}
+            {isCrit ? 'Warning only: nothing stops the motor automatically. Use STOP.' : 'Advisory warning only: it does not cut motor power.'}
           </span>
         </div>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div className="tq-alarm-controls">
         <button
           type="button"
-          className="tq-btn tq-ghost"
+          className="tq-btn tq-sm"
           onClick={() => (muted ? unmute() : mute(10))}
           data-testid="alarm-mute-btn"
           aria-pressed={muted}
           title={muted ? 'Alarm muted (expires automatically)' : 'Mute alarm for 10 seconds'}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', padding: '4px 10px' }}
         >
-          {muted ? <BellOff size={14} style={{ color: '#f59e0b' }} /> : <Bell size={14} />}
+          {muted ? <BellOff size={14} aria-hidden="true" /> : <Bell size={14} aria-hidden="true" />}
           <span>{muted ? `Muted (${muteRemaining}s)` : 'Mute (10s)'}</span>
         </button>
 
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem', color: 'var(--tq-text-muted, #94a3b8)' }}>
-          Limit:
+        <label>
+          Warn at
           <input
             type="number"
             min="1000"
             max="20000"
             step="100"
-            value={threshold}
-            onChange={(e) => setThreshold(e.target.value)}
+            value={draft ?? threshold}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDraft(v);
+              if (Number(v) >= 1000 && Number(v) <= 20000) setThreshold(v);
+            }}
+            onBlur={() => setDraft(null)}
             data-testid="alarm-threshold-input"
-            style={{ width: '70px', padding: '2px 6px', fontSize: '0.8rem', borderRadius: '4px', border: '1px solid var(--tq-border, #475569)' }}
           />
-          <span style={{ fontSize: '0.75rem' }}>rpm</span>
+          rpm
         </label>
       </div>
     </div>

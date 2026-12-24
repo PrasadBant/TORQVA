@@ -817,8 +817,13 @@ class DiagnosticsService:
         act_warns = [w for w in ((pred_snap or {}).get("warnings") or []) if w.get("state") in ("newly_generated", "active", "increasing_concern", "decreasing_concern")]
         if act_warns:
             w0 = act_warns[0]
+            # A stored forecast can be older than the newest reading (paused or fast simulation): its crossing time may already lie in the past.
+            now_t = meas.get("sim_t") if mode == "SIMULATION" else meas.get("last_rx_unix")
+            cross_at = w0.get("estimated_crossing_at")
+            passed = now_t is not None and cross_at is not None and float(now_t) > float(cross_at)
+            when = "in an older forecast; that time has passed" if passed else f"(~+{w0.get('estimated_crossing_h_s')} s)"
             out.append({"key": "prediction", "label": "Prediction", "page": "predictions", "tone": "warn" if w0.get("severity") == "warn" else "info", "source": "PREDICTED",
-                        "headline": f"Potential {w0.get('label', w0.get('signal', '')).lower()} crossing (~+{w0.get('estimated_crossing_h_s')} s)" if w0.get("estimated_crossing_h_s") is not None else "Predictive warning active",
+                        "headline": f"Potential {w0.get('label', w0.get('signal', '')).lower()} crossing {when}" if w0.get("estimated_crossing_h_s") is not None else "Predictive warning active",
                         "detail": w0.get("summary") or (pred_snap or {}).get("summary", {}).get("why"),
                         "incident": w0.get("incident_id")})
         elif p:

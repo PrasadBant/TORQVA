@@ -211,7 +211,7 @@ CATALOG: List[Dict[str, Any]] = [
      "detection": "Output only. The firmware reads nothing back, so whether an LED is fitted or lit cannot be confirmed from software.",
      "driver": "firmware/src/main.cpp (drive_health_led)", "measures": [], "calibration": None, "output_only": True},
     {"id": "buzzer", "name": "Buzzer", "short": "Buzzer", "kind": "indicator", "group": "Peripherals",
-     "detail": "Sounds for 2 s on a new sensor fault and for a latched protective trip. Cosmetic settings can never silence a protective trip.",
+     "detail": "Sounds for 2 s on a new sensor fault. No setting can silence it.",
      "protocol": "GPIO output", "bus": None, "address": None, "signals": [("+", "BUZZER", "out", "gpio_out")],
      "detection": "Output only. Nothing is read back.", "driver": "firmware/src/main.cpp", "measures": [], "calibration": None, "output_only": True},
 ]

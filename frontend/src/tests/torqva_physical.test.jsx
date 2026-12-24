@@ -106,9 +106,10 @@ describe('physical-device-first application', () => {
     };
     await open(withModalities);
     const intel = await screen.findByTestId('phys-intel-summary');
-    expect(intel).toHaveTextContent('0 VERIFIED_PHYSICAL');
+    expect(screen.getByTestId('phys-ov-verified')).toHaveTextContent('0recordings');
+    expect(intel).toHaveTextContent('VERIFIED_PHYSICAL');
     expect(screen.getByTestId('phys-ov-model')).toHaveTextContent('Unavailable');
-    expect(screen.getByTestId('phys-ov-calibration')).toHaveTextContent('CALIBRATION_PENDING');
+    expect(screen.getByTestId('phys-ov-calibration')).toHaveTextContent('Calibration pending');
     const badges = screen.getByTestId('phys-modality-badges');
     expect(badges).toHaveTextContent('400 Hz Vibration: 0.0421 g RMS');
     expect(badges).toHaveTextContent('INMP441 Acoustic: -41.5 dBFS (uncalibrated)');

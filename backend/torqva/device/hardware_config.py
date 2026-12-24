@@ -32,6 +32,8 @@ def motor_source_facts() -> Dict[str, Any]:
         num = lambda pat, text: (lambda m: float(m.group(1)) if m else None)(re.search(pat, text))     # noqa: E731
         ff12 = [(float(a), float(b)) for a, b in re.findall(r"cfg\.closed_loop\.ff_table\[\d+\]\s*=\s*\{([0-9.]+)f?,\s*([0-9.]+)f?\}", main)]
         ff20 = [(float(a), float(b)) for a, b in re.findall(r"cfg\.closed_loop\.ff_20v_table\[\d+\]\s*=\s*\{([0-9.]+)f?,\s*([0-9.]+)f?\}", main)]
+        # The motor build overrides the compiled defaults (main.cpp, `lim.<name> = ...`): show the value that applies, not the default it replaces.
+        mb = lambda name: next((v for v in (num(rf"\blim\.{name}\s*=\s*([0-9.]+)f?\s*;", main), num(rf"\bl\.{name}\s*=\s*([0-9.]+)f?\s*;", lim)) if v is not None), None)     # noqa: E731
         d = {
             "available": bool(main),
             "kp": num(r"cfg\.kp\s*=\s*([0-9.]+)f", main), "ki": num(r"cfg\.ki\s*=\s*([0-9.]+)f", main),
@@ -40,14 +42,14 @@ def motor_source_facts() -> Dict[str, Any]:
             "deadband_rpm": num(r"closed_loop\.deadband_rpm\s*=\s*([0-9.]+)f", main), "deadband_pct": num(r"closed_loop\.deadband_pct\s*=\s*([0-9.]+)f", main),
             "ff_table_12v": ff12, "ff_table_20v": ff20,
             "gain_scale_by_voltage": bool(re.search(r"gain_scale_by_voltage\s*=\s*true", main)),
-            "ramp_pct_per_s": num(r"l\.ramp_pct_per_s\s*=\s*([0-9.]+)f", lim), "max_duty_pct": num(r"l\.max_duty_pct\s*=\s*([0-9.]+)f", lim),
-            "volt_min_v": num(r"l\.volt_min_v\s*=\s*([0-9.]+)f", lim), "volt_max_v": num(r"l\.volt_max_v\s*=\s*([0-9.]+)f", lim),
+            "ramp_pct_per_s": mb("ramp_pct_per_s"), "max_duty_pct": mb("max_duty_pct"),
+            "volt_min_v": mb("volt_min_v"), "volt_max_v": mb("volt_max_v"),
             "heartbeat_timeout_ms": num(r"l\.heartbeat_timeout_ms\s*=\s*(\d+)", lim), "rpm_loss_duty_pct": num(r"l\.rpm_loss_duty_pct\s*=\s*([0-9.]+)f", lim),
-            "rpm_loss_ms": num(r"l\.rpm_loss_ms\s*=\s*(\d+)", lim), "sensor_invalid_ms": num(r"l\.sensor_invalid_ms\s*=\s*(\d+)", lim),
+            "rpm_loss_ms": next((v for v in (num(r"#define\s+HALL_FAULT_MS\s+(\d+)u?", hr._read(hr.CONFIG_PINS) or "") if "lim.rpm_loss_ms = HALL_FAULT_MS" in main else None, num(r"l\.rpm_loss_ms\s*=\s*(\d+)", lim)) if v is not None), None), "sensor_invalid_ms": num(r"l\.sensor_invalid_ms\s*=\s*(\d+)", lim),
             "sources": ["firmware/src/main.cpp", "firmware/lib/torqva_core/safety/torqva_limits.h"],
         }
         return d
-    return hr._cached("motor", [hr.MAIN_CPP, LIMITS_H], build)
+    return hr._cached("motor", [hr.MAIN_CPP, LIMITS_H, hr.CONFIG_PINS], build)
 
 
 def motor_config(snap: Dict[str, Any], limits: Optional[Dict[str, Any]], operating_config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -66,17 +68,17 @@ def motor_config(snap: Dict[str, Any], limits: Optional[Dict[str, Any]], operati
         section("model", "Motor", {"value": "RS-775 DC motor", "text": "docs/hardware/hardware.md calls it a 24 V RS-775; the manufacturer datasheet is not in the repository"}, {"value": None, "text": "n/a"}, None, NA),
         section("type", "Motor type and driver", {"value": "Brushed DC", "text": "RS-775 family"}, {"value": "BTS7960 / IBT-2 half-bridge, forward drive only", "text": "RPWM modulated, LPWM held LOW"}, None, NA),
         section("voltage", "Supply voltage", {"value": 24.0, "unit": "V", "text": "as documented; verify against the installed motor's label"}, {"value": [src.get("volt_min_v"), src.get("volt_max_v")], "unit": "V",
-                "text": "compiled default window; the motor build lowers the minimum to 0 V until an approved minimum is applied (docs/architecture/OPERATING_LIMITS.md)"},
+                "text": "window set by the motor build; stored and reported, but the current firmware source does not compare the measured voltage with it"},
                 None if not dev_limits else {"value": [dev_limits.get("min_voltage_v"), dev_limits.get("max_voltage_v")], "unit": "V", "text": "limits confirmed by the device"},
                 {"value": None, "text": "12 V sweep data exists in the repository's validation reports; a 20–24 V supply is not shown as validated here"}),
         section("rpm", "Speed range", NA, {"value": [rng["nominal_min_rpm"], rng["nominal_max_rpm"]], "unit": "rpm", "text": f"Regular 0–{rng['regular_max_rpm']:.0f}, Extended up to {rng['extended_max_rpm']:.0f}"},
                 None if not live else {"value": mode, "text": f"operating mode {mode or 'not reported'}"},
                 {"value": None, "text": "A configured limit is not a validated safe range. See docs/architecture/OPERATING_LIMITS.md for what has been demonstrated."}),
         section("pwm", "PWM frequency and resolution", NA, {"value": facts.get("pwm_freq_hz"), "unit": "Hz", "text": f"{facts.get('pwm_res_bits')}-bit"}, None, NA),
-        section("duty", "PWM duty ceiling", NA, {"value": rng["effective_pwm_limit_pct"], "unit": "%", "text": "70 % effective ceiling; 80–100 % is a candidate that needs hardware qualification"},
+        section("duty", "PWM duty ceiling", NA, {"value": src.get("max_duty_pct"), "unit": "%", "text": "set by the motor build; the source applies no lower ceiling in either mode"},
                 None if not live else {"value": snap.get("approved_max_duty_pct"), "unit": "%", "text": "as applied by the device for the current mode"},
-                {"value": None, "text": "80–100 % is not qualified (extended_pwm_qualified = false)"}),
-        section("ramp", "Acceleration / deceleration", NA, {"value": src.get("ramp_pct_per_s"), "unit": "%/s", "text": "default slew; SET_RAMP changes it at run time"},
+                {"value": None, "text": "Above 70 % is not qualified on hardware (extended_pwm_qualified = false)"}),
+        section("ramp", "Acceleration / deceleration", NA, {"value": src.get("ramp_pct_per_s"), "unit": "%/s", "text": "ramp up and down set by the motor build; SET_RAMP changes it at run time"},
                 None if not live else {"value": [ (snap.get("values") or {}).get("ramp_up", {}) and (snap.get("values") or {}).get("ramp_up", {}).get("value"),
                                                   (snap.get("values") or {}).get("ramp_down", {}) and (snap.get("values") or {}).get("ramp_down", {}).get("value")], "unit": "%/s", "text": "ramp up / down reported by the device"}, NA),
         section("ppr", "Hall pulses per revolution", NA, {"value": facts.get("hall_pulses_per_rev"), "text": "HALL_PULSES_PER_REV, compile-time"}, None,
@@ -91,13 +93,13 @@ def motor_config(snap: Dict[str, Any], limits: Optional[Dict[str, Any]], operati
         "live_controller": None if not (live and ctl) else {"ff_pct": ctl.get("ff_pct"), "p_pct": ctl.get("p_pct"), "i_pct": ctl.get("i_pct"), "fresh": ctl.get("fresh"), "text": "contributions of the last controller step, from the device"},
     }
     prot = {
-        "source": [{"name": "Heartbeat timeout", "value": src.get("heartbeat_timeout_ms"), "unit": "ms", "note": "host link lost → the firmware stops the drive; compile-time"},
-                   {"name": "RPM-loss trip", "value": f"duty > {src.get('rpm_loss_duty_pct')} % with no Hall pulses for {src.get('rpm_loss_ms')} ms", "unit": "", "note": "compile-time"},
-                   {"name": "Sensor-invalid stop", "value": src.get("sensor_invalid_ms"), "unit": "ms", "note": "critical signal invalid this long → stop; compile-time"}],
+        "source": [{"name": "Heartbeat timeout", "value": src.get("heartbeat_timeout_ms"), "unit": "ms", "note": "compile-time; not evaluated: a lost host link does not stop the drive"},
+                   {"name": "RPM-loss trip", "value": f"duty > {src.get('rpm_loss_duty_pct')} % with no Hall pulses for {src.get('rpm_loss_ms')} ms", "unit": "", "note": "compile-time; not evaluated"},
+                   {"name": "Sensor-invalid stop", "value": src.get("sensor_invalid_ms"), "unit": "ms", "note": "compile-time; not evaluated"}],
         "operating_limits": {"approved_record": operating_config, "device_confirmed": dev_limits, "confirmed": bool(cfg.get("confirmed")),
-                             "note": "Operator-approved limits are changed in the Limits panel below, not here. This page never changes a protection."},
+                             "note": "Operator-approved limits are changed in the Limits panel below, not here. This page never changes them."},
         "panel_limits": limits,
-        "effective_text": "Effective protections are the firmware's compiled values overridden by the six runtime limits the device has accepted (docs/architecture/OPERATING_LIMITS.md).",
+        "effective_text": "The current firmware source stores and reports these values but evaluates no protective trip: no limit here stops the motor (docs/architecture/OPERATING_LIMITS.md).",
     }
     return {"live": live, "rows": rows, "advanced": adv, "protections": prot, "sources": {"firmware": src.get("sources"), "docs": ["docs/architecture/OPERATING_LIMITS.md", "docs/hardware/hardware.md"]},
             "needs_firmware": [n for n in NEEDS_FIRMWARE if n["area"] in ("Motor controller", "Hall sensor", "Current sense", "Physical emergency stop")],
@@ -109,13 +111,13 @@ def motor_config(snap: Dict[str, Any], limits: Optional[Dict[str, Any]], operati
 NEEDS_FIRMWARE: List[Dict[str, str]] = [
     {"area": "OLED display", "wanted": "Display test, brightness, contrast or content settings", "needs": "A display command and a display-health report; today the display is output only"},
     {"area": "Indicator LEDs", "wanted": "LED test or brightness", "needs": "An LED test command that cannot interfere with sensor-health indication"},
-    {"area": "Buzzer", "wanted": "Buzzer test", "needs": "A buzzer test command; a setting that could silence a protective trip must never be added"},
+    {"area": "Buzzer", "wanted": "Buzzer test", "needs": "A buzzer test command; a setting that could silence a fault alarm must never be added"},
     {"area": "RC522 reader", "wanted": "Show the chip version value, antenna gain, or a read test", "needs": "Reporting the VersionReg value and a reader-test command; today only pass or fail is reported"},
     {"area": "INMP441 microphone", "wanted": "Gain, sample-rate or window settings, calibrated sound level", "needs": "A microphone configuration command; a calibrated level (dB SPL) also needs an acoustic reference"},
     {"area": "Motor controller", "wanted": "Change controller gains, feed-forward or the PWM frequency at run time", "needs": "A gain command with authentication and range limits; today these are compile-time values"},
     {"area": "Hall sensor", "wanted": "Set pulses per revolution from the page", "needs": "A runtime pulses-per-revolution command; today it is compile-time"},
     {"area": "Current sense", "wanted": "Set the shunt resistance from the page", "needs": "A runtime shunt setting; today it is compile-time and the INA219 is calibrated for it at start-up"},
-    {"area": "Physical emergency stop", "wanted": "Configure a hardware E-stop input or motor relay", "needs": "Hardware that is not fitted (the emergency-stop input and the motor relay are unconfigured in the pin map); the reliable software stop is the protection in use"},
+    {"area": "Physical emergency stop", "wanted": "Configure a hardware E-stop input or motor relay", "needs": "Hardware that is not fitted (the emergency-stop input and the motor relay are unconfigured in the pin map); the software stop command needs a working link and is not a physical emergency stop"},
 ]
 # The command types the firmware accepts (firmware/lib/torqva_core/communication/protocol.cpp). Configuration of the items above would need a new entry here, not a page change.
 # RUN_TEST and ABORT_TEST belong to the motor-energising Diagnostic Workflow (the start gate treats RUN_TEST like START), so they are not a non-motion hardware test and the
@@ -138,8 +140,8 @@ def peripheral_config(snap: Dict[str, Any], inventory: Dict[str, Any]) -> Dict[s
         "leds": {"mirror": None if not isinstance(leds, (list, tuple)) else [{"name": n, "state": word.get(int(v), str(v)), "value": int(v)} for n, v in zip(names, leds)],
                  "meanings": [{"name": "Off / dark", "text": "sensor untested or the firmware has not started it"}, {"name": "Steady on", "text": "sensor OK"}, {"name": "Blinking / fault pattern", "text": "sensor fault (drive_health_led)"}],
                  "pins": items["leds"]["pins"], "test": "No LED test command exists in the firmware. The mirror above shows what the firmware commands each LED to show; it cannot see whether an LED is fitted."},
-        "buzzer": {"pins": items["buzzer"]["pins"], "meaning": "2 s beep on a new sensor fault; alarm while a protective trip is latched", "protective": True,
-                   "settings": "None. Notification behaviour is compiled in, and a cosmetic setting could never silence a protective trip.", "test": "No buzzer test command exists in the firmware."},
+        "buzzer": {"pins": items["buzzer"]["pins"], "meaning": "2 s beep on a new sensor fault. It also sounds while the firmware reports a latched trip, which the current source never does", "protective": True,
+                   "settings": "None. Notification behaviour is compiled in, and no setting can silence it.", "test": "No buzzer test command exists in the firmware."},
     }
 
 

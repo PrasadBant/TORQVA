@@ -9,6 +9,7 @@ import { LimitsPanel } from '../safety/limits.jsx';
 import { SHAPE, usePoll } from './hwUtil.js';
 import { NeedsFirmware } from './Peripherals.jsx';
 
+const pct = (v) => (v === null || v === undefined ? 'not reported' : `${v} %`);
 const show = (v) => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined).join(' – ') : v);
 function Cell({ v, none = 'not reported' }) {
   if (!v || (v.value === null || v.value === undefined || (Array.isArray(v.value) && v.value.every((x) => x == null))) && !v.text) return <span className="tq-muted">{none}</span>;
@@ -50,12 +51,13 @@ export function MotorConfig({ role }) {
         <p className="tq-small tq-muted">{ff.note}</p>
         <div className="hw-two"><div><h5>{ff.v_nom_v} V table</h5><ul className="tq-list tq-num">{ff.table_12v.map(([r, p]) => <li key={r}>{r} rpm → {p} %</li>)}</ul></div>
           <div><h5>{ff.v_nom_20v} V table (provisional)</h5><ul className="tq-list tq-num">{ff.table_20v.map(([r, p]) => <li key={r}>{r} rpm → {p} %</li>)}</ul></div></div>
-        {d.advanced.live_controller && <p className="tq-small">Last controller step: feed-forward {d.advanced.live_controller.ff_pct} %, P {d.advanced.live_controller.p_pct} %, I {d.advanced.live_controller.i_pct} % (from the device).</p>}
+        {d.advanced.live_controller && <p className="tq-small">Last controller step: feed-forward {pct(d.advanced.live_controller.ff_pct)}, P {pct(d.advanced.live_controller.p_pct)}, I {pct(d.advanced.live_controller.i_pct)} (from the device).</p>}
         <p className="tq-small tq-muted">These values are shown, not edited here. Changing a gain is a firmware change (Firmware Manager) and needs its own validation.</p>
       </Disclosure>
-      <Disclosure summary="Protections and operating limits" meta="the equipment protections stay in force" testid="hw-motor-protections">
-        <p className="tq-small">{d.protections.effective_text}</p>
-        <ul className="tq-list">{d.protections.source.map((p) => <li key={p.name}><strong>{p.name}:</strong> {p.value}{p.unit ? ` ${p.unit}` : ''} — <span className="tq-muted">{p.note}</span></li>)}</ul>
+      <Disclosure summary="Protections and operating limits" meta="warnings in TORQVA only; the current firmware evaluates no protective trip" testid="hw-motor-protections">
+        <p className="tq-callout warn tq-small" role="note" data-testid="hw-motor-no-trip">{d.protections.effective_text} STOP stops the motor.</p>
+        <p className="tq-small">Values stored in the firmware source:</p>
+        <ul className="tq-list">{d.protections.source.map((p) => <li key={p.name}><strong>{p.name}:</strong> {p.value}{p.unit ? ` ${p.unit}` : ''} <span className="tq-muted">({p.note})</span></li>)}</ul>
         <LimitsPanel role={role} />
       </Disclosure>
     </div>);

@@ -207,6 +207,13 @@ def test_rising_housing_triggers_warning_lifecycle_incident_link_and_stop_inconc
     assert w0["state"] in ("newly_generated", "active", "increasing_concern")
     assert w0["estimated_crossing_h_s"] is not None
 
+    # The summary page names the crossing as upcoming only while its time has not passed
+    meas = {"last_rx_unix": w0["estimated_crossing_at"] - 1.0}
+    head = lambda m: next(f for f in diag._findings("PHYSICAL", m, [], [], {}, []) if f["key"] == "prediction")["headline"]
+    assert f"(~+{w0['estimated_crossing_h_s']} s)" in head(meas)
+    late = head({"last_rx_unix": w0["estimated_crossing_at"] + 1.0})
+    assert "that time has passed" in late and "~+" not in late
+
     # Voltage band uses real configured [20.0, 25.5] V (midpoint 22.75 V), NEVER [10, 30] V!
     f_v = st1["forecasts"]["voltage"]
     assert f_v["threshold_check"]["lower_limit"] == 20.0

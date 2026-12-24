@@ -81,7 +81,7 @@ function Wizard({ ch, source, admin, operator, onClose, onSaved }) {
               {pv.before && pv.after && <p className="tq-small">Error against the reference (RMSE): before <strong className="tq-num">{num(pv.before.rmse)}</strong> → after <strong className="tq-num">{num(pv.after.rmse)}</strong> {ch.unit}.</p>}
               {pv.firmware_proposal && (
                 <p className="tq-callout info tq-small" role="note" data-testid="hw-cal-proposal"><strong>Proposal for Firmware Manager.</strong> Change <code>{pv.firmware_proposal.constant}</code> in <code>{pv.firmware_proposal.file}</code> from {pv.firmware_proposal.current} to {pv.firmware_proposal.proposed}. {pv.firmware_proposal.how} This page does not change firmware.</p>)}
-              <p className="tq-small tq-muted">The corrected value is shown as <Pill tone="info">DERIVED</Pill>; the raw reading stays MEASURED and is what the safety limits, telemetry and recordings use. {pv.plausibility}.</p>
+              <p className="tq-small tq-muted">The corrected value is shown as <Pill tone="info">DERIVED</Pill>; the raw reading stays MEASURED and is what the operating-limit warnings, telemetry and recordings use. {pv.plausibility}.</p>
             </div>)}
         </li>
         <li>
@@ -119,7 +119,7 @@ export function Calibration({ role }) {
   const ch = open && d.channels.find((c) => c.channel === open);
   return (
     <div className="hw-page" data-testid="hw-calibration">
-      <p className="tq-callout tq-small" role="note">Calibration here corrects how TORQVA <em>reads</em> a sensor on this computer. It never rewrites the device's own measurement, a safety limit or a recording. Compile-time constants (pulses per revolution, shunt value) can only be proposed to Firmware Manager.</p>
+      <p className="tq-callout tq-small" role="note">Calibration here corrects how TORQVA <em>reads</em> a sensor on this computer. It never rewrites the device's own measurement, an operating limit or a recording. Compile-time constants (pulses per revolution, shunt value) can only be proposed to Firmware Manager.</p>
       {d.load_problem && <p className="tq-callout warn tq-small" role="alert" data-testid="hw-cal-load-problem">{d.load_problem}</p>}
       <ErrorBox error={cal.error} />
       {ch && <Wizard key={ch.channel} ch={ch} source={d.source} admin={admin} operator={operator} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); cal.reload(); }} />}

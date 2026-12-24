@@ -251,7 +251,7 @@ describe('Feature 2: 3150 RPM Advisory Warning & 3600 RPM Critical Protection', 
     );
     const critBanner = screen.getByTestId('rpm-alarm-banner');
     expect(critBanner.className).toContain('crit');
-    expect(screen.getByText(/CRITICAL OVERSPEED PROTECTION/)).toBeInTheDocument();
+    expect(screen.getByText(/CRITICAL OVERSPEED WARNING/)).toBeInTheDocument();
 
     // Clear below 3050 -> alarm clears
     fireEvent.click(screen.getByText('Clear to 2950'));

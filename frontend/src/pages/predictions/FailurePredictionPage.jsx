@@ -75,6 +75,14 @@ function useThrottledOn(tick, fn) {
   }, [tick, fn]);
 }
 
+/** What may be said about a predicted crossing. The offset counts from the moment of the forecast, which can lie well before the newest reading
+ *  (a paused or fast simulation): then it is never shown as a time that is still to come. */
+export function crossingStatus(offset, age) {
+  const old = age > 10; const passed = old && offset != null && age > offset;
+  return { old, passed, value: offset == null ? null : passed ? 'Time has passed' : `+${offset} s`,
+    note: `+${offset} s after a forecast made ${Math.round(age)} s before the newest reading` };
+}
+
 export function FailurePredictionPage({
   mode = 'PHYSICAL',
   stream,
@@ -290,14 +298,17 @@ export function FailurePredictionPage({
       });
     }
     if (activeFc?.available && activeFc.target_timestamps?.length) {
-      const anchorT = obsPts.length ? obsPts[obsPts.length - 1][0] : (activeFc.target_timestamps[0] - (activeFc.horizon_steps_s?.[0] || 5));
+      // The forecast starts where IT was made, not at the newest reading: an older forecast anchored at "now" drew a line running back in time.
+      const anchorT = activeFc.target_timestamps[0] - (activeFc.horizon_steps_s?.[0] || 5);
       const anchorV = activeFc.observed_now;
       const fData = anchorV != null ? [[anchorT, anchorV], ...activeFc.target_timestamps.map((t, i) => [t, activeFc.central[i]])] : activeFc.target_timestamps.map((t, i) => [t, activeFc.central[i]]);
       const loData = anchorV != null ? [[anchorT, anchorV], ...activeFc.target_timestamps.map((t, i) => [t, activeFc.lo[i]])] : activeFc.target_timestamps.map((t, i) => [t, activeFc.lo[i]]);
       const hiData = anchorV != null ? [[anchorT, anchorV], ...activeFc.target_timestamps.map((t, i) => [t, activeFc.hi[i]])] : activeFc.target_timestamps.map((t, i) => [t, activeFc.hi[i]]);
+      // The legend states the band width: on an axis that also holds the warning limit a narrow band is not visible.
+      const halfBand = (activeFc.hi?.[activeFc.hi.length - 1] - activeFc.lo?.[activeFc.lo.length - 1]) / 2;
       out.push({
         id: 'forecast',
-        label: `Forecast ${activeFc.label}`,
+        label: `Forecast ${activeFc.label}${halfBand > 0 ? ` (band ±${halfBand.toPrecision(2)} at the end)` : ''}`,
         unit: activeFc.unit || '',
         source: 'PREDICTED',
         color: 'var(--tq-viz-2)',
@@ -308,8 +319,9 @@ export function FailurePredictionPage({
       });
       const lim = activeFc.threshold_check?.applicable_limit;
       if (typeof lim === 'number' && Number.isFinite(lim)) {
-        const tStart = obsPts.length ? obsPts[0][0] : anchorT;
-        const tEnd = activeFc.target_timestamps[activeFc.target_timestamps.length - 1];
+        // The limit line spans everything drawn, observed and forecast.
+        const tStart = Math.min(anchorT, ...(obsPts.length ? [obsPts[0][0]] : []));
+        const tEnd = Math.max(activeFc.target_timestamps[activeFc.target_timestamps.length - 1], ...(obsPts.length ? [obsPts[obsPts.length - 1][0]] : []));
         out.push({
           id: 'threshold',
           label: 'Warning threshold',
@@ -323,6 +335,12 @@ export function FailurePredictionPage({
     }
     return out;
   }, [anomSeries, activeFc, target, physical]);
+
+  const newestObservedT = anomSeries.length ? anomSeries[anomSeries.length - 1].t : null;
+  const forecastAge = activeFc?.available && activeFc.target_timestamps?.length && newestObservedT != null
+    ? newestObservedT - (activeFc.target_timestamps[0] - (activeFc.horizon_steps_s?.[0] || 5)) : 0;
+
+  const cross = crossingStatus(state?.earliest_crossing_h_s, forecastAge);
 
   const warnEvents = useMemo(() => (
     activeWarns
@@ -614,11 +632,11 @@ export function FailurePredictionPage({
 
             <TimeSeriesChart
               title={activeFc ? `${activeFc.label} (+${activeFc.effective_horizon_s || horizon} s horizon)` : 'Forecast Trajectory'}
-              description={activeFc?.available ? `${activeFc.method} · Assumes ${activeFc.operating_assumptions || 'current conditions held constant'}` : (activeFc?.limitations?.[0] || 'Collecting history for forecasting')}
+              description={activeFc?.available ? `${forecastAge > 10 ? `Forecast made ${Math.round(forecastAge)} s before the newest reading · ` : ''}${activeFc.method} · Assumes ${activeFc.operating_assumptions || 'current conditions held constant'}` : (activeFc?.limitations?.[0] || 'Collecting history for forecasting')}
               series={forecastChartSeries}
               events={warnEvents}
               height={240}
-              timeKind={physical ? 'unix' : 'relative'}
+              timeKind={physical ? 'unix' : 'sim'}
               state={online && activeFc?.available ? 'ready' : 'unavailable'}
               stateMessage={!online ? 'Waiting for live telemetry to generate forward forecasts.' : (activeFc?.limitations?.[0] || 'Collecting minimum telemetry span.')}
               askCopilot={(sel) => cp?.ask({
@@ -692,7 +710,7 @@ export function FailurePredictionPage({
                         </div>
                         <span className="tq-small">{w.summary}</span>
                         <div className="tq-pr3-warn-foot tq-muted tq-small">
-                          <span>{w.estimated_crossing_h_s != null ? `Est. +${w.estimated_crossing_h_s} s` : 'No fixed ETA'}</span>
+                          <span>{w.estimated_crossing_h_s != null ? `Est. +${w.estimated_crossing_h_s} s after the forecast` : 'No fixed ETA'}</span>
                           <span>·</span>
                           <span>Limit {w.applicable_threshold} {w.unit}</span>
                           {w.incident_id && <><span>·</span><span>{w.incident_id}</span></>}
@@ -755,7 +773,7 @@ export function FailurePredictionPage({
             title="How to read the risk heatmap"
             shows="Ratio of each predicted signal to its applicable warning threshold across future horizons."
             howToRead="Values at or above 1.00× indicate threshold crossing; dashes (—) mark unavailable signals and never imply normal operation."
-            reading={state?.earliest_crossing_h_s != null ? `Earliest projected crossing at +${state.earliest_crossing_h_s} s` : 'No threshold crossing projected in active horizon'}
+            reading={state?.earliest_crossing_h_s != null ? `Earliest projected crossing at +${state.earliest_crossing_h_s} s after the forecast` : 'No threshold crossing projected in active horizon'}
             limitations="Normalized ratio only — inspect the trajectory chart above for physical units and prediction intervals."
           />
           {riskCell && (() => {
@@ -936,9 +954,14 @@ export function FailurePredictionPage({
         {stale && <AlertPanel tone="warn" title="Backend telemetry stalled">Displaying cached forecast state; future observations cannot be verified until link recovers.</AlertPanel>}
 
         <Assessment tone={conclTone === 'crit' ? 'crit' : conclTone === 'warn' ? 'warn' : conclTone === 'ok' ? 'ok' : (overall.tone === 'off' ? 'off' : 'info')} state={overall.state} testid="pr3-conclusion" title={overall.label}>
-          <span data-testid="pr3-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="pr3-why">{summary.why}</span>{' '}
+          <span data-testid="pr3-what" hidden={summary.what === overall.label}>{summary.what}{summary.what === overall.label ? '' : ' '}</span><span data-testid="pr3-why">{summary.why ? `${summary.why[0].toUpperCase()}${summary.why.slice(1)}${/[.!?]$/.test(summary.why) ? '' : '.'}` : ''}</span>{' '}
           <span data-testid="pr3-rul-guard" className="tq-muted">Remaining useful life and failure date: unsupported without a degradation model (short-horizon estimate only).</span>
         </Assessment>
+
+        {online && cross.old && (
+          <AlertPanel tone="warn" title="This forecast is not current" testid="pr3-forecast-old">
+            It was made {Math.round(forecastAge)} s before the newest reading.{cross.passed ? ' The predicted crossing time has already passed, so it says nothing about what comes next.' : ''} Choose Predict Risk for a new forecast.
+          </AlertPanel>)}
 
         {/* Section C: Horizon Bar + KPI Strip */}
         <div className="tq-pr3-targets" role="group" aria-label="Forecast horizon selector">
@@ -977,8 +1000,8 @@ export function FailurePredictionPage({
           <Measure testid="pr3-tile-warns" label="Forecast warnings" value={`${activeWarns.length} active`} tone={activeWarns.some((w) => w.severity === 'warn') ? 'warn' : undefined}
             note={activeWarns.length ? activeWarns[0].label : 'No threshold crossing within the horizon'} />
           <Measure testid="pr3-tile-cross" label="Earliest estimated crossing"
-            value={state?.earliest_crossing_h_s != null ? `+${state.earliest_crossing_h_s} s` : (online && state?.max_supported_horizon_s > 0 ? 'None in horizon' : 'Unavailable')}
-            note={activeWarns[0]?.crossing_type === 'UNCERTAINTY_BAND_CROSSING' ? 'Upper or lower uncertainty band' : 'Threshold crossing estimate, not a failure date'} />
+            value={cross.value ? cross.value : (online && state?.max_supported_horizon_s > 0 ? 'None in horizon' : 'Unavailable')}
+            note={cross.old && cross.value ? cross.note : activeWarns[0]?.crossing_type === 'UNCERTAINTY_BAND_CROSSING' ? 'Upper or lower uncertainty band' : 'Threshold crossing estimate, not a failure date'} />
           <Measure testid="pr3-tile-ready" label="Forecast reliability" value={activeFc ? title(activeFc.readiness) : (online ? 'Collecting data' : 'Unavailable')}
             note={online ? `${state?.reliability?.verified_count || 0} verified forecasts · remaining useful life unsupported` : 'Read-only historical backtest active'} />
         </MeasureGrid>

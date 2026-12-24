@@ -8,6 +8,7 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
   const [saving, setSaving] = useState({});
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
+  const [rejected, setRejected] = useState(0);      // bumps the inputs' key so a refused value does not stay on screen as if saved
 
   const fetchLimits = useCallback(async () => {
     setLoading(true);
@@ -48,7 +49,7 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
 
   const handleValueChange = async (key, val, enabled) => {
     const num = parseFloat(val);
-    if (isNaN(num)) return;
+    if (isNaN(num) || num === Number(data.limits?.[key]?.value)) return;      // leaving a field unchanged is not a change
     setSaving((s) => ({ ...s, [key]: true }));
     setError(null);
     try {
@@ -63,6 +64,7 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
       if (onUpdated) onUpdated();
     } catch (e) {
       setError(e.message || `Failed to update value for ${key}`);
+      setRejected((n) => n + 1);
     } finally {
       setSaving((s) => ({ ...s, [key]: false }));
     }
@@ -88,52 +90,49 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
   const limitsList = Object.entries(data.limits || {});
 
   return (
-    <div className="tq-card" data-testid="limits-panel" style={{ padding: '16px', margin: '16px 0' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Sliders size={18} style={{ color: 'var(--tq-accent, #38bdf8)' }} aria-hidden="true" />
-          <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Operational Limits</h3>
+    <div className="tq-card tq-limits" data-testid="limits-panel">
+      <header>
+        <div className="tq-row">
+          <Sliders size={18} aria-hidden="true" />
+          <h3>Operational Limits</h3>
           <span className="tq-small tq-muted">(Source: torqva_limits.h)</span>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button
-            type="button"
-            className="tq-btn tq-ghost"
-            onClick={fetchLimits}
-            disabled={loading}
-            style={{ padding: '4px 8px', fontSize: '0.8rem' }}
-          >
-            <RefreshCw size={13} className={loading ? 'spin' : ''} /> Refresh
+        <div className="tq-row">
+          <button type="button" className="tq-btn tq-ghost tq-sm" onClick={fetchLimits} disabled={loading}>
+            <RefreshCw size={13} aria-hidden="true" className={loading ? 'tq-spin' : ''} /> Refresh
           </button>
           <button
             type="button"
-            className="tq-btn"
+            className="tq-btn tq-sm"
             onClick={handleResetDefaults}
             disabled={!isOperator || loading}
             data-testid="limits-reset-defaults-btn"
-            style={{ fontSize: '0.8rem', padding: '4px 10px' }}
             title="Reset all limits to hardware defaults defined in torqva_limits.h"
           >
             <RotateCcw size={13} aria-hidden="true" /> Reset Defaults
           </button>
         </div>
+      </header>
+
+      <div className="tq-callout warn" data-testid="limits-not-protections">
+        <strong>Configured values, not protections.</strong> The current firmware evaluates no protective trip, so no limit here stops the motor, whether it is ON or OFF.
       </div>
 
       {error && (
-        <div className="tq-callout crit" style={{ marginBottom: '12px' }}>
-          <AlertTriangle size={14} /> <span>{error}</span>
+        <div className="tq-error" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" /> <span>{error}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="tq-callout ok" style={{ marginBottom: '12px' }}>
-          <Check size={14} /> <span>{successMsg}</span>
+        <div className="tq-callout ok" role="status">
+          <Check size={14} aria-hidden="true" /> <span>{successMsg}</span>
         </div>
       )}
 
       {data.operating_range && (
-        <div className="tq-callout info" data-testid="limits-operating-policy" style={{ marginBottom: '12px', fontSize: '0.82rem' }}>
+        <div className="tq-callout" data-testid="limits-operating-policy">
           <div>
             <strong>Operating Envelope:</strong>{' '}
             Regular {data.operating_range.regular_min_rpm ?? 0}–{data.operating_range.regular_max_rpm ?? 2400} RPM ·{' '}
@@ -143,133 +142,105 @@ export function LimitsPanel({ role = 'operator', onUpdated }) {
             {data.operating_range.extended_pwm_qualified ? 'qualified' : 'pending hardware qualification'})
           </div>
           {data.operating_range.physical_findings?.why_pwm_does_not_guarantee_rpm && (
-            <div className="tq-muted" style={{ marginTop: '4px' }}>
+            <p className="tq-muted">
               {data.operating_range.physical_findings.why_pwm_does_not_guarantee_rpm}
-            </div>
+            </p>
           )}
         </div>
       )}
 
       {/* Limits Table */}
-      <div style={{ overflowX: 'auto', marginBottom: '20px' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+      <div className="tq-table-wrap tq-mb">
+        {loading && !limitsList.length ? <p className="tq-muted" role="status">Loading limits…</p> : (
+        <table className="tq-table">
           <thead>
-            <tr style={{ borderBottom: '1px solid var(--tq-border, #334155)', textAlign: 'left', background: 'rgba(255,255,255,0.02)' }}>
-              <th style={{ padding: '8px 10px' }}>Limit Parameter</th>
-              <th style={{ padding: '8px 10px' }}>State (ON/OFF)</th>
-              <th style={{ padding: '8px 10px' }}>Value</th>
-              <th style={{ padding: '8px 10px' }}>Range</th>
-              <th style={{ padding: '8px 10px' }}>Default</th>
+            <tr>
+              <th scope="col">Limit Parameter</th>
+              <th scope="col">State (ON/OFF)</th>
+              <th scope="col">Value</th>
+              <th scope="col">Range</th>
+              <th scope="col">Default</th>
             </tr>
           </thead>
           <tbody>
             {limitsList.map(([k, p]) => (
-              <tr key={k} style={{ borderBottom: '1px solid var(--tq-border, #334155)' }}>
-                <td style={{ padding: '8px 10px' }}>
+              <tr key={k}>
+                <td>
                   <strong style={{ display: 'block' }}>{p.name}</strong>
                   <span className="tq-small tq-muted">{p.description}</span>
                 </td>
-                <td style={{ padding: '8px 10px' }}>
+                <td>
                   <button
                     type="button"
-                    className={`tq-btn ${p.enabled ? 'tq-primary' : 'tq-ghost'}`}
+                    className="tq-btn tq-limit-toggle"
+                    aria-pressed={!!p.enabled}
+                    aria-label={`${p.name}: ${p.enabled ? 'ON' : 'OFF'}`}
                     onClick={() => handleToggle(k, p.enabled, p.value)}
                     disabled={!isOperator || saving[k]}
                     data-testid={`limit-toggle-${k}`}
-                    style={{
-                      padding: '2px 10px',
-                      fontSize: '0.75rem',
-                      fontWeight: 600,
-                      background: p.enabled ? '#10b981' : '#475569',
-                      color: '#fff',
-                      border: 'none',
-                    }}
                   >
                     {p.enabled ? 'ON' : 'OFF'}
                   </button>
                 </td>
-                <td style={{ padding: '8px 10px' }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <td>
+                  <div className="tq-limit-value">
                     <input
                       type="number"
                       step={p.unit === 'A' || p.unit === 'V' ? '0.1' : '1'}
                       min={p.min}
                       max={p.max}
                       defaultValue={p.value}
-                      key={`${k}-${p.value}`}
+                      key={`${k}-${p.value}-${rejected}`}
                       onBlur={(e) => handleValueChange(k, e.target.value, p.enabled)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          handleValueChange(k, e.currentTarget.value, p.enabled);
-                          e.currentTarget.blur();
-                        }
-                      }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                       disabled={!isOperator || saving[k] || !p.enabled}
                       aria-label={`${p.name} value${p.unit ? ` (${p.unit})` : ''}`}
                       data-testid={`limit-input-${k}`}
-                      style={{
-                        width: '76px',
-                        padding: '4px 6px',
-                        fontSize: '0.85rem',
-                        borderRadius: '4px',
-                        border: '1px solid var(--tq-border, #475569)',
-                        opacity: p.enabled ? 1 : 0.5,
-                      }}
                     />
-                    <span style={{ fontSize: '0.8rem', color: 'var(--tq-text-muted, #94a3b8)' }}>{p.unit}</span>
+                    <span className="tq-small tq-muted">{p.unit}</span>
                   </div>
                 </td>
-                <td style={{ padding: '8px 10px', color: 'var(--tq-text-muted, #94a3b8)', fontSize: '0.8rem' }}>
+                <td className="tq-num tq-muted">
                   {p.min} – {p.max} {p.unit}
                 </td>
-                <td style={{ padding: '8px 10px', color: 'var(--tq-text-muted, #94a3b8)', fontSize: '0.8rem' }}>
+                <td className="tq-num tq-muted">
                   {p.default} {p.unit}
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table>)}
       </div>
 
       {/* Change Log */}
       <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
+        <h4>
           <History size={15} aria-hidden="true" />
-          <h4 style={{ margin: 0, fontSize: '0.95rem' }}>Limits Audit Change Log</h4>
-        </div>
+          Limits Audit Change Log
+        </h4>
 
-        <div data-testid="limits-change-log" style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid var(--tq-border, #334155)', borderRadius: '6px' }}>
+        <div data-testid="limits-change-log" className="tq-limit-log">
           {(!data.change_log || data.change_log.length === 0) ? (
-            <p style={{ padding: '12px', margin: 0, textAlign: 'center', color: 'var(--tq-text-muted, #94a3b8)', fontSize: '0.85rem' }}>
-              No limit changes recorded in this session.
-            </p>
+            <p className="tq-small tq-muted">No limit changes recorded in this session.</p>
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+            <table className="tq-table">
               <thead>
-                <tr style={{ borderBottom: '1px solid var(--tq-border, #334155)', textAlign: 'left', background: 'rgba(255,255,255,0.02)' }}>
-                  <th style={{ padding: '6px 8px' }}>Timestamp</th>
-                  <th style={{ padding: '6px 8px' }}>User</th>
-                  <th style={{ padding: '6px 8px' }}>Parameter</th>
-                  <th style={{ padding: '6px 8px' }}>Value Change</th>
-                  <th style={{ padding: '6px 8px' }}>Enabled State</th>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">User</th>
+                  <th scope="col">Parameter</th>
+                  <th scope="col">Value Change</th>
+                  <th scope="col">Enabled State</th>
                 </tr>
               </thead>
               <tbody>
                 {data.change_log.slice().reverse().map((entry, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid var(--tq-border, #334155)' }}>
-                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                      {entry.timestamp_iso ? new Date(entry.timestamp_iso).toLocaleTimeString() : '—'}
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      <span className="tq-pill" style={{ padding: '1px 5px', fontSize: '0.7rem' }}>{entry.user}</span>
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>{entry.param_name || entry.param}</td>
-                    <td style={{ padding: '6px 8px' }}>
-                      {entry.old_value != null ? `${entry.old_value} → ${entry.new_value} ${entry.unit}` : 'Reset'}
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      {entry.old_enabled != null ? `${entry.old_enabled ? 'ON' : 'OFF'} → ${entry.new_enabled ? 'ON' : 'OFF'}` : 'Default'}
-                    </td>
+                  <tr key={idx}>
+                    <td>{entry.timestamp_iso ? new Date(entry.timestamp_iso).toLocaleTimeString() : '—'}</td>
+                    <td>{entry.user}</td>
+                    <td>{entry.param_name || entry.param}</td>
+                    <td className="tq-num">{entry.old_value != null ? `${entry.old_value} → ${entry.new_value} ${entry.unit}` : 'Reset'}</td>
+                    <td>{entry.old_enabled != null ? `${entry.old_enabled ? 'ON' : 'OFF'} → ${entry.new_enabled ? 'ON' : 'OFF'}` : 'Default'}</td>
                   </tr>
                 ))}
               </tbody>
