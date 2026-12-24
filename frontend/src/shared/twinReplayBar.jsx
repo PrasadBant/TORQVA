@@ -55,7 +55,7 @@ export default function ReplayBar({ pageMode, state, setState }) {
   return (
     <section className="tq-tw-replay" aria-label="Historical replay" data-testid="twin-replay" data-active={state ? 'yes' : 'no'}>
       <div className="tq-tw-replay-row">
-        <button type="button" className={`tq-btn tq-btn-sm${open || state ? ' is-on' : ''}`} aria-pressed={open || !!state} onClick={() => setOpen((o) => !o)} data-testid="twin-replay-toggle"><History size={14} aria-hidden="true" />Historical replay</button>
+        <button type="button" className={`tq-btn tq-btn-sm${open || state ? ' is-on' : ''}`} aria-pressed={open || !!state} onClick={() => setOpen((o) => !o)} data-testid="twin-replay-toggle"><History size={14} aria-hidden="true" /><span className="tq-tw-long">Historical replay</span><span className="tq-tw-short">Replay</span></button>
         {!open && !state && <span className="tq-muted tq-tw-hint">Play a saved recording on the twin. Read-only: it never sends a command.</span>}
         {state && <><span className="tq-tw-replay-badge" data-testid="twin-replay-badge">HISTORICAL REPLAY</span><button type="button" className="tq-btn tq-btn-sm" onClick={() => { setState(null); }} data-testid="twin-replay-exit"><X size={14} aria-hidden="true" />Back to live</button></>}
       </div>

@@ -15,7 +15,7 @@ vi.mock('../shared/twin3d/engine.js', () => {
       if (globalThis.__failEngine) throw new Error('no context');
       this.opts = opts; this.calls = []; engines.push(this);
       const log = (name) => (...a) => this.calls.push([name, ...a]);
-      for (const m of ['setSelection', 'setMotion', 'setIndicators', 'setStates', 'setOptions', 'setTheme', 'invalidate', 'requestProjection', 'view', 'fit', 'focus', 'nudge', 'settle', 'snapshot']) this[m] = log(m);
+      for (const m of ['setSelection', 'setMotion', 'setIndicators', 'setStates', 'setOptions', 'setTheme', 'invalidate', 'requestProjection', 'view', 'fit', 'focus', 'nudge', 'settle', 'snapshot', 'setDemo', 'inspect', 'reframe']) this[m] = log(m);
       this.sectionDefault = (axis) => ({ x: 0.5, y: 0.4, z: 0.6 }[axis] ?? null);
       this.snapshot = (...a) => { this.calls.push(['snapshot', ...a]); return null; };   // no image in the test DOM: nothing is downloaded
       this.cameraState = () => ({ snapshot: engines.indexOf(this) });
@@ -29,10 +29,14 @@ vi.mock('../shared/twin3d/engine.js', () => {
 const { COMPONENT, COMPONENTS, EXPLODE, STRUCTURE_IDS, anchorAt, advanceAngle, spinRate, SPIN_SCALE } = await import('../shared/twinParts.js');
 const { buildRig, revolve, SPIN_NODES } = await import('../shared/twin3d/assembly.js');
 const { layoutCallouts } = await import('../shared/twin3d/overlay.js');
-const { default: TwinViewport } = await import('../shared/twin3d/viewport.jsx');
+const { default: Viewport } = await import('../shared/twin3d/viewport.jsx');
 const { simTwin, SimTwinPage } = await import('../pages/simulation/twin.jsx');
 const { physTwin, PhysTwinPage } = await import('../pages/physical/twin.jsx');
 const { twinItems } = await import('../shared/twin.jsx');
+const { initialView } = await import('../shared/twinExplore.js');
+const { readQuality } = await import('../shared/twin3d/presets.js');
+/** The viewport with the view state its page owns. */
+const TwinViewport = (props) => { const [opts, setOpts] = React.useState(() => initialView(readQuality())); return <Viewport opts={opts} setOpts={setOpts} {...props} />; };
 
 const now = Date.now() / 1000;
 const W = { t: 120, rpm: 1500, duty: 34, voltage: 23.6, current: 1.25, housing: 31.4, vib_rms: 0.07, valid: true };
@@ -108,7 +112,7 @@ describe('procedural geometry', () => {
     expect(rig.caps).toHaveLength(cut.length);
     for (const name of SPIN_NODES) expect(rig.nodes[name].children.length).toBeGreaterThan(0);
     expect(rig.meshes.filter((m) => SPIN_NODES.includes(m.userData.node)).every((m) => ['shaft', 'motor'].includes(m.userData.part))).toBe(true);
-    expect(rig.meshes.length).toBeLessThan(130);                                              // merged per node, part and material (V3: 96 budget; raised for the RC522, key, INMP441, five LED materials and buzzer added for the current hardware)
+    expect(rig.meshes.length).toBeLessThan(150);                                              // merged per node, part, piece and material. 130 before every bearing, bracket, disc, magnet and wire group became selectable on its own (143 now); measured on both graphics chips, see the Phase 8B report
     const spy = vi.spyOn(rig.meshes[0].geometry, 'dispose');
     rig.dispose();
     expect(spy).toHaveBeenCalled();
@@ -201,6 +205,21 @@ describe('3D viewport (engine mocked)', () => {
     expect(e.disposed).toBe(true);
   });
 
+  it('the useful actions are always on screen with words: reset, explode and back, zoom, fit, focus, isolate, hide, show all', () => {
+    const { rerender } = render(<TwinViewport {...base} selected={null} onSelect={() => {}} />);
+    const e = engines[0], b = (id) => screen.getByTestId(id), row = b('t3-quick'), lastOpts = () => e.calls.filter(([n]) => n === 'setOptions').pop()[1];
+    for (const w of ['Reset', 'Explode', 'Fit', 'Focus', 'Isolate', 'Hide', 'Show all', 'Present']) expect(row).toHaveTextContent(w);
+    expect(row.closest('[role="menu"]')).toBeNull();
+    fireEvent.click(b('t3-quick-explode')); expect(lastOpts().explode).toBe(true); expect(b('t3-quick-explode')).toHaveTextContent('Put together');
+    fireEvent.click(b('t3-quick-explode')); expect(lastOpts().explode).toBe(false); expect(b('t3-quick-explode')).toHaveTextContent('Explode');
+    fireEvent.click(b('t3-zoom-in')); fireEvent.click(b('t3-zoom-out')); const z = e.calls.filter(([n]) => n === 'nudge').map(([, a]) => a.zoom); expect(z[0]).toBeGreaterThan(1); expect(z[1]).toBeLessThan(1);
+    expect(b('t3-hide')).toBeDisabled(); expect(b('t3-show-all')).toBeDisabled();
+    rerender(<TwinViewport {...base} selected="hall" onSelect={() => {}} />);
+    fireEvent.click(b('t3-hide')); expect(lastOpts().hidden).toEqual(['hall']); expect(b('t3-hide')).toBeDisabled();
+    fireEvent.click(b('t3-show-all')); expect(lastOpts().hidden).toEqual([]);
+    fireEvent.click(b('t3-hide')); fireEvent.click(b('t3-restore')); expect(lastOpts()).toMatchObject({ hidden: [], explode: false });
+  });
+
   it('picking a part in the scene selects it, picking it again clears it; isolate and focus need a selection', () => {
     const onSelect = vi.fn();
     render(<TwinViewport {...base} selected={null} onSelect={onSelect} />);
@@ -273,7 +292,7 @@ describe('3D viewport (engine mocked)', () => {
     fireEvent.click(screen.getByTestId('t3-restore'));
     expect(lastOpts()).toMatchObject({ explode: false, cutaway: false, isolate: false });
     expect(e.calls).toContainEqual(['view', 'iso']);
-    expect(screen.getByTestId('t3-restore')).toBeDisabled();
+    expect(screen.getByTestId('t3-restore')).toBeEnabled();                          // also brings back a camera that was only moved
     fireEvent.click(screen.getByTestId('t3-layer'));
     expect(lastOpts()).toMatchObject({ layer: true });
     const legend = screen.getByTestId('t3-legend');

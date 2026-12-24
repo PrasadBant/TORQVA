@@ -62,7 +62,7 @@ export function physTwin(snap, { unreachable = false } = {}) {
     { id: 'hall', name: 'Speed sensor', short: 'Speed · Hall', part: 'A3144 Hall-effect sensor', iface: 'Digital interrupt (GPIO 9, unverified wiring)',
       readings: [read('rpm', 'Measured speed', 'rpm', 0), read('setpoint', 'Setpoint (device command state)', 'rpm', 0, { trend: false })],
       notes: ['The setpoint is what the firmware reports as commanded, not a measurement.'] },
-    { id: 'temp', name: 'Temperature', short: 'Temp · DS18B20', part: 'DS18B20 one-wire probes', iface: '1-Wire (GPIO 6, unverified wiring)',
+    { id: 'temp', name: 'Temperature', short: 'Temp · DS18B20', part: 'DS18B20 one-wire probe', iface: '1-Wire (GPIO 6, unverified wiring)',
       readings: [read('housing', 'Housing temperature', '°C', 1)],
       notes: ['The DS18B20 reports the motor housing temperature only; the backend keeps its history.'] },
     { id: 'ina', name: 'Voltage and current', short: 'Power · INA219', part: 'INA219 current / voltage monitor', iface: 'I²C bus 1 (SDA 7, SCL 8), 0x40',

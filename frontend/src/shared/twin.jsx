@@ -18,11 +18,15 @@
 //   kpis: [[partId, readingKey]], findings: [{ tone, label, detail, go: [view, text] }], facts: [[label, value]],
 // }
 // Reading = { key, label, unit, digits, value: number | null, status: 'ok' | 'stale' | 'invalid' | 'unavailable', prov, note, observed, trend }
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { Box, Crosshair, Maximize2, X, ChevronRight, Info, AlertTriangle, Brain, Cpu, Layers } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Box, Compass, Crosshair, GraduationCap, ListOrdered, Maximize2, X, ChevronRight, Info, AlertTriangle, Brain, Cpu, Layers } from 'lucide-react';
 import { AlertPanel, Card, Empty, Pill, ProvBadge, PageHead, SourceTag, LinkButton, Disclosure, fmt, title } from '../components/components.jsx';
 import { MotorModel } from './twinModel.jsx';
 import { COMPONENT, KIND_LABEL, STRUCTURE_IDS, SPIN_SCALE, PINS } from './twinParts.js';
+import PartCard from './twin3d/PartCard.jsx';
+import { ComponentSearch, ComponentTree, GuideCard } from './twinExplorer.jsx';
+import { initialView, isWhole, leaveTour, reveal, stepOf, toStep, wholeModel } from './twinExplore.js';
+import { readQuality } from './twin3d/presets.js';
 import { AskCopilot } from './copilot/Copilot.jsx';
 import { api } from './api.js';
 import { webgl2Available } from './twin3d/support.js';
@@ -307,12 +311,12 @@ function DetailFoot({ id, model, go, onClose, trends = false }) {
 
 /** A sensor, the motor driver or the controller: what it is, its readings (value, unit, provenance, freshness, status), notes and linked
  *  evidence. Trends are not repeated here: Live Monitor is their one home. */
-function SensorDetail({ part, model, onClose, go }) {
+function SensorDetail({ part, model, onClose, onSelect, go }) {
   const c = COMPONENT[part.id];
   return (
     <div className="tq-tw-detail" data-testid="twin-detail" aria-live="polite">
       <DetailHead eyebrow={c ? KIND_LABEL[c.kind] : 'Component'} name={part.name} sub={`${part.part} · ${part.iface}`} tone={partTone(part)} model={model} onClose={onClose} />
-      {c && <p className="tq-tw-desc">{c.role}</p>}
+      <GuideCard id={part.id} parts={model.parts} hasValue={hasValue} shown={shown} onSelect={onSelect} />
       <section className="tq-tw-sec" aria-labelledby={`tw-rd-${part.id}`}>
         <h4 id={`tw-rd-${part.id}`}>{part.readings.length ? 'Readings from this component' : 'Readings'}</h4>
         <div className="tq-tw-readings">
@@ -338,7 +342,7 @@ function StructureDetail({ id, model, onClose, onSelect, go }) {
   return (
     <div className="tq-tw-detail" data-testid="twin-detail" aria-live="polite">
       <DetailHead eyebrow={KIND_LABEL[c.kind]} name={c.name} sub={`${c.part} · no sensor of its own`} model={model} onClose={onClose} />
-      <p className="tq-tw-desc">{c.role}</p>
+      <GuideCard id={id} parts={model.parts} hasValue={hasValue} shown={shown} onSelect={onSelect} />
       <p className="tq-tw-hint tq-muted">The twin shows no reading for this part and makes no claim about its condition.</p>
       <section className="tq-tw-sec" aria-labelledby={`tw-obs-${id}`}>
         <h4 id={`tw-obs-${id}`}>Sensors observing this component</h4>
@@ -407,26 +411,49 @@ function Overview({ model, items, onSelect }) {
   );
 }
 
-/** The Component Info panel: a component picker, then the overview list or the selected component's details. */
-function ComponentInfo({ model, items, selected, setSelected, go }) {
+/** Evidence is only ever attached to a whole component, never to a piece of it, and is labelled that way. */
+function PieceDetail({ id, model, onSelect, go }) {
+  const c = COMPONENT[id];
+  const owners = (c.parent === 'motor' ? ['motor', 'shaft'] : [c.parent]).filter((o) => (model.alerts || []).some((a) => a.part === o) || (model.hypotheses || []).some((h) => h.part === o));
+  const names = c.parent === 'motor' ? 'the motor or the shaft' : COMPONENT[c.parent].name.toLowerCase();
+  return (
+    <PartCard id={id} onSelect={onSelect}
+      head={<DetailHead eyebrow={KIND_LABEL[c.kind]} name={c.name} sub={c.part} model={model} onClose={() => onSelect(null)} />}
+      guide={<GuideCard id={id} parts={model.parts} hasValue={hasValue} shown={shown} onSelect={onSelect} />}
+      evidence={(
+        <section className="tq-tw-sec" data-testid="twin-part-evidence">
+          <h4>Diagnostic evidence</h4>
+          {!owners.length ? <p className="tq-tw-hint tq-muted">No evidence names {names}. That says nothing about the condition of this part.</p>
+            : owners.map((o) => (
+              <div key={o}>
+                <p className="tq-tw-hint tq-muted">Attached to {COMPONENT[o].name.toLowerCase()} as a whole, not to this part.</p>
+                <Evidence alerts={(model.alerts || []).filter((a) => a.part === o)} />
+                <Hypotheses items={(model.hypotheses || []).filter((h) => h.part === o)} go={go} />
+              </div>
+            ))}
+        </section>
+      )} />
+  );
+}
+
+/** The Component Info panel: search, the component tree (explore mode, or while searching), then the overview list or the details of the selected component. */
+function ComponentInfo({ model, items, selected, setSelected, go, view, setView }) {
+  const [query, setQuery] = useState('');
   const part = model.parts.find((p) => p.id === selected);
-  const sensors = items.filter((i) => i.sensor), structure = items.filter((i) => !i.sensor);
+  const pick = (id) => { setSelected(id); if (!view.explore) setQuery(''); };
+  const tree = view.explore || query.trim() !== '';
   return (
     <aside className="tq-tw-side" aria-label="Component information" data-testid="twin-info">
       <header className="tq-tw-side-head">
-        <h3 id="tw-info-h"><Layers size={16} aria-hidden="true" />Component Info</h3>
-        <label className="tq-tw-pick">
-          <span className="tq-sr">Component</span>
-          <select value={selected && COMPONENT[selected] ? selected : ''} onChange={(e) => setSelected(e.target.value || null)} data-testid="twin-pick">
-            <option value="">Whole rig (all parts)</option>
-            <optgroup label="Sensors and electronics">{sensors.map((i) => <option key={i.id} value={i.id}>{i.short}</option>)}</optgroup>
-            <optgroup label="Mechanical, power and wiring">{structure.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</optgroup>
-          </select>
-        </label>
+        <h3 id="tw-info-h"><Layers size={16} aria-hidden="true" />{view.explore ? 'Explore components' : 'Component Info'}</h3>
+        <ComponentSearch query={query} setQuery={setQuery} />
       </header>
-      {part ? <SensorDetail part={part} model={model} onClose={() => setSelected(null)} go={go} />
+      {tree && <ComponentTree query={query} view={view} setView={setView} selected={selected} onSelect={pick} items={items} />}
+      {part ? <SensorDetail part={part} model={model} onClose={() => setSelected(null)} onSelect={setSelected} go={go} />
+        : COMPONENT[selected]?.parent ? <PieceDetail id={selected} model={model} onSelect={setSelected} go={go} />
         : selected && COMPONENT[selected] ? <StructureDetail id={selected} model={model} onClose={() => setSelected(null)} onSelect={setSelected} go={go} />
-          : <Overview model={model} items={items} onSelect={setSelected} />}
+          : view.explore ? <p className="tq-tw-hint tq-muted" data-testid="twin-explore-hint">Click a part of the model, a number or a name in the list. The view moves to it, and what it does is explained here.</p>
+            : <Overview model={model} items={items} onSelect={setSelected} />}
     </aside>
   );
 }
@@ -459,13 +486,15 @@ class ViewBoundary extends React.Component {
 }
 
 /** The model area: the 3D viewport when WebGL 2 works, otherwise (or by choice) the 2D schematic. Both get the same parts and selection. */
-function Stage({ model, items, selected, setSelected }) {
+function Stage({ model, items, selected, setSelected, replayBar, view: opts, setView: setOpts, startTour, setExplore }) {
   const [gl] = useState(webgl2Available);
   const [view, setView] = useState(gl ? '3d' : '2d');
   const [notice, setNotice] = useState(gl ? null : 'This browser has no WebGL 2, so the 2D schematic is shown.');
   const [zoom, setZoom] = useState(true);
-  const fallback = (why) => { setNotice(`${why} Showing the 2D schematic.`); setView('2d'); };
+  const show2d = () => { setView('2d'); if (opts.explore) setExplore(false); else setOpts((o) => (isWhole(o) ? o : wholeModel(o))); };       // exploring belongs to the 3D model
+  const fallback = (why) => { setNotice(`${why} Showing the 2D schematic.`); show2d(); };
   const sensors = items.filter((i) => i.sensor);
+  const reading = (pid, ...keys) => { const rs = model.parts.find((p) => p.id === pid)?.readings || []; return keys.map((k) => rs.find((r) => r.key === k)).find(Boolean); };
   return (
     <section className="tq-tw-stage" aria-labelledby="tw-stage-h">
       <header className="tq-tw-stage-head">
@@ -473,21 +502,27 @@ function Stage({ model, items, selected, setSelected }) {
           <h3 id="tw-stage-h" className="tq-sr">Motor rig model</h3>
           <div className="tq-t3-seg tq-tw-viewswitch" role="group" aria-label="Model view">
             <button type="button" className={`tq-t3-seg-btn${view === '3d' ? ' is-on' : ''}`} aria-pressed={view === '3d'} disabled={!gl} title={gl ? undefined : 'WebGL 2 is not available in this browser'}
-              onClick={() => { setNotice(null); setView('3d'); }} data-testid="twin-view-3d"><Box size={14} aria-hidden="true" />3D Model</button>
-            <button type="button" className={`tq-t3-seg-btn${view === '2d' ? ' is-on' : ''}`} aria-pressed={view === '2d'} onClick={() => setView('2d')} data-testid="twin-view-2d"><Cpu size={14} aria-hidden="true" />2D Schematic</button>
+              onClick={() => { setNotice(null); setView('3d'); }} data-testid="twin-view-3d"><Box size={14} aria-hidden="true" /><span className="tq-tw-long">3D Model</span><span className="tq-tw-short">3D</span></button>
+            <button type="button" className={`tq-t3-seg-btn${view === '2d' ? ' is-on' : ''}`} aria-pressed={view === '2d'} onClick={show2d} data-testid="twin-view-2d"><Cpu size={14} aria-hidden="true" /><span className="tq-tw-long">2D Schematic</span><span className="tq-tw-short">2D</span></button>
           </div>
         </div>
-        <div className="tq-tw-stage-tools">
-          <ul className="tq-tw-legend" aria-label="Legend">{LEGEND.map(([t, l]) => <li key={t}><span className={`tq-tw-dot tq-${t}`} aria-hidden="true" />{l}</li>)}</ul>
-          {view === '2d' && <button type="button" className={`tq-btn tq-btn-sm${zoom ? ' is-on' : ''}`} aria-pressed={zoom} onClick={() => setZoom((z) => !z)}><Crosshair size={14} aria-hidden="true" />Zoom to selection</button>}
-        </div>
+        {view === '3d' && (
+          <div className="tq-tw-explore" role="group" aria-label="Explore and learn">
+            <button type="button" className="tq-btn tq-btn-sm tq-primary" aria-pressed={opts.explore} onClick={() => setExplore(!opts.explore)} data-testid="twin-explore"><Compass size={14} aria-hidden="true" />{opts.explore ? 'Close explore' : 'Explore components'}</button>
+            <button type="button" className={`tq-btn tq-btn-sm${opts.tour === 'inspect' ? ' is-on' : ''}`} aria-pressed={opts.tour === 'inspect'} onClick={() => startTour('inspect')} title="One component at a time, from the outside of the motor to its core" aria-label="Guided inspection" data-testid="twin-tour-inspect"><ListOrdered size={14} aria-hidden="true" /><span className="tq-tw-long">Guided inspection</span><span className="tq-tw-short">Inspection</span></button>
+            <button type="button" className={`tq-btn tq-btn-sm${opts.tour === 'how' ? ' is-on' : ''}`} aria-pressed={opts.tour === 'how'} onClick={() => startTour('how')} title="From electricity to rotation in eight short steps, for anyone" data-testid="twin-tour-how"><GraduationCap size={14} aria-hidden="true" />How it works</button>
+          </div>
+        )}
+        {replayBar}
+        {view === '2d' && <button type="button" className={`tq-btn tq-btn-sm${zoom ? ' is-on' : ''}`} aria-pressed={zoom} onClick={() => setZoom((z) => !z)}><Crosshair size={14} aria-hidden="true" />Zoom to selection</button>}
       </header>
       {notice && <p className="tq-tw-notice" role="status" data-testid="twin-notice">{notice}</p>}
       {view === '3d' ? (
         <ViewBoundary onError={fallback}>
           <Suspense fallback={<div className="tq-t3-loading"><Empty loading>Loading the 3D model…</Empty></div>}>
-            <TwinViewport items={items} selected={selected} onSelect={setSelected} motion={model.motion} freshness={model.freshness || 'none'} source={model.source}
-              alerts={model.alerts || []} onFallback={fallback} indicators={model.indicators} replay={!!model.replay} />
+            <TwinViewport opts={opts} setOpts={setOpts} items={items} selected={selected} onSelect={setSelected} motion={model.motion} freshness={model.freshness || 'none'} source={model.source}
+              alerts={model.alerts || []} onFallback={fallback} indicators={model.indicators} replay={!!model.replay}
+                housing={reading('temp', 'housing')} vib={reading('accel', 'vib_rms', 'vibration')} current={reading('ina', 'current')} />
           </Suspense>
         </ViewBoundary>
       ) : (
@@ -502,8 +537,9 @@ function Stage({ model, items, selected, setSelected }) {
           </button>
         ))}
       </div>
+      <ul className="tq-tw-legend" aria-label="Legend">{LEGEND.map(([t, l]) => <li key={t}><span className={`tq-tw-dot tq-${t}`} aria-hidden="true" />{l}</li>)}</ul>
       <p className="tq-tw-caption" data-testid="twin-motion-note">
-        <strong>Illustrative model, not CAD-accurate.</strong> {view === '3d' ? 'Positions, internals and wiring are typical, not measured on the rig.' : 'Proportions, positions and wiring are drawn for readability, not verified.'} {model.motion.note}
+        <strong>Illustrative model, not CAD-accurate.</strong> {view === '3d' ? 'Outer motor sizes follow a 775 data sheet; internals, positions and wiring are typical, not measured on this rig.' : 'Proportions, positions and wiring are drawn for readability, not verified.'} {model.motion.note}
         {model.motion.spinning && (view === '3d' && reducedMotion() ? ' The shaft animation is off because your system asks for reduced motion.' : ` The shaft animation turns at 1/${SPIN_SCALE} of the reported speed so it stays readable; it is presentation only.`)}
       </p>
     </section>
@@ -524,7 +560,15 @@ export function TwinUnavailable({ error, onRetry }) {
 }
 
 export function DigitalTwin({ model: liveModel, go, aside, replay }) {
-  const [selected, setSelected] = useState(null);
+  const [selected, setChosen] = useState(null);
+  const [view, setView] = useState(() => initialView(readQuality()));                                  // what the model shows and how (twinExplore.js); changes nothing but the drawing
+  // selecting a part also makes it visible: shown again if it was hidden, the casing opened if it is inside. Choosing something else ends a running tour.
+  const setSelected = useCallback((next) => {
+    setChosen(next);
+    if (next) setView((v) => reveal(v.tour && stepOf(v).focus !== next ? { ...v, tour: null, step: 0 } : v, next));
+  }, []);
+  const startTour = (tour) => { if (view.tour === tour) { setView(leaveTour); setChosen(null); return; } const v = toStep(view, tour, 0); setView(v); setChosen(stepOf(v).focus); };
+  const setExplore = (on) => { setView((v) => (on ? { ...v, explore: true } : { ...wholeModel(v), explore: false })); if (!on) setChosen(null); };
   const [rp, setRp] = useReplay();
   const evidence = useEvidence(liveModel.source, !rp && !liveModel.loading);
   const base = useMemo(() => {
@@ -535,11 +579,15 @@ export function DigitalTwin({ model: liveModel, go, aside, replay }) {
   // evidence from the intelligence engines is attached only to live data of the same mode; a replay shows the recording's own observations only
   const model = useMemo(() => (base.replay || !evidence.length ? base : { ...base, alerts: [...(base.alerts || []), ...evidence] }), [base, evidence]);
   useEffect(() => {
-    if (!selected) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setSelected(null); };
+    if (!selected && !view.tour) return undefined;
+    // Escape steps back one level: a running tour first, then a piece to its component, then the component to the whole rig
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (view.tour) { setView(leaveTour); setChosen(null); } else setSelected(COMPONENT[selected]?.parent || null);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selected]);
+  }, [selected, view.tour, setSelected]);
   const head = <PageHead title="Digital Twin" sub="Where each sensor sits and what it reports now."
     right={<Pill tone="info">{model.source === 'SIMULATION' ? 'SIMULATION MODE' : 'PHYSICAL MODE'}</Pill>} />;
   if (model.loading) return <>{head}<Empty loading>Loading the current state…</Empty></>;
@@ -549,13 +597,12 @@ export function DigitalTwin({ model: liveModel, go, aside, replay }) {
       {head}
       {!model.replay && <RpmAlarmBanner rpm={model.motion?.rpm} />}
       <TwinStatusBar model={model} />
-      {replay && <ReplayBar pageMode={liveModel.source} state={rp} setState={setRp} />}
-      <Kpis model={model} onSelect={setSelected} selected={selected} />
-      <div className="tq-tw-work">
+      <div className={`tq-tw-work${view.explore ? ' is-explore' : ''}`}>
         {/* Two independent columns: the model stage with the findings under it, and the component panel with the data-source card under it
             (the side panel is the taller of the two, so the cards used to start below a blank band). */}
         <div className="tq-tw-main">
-        <Stage model={model} items={items} selected={selected} setSelected={setSelected} />
+        <Stage model={model} items={items} selected={selected} setSelected={setSelected} view={view} setView={setView} startTour={startTour} setExplore={setExplore}
+          replayBar={replay ? <ReplayBar pageMode={liveModel.source} state={rp} setState={setRp} /> : null} />
         {!model.replay && <IntelligenceCard mode={model.source} go={go} />}
         <Card title="Findings" id="tw-findings" sub="Evidence linked to the rig, with the page that has the details.">
           {!model.findings.length ? <Empty>No findings to report.</Empty> : (
@@ -572,13 +619,15 @@ export function DigitalTwin({ model: liveModel, go, aside, replay }) {
         </Card>
         </div>
         <div className="tq-tw-main">
-        <ComponentInfo model={model} items={items} selected={selected} setSelected={setSelected} go={go} />
+        <ComponentInfo model={model} items={items} selected={selected} setSelected={setSelected} go={go} view={view} setView={setView} />
         <Card title="Data source" id="tw-source" right={<SourceTag kind={model.sourceTag || 'UNKNOWN'} />}>
           <dl className="tq-tw-facts">{model.facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           {aside}
         </Card>
         </div>
       </div>
+      {/* below the model: the panel beside it lists the same readings, and the model belongs on the first screen */}
+      <Kpis model={model} onSelect={setSelected} selected={selected} />
       <div className="tq-tw-more">
         <Disclosure summary="Sensor inventory" meta="parts, what they measure, intended interface">
           <table className="tq-table"><caption className="tq-sr">Sensor inventory</caption>
@@ -592,8 +641,11 @@ export function DigitalTwin({ model: liveModel, go, aside, replay }) {
         </Disclosure>
         <Disclosure summary="Model assumptions and limitations" meta="what the twin does and does not claim">
           <ul className="tq-tw-limits">
-            <li>The 3D model is illustrative. It is built from the RS-775 motor type, typical breakout-board sizes and the rig build notes, not from a CAD model or measurements of this rig. Sensor positions, the disc size and the wiring are not verified.</li>
-            <li>The motor internals shown in the section and exploded views (magnets, armature, commutator, brushes) are generic for a brushed PM motor of this type, not scanned from this unit.</li>
+            <li>The 3D model is illustrative. The outer motor dimensions follow the data sheet of a commercial 775-size motor; the rest uses typical breakout-board sizes and the rig build notes, not a CAD model or measurements of this rig. Sensor positions, the disc size and the wiring are not verified.</li>
+            <li>The motor internals shown in the transparent, cutaway and exploded views (magnets, slot count, windings, commutator, brush gear) are representative of a brushed permanent-magnet motor of this type, not this unit. No sensor measures any of them.</li>
+            <li>Exploring, hiding parts, the tours and the overlays change only the drawing. The movement and the arrows in How it works are an illustration at a made-up speed; the directions hold together by the laws of physics but the real motor may be wired the other way round.</li>
+            <li>The electrical-flow overlay follows the supply current the INA219 reports, in the supply wiring only. The current in the motor leads and in the coils is not measured.</li>
+            <li>The thermal and vibration overlays restate one reading each. Thermal colours the casing with the single housing temperature; vibration shakes the model by an exaggerated amount that follows the RMS value. Neither is a simulation of the motor or a measured field or displacement.</li>
             <li>The twin only displays values supplied by the backend. It does not run its own physics, fill gaps, interpolate or estimate readings.</li>
             <li>Power is always derived, never measured directly: the firmware computes it from the INA219 voltage and current (physical), or the browser multiplies the voltage and current of the same simulated window (simulation). Both are labelled DERIVED.</li>
             <li>The ADXL345 reports raw acceleration including gravity, and the firmware computes a windowed vibration RMS, peak, crest factor, spectrum and shaft orders from its FIFO samples; these are shown as the device reported them. No displacement is derived from acceleration. The simulator&apos;s vibration value is a simulated quantity, not that measurement.</li>

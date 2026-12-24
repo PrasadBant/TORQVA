@@ -4,6 +4,7 @@
 //   TORQVA_URL=http://localhost:5180/ SHOTS_DIR=../docs/reports/digital_twin/final node e2e/twin-final.e2e.mjs
 import { chromium } from 'playwright-core';
 import fs from 'fs';
+import { pick, tool } from './twin-tools.mjs';
 const URL = process.env.TORQVA_URL || 'http://localhost:5180/';
 const OUT = process.env.SHOTS_DIR || './e2e-shots'; fs.mkdirSync(OUT, { recursive: true });
 const V2 = '20261130_000223_physical', V1 = '20261123_181203_physical';
@@ -42,13 +43,13 @@ await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page
 check('dragging orbits the camera', Math.abs(+(await attr('data-camera')).split(',')[0] - +cam0.split(',')[0]) > 10, `${cam0} -> ${await attr('data-camera')}`);
 await page.keyboard.down('Control'); await page.mouse.wheel(0, -300); await page.keyboard.up('Control'); await page.waitForTimeout(400);
 check('Ctrl + wheel zooms', (await attr('data-camera')).split(',')[3] !== cam0.split(',')[3] || (await attr('data-camera')).split(',')[2] !== cam0.split(',')[2], await attr('data-camera'));
-await page.click('[data-testid=t3-view-iso]'); await page.waitForTimeout(700);
+await tool(page, 't3-view-iso'); await page.waitForTimeout(700);
 for (const id of ['rfid', 'rfidKey', 'mic', 'leds', 'buzzer', 'oled']) {
-  await page.selectOption('[data-testid=twin-pick]', id); await page.click('[data-testid=t3-focus]'); await page.waitForTimeout(500);
+  await pick(page, id); await tool(page, 't3-focus'); await page.waitForTimeout(500);
   check(`${id}: selected and framed (data-selected)`, (await attr('data-selected')) === id);
 }
-await page.selectOption('[data-testid=twin-pick]', ''); await page.click('[data-testid=t3-view-iso]'); await page.waitForTimeout(600);
-await page.click('[data-testid=t3-wiring]'); await page.waitForTimeout(250); const callsNoWire = +(await attr('data-calls')); await page.click('[data-testid=t3-wiring]'); await page.waitForTimeout(250);
+await pick(page, ''); await tool(page, 't3-view-iso'); await page.waitForTimeout(600);
+await tool(page, 't3-wiring'); await page.waitForTimeout(250); const callsNoWire = +(await attr('data-calls')); await tool(page, 't3-wiring'); await page.waitForTimeout(250);
 check('hiding the wiring removes its draw calls', callsNoWire < +d0.calls, `${d0.calls} -> ${callsNoWire}`);
 await page.screenshot({ path: `${OUT}/final-scene.png` });
 
@@ -57,17 +58,17 @@ evidence = true;
 await page.waitForSelector('[data-testid=t3-evidence]', { timeout: 30000 });
 const evLabel = await page.textContent('[data-testid=t3-evidence]');
 check('evidence marks 3 parts (accelerometer, temperature sensor, INA219); the unattributable finding marks none', /3 part/.test(await page.getAttribute('[data-testid=t3-evidence]', 'aria-label') || '') || /3 part/.test(await page.getAttribute('[data-testid=t3-evidence]', 'title') || '') || /Evidence 3/.test(evLabel), evLabel);
-await page.selectOption('[data-testid=twin-pick]', 'accel');
+await pick(page, 'accel');
 let t = await page.textContent('[data-testid=twin-evidence]');
 check('accelerometer: measured abnormality and suspected cause are separate, with the not-a-sensor-fault caveat', /Measured abnormality/.test(t) && /Suspected cause/.test(t) && /does not mean the ADXL345 itself is faulty/.test(t));
-await page.selectOption('[data-testid=twin-pick]', 'temp'); t = await page.textContent('[data-testid=twin-evidence]');
+await pick(page, 'temp'); t = await page.textContent('[data-testid=twin-evidence]');
 check('temperature: predicted risk is labelled a forecast, not a failure', /Predicted risk/.test(t) && /not a confirmed failure/.test(t));
-await page.selectOption('[data-testid=twin-pick]', 'ina'); t = await page.textContent('[data-testid=twin-evidence]');
+await pick(page, 'ina'); t = await page.textContent('[data-testid=twin-evidence]');
 check('INA219: contradicted hypothesis is shown as contradicted', /Contradicted hypothesis/.test(t));
-await page.selectOption('[data-testid=twin-pick]', 'hall'); t = await page.textContent('[data-testid=twin-detail]');
+await pick(page, 'hall'); t = await page.textContent('[data-testid=twin-detail]');
 check('a part no evidence names says so without claiming it is healthy', /No evidence names this component/.test(t));
 await page.screenshot({ path: `${OUT}/final-evidence.png` });
-evidence = false; await page.selectOption('[data-testid=twin-pick]', '');
+evidence = false; await pick(page, '');
 
 // ---- replay of the real v2 recording (RFID + acoustic)
 await page.click('[data-testid=twin-replay-toggle]');
@@ -85,12 +86,12 @@ check('a recorded DENIED tap shows the key with the denied tone', (await attr('d
 await page.fill('[data-testid=twin-replay-seek]', '30'); await page.waitForTimeout(600);
 check('between events the key is back at rest', (await attr('data-key')) === 'rest');
 await page.fill('[data-testid=twin-replay-seek]', '100'); await page.waitForTimeout(500);
-await page.selectOption('[data-testid=twin-pick]', 'mic');
+await pick(page, 'mic');
 const micTxt = await page.textContent('[data-testid=twin-detail]');
 check('the recorded acoustic level is shown as RECORDED uncalibrated dBFS', /RECORDED/.test(micTxt) && /dBFS/.test(micTxt) && /recorded at t = \d/.test(micTxt));
-await page.selectOption('[data-testid=twin-pick]', 'accel');
+await pick(page, 'accel');
 check('recorded vibration columns are mapped', /Peak vibration/.test(await page.textContent('[data-testid=twin-detail]')));
-await page.selectOption('[data-testid=twin-pick]', '');
+await pick(page, '');
 const k1 = await kpis(); await page.fill('[data-testid=twin-replay-seek]', String(Math.floor(dur * 0.6))); await page.waitForTimeout(500);
 check('seeking changes every KPI together (one timeline)', (await kpis()) !== k1);
 await page.selectOption('[data-testid=twin-replay-speed]', '10'); await page.fill('[data-testid=twin-replay-seek]', '200'); await page.waitForTimeout(300);
@@ -104,11 +105,11 @@ await page.screenshot({ path: `${OUT}/final-replay-v2.png` });
 // ---- older v1 recording: missing sensors stay unavailable
 await page.selectOption('[data-testid=twin-replay-pick]', V1); await page.waitForTimeout(800);
 await page.fill('[data-testid=twin-replay-seek]', '600'); await page.waitForTimeout(500);
-await page.selectOption('[data-testid=twin-pick]', 'mic');
+await pick(page, 'mic');
 check('v1 recording (no microphone columns): microphone UNAVAILABLE, nothing filled in', /UNAVAILABLE/.test(await page.textContent('[data-testid=twin-detail]')) && !/RECORDED/.test(await page.textContent('[data-testid=twin-detail]')));
-await page.selectOption('[data-testid=twin-pick]', 'rfid'); const rf = await page.textContent('[data-testid=twin-detail]');
+await pick(page, 'rfid'); const rf = await page.textContent('[data-testid=twin-detail]');
 check('v1 recording: no RFID events are invented', /No RFID event has been reported/.test(rf));
-await page.selectOption('[data-testid=twin-pick]', '');
+await pick(page, '');
 
 // ---- mode switching clears replay and lists only the other mode's recordings
 await page.click('button:has-text("Simulation mode (demo)")'); await page.waitForTimeout(500);
@@ -119,7 +120,7 @@ await page.waitForFunction(() => document.querySelectorAll('[data-testid=twin-re
 const simOpts = await page.locator('[data-testid=twin-replay-pick] option').evaluateAll((o) => o.map((x) => x.value).filter(Boolean));
 check('the Simulation page lists only simulation recordings', simOpts.length > 0 && simOpts.every((v) => /_simulation$/.test(v)), `${simOpts.length} listed`);
 await page.selectOption('[data-testid=twin-replay-pick]', simOpts[0]); await page.waitForSelector('[data-testid=twin-replay-badge]');
-await page.selectOption('[data-testid=twin-pick]', 'mic');
+await pick(page, 'mic');
 check('simulation recording: microphone has no value (the simulator has none)', /UNAVAILABLE/.test(await page.textContent('[data-testid=twin-detail]')));
 await page.click('[data-testid=twin-replay-exit]');
 await page.click('button:has-text("Physical mode")'); await page.waitForTimeout(500); await nav('Digital Twin'); await ready();

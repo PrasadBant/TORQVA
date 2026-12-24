@@ -5,6 +5,7 @@
 // missing sensors stay UNAVAILABLE), both themes, four viewport widths, and that the twin sends nothing but GET requests.
 import { chromium } from 'playwright-core';
 import fs from 'fs';
+import { pick, tool } from './twin-tools.mjs';
 const URL = process.env.TORQVA_URL || 'http://localhost:5180/';
 const OUT = process.env.SHOTS_DIR || './e2e-shots'; fs.mkdirSync(OUT, { recursive: true });
 const res = []; const check = (n, ok, x = '') => res.push(`${ok ? 'PASS' : 'FAIL'}  ${n} ${x}`);
@@ -59,21 +60,21 @@ for (const theme of ['dark', 'light']) {
   check(T('no duplicate component chips'), new Set(chips).size === chips.length);
   check(T('no hardware: shaft motion is unknown, not stopped'), (await attr('data-motion')) === 'unknown');
   check(T('no hardware: no key event shown'), (await attr('data-key')) === 'rest');
-  await page.selectOption('[data-testid=twin-pick]', 'rfid');
+  await pick(page, 'rfid');
   await page.waitForSelector('[data-testid=twin-detail]');
   const pins = await page.locator('[data-testid=twin-pins] tbody tr').allTextContents();
   check(T('RC522 panel lists SS 1, SCK 2, MOSI 3, MISO 40, RST 41'), ['RFID_SS1', 'RFID_SCK2', 'RFID_MOSI3', 'RFID_MISO40', 'RFID_RST41'].every((p) => pins.some((r) => r.replace(/\s/g, '').startsWith(p))), pins.join('|'));
   check(T('component panel offers the Copilot questions without sending one'), (await page.locator('[data-testid=twin-ask]').count()) <= 1);
-  await page.selectOption('[data-testid=twin-pick]', 'mic');
+  await pick(page, 'mic');
   const micText = await page.textContent('[data-testid=twin-detail]');
   check(T('microphone is labelled uncalibrated dBFS and not sound pressure'), /uncalibrated dBFS/i.test(micText) && !/\d\s*dB SPL/i.test(micText));
-  await page.selectOption('[data-testid=twin-pick]', '');
+  await pick(page, '');
   // wiring and scene views
   check(T('wiring is on by default'), (await attr('data-wiring')) === 'on');
-  await page.click('[data-testid=t3-wiring]'); check(T('the wiring switch hides the cables'), (await attr('data-wiring')) === 'off');
-  await page.click('[data-testid=t3-wiring]'); check(T('and shows them again'), (await attr('data-wiring')) === 'on');
-  for (const k of ['standard', 'wiring', 'sensors', 'diagnostic', 'telemetry']) { await page.click(`[data-testid=t3-scene-${k}]`); await page.waitForTimeout(150); check(T(`scene view ${k} is applied`), (await page.getAttribute(`[data-testid=t3-scene-${k}]`, 'aria-pressed')) === 'true'); }
-  await page.click('[data-testid=t3-scene-sensors]');
+  await tool(page, 't3-wiring'); check(T('the wiring switch hides the cables'), (await attr('data-wiring')) === 'off');
+  await tool(page, 't3-wiring'); check(T('and shows them again'), (await attr('data-wiring')) === 'on');
+  for (const k of ['standard', 'wiring', 'sensors', 'diagnostic', 'telemetry']) { await tool(page, `t3-scene-${k}`); await page.waitForTimeout(150); check(T(`scene view ${k} is applied`), (await page.getAttribute(`[data-testid=t3-scene-${k}]`, 'aria-checked')) === 'true'); }
+  await tool(page, 't3-scene-sensors');
   await shot('twin-disconnected'); await stage('stage-disconnected');
 
   // ---- mocked live telemetry: turning shaft, lit LEDs, RFID START event
@@ -89,9 +90,9 @@ for (const theme of ['dark', 'light']) {
   check(T('2D schematic lights exactly the reported LEDs (4 of 5)'), lit === 4 && unlit === 1, `${lit} lit, ${unlit} not`);
   await page.click('[data-testid=twin-view-3d]');
   await page.waitForSelector('[data-testid=twin-model][data-status=ready]');
-  await page.selectOption('[data-testid=twin-pick]', 'accel');
+  await pick(page, 'accel');
   check(T('vibration spectrum and shaft orders are shown for the accelerometer'), (await page.locator('[data-testid=twin-spectrum]').count()) === 1);
-  await page.selectOption('[data-testid=twin-pick]', '');
+  await pick(page, '');
 
   // ---- speed unavailable, then stale: the shaft is never "stopped" by assumption
   mock = 'norpm';
@@ -116,9 +117,9 @@ for (const theme of ['dark', 'light']) {
   await page.fill('[data-testid=twin-replay-seek]', '5.5');
   await page.waitForTimeout(400);
   check(T('the recorded RFID START event moves the key at its own time'), (await attr('data-key')) === 'ok');
-  await page.selectOption('[data-testid=twin-pick]', 'mic');
+  await pick(page, 'mic');
   check(T('an old recording leaves the microphone UNAVAILABLE (nothing filled in)'), /UNAVAILABLE/.test(await page.textContent('[data-testid=twin-detail]')));
-  await page.selectOption('[data-testid=twin-pick]', '');
+  await pick(page, '');
   await page.fill('[data-testid=twin-replay-seek]', '15');
   await page.waitForTimeout(300);
   check(T('a recorded invalid speed: motion unknown, not stopped'), (await attr('data-motion')) === 'unknown');

@@ -6,6 +6,7 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pick, tool } from './twin-tools.mjs';
 
 const UI = process.env.TORQVA_URL;
 const RIG = process.env.RIG_URL;
@@ -413,12 +414,12 @@ async function webgl() {
   await go(page, 'twin'); await page.waitForSelector('[data-testid="twin-model"][data-status="ready"]', { timeout: 25000 });
   const model = page.getByTestId('twin-model');
   const cam = () => model.getAttribute('data-camera');
-  const a = await cam(); await page.getByTestId('t3-view-top').click(); await page.waitForTimeout(900);
+  const a = await cam(); await tool(page, 't3-view-top'); await page.waitForTimeout(900);
   check('webgl', 'twin: a view preset moves the camera', a !== await cam(), `${a} -> ${await cam()}`);
-  await page.getByTestId('t3-reset').click(); await page.getByTestId('t3-explode').click(); await page.waitForTimeout(500);
+  await tool(page, 't3-view-iso'); await page.getByTestId('t3-explode').click(); await page.waitForTimeout(500);
   check('webgl', 'twin: explode opens its panel', (await model.getAttribute('data-explode')) === 'on' && await page.getByTestId('t3-panel').isVisible());
   await page.getByTestId('t3-restore').click(); await page.waitForTimeout(500);
-  await page.getByTestId('twin-pick').selectOption('driver'); await page.waitForTimeout(300);
+  await pick(page, 'driver'); await page.waitForTimeout(300);
   await page.keyboard.press('Escape'); await page.waitForTimeout(300);
   check('webgl', 'twin: Escape clears the selection', (await model.getAttribute('data-selected')) === '');
   await page.getByTestId('t3-fullscreen').click(); await page.waitForTimeout(600);

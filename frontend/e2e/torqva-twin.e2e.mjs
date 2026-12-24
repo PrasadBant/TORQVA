@@ -7,6 +7,7 @@
 // explode, section, recovery from a lost graphics context, the 2D drawing switch, and no WebGL context or geometry leak across remounts.
 import { chromium } from 'playwright-core';
 import fs from 'fs';
+import { tool } from './twin-tools.mjs';
 const URL = process.env.TORQVA_URL || 'http://localhost:5173/';
 const OUT = process.env.SHOTS_DIR || './e2e-shots'; fs.mkdirSync(OUT, { recursive: true });
 const res = []; const check = (n, ok, x = '') => res.push(`${ok ? 'PASS' : 'FAIL'}  ${n} ${x}`);
@@ -48,17 +49,10 @@ check('exploring every part in physical mode sends nothing to the backend', writ
 check('no motor-command control on the physical twin', (await page.locator('[data-testid=twin-page] button:has-text("START"), [data-testid=twin-page] button:has-text("STOP"), [data-testid=twin-page] input[type=range]').count()) === 0);
 await shot('twin-physical-disconnected');
 
-// ---- simulation mode: start a run from Scenario Studio on the Overview, then watch the twin
+// ---- simulation mode: start a run (the way Scenario Studio does, through the simulation API), then watch the twin
+const sim = async (path, body) => { const r = await fetch(`${URL.replace(/\/$/, '')}/api/torqva/simulation/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.TORQVA_TOKEN || 'torqva-local-dev-token'}` }, body: JSON.stringify(body || {}) }); if (!r.ok) throw new Error(`${path}: ${r.status}`); };
 await page.click('button:has-text("Simulation mode (demo)")');
-await nav('Scenario Studio');
-for (let i = 0; i < 20; i++) {   // the new-scenario form is a disclosure in Scenario Studio; it folds once when the run state first loads
-  await page.evaluate(() => document.querySelectorAll('[data-testid=scn-new]').forEach((x) => { x.open = true; }));
-  await page.waitForTimeout(300);
-  if (await page.evaluate(() => [...document.querySelectorAll('[data-testid=scn-new]')].every((x) => x.open))) break;
-}
-await page.click('button:has-text("Start new simulation")');
-await page.waitForTimeout(800);
-await page.getByRole('button', { name: 'Run', exact: true }).click();
+await sim('scenarios/tpl_bearing_degradation/run'); await sim('clock', { action: 'run', rate: 1 });
 await nav('Digital Twin');
 await page.waitForSelector('[data-testid=twin-page][data-source=SIMULATION]', { timeout: 15000 });
 await page.waitForFunction(() => document.querySelector('[data-testid=twin-model]')?.getAttribute('data-spinning') === 'yes', null, { timeout: 15000 }).catch(() => {});
@@ -70,8 +64,7 @@ check('speed tile shows a simulated number with its SIM badge', /\d/.test(rpmTil
 check('power is labelled DERIVED', /DERIVED/.test(await page.textContent('[data-testid=twin-kpi-power]')));
 await shot('twin-sim-running');
 
-await nav('Scenario Studio');      // run controls live only in Scenario Studio
-await page.click('button:has-text("Pause")');
+await sim('clock', { action: 'pause' });
 await nav('Digital Twin');
 await page.waitForTimeout(600);
 check('pausing the simulation stops the shaft', (await spinning()) === 'no');
@@ -117,16 +110,16 @@ await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
 await page.keyboard.down('Control'); await page.mouse.wheel(0, -400); await page.keyboard.up('Control'); await settle();
 const c3 = await cam();
 check('Ctrl + scroll zooms the model', c3[2] < c2[2], `dist ${c2[2]} -> ${c3[2]}`);
-await page.click('[data-testid=t3-view-top]'); await settle();
+await tool(page, 't3-view-top'); await settle();
 const top = await cam();
 check('the Top preset looks straight down', top[1] <= 2, top.join(','));
-await page.click('[data-testid=t3-view-front]'); await settle();
+await tool(page, 't3-view-front'); await settle();
 const front = await cam();
 check('the Front preset faces the electronics side horizontally', Math.abs(front[0] - 180) <= 2 && Math.abs(front[1] - 90) <= 2, front.join(','));
-await page.click('[data-testid=t3-ortho]'); await settle();
+await tool(page, 't3-ortho'); await settle();
 check('orthographic projection can be switched on', (await t3()).projection === 'orthographic');
-await page.click('[data-testid=t3-ortho]'); await page.click('[data-testid=t3-reset]'); await settle();
-check('Reset returns to the isometric view in perspective', (await t3()).projection === 'perspective' && Math.abs((await cam())[0] - 138) <= 2, (await t3()).camera);
+await tool(page, 't3-ortho'); await tool(page, 't3-view-iso'); await settle();
+check('Reset returns to the isometric view in perspective', (await t3()).projection === 'perspective' && Math.abs((await cam())[0] - 192) <= 2, (await t3()).camera);
 // picking: sweep the viewport until the hover tag names a part, then click there
 let picked = null;
 const hb2 = await page.locator('.tq-t3-host').boundingBox();
@@ -140,10 +133,10 @@ const detailTitle = picked ? await page.textContent('[data-testid=twin-detail] h
 check('hovering a part in the scene names it and clicking it opens that part', !!picked && detailTitle === picked.name, picked ? `${picked.name} / ${detailTitle}` : 'nothing under the pointer');
 if (await page.locator('[data-testid=twin-close]').count()) await page.click('[data-testid=twin-close]');
 await page.click('[data-testid=twin-hot-ina]'); await page.waitForTimeout(300);
-await page.click('[data-testid=t3-isolate]'); await settle();
+await tool(page, 't3-isolate'); await settle();
 const vis = await page.evaluate(() => [...document.querySelectorAll('.tq-t3-hot')].map((e) => [e.dataset.testid, e.style.visibility]));
 check('Isolate shows only the selected part', (await t3()).isolate === 'on' && vis.every(([id, st]) => (id === 'twin-hot-ina') === (st === 'visible')), JSON.stringify(vis));
-await page.click('[data-testid=t3-isolate]'); await page.click('[data-testid=twin-close]'); await settle();
+await tool(page, 't3-isolate'); await page.click('[data-testid=twin-close]'); await settle();
 const hallAt = () => page.evaluate(() => document.querySelector('[data-testid=twin-hot-hall]').style.transform);
 const h0 = await hallAt();
 await page.click('[data-testid=t3-explode]'); await page.waitForTimeout(1500);
@@ -155,7 +148,7 @@ await page.click('[data-testid=t3-cutaway]'); await page.waitForTimeout(1200);
 const cut = await t3();
 check('Section cuts the motor housing and frames the motor', cut.cutaway === 'on' && +cut.camera.split(',')[2] < 600, cut.camera);
 await shot('twin-3d-section');
-await page.click('[data-testid=t3-cutaway]'); await page.click('[data-testid=t3-reset]'); await settle();
+await page.click('[data-testid=t3-cutaway]'); await tool(page, 't3-view-iso'); await settle();
 // a lost graphics context is reported, then recovered
 await page.evaluate(() => { window.__tqLose = document.querySelector('.tq-t3-canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); window.__tqLose.loseContext(); });
 await page.waitForTimeout(500);

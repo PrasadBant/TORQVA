@@ -1,6 +1,7 @@
 // Screenshots of the 3D twin for visual review: node e2e/twin-shots.mjs <outdir> [parts...]   (isolated stack; physical mode, no board)
 import { chromium } from 'playwright-core';
 import fs from 'fs';
+import { pick, tool } from './twin-tools.mjs';
 const URL = process.env.TORQVA_URL || 'http://localhost:5180/';
 const OUT = process.argv[2] || '../.tmp/shots'; fs.mkdirSync(OUT, { recursive: true });
 const parts = process.argv.slice(3);
@@ -15,12 +16,12 @@ await page.waitForTimeout(1500);
 const el = page.locator('.tq-tw-stage');
 await el.screenshot({ path: `${OUT}/iso.png` });
 for (const id of parts) {
-  await page.selectOption('[data-testid=twin-pick]', id);
+  await pick(page, id);
   await page.waitForTimeout(300);
-  await page.click('[data-testid=t3-isolate]').catch(() => {});
+  await tool(page, 't3-isolate').catch(() => {});
   await page.waitForTimeout(1500);
   await el.screenshot({ path: `${OUT}/${id}.png` });
-  await page.click('[data-testid=t3-isolate]').catch(() => {});
+  await tool(page, 't3-isolate').catch(() => {});
 }
 console.log(JSON.stringify({ errs }));
 await browser.close();
