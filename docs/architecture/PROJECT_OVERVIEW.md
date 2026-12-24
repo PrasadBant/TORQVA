@@ -727,59 +727,32 @@ Each page opens with a short, plain upper workspace (what is happening, how sure
 
 **Verification in this work** (all in software): browser scenarios 71/0 in Simulation and 44/0 against a mocked device; 80 screenshots across both themes and three sizes with 0 overflow and 0 console errors; accessibility audit 16/16 clean. See the two reports linked in the status table.
 
-### Digital Twin (V3, committed 28 Nov in `b35b911`)
+### Digital Twin
 
-The Digital Twin is read-only: **no rendering control issues a motor command.**
+The Digital Twin is read-only: **no rendering control issues a motor command.** Design, measurements and limits:
+`docs/reports/digital-twin-photorealistic-v1/REPORT.md`; sources of the motor drawing: `REFERENCES.md` in the same folder.
 
-- **Model:** an interactive 3D model (Three.js 0.186, WebGL 2), with a 2D SVG fallback.
-- **Components:**
-  - the RS-775 motor (can, end-bell, bent-L bracket and socket-head face screws);
-  - the shaft, and the hub and disc with the magnet;
-  - the Hall post and the DS18B20 probe;
-  - the ADXL345;
-  - the INA219 (SOIC-8 with gull-wing leads);
-  - the BTS7960 with its heatsink;
-  - the ESP32-S3 (castellated pads, USB-C openings);
-  - the OLED;
-  - the 24 V PSU and the wiring;
-  - the motor internals (magnets, armature, windings, commutator and brushes).
-- **Board construction:** the boards are an FR4 core with mask skins.
-- **Geometry:** assembly dimensions and hardware identity are unchanged from the authoritative model. No new engineering measurements were added.
-- **Views:**
-  - orbit, pan and zoom (zoom goes toward the cursor);
-  - isometric, front, side and top presets;
-  - orthographic projection;
-  - fit, focus, isolate and restore;
-  - fullscreen;
-  - orientation axes;
-  - technical edges;
-  - callouts.
-- **Inspection panel:**
-  - an exploded view with an explode-distance slider;
-  - **X/Y/Z section planes** with position and flip controls. The cut faces are capped, shadows are clipped to the kept half, and the camera frames the kept half.
-- **Status layer:**
-  - Parts are tinted only from the real status of each reading: live, simulated, derived, stale or invalid.
-  - Parts with no status are dimmed. No heatmap, health score or simulated value is invented.
-- **Export:** clean and annotated PNG snapshots with a transparent background, rendered with 8-sample jittered accumulation. The long edge is capped at 4096 px.
-- **Component inspection:** shows the component name, its sensor readings with provenance, freshness and status, and links to Live Monitor.
-- **Shaft animation:** the shaft turns only when there is a valid non-zero speed (at 1/40 rate, for presentation only).
-- **Alerts:** a part is highlighted as an alert only when a source names it: an invalid reading, a firmware trip or a simulated fault.
-- **Rendering:**
-  - frames are drawn on demand;
-  - the twin is lazy-loaded, so it loads only on the twin page;
-  - the pixel ratio adapts during motion;
-  - a lost graphics context is recovered;
-  - shaders compile in parallel ahead of the first frame (`KHR_parallel_shader_compile`, with a sync fallback);
-  - the PMREM environment is cached per renderer;
-  - ambient occlusion is drawn only on still frames.
-- **Measured startup on Intel UHD:**
-
-  | Measure | Original | V2 | V3 |
-  |---|---|---|---|
-  | First complete frame | 973 ms | 3108 ms | 1348 ms |
-  | Warm revisit | 145 ms | 468 ms | 306 ms |
-
-  The benchmarks and screenshots are kept outside the repository.
+- **Model:** an interactive 3D model (Three.js 0.186, WebGL 2), with a 2D SVG fallback. All geometry and textures are generated in code; no model or texture files are loaded.
+- **Subject:** the whole rig, or the motor on its own.
+- **Exploring:** 39 components, each selectable, with a searchable tree, numbers on the model, isolate, hide and restore. Explanations and their basis are in
+  `frontend/src/shared/twinGuide.js`; the rules of the view state are in `twinExplore.js`.
+- **Tours:** *Inspection* (15 components, outside to inside) and *How it works* (8 animated steps). Their arrows are an illustration, marked as such, and independent of telemetry.
+- **Motor accuracy:** the outer shape follows a 775-size data sheet. The inside (magnets, slots, windings, commutator, brushes, bearings) is **representative**: the motor of the
+  rig was not measured or opened. Every part states this basis.
+- **Views:** assembled, exploded (with distance), cutaway (through the motor axis, or X/Y/Z planes with position and flip) and transparent (see-through casing). Hatched section faces
+  are a drawing convention.
+- **Camera:** orbit, pan, zoom, keyboard steps, front, rear, side, top, isometric and internal views, focus, isolate, restore, orthographic projection, fullscreen.
+- **Part inspection:** each component shows where it is, what it does, how and why, possible symptoms, what is measured, and what the drawing is based on. No part temperature or fault
+  probability is invented.
+- **Overlays:** *Electrical flow* follows the measured current only; *Thermal* colours the casing with the one housing reading (there is no temperature field); *Vibration* shakes the drawing by an illustrative amount that follows the
+  RMS value (not a displacement). A missing or stale value is said to be so.
+- **Status colours:** parts are tinted only from the real status of each reading; parts without a sensor are dimmed.
+- **Shaft animation:** time based, at 1/40 of a valid non-zero reported speed (so it cannot appear to stand still or run backwards on the screen). Unknown motion freezes it.
+- **Alerts:** a part is highlighted only when a source names it: an invalid reading, a firmware trip or a simulated fault.
+- **Presentation:** full-window view with few controls, optional slow rotation and PNG export (long edge at most 4096 px). Images are labelled as renders.
+- **Quality presets:** Eco, Balanced, High, Ultra, Cinematic (`frontend/src/shared/twin3d/presets.js`). They change resolution, sampling and shading only, never geometry or data.
+- **Rendering:** rasterisation on demand. Once nothing moves, the picture is finished by averaging a fixed number of slightly shifted images (smooth edges, soft shadows, depth of
+  field in Cinematic) with screen-space ambient occlusion, and drawing stops. No ray or path tracing. Lost graphics contexts are recovered; shaders compile ahead of the first frame.
 
 ### Firmware Manager
 

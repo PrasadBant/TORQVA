@@ -4,6 +4,10 @@ Summarised from the commit history; the reports under `docs/reports/` hold the e
 
 ## Unreleased
 
+- Digital Twin (Phase 8B): a new motor model with studio lighting, and 39 components of the rig that can be searched, selected, isolated, hidden and read about in plain language.
+  Assembled, transparent, cutaway and exploded views, a guided inspection, an animated "How it works" tour, and optional thermal, vibration and electrical-flow overlays.
+  The inside of the motor and the positions on the rig are illustrative, not measured. See `docs/reports/digital-twin-photorealistic-v1/REPORT.md`.
+- Action Recommendations: the ramp text now says that the requested ramp is recorded and not sent to the simulator.
 - Interface quality (Phase 8A): 99 corrected defects. Texts no longer claim protections the firmware does not evaluate, old values and forecasts are marked as old, and layouts
   hold from 800 px to 3840 px. See `docs/reports/ui-ux-quality-v1/REPORT.md`.
 - Device frames: a reported ramp above 1,000 %/s no longer discards the speed, current and voltage of the same frame.
