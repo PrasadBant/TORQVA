@@ -208,11 +208,17 @@ export function CopilotPanel() {
   useEffect(() => {
     if (!c?.open) return undefined;
     let alive = true;
+    const opener = document.activeElement;
     api.copilotStatus().then((s) => alive && setStatus(s)).catch((e) => alive && setStatus({ available: false, reason: e.message }));
     setTimeout(() => inputRef.current?.focus(), 30);
     const onKey = (e) => { if (e.key === 'Escape') c.setOpen(false); };
     window.addEventListener('keydown', onKey);
-    return () => { alive = false; window.removeEventListener('keydown', onKey); };
+    return () => {
+      alive = false; window.removeEventListener('keydown', onKey);
+      // Focus goes back to what opened the panel, unless the person has already moved somewhere else on the page.
+      const at = document.activeElement;
+      if ((!at || at === document.body || at.closest?.('#tq-copilot')) && opener?.isConnected && opener !== document.body) opener.focus();
+    };
   }, [c?.open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }, [thread]);
   useEffect(() => () => ctl.current?.abort(), []);

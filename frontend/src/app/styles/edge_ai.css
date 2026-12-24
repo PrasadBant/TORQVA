@@ -30,11 +30,11 @@
 .eai-score-unit { color: var(--tq-muted); font-size: 13.5px; line-height: 1.4; }
 .eai-score-state { display: grid; gap: 5px; justify-items: end; }
 .eai-score-sev { color: var(--tq-text-2); font-size: 13.5px; }
-.eai-meter { margin: 12px 4px 16px; }
+.eai-meter { margin: 12px 4px 0; padding-bottom: 24px; }   /* room for the mark labels: the card drops the last child's margin and scrolls instead */
 .eai-meter-track { position: relative; height: 10px; border-radius: 99px; background: var(--tq-s3); }
 .eai-meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--tq-info, var(--tq-accent)); transition: width .3s var(--tq-ease); }
 .eai-meter-fill.is-ok { background: var(--tq-ok); } .eai-meter-fill.is-warn { background: var(--tq-warn); } .eai-meter-fill.is-crit { background: var(--tq-crit); } .eai-meter-fill.is-off { background: var(--tq-off); }
-.eai-meter-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--tq-text); opacity: .7; }
+.eai-meter-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: color-mix(in srgb, var(--tq-text) 70%, transparent); }
 .eai-meter-mark span { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); font: 500 12.5px var(--tq-mono); color: var(--tq-text-2); white-space: nowrap; }
 .eai-meter-mark:last-child span { transform: translateX(-90%); }
 .eai-note { margin: 6px 0 8px; font-size: 14.5px; line-height: 1.55; color: var(--tq-text); }
@@ -122,7 +122,7 @@
 .eai .tq-table td { font-size: var(--tq-fs-desc, 14px); }
 .eai-hash code { font-family: var(--tq-mono); font-size: 13px; }
 
-.eai-scn-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 520px; overflow-y: auto; padding-right: 2px; }
+.eai-scn-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .eai-scn-items button { width: 100%; min-height: 34px; display: grid; gap: 2px; text-align: left; padding: 7px 10px; border-radius: var(--tq-r-s); border: 1px solid transparent; background: transparent; color: var(--tq-text); font: 600 13.5px/1.3 var(--tq-font); cursor: pointer; }
 .eai-scn-items button small { color: var(--tq-muted); font-weight: 400; font-size: 13px; line-height: 1.4; }
 .eai-scn-items button:hover { background: var(--tq-s2); }
@@ -138,9 +138,10 @@
 .eai-steps p { margin: 4px 0 0; color: var(--tq-text-2); line-height: 1.5; }
 .eai-step-n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--tq-accent-soft); color: var(--tq-accent); font: 700 13px var(--tq-font); }
 .eai-step-today { color: var(--tq-text); }
-.eai-levels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.eai-levels span { padding: 2px 9px; border-radius: 99px; font-size: 12.5px; font-weight: 600; border: 1px solid var(--tq-border); color: var(--tq-muted); }
-.eai-levels span.is-on { color: var(--tq-text); background: var(--tq-s1); border-color: var(--tq-accent); }
+/* Scoped to the walkthrough steps: the availability card also carries the class eai-levels. */
+.eai-steps .eai-levels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.eai-steps .eai-levels span { padding: 2px 9px; border-radius: 99px; font-size: 12.5px; font-weight: 600; border: 1px solid var(--tq-border); color: var(--tq-muted); }
+.eai-steps .eai-levels span.is-on { color: var(--tq-text); background: var(--tq-s1); border-color: var(--tq-accent); }
 
 @media (max-width: 1280px) { .eai-grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1100px) {
@@ -204,3 +205,14 @@
 .eai-spectrogram { margin: 0; display: grid; gap: 6px; min-width: 0; }
 .eai-spectrogram svg { display: block; border-radius: var(--tq-r); background: var(--tq-s2); max-height: 190px; }
 @media (max-width: 640px) { .eai-pipeline thead { display: none; } .eai-pipeline tr { display: grid; padding: 6px 0; border-bottom: 1px solid var(--tq-border-soft); } .eai-pipeline th, .eai-pipeline td { border: 0; padding: 4px 6px; } }
+
+/* A chart with nothing to plot is a short note that says why, not an empty set of axes. */
+.eai-plot-note { margin: 0; padding: 12px 18px 16px; color: var(--tq-muted); font-size: var(--tq-fs-desc, 14px); line-height: 1.5; }
+.eai-legend svg.eai-dash { flex: none; }
+/* Disclosure titles start at the left, the detail sits at the right. */
+.eai .tq-ux-disclosure > summary { justify-content: flex-start; text-align: left; }
+.eai .tq-ux-disclosure > summary > small { margin-left: auto; text-align: right; }
+.eai .tq-viz-scale { flex-wrap: wrap; row-gap: 4px; }
+.eai .tq-viz-scale > span { width: 100px; }
+.eai .tq-viz-scale em { order: 1; flex-basis: 100%; }
+.tq-shell .eai .tq-th-sort { min-width: 24px; }

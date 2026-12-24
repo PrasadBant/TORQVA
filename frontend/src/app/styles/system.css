@@ -54,14 +54,15 @@
 .tq-sidebar { padding: 0 12px 10px; }
 .tq-brand { height: var(--tq-topbar-h); gap: 10px; border-bottom: 1px solid var(--tq-nav-border); margin: 0 -12px 10px; padding: 0 20px; }
 .tq-brand-name strong { font-size: 16px; letter-spacing: .16em; }
-.tq-brand-name small { font-size: 11px; color: var(--tq-nav-heading); letter-spacing: .02em; }
+.tq-brand-name small { font-size: 11.5px; color: var(--tq-nav-heading); letter-spacing: .02em; }
 .tq-navgroup + .tq-navgroup { margin-top: 14px; }
-.tq-navgroup-label { font-size: 10px; letter-spacing: .12em; margin-bottom: 4px; }
+.tq-navgroup-label { font-size: 11px; letter-spacing: .1em; margin-bottom: 4px; }
+.tq-navgroup-btn { min-height: 24px; margin-block: -4px 0; }
 .tq-nav { min-height: 36px; border-radius: 8px; font-size: 13.5px; }
 .tq-nav.active { background: var(--tq-nav-active); color: #fff; box-shadow: var(--tq-nav-active-shadow); }
 .tq-nav.active::before { display: none; }
 .tq-nav.active svg { color: #fff; }
-.tq-nav .tq-tag { font-size: 9.5px; }
+.tq-nav .tq-tag { font-size: 11px; }
 .tq-nav.active .tq-tag { color: #fff; background: rgba(255, 255, 255, .18); }
 .tq-nav:focus-visible { outline: 2px solid #9DB8FF; outline-offset: 1px; }
 .tq-nav-collapsed .tq-brand { margin: 0 -12px 10px; }
@@ -89,8 +90,9 @@
 /* Alerts menu: a count of real current conditions; each entry opens the page that explains it. */
 .tq-alerts { position: relative; }
 .tq-alerts-count { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center;
-  font: 700 10.5px/1 var(--tq-font); color: #fff; background: var(--tq-crit); border: 2px solid var(--tq-s1); }
+  font: 700 11.5px/1 var(--tq-font); color: #fff; background: var(--tq-crit); border: 2px solid var(--tq-s1); }
 .tq-alerts-count.is-warn { background: var(--tq-warn); }
+.tq-theme-dark .tq-alerts-count { color: #12161D; }   /* the dark theme's tones are light: dark figures on them */
 .tq-alerts-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: min(380px, calc(100vw - 32px)); background: var(--tq-s1);
   border: 1px solid var(--tq-border); border-radius: var(--tq-r-l); box-shadow: var(--tq-shadow-3); padding: 6px; }
 .tq-alerts-title { margin: 0; padding: 8px 10px 6px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tq-muted); }
@@ -184,7 +186,8 @@ button.tq-step-btn { cursor: pointer; } button.tq-step-btn:hover { background: v
 .tq-alertpanel { --tone: var(--tq-accent); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 20px; margin: 0 0 20px;
   border-radius: var(--tq-r-l); background: color-mix(in srgb, var(--tone) 6%, var(--tq-s1)); border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--tq-border)); }
 .tq-alertpanel-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff; background: var(--tone); }
-.tq-alertpanel.tq-off .tq-alertpanel-icon, .tq-alertpanel.tq-info .tq-alertpanel-icon { color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, var(--tq-s1)); }
+.tq-theme-dark .tq-alertpanel-icon { color: #12161D; }
+.tq-alertpanel.tq-off .tq-alertpanel-icon, .tq-alertpanel.tq-info .tq-alertpanel-icon, .tq-theme-dark .tq-alertpanel:is(.tq-off, .tq-info) .tq-alertpanel-icon { color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, var(--tq-s1)); }
 .tq-alertpanel-body { display: grid; gap: 4px; min-width: 0; }
 .tq-alertpanel-body > strong { font-size: 16px; font-weight: 600; color: var(--tone); }
 .tq-alertpanel.tq-info .tq-alertpanel-body > strong, .tq-alertpanel.tq-off .tq-alertpanel-body > strong { color: var(--tq-text); }
@@ -194,7 +197,7 @@ button.tq-step-btn { cursor: pointer; } button.tq-step-btn:hover { background: v
 @media (max-width: 640px) { .tq-alertpanel { grid-template-columns: auto minmax(0, 1fr); } .tq-alertpanel-action { grid-column: 1 / -1; } }
 
 /* ------------------------------------------------------------------ MetricList */
-.tq-metrics { margin: 0; display: grid; }
+.tq-metrics { margin: 0; display: grid; max-width: 720px; }
 .tq-metric { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--tq-border-soft); font-size: var(--tq-fs-table); }
 .tq-metric:last-child { border-bottom: 0; }
 .tq-metric dt { display: inline-flex; align-items: center; gap: 8px; color: var(--tq-text-2); min-width: 0; }
@@ -225,7 +228,7 @@ button.tq-step-btn { cursor: pointer; } button.tq-step-btn:hover { background: v
 .tq-chartpanel-foot { margin: 8px 0 0; font-size: 12.5px; color: var(--tq-muted); text-align: right; }
 
 /* ------------------------------------------------------------------ DataTable */
-.tq-th-num, .tq-td-num { text-align: right !important; }
+.tq-th-num, .tq-td-num, .tq-table:has(th.tq-th-num) td.tq-num { text-align: right !important; }
 .tq-th-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; white-space: nowrap; }
 .tq-th-sort:hover { color: var(--tq-text); }
 .tq-th-sort span { color: var(--tq-faint); }
@@ -234,9 +237,9 @@ button.tq-step-btn { cursor: pointer; } button.tq-step-btn:hover { background: v
 .tq-empty-text { flex: 1; min-width: 0; }
 .tq-empty-action { flex: none; }
 .tq-confirm { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.tq-source { display: inline-flex; align-items: center; font: 700 10.5px/1 var(--tq-font); letter-spacing: .08em; padding: 4px 7px; border-radius: 5px; border: 1px solid; white-space: nowrap; }
+.tq-source { display: inline-flex; align-items: center; font: 700 11px/1 var(--tq-font); letter-spacing: .06em; padding: 4px 7px; border-radius: 5px; border: 1px solid; white-space: nowrap; }
 .tq-prov-off { color: var(--tq-off); background: var(--tq-s2); border-color: var(--tq-border-strong); }
-.tq-prov-stale { color: var(--tq-warn); background: color-mix(in srgb, var(--tq-warn) 9%, transparent); border-color: color-mix(in srgb, var(--tq-warn) 35%, transparent); }
+.tq-prov-stale { color: color-mix(in srgb, var(--tq-warn) 90%, var(--tq-text)); background: color-mix(in srgb, var(--tq-warn) 9%, transparent); border-color: color-mix(in srgb, var(--tq-warn) 35%, transparent); }
 
 /* ------------------------------------------------------------------ Tone for the v3 primitives
    Each primitive above sets a default --tone; these (higher specificity) let the tone class win, so status colour always matches the words. */

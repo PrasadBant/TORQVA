@@ -51,6 +51,7 @@
 .fw-inline { display: grid; gap: 3px; font-size: 11.5px; color: var(--tq-muted); text-transform: uppercase; letter-spacing: .04em; min-width: 0; }
 .fw-inline select { text-transform: none; letter-spacing: 0; font-size: 13.5px; max-width: min(430px, 100%); min-height: 36px; }
 .fw-envbox { display: grid; gap: 3px; min-width: 0; }
+.tq-shell .fw-envbox select { width: 100%; max-width: 100%; min-width: min(560px, 62vw); }   /* the chosen environment and its "recommended" note stay readable */
 .fw-envnote { display: inline-flex; gap: 4px; align-items: center; margin: 0; }
 .fw-envnote.is-ok { color: var(--tq-ok); } .fw-envnote.is-warn { color: var(--tq-warn); }
 .fw-err-detail { display: block; margin-top: 4px; color: var(--tq-text-2); overflow-wrap: anywhere; }
@@ -80,7 +81,7 @@
 .fw-file { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; padding: 3px 8px; border: 0; background: none; border-radius: 6px; color: var(--tq-text); font: inherit; font-size: 13px; cursor: pointer; overflow-wrap: anywhere; }
 .fw-file:hover { background: var(--tq-s2); }
 .fw-file.is-on { background: color-mix(in srgb, var(--tq-accent) 14%, transparent); font-weight: 600; }
-.fw-file small { margin-left: auto; font-size: 10.5px; color: var(--tq-muted); text-transform: uppercase; }
+.fw-file small { margin-left: auto; font-size: 11px; color: var(--tq-muted); text-transform: uppercase; }
 .fw-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--tq-warn); flex: none; margin-left: 6px; vertical-align: middle; }
 .fw-file .fw-dot { margin-left: 0; }
 .fw-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -121,7 +122,7 @@
 .fw-tab > button { background: none; border: 0; padding: 7px 10px; color: var(--tq-text-2); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .fw-tab.is-on { background: var(--tq-s1); box-shadow: inset 0 -2px 0 var(--tq-accent); }
 .fw-tab.is-on > button:first-child { color: var(--tq-text); font-weight: 600; }
-.fw-tab .fw-x { padding: 4px 6px; }
+.fw-tab .fw-x { padding: 4px 6px; min-width: 24px; justify-content: center; }
 .fw-pane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
 .fw-pathbar code { padding: 0; background: none; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
 .fw-pathbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 5px 10px; border-bottom: 1px solid var(--tq-border); font-size: 12.5px; }
@@ -184,3 +185,4 @@
   .fw-tgroup-run { padding-left: 0; border-left: 0; }
 }
 @media (max-width: 1180px) { .fw-toolbar { gap: 8px 10px; } .fw-inline select { max-width: 220px; } .fw-tgroup-run { margin-left: auto; } }
+.tq-shell [data-testid="fw-sig"] > summary .tq-disclosure-title { flex: 1 1 0; min-width: 0; }

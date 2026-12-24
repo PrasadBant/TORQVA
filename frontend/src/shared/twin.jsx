@@ -37,7 +37,7 @@ const TwinViewport = lazy(() => import('./twin3d/viewport.jsx'));
 const TONE = { ok: 'ok', stale: 'warn', invalid: 'crit', unavailable: 'off' };
 const RANK = { ok: 0, unavailable: 1, stale: 2, invalid: 3 };
 const STATUS_TEXT = { ok: null, stale: 'STALE', invalid: 'INVALID', unavailable: 'UNAVAILABLE' };
-const ALERT_KIND = { observation: 'Observation', trip: 'Safety trip', truth: 'Scenario ground truth (simulation)', measured: 'Measured abnormality (observed at this sensor)', predicted: 'Predicted risk (forecast, not a failure)',
+const ALERT_KIND = { observation: 'Observation', trip: 'Stop reported by the source', truth: 'Scenario ground truth (simulation)', measured: 'Measured abnormality (observed at this sensor)', predicted: 'Predicted risk (forecast, not a failure)',
   suspected: 'Suspected cause (hypothesis)', supported: 'Supported hypothesis (not confirmed)', confirmed: 'Confirmed finding (investigation record)', contradicted: 'Contradicted hypothesis' };
 const ALERT_RANK = { info: 0, sim: 0, warn: 1, crit: 2, stop: 3 };
 
@@ -238,6 +238,8 @@ function CopilotAsk({ id, name, part, lines, role }) {
   );
 }
 
+// a backend sentence may carry a code such as REQUEST_MORE_DATA: it is read out in words, the full original stays in the title
+const readable = (s) => String(s).replace(/\b[A-Z]{2,}(?:_[A-Z0-9]+)+\b/g, (m) => m.toLowerCase().replace(/_/g, ' '));
 const FINDING_TONE = { ok: 'ok', warn: 'warn', crit: 'crit', info: 'info', off: 'off', stop: 'stop', wait: 'wait' };
 /**
  * The eight intelligence pages' own read-only summary (GET /diagnostics/overview, polled slowly): the overall condition and one finding per page, each linking
@@ -265,7 +267,7 @@ function IntelligenceCard({ mode, go }) {
             <li key={f.key}>
               <Pill tone={FINDING_TONE[f.tone] || 'info'}>{f.label}: {f.headline}</Pill>
               {f.source && <ProvBadge kind={f.source} />}
-              {f.detail && <span className="tq-muted">{f.detail}</span>}
+              {f.detail && <span className="tq-muted" title={f.detail}>{readable(f.detail)}</span>}
               {f.page && go && <button type="button" className="tq-linkbtn" onClick={() => go(f.page)}>Open page<ChevronRight size={13} aria-hidden="true" /></button>}
             </li>
           ))}
@@ -441,7 +443,7 @@ export const INVENTORY = [
   ['rfid', 'RC522 RFID reader', 'Registered-key events (start at 1500 RPM / stop) and reader health; keys shown as pseudonymous hashes', 'SPI (SS 1, SCK 2, MOSI 3, MISO 40, RST 41)'],
   ['leds', 'Five sensor-health LEDs', 'Firmware-reported health of Hall, DS18B20, ADXL345, INA219 and INMP441', 'GPIO 10, 11, 12, 13, 42'],
   ['driver', 'BTS7960 / IBT-2 motor driver', 'No sensor: drives the motor from the PWM duty the firmware commands', 'RPWM 38, LPWM 39, R_EN 18, L_EN 21'],
-  ['controller', 'ESP32-S3 N16R8', 'Runs the TORQVA firmware and its independent safety monitor', 'USB serial or the Wi-Fi link to the backend'],
+  ['controller', 'ESP32-S3 N16R8', 'Runs the TORQVA firmware: reads the sensors and drives the motor on operator commands', 'USB serial or the Wi-Fi link to the backend'],
   ['oled', 'SH1106 128×64 OLED', 'Local annunciation only; its contents are not transmitted, the twin shows a reconstruction', 'Software I²C (SDA 4, SCL 5)'],
   ['buzzer', 'Sensor-fault buzzer', 'Sounds for two seconds on a sensor fault; its state is not reported and the twin never plays sound', 'GPIO 14'],
 ];
@@ -596,7 +598,7 @@ export function DigitalTwin({ model: liveModel, go, aside, replay }) {
             <li>Power is always derived, never measured directly: the firmware computes it from the INA219 voltage and current (physical), or the browser multiplies the voltage and current of the same simulated window (simulation). Both are labelled DERIVED.</li>
             <li>The ADXL345 reports raw acceleration including gravity, and the firmware computes a windowed vibration RMS, peak, crest factor, spectrum and shaft orders from its FIFO samples; these are shown as the device reported them. No displacement is derived from acceleration. The simulator&apos;s vibration value is a simulated quantity, not that measurement.</li>
             <li>The shaft animation is presentation only. It runs only while the source reports a valid, current, non-zero speed, at a reduced rate and in one direction (the real direction depends on unverified motor polarity), and it never feeds any model or safety decision.</li>
-            <li>A part is highlighted as an alert only when the source names it: a reading the device marked invalid, a safety trip the firmware attributes to that sensor&apos;s reading, or (simulation only) the fault the scenario injected. The absence of an alert says nothing about a part&apos;s health.</li>
+            <li>A part is highlighted as an alert only when the source names it: a reading the device marked invalid, a stop the simulator attributes to that sensor&apos;s reading, or (simulation only) the fault the scenario injected. The absence of an alert says nothing about a part&apos;s health.</li>
             <li>Fault hypotheses are listed in a part&apos;s panel only in simulation, and only for faults the simulator models on that part (for example imbalance on the shaft and disc). They are TORQVA&apos;s ranking, are never drawn on the model and are not ground truth.</li>
             <li>A status LED is drawn lit only while the firmware reports it healthy; with no report, stale telemetry or in simulation it is drawn unlit and called unknown, never "off". LED colours are representative. The OLED screen is dark because its contents are not transmitted (its panel shows a reconstruction); the buzzer has no reported state and the twin never plays sound.</li>
             <li>The RC522, the RFID key and the INMP441 are drawn at representative positions on an extended base plate: their real mounting, cable routes and colours are not documented. The key moves to the reader only to show a reported RFID event (or a recorded one in replay); where the real key is is not known. The microphone level is uncalibrated dBFS, not sound pressure level.</li>

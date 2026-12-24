@@ -42,8 +42,9 @@
 /* Heatmap & Correlation matrix cell readability */
 .tq-an2 .tq-viz-matrix { gap: 4px; padding: 14px 16px; }
 .tq-an2 .tq-viz-matrix > strong { font-size: var(--tq-fs-chart, 0.8125rem); font-weight: 600; color: var(--tq-text-2, var(--tq-muted)); padding: 6px 8px; line-height: 1.35; }
+.tq-an2 .tq-viz-matrix > strong[role=columnheader] { padding-inline: 2px; }
 .tq-an2 .tq-viz-matrix > button { min-height: 48px; padding: 4px 6px; font: 600 var(--tq-fs-chart, 0.8125rem)/1.25 var(--tq-mono); }
-.tq-an2 .tq-viz-matrix > button small { font-size: 11px; opacity: .9; }
+.tq-an2 .tq-viz-matrix > button small { font-size: 11px; }
 .tq-an2 .tq-viz-scale { font-size: var(--tq-fs-chart, 0.8125rem); }
 
 /* Active anomalies master-detail workspace */

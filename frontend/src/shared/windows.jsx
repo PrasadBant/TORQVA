@@ -82,9 +82,9 @@ export function TelemetryWindowControl({
           disabled={!isOperator || resetting}
           data-testid="history-reset-btn"
           title="Reset session history and view buffers (operator/admin)"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.8rem', padding: '3px 8px' }}
+          style={{ fontSize: '12.5px', padding: '3px 8px' }}
         >
-          <RotateCcw size={12} className={resetting ? 'spin' : ''} aria-hidden="true" />
+          <RotateCcw size={12} className={resetting ? 'tq-spin' : ''} aria-hidden="true" />
           <span>{resetMsg || 'Reset History'}</span>
         </button>
       )}

@@ -112,7 +112,7 @@
   border: 1px solid var(--tq-border-strong);
   color: var(--tq-text);
 }
-.tq-rc4-opt.is-selected .tq-rc4-rank-badge { background: var(--tq-accent); border-color: var(--tq-accent); color: #fff; }
+.tq-rc4-opt.is-selected .tq-rc4-rank-badge { background: var(--tq-accent-solid); border-color: var(--tq-accent-solid); color: #fff; }
 .tq-rc4-opt-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 .tq-rc4-detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }

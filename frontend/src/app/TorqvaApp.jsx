@@ -1,10 +1,10 @@
 import Login from '../access/Login.jsx';
 import SimDomainNotice from '../shared/SimDomainNotice.jsx';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Activity, Box, Gauge, ListChecks, Microscope, Workflow, ShieldCheck, LogOut, FlaskConical, Beaker, LineChart, TestTube2, Settings, WifiOff, Usb, SlidersHorizontal, Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen, Cpu, Brain, ChevronDown, Server, HardDrive, AudioWaveform, Database } from 'lucide-react';
+import { Activity, Box, Gauge, ListChecks, Microscope, Workflow, ShieldCheck, LogOut, FlaskConical, Beaker, LineChart, TestTube2, CircuitBoard, WifiOff, Usb, SlidersHorizontal, Sun, Moon, Menu, PanelLeftClose, PanelLeftOpen, Cpu, Brain, ChevronDown, Server, HardDrive, AudioWaveform, Database } from 'lucide-react';
 import { api, ApiError } from '../shared/api.js';
 import { setToken, getToken } from '../access/token.js';
-import { SimulationBanner, Pill, Logo, NavContext, PageHead, Empty, AlertPanel, Tabs, TabPanel } from '../components/components.jsx';
+import { SimulationBanner, Pill, Logo, NavContext, PageHead, Empty, AlertPanel, Tabs, TabPanel, PageErrorBoundary } from '../components/components.jsx';
 import { SimOverview, simHealth } from '../pages/simulation/overview.jsx';
 import { isPhysOf } from '../pages/simulation/simdata.js';
 import { useDeviceStream } from '../telemetry/useDeviceStream.js';
@@ -271,11 +271,13 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const go = useCallback((k) => { const a = ALIASES[k]; if (a) setDevTab(a[1]); else if (k === 'device') setDevTab('connections'); setView(a ? a[0] : k); setNavOpen(false); scrollTop(); }, []);
   const [folded, setFolded] = useState(readFolded);
   const toggleGroup = useCallback((h) => setFolded((f) => { const n = f.includes(h) ? f.filter((x) => x !== h) : [...f, h]; try { window.localStorage.setItem(GROUPS_KEY, JSON.stringify(n)); } catch { /* storage unavailable */ } return n; }), []);
+  // Closing the drawer without choosing a page gives the focus back to the button that opened it.
+  const closeNav = useCallback(() => { setNavOpen(false); document.querySelector('[data-testid="nav-toggle"]')?.focus(); }, []);
   useEffect(() => { if (!compact) setNavOpen(false); }, [compact]);
   useEffect(() => {
     if (!navOpen) return undefined;
     navRef.current?.querySelector('.tq-nav.active, .tq-nav')?.focus();
-    const onKey = (e) => { if (e.key === 'Escape') setNavOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') closeNav(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [navOpen]);
@@ -308,6 +310,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const changeMode = useCallback((m) => { setAppMode(m); storeMode(m); setWb({ selection: null, run: null, prefill: null, lastRequest: null }); resetAnalysisContext(); }, []);
   const [lastOk, setLastOk] = useState(null);
   const [offline, setOffline] = useState(false);
+  const [readFail, setReadFail] = useState(null);       // HTTP status of the last failed read: the backend answers, but not with data
   const [evalState, setEvalState] = useState({ run: null, error: null });
   const [c2c4, setC2c4] = useState({ data: null, error: null });
   const [audit, setAudit] = useState({ rows: [], error: null });
@@ -337,10 +340,10 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       const [status, telemetry, incidents, decisions, predictions, commands, outcomes, cases, log, predictionChecks] = await Promise.all([
         api.status(), api.telemetry(300), api.incidents(), api.decisions(), api.predictions(), api.commands(), api.outcomes(), api.cases(), api.log(),
         api.predictionChecks().catch(() => [])]);       // a secondary panel must never break the polling loop (older backends lack the route)
-      if (alive.current && mine > applied.current) { applied.current = mine; setD({ status, telemetry, incidents, decisions, predictions, commands, outcomes, cases, log, predictionChecks }); setError(null); setLastOk(Date.now()); setOffline(false); }
+      if (alive.current && mine > applied.current) { applied.current = mine; setD({ status, telemetry, incidents, decisions, predictions, commands, outcomes, cases, log, predictionChecks }); setError(null); setReadFail(null); setLastOk(Date.now()); setOffline(false); }
     } catch (e) {
       if (!alive.current || mine < applied.current || token !== getToken()) return;     // an answer for an earlier sign-in says nothing about this one
-      if (e instanceof ApiError && e.status === 401) authLost(); else { setError(e); if (!(e instanceof ApiError)) setOffline(true); }
+      if (e instanceof ApiError && e.status === 401) authLost(); else { setError(e); setReadFail(e instanceof ApiError ? e.status : null); if (e instanceof ApiError) setD((x) => (x.status ? x : { readError: e.status })); if (!(e instanceof ApiError)) setOffline(true); }
     }
   }, [authLost]);
 
@@ -426,7 +429,6 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
   const deviceLive = useMemo(() => <DeviceLive stream={device} />, [device]);
   const signOut = useCallback(() => { setToken(''); setUser(null); }, []);
   const openNav = useCallback(() => setNavOpen(true), []);
-  const closeNav = useCallback(() => setNavOpen(false), []);
   if (!user) return <Login onLogin={onLogin} error={loginError} theme={theme === 'light' ? 'light' : 'dark'} />;
   const mode = physicalMode ? 'PHYSICAL' : (d.status?.mode || 'SIMULATION');
   const ctx = { d, role: user.role, user, actions, running, busy, error, stale, go, wb, setWb, ctl: canStart(user.role), device, physicalMode, isPhys, deviceCard, deviceLive };
@@ -456,7 +458,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
         // Not gated on a live device: qualification, datasets and the model registry work from stored recordings and must stay reachable offline.
         case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={true} />);
         case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={true} />);
-        case 'edgeai': return S(<EdgeAiPage key="PHYSICAL" mode="PHYSICAL" go={go} />);
+        case 'edgeai': return S(<EdgeAiPage key="PHYSICAL" mode="PHYSICAL" go={go} role={user.role} />);
         case 'data': return S(<DataPage role={user.role} />);
         case 'device': return hardwareManager(false);
         case 'lab': return simOnly('Lab', 'lab-sim-note');
@@ -477,7 +479,7 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
       case 'recovery': return S(<PhysicalRecoveryPage stream={device} go={go} role={user.role} d={d} stale={stale} physicalMode={false} simView={S(<RecoveryPage {...ctx} embedded />)} />);
       case 'learning': return S(<PhysicalLearningPage stream={device} go={go} role={user.role} d={d} physicalMode={false} simView={S(<LearningPage {...ctx} embedded>{S(<Attestation role={user.role} hasSim={d.status?.t !== undefined && d.status?.t !== null} />)}</LearningPage>)} />);
       case 'evaluation': return S(<PhysicalEvaluation role={user.role} go={go} physicalMode={false} simView={<Evaluation loading={!evalState.run && !evalState.error} evalRun={evalState.run} evalError={evalState.error} c2c4={c2c4.data} c2c4Error={c2c4.error} />} />);
-      case 'edgeai': return S(<EdgeAiPage key="SIMULATION" mode="SIMULATION" go={go} />);
+      case 'edgeai': return S(<EdgeAiPage key="SIMULATION" mode="SIMULATION" go={go} role={user.role} />);
       case 'data': return S(<DataPage role={user.role} />);
       case 'device': return hardwareManager(true);
       case 'lab': return (<><PageHead title="Lab" sub="Recording sessions and matched experiments." />{S(<Lab role={user.role} isPhys={physicalMode} />)}</>);
@@ -548,16 +550,16 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
               {physicalMode && device.unreachable && (
                 <div className="tq-conn" role="alert" data-testid="conn-warning"><WifiOff size={16} aria-hidden="true" /><strong>Backend unreachable.</strong>
                   <span>Device readings shown are the last ones received and are not live. Start the backend and this page recovers automatically.</span></div>)}
-              {stale && !physicalMode && (
-                <div className="tq-conn" role="alert" data-testid="conn-warning"><WifiOff size={16} aria-hidden="true" /><strong>Backend unreachable.</strong>
-                  <span>Values shown are STALE{lastOk ? <> (last updated <SecondsAgo since={lastOk} /> s ago)</> : ''} and are not live. Start the backend and this page recovers automatically.</span></div>)}
+              {(stale || (readFail && !lastOk)) && !physicalMode && (
+                <div className="tq-conn" role="alert" data-testid="conn-warning"><WifiOff size={16} aria-hidden="true" /><strong>{readFail ? `The backend answers with an error (HTTP ${readFail}).` : 'Backend unreachable.'}</strong>
+                  <span>{readFail && !lastOk ? 'The simulator state could not be read, so nothing below says whether a simulation is running.' : <>Values shown are STALE{lastOk ? <> (last updated <SecondsAgo since={lastOk} /> s ago)</> : ''} and are not live.</>} {readFail ? 'Check the backend log; this page recovers automatically.' : 'Start the backend and this page recovers automatically.'}</span></div>)}
               <header className="tq-top">
                 <button type="button" className="tq-iconbtn tq-menu-btn" data-testid="nav-toggle" aria-label="Open navigation" aria-expanded={navOpen} aria-controls="tq-nav" onClick={openNav}>
                   <Menu size={18} aria-hidden="true" /></button>
                 <span className="tq-top-logo"><Logo size={26} /></span>
                 <div className="tq-ctx tq-ctx-mode" data-testid="top-mode" title={physicalMode ? 'Physical Hardware Mode' : 'Software Simulator Mode'}>
                   <span className={`tq-ctx-icon tq-${physicalMode ? (modeCtx.tone === 'ok' ? 'info' : modeCtx.tone) : 'sim'}`} aria-hidden="true">{physicalMode ? <Usb size={17} /> : <FlaskConical size={17} />}</span>
-                  <span className="tq-ctx-text"><strong>{modeCtx.title}</strong><span className="tq-env-text">{modeCtx.text}</span></span>
+                  <span className="tq-ctx-text"><strong>{modeCtx.title}</strong><span className="tq-env-text" title={modeCtx.text}>{modeCtx.text}</span></span>
                 </div>
                 {physicalMode && (
                   <div className="tq-ctx tq-ctx-device" data-testid="top-device">
@@ -570,14 +572,14 @@ export default function TorqvaApp({ pollMs = 1500, stepSeconds = 5, wsFactory })
                 <CopilotLauncher />
                 <button type="button" className="tq-iconbtn" onClick={toggleTheme} aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Cockpit Theme'}>
                   {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}</button>
-                <button type="button" className="tq-iconbtn" onClick={() => go('devices')} aria-label="Hardware inventory" title="Hardware inventory"><Settings size={16} aria-hidden="true" /></button>
+                <button type="button" className="tq-iconbtn" onClick={() => go('devices')} aria-label="Hardware inventory" title="Hardware inventory"><CircuitBoard size={16} aria-hidden="true" /></button>
                 <span className="tq-user" title={`${user.user} · ${user.role}`}><span className="tq-avatar" aria-hidden="true">{String(user.user || '?').slice(0, 1)}</span><span className="tq-user-name tq-user-badge">{user.user} · {user.role}</span></span>
                 <button type="button" className="tq-iconbtn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} aria-hidden="true" /></button>
               </header>
             </div>
             <main className="tq-main">
               <h1 className="tq-sr">{NAV.find((n) => n[0] === view)[1]}</h1>
-              <NavContext.Provider value={navContextValue}><div className="tq-view" data-page={view} data-mode={appMode} key={`${appMode}-${view}`}>{!physicalMode && <SimDomainNotice view={view} />}{renderActivePage()}</div></NavContext.Provider>
+              <NavContext.Provider value={navContextValue}><div className="tq-view" data-page={view} data-mode={appMode} key={`${appMode}-${view}`}>{!physicalMode && <SimDomainNotice view={view} />}<PageErrorBoundary>{renderActivePage()}</PageErrorBoundary></div></NavContext.Provider>
             </main>
           </div>
         </div>

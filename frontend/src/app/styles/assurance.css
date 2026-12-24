@@ -42,7 +42,7 @@
 .tq-as-life .tq-life-step { padding: 12px 14px; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; border-radius: var(--tq-r); border: 1px solid var(--tq-border-soft);
   background: var(--tq-s1); border-left: 3px solid color-mix(in srgb, var(--tone) 70%, var(--tq-border)); min-width: 0; }
 .tq-as-life .tq-life-step:not(:last-child)::before { display: none; }
-.tq-as-life .tq-life-dot { display: grid; place-items: center; width: 24px; height: 24px; margin: 0; font: 600 12px var(--tq-font); color: var(--tone); border-width: 1.5px; }
+.tq-as-life .tq-life-dot { display: grid; place-items: center; width: 24px; height: 24px; margin: 0; font: 600 12px var(--tq-font); color: var(--tq-text); border-width: 1.5px; }
 .tq-as-life .tq-life-step.is-now { background: color-mix(in srgb, var(--tq-learning) 5%, var(--tq-s1)); }
 .tq-as-life .tq-life-step > div { min-width: 0; font-size: var(--tq-fs-desc, 14px); line-height: var(--tq-lh-desc, 1.55); color: var(--tq-text-2); }
 .tq-as-life .tq-life-step strong { font-weight: 600; color: var(--tq-text); }

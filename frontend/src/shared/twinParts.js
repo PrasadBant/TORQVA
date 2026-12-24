@@ -57,7 +57,7 @@ export const COMPONENTS = [
     role: 'H-bridge that drives the motor from the PWM duty the firmware commands. Forward only: the firmware never drives LPWM.',
     placement: 'On the base beside the motor; wiring from pinmap.h, not verified.' },
   { id: 'controller', kind: 'controller', name: 'Controller', part: 'ESP32-S3 with SH1106 OLED', node: 'controller', anchor: [84, 12, -82], normal: [0, 1, -0.3],
-    role: 'Runs the TORQVA firmware (ESP32-S3 N16R8): reads the sensors, enforces the independent safety monitor and talks to the backend over USB serial or the Wi-Fi link.',
+    role: 'Runs the TORQVA firmware (ESP32-S3 N16R8): reads the sensors, drives the motor on operator commands and talks to the backend over USB serial or the Wi-Fi link.',
     placement: 'ESP32-S3 DevKitC-1 class board on stand-offs. Layout illustrative.' },
   { id: 'oled', kind: 'indicator', name: 'OLED display', part: 'SH1106 128×64 OLED', node: 'oled', anchor: [122, 22, -43], normal: [0, 0.3, 1],
     role: 'Local status annunciation on the board (software I²C). It is not a control surface. The firmware does not transmit the screen contents, so the twin can only show a reconstruction from telemetry.',

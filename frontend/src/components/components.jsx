@@ -79,7 +79,7 @@ export function SimulationBanner({ mode = 'SIMULATION', physical = false }) {
       <FlaskConical size={15} aria-hidden="true" />
       <strong>{physical ? 'PHYSICAL DEVICE CONNECTED' : mode}</strong>
       {physical
-        ? <span>A device is connected over USB. Simulated data is labelled SIM and device readings HW. Physical motor control is disabled; this is not hardware validation.</span>
+        ? <span>A physical device is connected, but the values and motor controls in this mode belong to the software simulator. Switch to Physical mode to use the device.</span>
         : <span>All values below are simulated. No physical motor is connected or controlled. Not hardware evidence.</span>}
     </div>
   );
@@ -95,7 +95,8 @@ const PROV = {
   HUMAN_CONFIRMED: { cls: 'human', text: 'HUMAN', title: 'Confirmed by a person' },
 };
 export function ProvBadge({ kind = 'SIMULATED' }) {
-  const p = PROV[kind] || PROV.SIMULATED;
+  // A kind without a badge of its own is written out. It must never read as SIM: that would be a statement about where the value came from.
+  const p = PROV[kind] || { cls: 'off', text: String(kind ?? 'UNKNOWN').replaceAll('_', ' '), title: `Source: ${kind ?? 'not stated'}` };
   return <span className={`tq-prov tq-prov-${p.cls}`} title={p.title} aria-label={p.title}>{p.text}</span>;
 }
 
@@ -396,4 +397,21 @@ const SOURCE = {
 export function SourceTag({ kind = 'UNKNOWN' }) {
   const [cls, text, help] = SOURCE[kind] || SOURCE.UNKNOWN;
   return <span className={`tq-source tq-prov-${cls}`} title={help}>{text}<span className="tq-sr"> ({help})</span></span>;
+}
+
+/** Catches a page that cannot be loaded or drawn (a lazy chunk that cannot be fetched, a render error) and keeps the rest of the application usable.
+ *  The technical detail goes to the console only. A failed lazy import stays failed, so the way back is a reload. */
+export class PageErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error, info) { console.error('TORQVA page error:', error, info); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <AlertPanel tone="crit" title="This page could not be shown" testid="page-error"
+        action={<button type="button" className="tq-btn tq-primary" onClick={() => window.location.reload()}>Reload TORQVA</button>}>
+        Part of the interface could not be loaded or drawn. Check that the server is running, then reload. Other pages may still work.
+      </AlertPanel>
+    );
+  }
 }

@@ -6,9 +6,10 @@
 .tq-top { gap: 10px 12px; }
 .tq-top > .tq-grow { min-width: 0; flex-shrink: 1; }
 .tq-top .tq-seg { flex-shrink: 0; }
-.tq-ctx-mode { flex: 1 1 150px; }
+.tq-ctx-mode { flex: 999 1 150px; max-width: max-content; }   /* takes the free space first, up to its own text; the spacer gets the rest */
 .tq-ctx-device { max-width: 230px; }
 .tq-ctx-text span { max-width: 30ch; }
+.tq-top .tq-ctx-mode .tq-env-text { max-width: none; }   /* the environment sentence is read whole when there is room, and ends in an ellipsis only when there is not */
 .tq-nav svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .tq-nav-label { min-width: 0; line-height: 1.4; }
 .tq-nav { align-items: center; padding-block: 7px; }
@@ -28,6 +29,8 @@
 .tq-card-foot { align-items: center; gap: 8px 18px; }
 .tq-card-foot .tq-link { white-space: normal; text-align: left; }
 .tq-stats { gap: 16px; margin-bottom: 24px; }
+/* four tiles in a narrow window: two and two, never three and one */
+@media (min-width: 561px) and (max-width: 1000px) { .tq-stats:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .tq-stat { gap: 14px; padding: 18px 20px; }
 .tq-stat-sub { line-height: var(--tq-lh-desc); }
 .tq-alertpanel { padding: 16px 20px; margin-bottom: 20px; }
@@ -83,7 +86,7 @@
 [data-page=live] .tq-sticky-side { position: static; }
 .tq-callout-source { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; }
 /* The channel details column is much shorter than the chart grid beside it: it follows the scroll instead of leaving a blank column. */
-[data-page=live][data-mode=PHYSICAL] .tq-mon-livegrid > .tq-stack { position: sticky; top: 112px; max-height: calc(100vh - 124px); overflow-y: auto; overscroll-behavior: contain; }   /* never taller than the visible area (1366x768 cut it off by 10 px) */
+[data-page=live][data-mode=PHYSICAL] .tq-mon-livegrid > .tq-stack:last-child { position: sticky; top: 112px; max-height: calc(100vh - 124px); overflow-y: auto; overscroll-behavior: contain; }   /* never taller than the visible area (1366x768 cut it off by 10 px) */
 [data-page=live] [aria-labelledby=c-devdetails] .tq-metric { flex-wrap: wrap; gap: 5px 10px; }
 [data-page=live] [aria-labelledby=c-devdetails] .tq-metric dd { margin-left: auto; }
 [data-page=live] [aria-labelledby=c-devsamples] { margin-top: 18px; }
@@ -119,7 +122,7 @@
 /* Overview status tiles: the connection pill and the Hardware Manager link share one line, so the device tile is no taller than its neighbours need. */
 [data-page=overview] .tq-mon-status .tq-stat-body { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 [data-page=overview] .tq-mon-status .tq-stat-body > :is(.tq-stat-label, .tq-stat-value, .tq-stat-sub) { flex: 0 0 100%; }
-@media (min-width: 1100px) { [data-page=overview] .tq-mon-status .tq-stats { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr); } }   /* the device tile carries the most text */
+@media (min-width: 1100px) { [data-page=overview] .tq-mon-status .tq-stats:has(> :nth-child(3):last-child) { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr); } }   /* the device tile carries the most text */
 [data-page=overview] .tq-mon-status .tq-stat-body > .tq-mon-statpill, [data-page=overview] .tq-mon-status .tq-stat-body > .tq-stat-action { margin-top: 4px; }
 /* Speed status bar: on a laptop the zone limits wrap inside the bar so the Alarm toggle stays on the same line. */
 @media (max-width: 1500px) { .tq-speed-bands { max-width: 300px; } }
@@ -271,6 +274,13 @@
   .tq-overview-workspace .tq-mon-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tq-wf-patterns { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
+/* A list that puts several label/value pairs side by side keeps the full card width. */
+[data-page=device] [aria-labelledby=c-session] .tq-kv, .tq-as-cols--stack .tq-kv { max-width: none; }
+/* Sentences stay readable on wide cards. */
+.tq-view:not([data-page=twin]) :is(.tq-callout > p, .tq-card > p, .tq-card-sub) { max-width: 90ch; }
+/* QHD and 4K: the workspace grows with the screen instead of staying a 1520 px column in the middle of it. */
+@media (min-width: 2200px) { .tq-main:not(:has([data-page=twin])) { max-width: 1920px; } }
+@media (min-width: 3200px) { .tq-main:not(:has([data-page=twin])) { max-width: 2400px; } }
 @media (min-width: 861px) and (max-width: 1536px) {
   .tq-top { flex-wrap: wrap; padding-inline: 20px; }
   .tq-top .tq-user-name { display: none; }
@@ -297,15 +307,17 @@
 }
 @media (max-width: 1280px) and (min-width: 861px) {
   .tq-top .tq-ctx { padding-inline: 6px; }
-  .tq-top > .tq-ctx-mode { flex: 1 0 190px; }
+  .tq-top > .tq-ctx-mode { flex: 999 0 190px; }
   .tq-top .tq-ctx-text span { white-space: nowrap; }
   .tq-top [data-testid=mode-switch] { order: 10; }
   .tq-wf-patterns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-height: 800px) and (min-width: 861px) {
-  .tq-nav { min-height: 32px; padding-block: 5px; }
-  .tq-navgroup + .tq-navgroup { margin-top: 9px; }
-  .tq-navgroup-label { margin-bottom: 3px; }
+  /* every page stays visible in the menu at 1366x768 */
+  .tq-nav { min-height: 28px; padding-block: 3px; }
+  .tq-sidebar ul { gap: 1px; }
+  .tq-navgroup + .tq-navgroup { margin-top: 5px; }
+  .tq-navgroup-label { margin-bottom: 1px; }
 }
 @media (max-width: 1100px) {
   .tq-overview-workspace, .tq-scn-layout, .tq-lab-top, .tq-firmware-workspace { grid-template-columns: minmax(0, 1fr); }
@@ -324,3 +336,5 @@
   [data-page=workflow] .tq-an-flow .tq-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-page=overview][data-mode=SIMULATION] [aria-labelledby=c-simtel] .tq-metrics { grid-template-columns: minmax(0, 1fr); }
 }
+/* Sensor cards can be narrow on very wide screens (six columns): the validity pill goes under the name instead of past the edge. */
+.tq-sx-sensor > header { flex-wrap: wrap; }

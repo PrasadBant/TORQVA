@@ -18,7 +18,7 @@
 .dv2-assess-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: var(--tq-r); background: var(--tq-s2); color: var(--tq-muted); }
 .dv2-assess-body { flex: 1 1 auto; min-width: 0; display: grid; gap: 3px; }
 .dv2-assess-title { font-size: 1.25rem; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
-.dv2-assess-text { margin: 0; max-width: 78ch; font-size: var(--tq-fs-body); line-height: 1.48; color: var(--tq-text-2); }
+.dv2-assess-text { margin: 0; max-width: 104ch; font-size: var(--tq-fs-body); line-height: 1.48; color: var(--tq-text-2); }
 .dv2-assess-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-end; flex: none; }
 .dv2-assess.tone-ok { border-left-color: var(--tq-ok); } .dv2-assess.tone-ok .dv2-assess-icon, .dv2-assess.tone-ok .dv2-assess-title { color: var(--tq-ok); }
 .dv2-assess.tone-warn { border-left-color: var(--tq-warn); } .dv2-assess.tone-warn .dv2-assess-icon, .dv2-assess.tone-warn .dv2-assess-title { color: var(--tq-warn); }
@@ -55,7 +55,7 @@
 .dv2-findings h4 { font-size: var(--tq-fs-subhead); font-weight: 600; line-height: 1.4; }
 .dv2-findings p { margin: 4px 0 0; font-size: var(--tq-fs-desc); line-height: 1.55; color: var(--tq-muted); }
 .dv2-findings li.tone-warn h4 { color: var(--tq-warn); } .dv2-findings li.tone-crit h4 { color: var(--tq-crit); } .dv2-findings li.tone-ok h4 { color: var(--tq-ok); }
-.dv2-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--tq-fs-desc); font-weight: 500; color: var(--tq-accent); cursor: pointer; }
+.dv2-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; margin-top: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--tq-fs-desc); font-weight: 500; color: var(--tq-accent); cursor: pointer; }
 .dv2-link:hover { text-decoration: underline; }
 .dv2-link:focus-visible { outline: none; box-shadow: var(--tq-ring); border-radius: 4px; }
 .dv2-next { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--tq-border-soft); display: grid; gap: 6px; }

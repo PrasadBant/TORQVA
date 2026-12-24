@@ -113,6 +113,8 @@ export const Sparkline = React.memo(function Sparkline({ data, dataKey, color, h
   );
 });
 
+const PINNED_HIDES_HOVER = { display: 'none' };   // a pinned point and the hover tooltip would otherwise overlap
+
 /** Inspector Popover for Click-to-Inspect (Feature 6) */
 export function ChartInspectPopover({ point, onClose }) {
   if (!point) return null;
@@ -120,49 +122,13 @@ export function ChartInspectPopover({ point, onClose }) {
   const timeStr = isWall ? new Date(point.t * 1000).toLocaleTimeString() : `t = ${Number(point.t).toFixed(1)} s`;
 
   return (
-    <div
-      className="tq-chart-inspect-popover"
-      data-testid="chart-inspect-popover"
-      style={{
-        position: 'absolute',
-        top: '8px',
-        right: '12px',
-        background: 'var(--tq-surface-3, #1e293b)',
-        border: '1px solid var(--tq-border, #475569)',
-        borderRadius: '6px',
-        padding: '8px 12px',
-        fontSize: '0.8rem',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-        zIndex: 10,
-        minWidth: '170px',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px', gap: '8px' }}>
-        <span className="tq-num" style={{ fontWeight: 600, color: 'var(--tq-text-muted, #94a3b8)' }}>{timeStr}</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span
-            className="tq-pill"
-            data-testid="inspect-quality-badge"
-            style={{
-              padding: '1px 5px',
-              fontSize: '0.7rem',
-              borderRadius: '4px',
-              background: point.quality === 'VALID' ? 'rgba(16,185,129,0.2)' : point.quality === 'STALE' ? 'rgba(245,158,11,0.2)' : 'rgba(239,68,68,0.2)',
-              color: point.quality === 'VALID' ? '#10b981' : point.quality === 'STALE' ? '#f59e0b' : '#ef4444',
-            }}
-          >
-            {point.quality}
-          </span>
-          <button
-            type="button"
-            className="tq-iconbtn"
-            onClick={onClose}
-            aria-label="Close inspector"
-            style={{ width: '18px', height: '18px', padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', color: 'inherit' }}
-          >
-            ×
-          </button>
-        </div>
+    <div className="tq-chart-inspect-popover" data-testid="chart-inspect-popover">
+      <div className="tq-chart-inspect-head">
+        <span className="tq-num">{timeStr}</span>
+        <span>
+          <span className={`tq-pill ${point.quality === 'VALID' ? 'tq-ok' : point.quality === 'STALE' ? 'tq-warn' : 'tq-crit'}`} data-testid="inspect-quality-badge">{point.quality}</span>
+          <button type="button" className="tq-iconbtn" onClick={onClose} aria-label="Close inspector">×</button>
+        </span>
       </div>
       <div>
         <strong>{point.name}: </strong>
@@ -204,11 +170,11 @@ export const TrendLines = React.memo(function TrendLines({ data, lines, height, 
     <div style={{ position: 'relative', width: '100%', height }}>
       {inspected && <ChartInspectPopover point={inspected} onClose={() => setInspected(null)} />}
       <ResponsiveContainer width="100%" height={height}>
-        <LineChart data={displayData} onClick={handleClick} margin={{ top: unit ? 22 : 6, right: 10, bottom: 0, left: 0 }}>
+        <LineChart data={displayData} onClick={handleClick} margin={{ top: unit ? 22 : 6, right: 18, bottom: 0, left: 0 }}>
           <CartesianGrid {...GRID} />
-          <XAxis dataKey="t" minTickGap={28} tickFormatter={(x) => `${Math.round(x)}s`} {...AXIS} />
+          <XAxis dataKey="t" minTickGap={28} tickMargin={8} tickFormatter={(x) => `${Math.round(x)}s`} {...AXIS} />
           <YAxis {...(yDomain ? {} : scale)} domain={yDomain || scale.domain || ['auto', 'auto']} width={54} tickFormatter={(v) => fixed(v, digits, true)} label={unitLabel(unit)} {...AXIS} axisLine={false} />
-          <Tooltip {...TOOLTIP} formatter={(v) => tipValue(v, digits, unit)} labelFormatter={(x) => `t = ${Math.round(x)} s`} />
+          <Tooltip wrapperStyle={inspected ? PINNED_HIDES_HOVER : undefined} {...TOOLTIP} formatter={(v) => tipValue(v, digits, unit)} labelFormatter={(x) => `t = ${Math.round(x)} s`} />
           <Legend {...LEGEND} />
           {lines.map((l) => (
             <Line key={l.key} dataKey={l.key} name={l.name} stroke={l.color} strokeDasharray={l.dash} strokeWidth={l.dash ? 1.5 : 2} dot={false} activeDot={{ r: 4.5, strokeWidth: 0, cursor: 'pointer' }} isAnimationActive={false} connectNulls={false} />
@@ -230,7 +196,7 @@ export const ScoreChart = React.memo(function ScoreChart({ data, height }) {
 
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <LineChart data={displayData} margin={{ top: 22, right: 10, bottom: 0, left: 0 }}><CartesianGrid {...GRID} /><XAxis dataKey="t" minTickGap={28} tickFormatter={(x) => `${Math.round(x)}s`} {...AXIS} />
+      <LineChart data={displayData} margin={{ top: 22, right: 10, bottom: 0, left: 0 }}><CartesianGrid {...GRID} /><XAxis dataKey="t" minTickGap={28} tickMargin={8} tickFormatter={(x) => `${Math.round(x)}s`} {...AXIS} />
         <YAxis scale="log" domain={[0.05, 'auto']} allowDataOverflow width={46} tickFormatter={(x) => (x >= 1 ? x.toFixed(0) : x.toFixed(2))} label={unitLabel('× threshold')} {...AXIS} axisLine={false} />
         <Tooltip {...TOOLTIP} formatter={(v) => tipValue(v, 2, '× threshold')} labelFormatter={(x) => `t = ${Math.round(x)} s`} /><Legend {...LEGEND} />
         <ReferenceLine y={1} stroke="var(--tq-crit)" strokeDasharray="4 3" label={{ value: 'threshold = 1', position: 'insideTopRight', fill: 'var(--tq-crit)', fontSize: 11 }} />
@@ -281,11 +247,11 @@ export const HistoryChart = React.memo(function HistoryChart({ data, name, heigh
     <div style={{ position: 'relative', width: '100%', height }}>
       {inspected && <ChartInspectPopover point={inspected} onClose={() => setInspected(null)} />}
       <ResponsiveContainer width="100%" height={height}>
-        <LineChart data={displayData} onClick={handleClick} margin={{ top: unit ? 22 : 6, right: 10, bottom: 0, left: 0 }}>
+        <LineChart data={displayData} onClick={handleClick} margin={{ top: unit ? 22 : 6, right: 40, bottom: 0, left: 0 }}>
           <CartesianGrid {...GRID} />
-          <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(x) => new Date(x * 1000).toLocaleTimeString()} minTickGap={40} {...AXIS} />
+          <XAxis dataKey="t" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(x) => new Date(x * 1000).toLocaleTimeString()} minTickGap={40} tickMargin={8} {...AXIS} />
           <YAxis width={54} {...scale} domain={scale.domain || ['auto', 'auto']} tickFormatter={(v) => fixed(v, digits, true)} label={unitLabel(unit)} {...AXIS} axisLine={false} />
-          <Tooltip labelFormatter={(x) => new Date(x * 1000).toLocaleTimeString()} formatter={(v) => tipValue(v, digits, unit)} {...TOOLTIP} />
+          <Tooltip labelFormatter={(x) => new Date(x * 1000).toLocaleTimeString()} formatter={(v) => tipValue(v, digits, unit)} {...TOOLTIP} wrapperStyle={inspected ? PINNED_HIDES_HOVER : undefined} />
           <Line dataKey="v" name={name} stroke={color} strokeWidth={2} dot={false} activeDot={{ r: 4.5, strokeWidth: 0, cursor: 'pointer' }} isAnimationActive={false} connectNulls={false} />
         </LineChart>
       </ResponsiveContainer>

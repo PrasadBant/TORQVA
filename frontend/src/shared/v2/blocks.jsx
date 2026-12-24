@@ -4,6 +4,7 @@
 // These blocks hold no data of their own: a page passes in values the backend already computed, and a missing value is shown as unavailable,
 // never as a zero or a default.
 import React, { useId, useState } from 'react';
+import { ProvBadge } from '../../components/components.jsx';
 import { ArrowRight, AlertTriangle, CheckCircle2, ChevronDown, HelpCircle, Clock, WifiOff, Info } from 'lucide-react';
 
 const TONE_ICON = { ok: CheckCircle2, warn: AlertTriangle, crit: AlertTriangle, info: Info, neutral: HelpCircle, wait: Clock, off: WifiOff };
@@ -25,6 +26,12 @@ export function Assessment({ tone = 'neutral', icon, title, children, label = 'A
 }
 
 /** A row of key measurements. */
+/** Provenance of a piece of evidence; nothing when the evidence states none. */
+export function EvidenceSource({ kind }) {
+  if (!kind) return null;
+  return <ProvBadge kind={kind === 'COMMANDED' ? 'COMMAND' : kind} />;
+}
+
 export function MeasureGrid({ children, cols, label = 'Key measurements' }) {
   return <div className="dv2-measures" role="group" aria-label={label} style={cols ? { '--dv2-cols': cols } : undefined}>{children}</div>;
 }

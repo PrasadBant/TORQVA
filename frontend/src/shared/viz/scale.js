@@ -36,10 +36,14 @@ export function timeTicks(t0, t1, count = 6) {
   return out;
 }
 
+/** Simulated time and recordings with a session clock count seconds from the start of the run. Only a value past 1973 is a date and may be written as a time of day. */
+export const isCalendar = (t) => t >= 1e8;
+
 export function formatTime(t, kind, span) {
   if (!isNum(t)) return '';
   if (kind === 'relative') { const a = Math.abs(t); return `${t < 0 ? '−' : t > 0 ? '+' : ''}${a >= 120 ? `${(a / 60).toFixed(a % 60 ? 1 : 0)} min` : `${a % 1 ? a.toFixed(1) : a.toFixed(0)} s`}`; }
   if (kind === 'number') return String(Number(t.toPrecision(6)));
+  if (!isCalendar(t)) return `${Number(t.toFixed(span != null && span < 30 ? 1 : 0))} s`;
   const d = new Date(t * 1000);
   const hms = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
   return span != null && span >= 86400 * 1.5 ? `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${hms.slice(0, 5)}` : span != null && span < 30 ? `${hms}.${String(d.getMilliseconds()).padStart(3, '0').slice(0, 1)}` : hms;
@@ -209,7 +213,7 @@ export function unit(v, domain, center = null) {
 /** Relative luminance based text colour for a filled cell (WCAG AA crossover ~0.18). */
 export function textOn(bg) {
   const [r, g, b] = hex(bg).map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? '#101828' : '#ffffff';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
 }
 
 /* ------------------------------------------------------------------------------------------------ export */
@@ -220,7 +224,7 @@ export function seriesToCsv(series, t0 = -Infinity, t1 = Infinity) {
   for (const s of series) {
     for (const [t, v] of s.data) {
       if (t < t0 || t > t1) continue;
-      rows.push([s.label || s.id, s.unit || '', s.source || '', t, s.relative ? '' : new Date(t * 1000).toISOString(), isNum(v) ? v : '']);
+      rows.push([s.label || s.id, s.unit || '', s.source || '', t, s.relative || !isCalendar(t) ? '' : new Date(t * 1000).toISOString(), isNum(v) ? v : '']);
     }
   }
   return rows.map((r) => r.map(q).join(',')).join('\n');

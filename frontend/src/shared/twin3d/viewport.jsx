@@ -8,7 +8,16 @@ import { TwinEngine, PRESETS } from './engine.js';
 import { layoutCallouts } from './overlay.js';
 import { ProvBadge } from '../../components/components.jsx';
 
-const CARD_W = 170, CARD_H = 50;
+const CARD_W = 186, CARD_H = 50;
+const APART = 30;                                                       // marker buttons are 30 px wide: centres this far apart never share a target
+/** Screen-space only: a marker that would cover an earlier one is drawn at the nearest free place beside it. The part and its anchor do not move. */
+function apart(x, y, spots) {
+  const free = (p) => !spots.some((s) => Math.abs(s.x - p.x) < APART - 0.5 && Math.abs(s.y - p.y) < APART - 0.5);
+  if (free({ x, y })) return { x, y };
+  const near = spots.flatMap((s) => [{ x: s.x - APART, y }, { x: s.x + APART, y }, { x, y: s.y - APART }, { x, y: s.y + APART }]).filter(free);
+  const far = (p) => (p.x - x) ** 2 + (p.y - y) ** 2;
+  return near.sort((p, q) => far(p) - far(q))[0] || { x, y };
+}
 const PROV_TEXT = { SIMULATED: 'simulated', MEASURED: 'measured on hardware', DERIVED: 'derived', COMMAND: 'commanded', DEVICE: 'reported by the device', PREDICTED: 'model prediction', HUMAN_CONFIRMED: 'confirmed by a person' };
 /** Data layer: what the part's own lead reading is, from the mode mapping only (status and provenance); mechanical parts have none. */
 export const layerTones = (list) => Object.fromEntries(list.filter((i) => i.sensor).map((i) => [i.id, layerStatus(i)]));
@@ -97,10 +106,13 @@ export default function TwinViewport({ items, selected, onSelect, motion, freshn
     // labels that would overlap an already placed one are hidden (the selected part and front-facing parts are placed first)
     const order = pts.slice().sort((a, b) => (b.id === selRef.current) - (a.id === selRef.current) || a.back - b.back);
     const taken = [];
+    const spots = [];                                                  // where earlier markers sit: a later one that would cover it is drawn a few pixels aside
     for (const p of order) {
       const el = markerRefs.current[p.id];
       if (!el) continue;
-      put(el, p.inView, `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0)`);
+      const at = p.inView ? apart(p.x, p.y, spots) : p;
+      if (p.inView) spots.push(at);
+      put(el, p.inView, `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0)`);
       if (el._back !== p.back) { el._back = p.back; el.toggleAttribute('data-back', p.back); }      // data attributes: React's className updates leave them alone
       if (o.labels && p.inView) {
         const r = { x0: p.x - 12, y0: p.y - 12, x1: p.x + 30 + (itemsRef.current[p.id]?.short.length || 8) * 6.6, y1: p.y + 12 };

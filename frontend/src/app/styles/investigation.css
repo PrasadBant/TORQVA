@@ -25,7 +25,7 @@
 .tq-inv5-hitem-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .tq-inv5-hitem-rank { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--tq-fs-body, 0.96875rem); line-height: 1.4; color: var(--tq-text); }
 .tq-inv5-badge { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 999px; font: 700 var(--tq-fs-status, 0.8125rem)/1 var(--tq-font); background: var(--tq-s2); border: 1px solid var(--tq-border); color: var(--tq-text); }
-.tq-inv5-hitem.is-selected .tq-inv5-badge { background: var(--tq-accent); border-color: var(--tq-accent); color: #fff; }
+.tq-inv5-hitem.is-selected .tq-inv5-badge { background: var(--tq-accent-solid); border-color: var(--tq-accent-solid); color: #fff; }
 .tq-inv5-scorebar { height: 7px; border-radius: 999px; background: var(--tq-s2); overflow: hidden; }
 .tq-inv5-scorefill { height: 100%; border-radius: 999px; background: var(--tq-accent); transition: width .22s var(--tq-ease); }
 
@@ -33,7 +33,7 @@
 .tq-inv5 .tq-viz-matrix { gap: 4px; padding: 14px 16px; }
 .tq-inv5 .tq-viz-matrix > strong { font-size: var(--tq-fs-chart, 0.8125rem); font-weight: 600; color: var(--tq-text-2, var(--tq-muted)); padding: 6px 8px; line-height: 1.35; }
 .tq-inv5 .tq-viz-matrix > button { min-height: 48px; padding: 4px 6px; font: 600 var(--tq-fs-chart, 0.8125rem)/1.25 var(--tq-mono); }
-.tq-inv5 .tq-viz-matrix > button small { font-size: 11px; opacity: .9; }
+.tq-inv5 .tq-viz-matrix > button small { font-size: 11px; }
 .tq-inv5 .tq-viz-scale { font-size: var(--tq-fs-chart, 0.8125rem); }
 
 /* Fault Knowledge Graph */
@@ -48,7 +48,9 @@
 .tq-inv5-graph-svg { width: 100%; height: 440px; display: block; cursor: grab; user-select: none; }
 .tq-inv5-graph-svg:active { cursor: grabbing; }
 .tq-inv5-node { cursor: pointer; transition: opacity .16s var(--tq-ease); }
-.tq-inv5-node.is-dimmed { opacity: 0.28; }
+/* Dimming fades the box only: faded text was unreadable (about 1.6:1). */
+.tq-inv5-node.is-dimmed rect { opacity: 0.35; }
+.tq-inv5-node.is-dimmed text { fill: var(--tq-muted); font-weight: 400; }
 .tq-inv5-node rect { fill: var(--tq-s1); stroke: var(--tq-border-strong); stroke-width: 1.4; transition: stroke .15s var(--tq-ease), stroke-width .15s var(--tq-ease); }
 .tq-inv5-node.type-candidate_hypothesis rect { stroke: var(--tq-accent); stroke-width: 1.7; }
 .tq-inv5-node.type-observed_anomaly rect { stroke: var(--tq-warn); }

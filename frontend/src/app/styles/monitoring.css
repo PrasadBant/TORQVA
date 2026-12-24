@@ -74,9 +74,24 @@
 .tq-mon-live > .tq-callout { margin: 0; }
 .tq-mon-live .tq-alertpanel { margin: 0; }
 @media (max-width: 1100px) { .tq-mon-livegrid { grid-template-columns: minmax(0, 1fr); } .tq-mon-livegrid .tq-sticky-side { position: static; } }
+/* The four simulated signals pair up (2 x 2); an odd last chart takes the row. */
+[data-page=live] .tq-mon-charts.tq-mon-charts--pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tq-mon-charts--pairs > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (max-width: 760px) { [data-page=live] .tq-mon-charts.tq-mon-charts--pairs { grid-template-columns: minmax(0, 1fr); } }
+/* The timeline scrolls inside its card so the side column stays about as tall as the charts. */
+.tq-mon-events .tq-feed, .tq-mon-events ol { max-height: 240px; overflow-y: auto; }
+/* Channels without data: still listed, but compact. */
+.tq-mon-nodata > p { margin: 0 0 8px; }
+.tq-mon-nodata .tq-mon-charts, [data-page=live] .tq-mon-nodata .tq-mon-charts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.tq-mon-nodata .tq-mon-nochart { min-height: 0; padding: 6px; }
 
 .tq-mon-status .tq-stat.tq-off .tq-stat-value { color: var(--tq-text-2); }
 .tq-mon-status .tq-stat-value { font-size: 17px; }
+/* Status tiles share each row's width, so five tiles never leave a hole. */
+.tq-mon-status .tq-stats { display: flex; flex-wrap: wrap; }
+.tq-mon-status .tq-stats > .tq-stat { flex: 1 1 240px; }
+.tq-speed .tq-speed-bands { font-family: inherit; font-variant-numeric: tabular-nums; }
+.tq-mon-stepnum { display: inline-block; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--tq-accent-solid); color: #fff; text-align: center; line-height: 20px; font-size: 12px; font-weight: 700; }
 
 /* Overview: the motor's condition and the one next step, above everything else. The status colour is a left rule and the icon only. */
 .tq-ov-health { --h: var(--tq-accent); display: flex; align-items: center; gap: 14px; margin: 0 0 14px; padding: 14px 16px; border: 1px solid var(--tq-border); border-left: 4px solid var(--h); border-radius: var(--tq-r-l); background: var(--tq-s1); }
@@ -93,66 +108,23 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--tq-surface-2, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--tq-border, rgba(255, 255, 255, 0.12));
+  min-height: 32px;
+  background: var(--tq-s2);
+  border: 1px solid var(--tq-border);
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 0.78rem;
+  padding: 4px 12px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: var(--tq-text, #f8fafc);
+  color: var(--tq-text);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background .15s var(--tq-ease), border-color .15s var(--tq-ease);
 }
-.tq-rec-indicator:hover {
-  background: var(--tq-surface-3, rgba(255, 255, 255, 0.1));
-}
-.tq-rec-indicator.active {
-  border-color: rgba(239, 68, 68, 0.6);
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
-}
-.tq-rec-dot {
-  font-size: 0.8rem;
-  color: var(--tq-text-muted, #94a3b8);
-}
-.tq-rec-dot.pulsing {
-  color: #ef4444;
-  animation: tq-pulse 1s ease-in-out infinite;
-}
+.tq-rec-indicator:hover { background: var(--tq-s3); }
+.tq-rec-indicator.active { border-color: color-mix(in srgb, var(--tq-crit) 60%, transparent); background: color-mix(in srgb, var(--tq-crit) 10%, var(--tq-s1)); color: var(--tq-crit); }
+.tq-rec-dot { font-size: 12px; color: var(--tq-muted); }
+.tq-rec-dot.pulsing { color: var(--tq-crit); animation: tq-pulse 1s ease-in-out infinite; }
 
 /* Modal scrim for recording sessions popup */
-.tq-modal-scrim {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 1rem;
-}
-.tq-modal {
-  background: var(--tq-surface, #0f172a);
-  border: 1px solid var(--tq-border, #334155);
-  border-radius: 10px;
-  padding: 1.25rem;
-  color: var(--tq-text, #f8fafc);
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
-}
-.tq-theme-light .tq-modal {
-  background: #ffffff;
-  border-color: #e2e8f0;
-  color: #0f172a;
-}
-.tq-theme-light .tq-rec-indicator {
-  background: rgba(0, 0, 0, 0.05);
-  border-color: rgba(0, 0, 0, 0.12);
-  color: #1e293b;
-}
-.tq-theme-light .tq-chart-inspect-popover {
-  background: #ffffff !important;
-  border-color: #cbd5e1 !important;
-  color: #0f172a !important;
-}
+.tq-modal-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+.tq-modal { background: var(--tq-s1); border: 1px solid var(--tq-border); border-radius: var(--tq-r-l); padding: 20px; color: var(--tq-text); box-shadow: var(--tq-shadow-3); }
 

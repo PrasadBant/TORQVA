@@ -3,7 +3,7 @@
 .tq-rec6 { display: grid; gap: 12px; min-width: 0; }
 .tq-rec6 > * { min-width: 0; }
 .tq-rec6-head-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.tq-rec6-head-actions select { width: auto; max-width: min(100%, 440px); min-height: var(--tq-ctrl-h, 40px); font-size: 14.5px; }
+.tq-rec6-head-actions select { width: auto; max-width: min(100%, 620px); min-height: var(--tq-ctrl-h, 40px); font-size: 14.5px; }
 
 .tq-rec6-seg { display: inline-flex; padding: 4px; border-radius: 10px; background: var(--tq-s2); border: 1px solid var(--tq-border); gap: 4px; flex-wrap: wrap; }
 .tq-rec6-seg button {

@@ -269,7 +269,7 @@ export const Heatmap = React.memo(function Heatmap({ title, description, rows = 
         <span />{columns.map((c, j) => <strong key={`${c}-${j}`} role="columnheader">{c}</strong>)}
         {rows.map((r, i) => <React.Fragment key={`${r}-${i}`}><strong role="rowheader">{r}</strong>{columns.map((c, j) => { const v = values[i]?.[j]; const bg = isNum(v) ? colorAt(scale, unit(v, dm, center)) : null; const active = selected?.row === r && selected?.column === c; const diag = highlightDiagonal && i === j; return <button type="button" role="gridcell" key={`${c}-${j}`} className={`${active ? 'is-selected' : ''}${diag ? ' is-diag' : ''}`.trim()} style={bg ? { background: bg, color: textOn(bg) } : undefined} aria-label={`${r}, ${c}: ${isNum(v) ? formatValue(v, valueUnit) : 'unavailable'}`} onClick={() => choose(i, j)} onKeyDown={(e) => { if (['Enter', ' '].includes(e.key)) { e.preventDefault(); choose(i, j); } }}>{isNum(v) ? formatValue(v, '', digits) : '—'}{counts?.[i]?.[j] != null && <small>n={counts[i][j]}</small>}</button>; })}</React.Fragment>)}
       </div>
-    </div>{nums.length > 0 && <p className="tq-viz-scale"><span style={{ background: `linear-gradient(90deg, ${scale.stops.join(',')})` }} />{formatValue(dm[0], valueUnit)} <em>{scale.doc}</em> {formatValue(dm[1], valueUnit)}</p>}
+    </div>{nums.length > 0 && <p className="tq-viz-scale">{formatValue(dm[0], valueUnit)} <span style={{ background: `linear-gradient(90deg, ${scale.stops.join(',')})` }} /> {formatValue(dm[1], valueUnit)} <em>{scale.doc}</em></p>}
   </ChartShell>;
 });
 

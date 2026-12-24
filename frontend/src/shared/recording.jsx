@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   FileText,
@@ -38,6 +39,7 @@ const FALLBACK_TEMPLATES = [
 
 export function formatDuration(sec) {
   if (sec === null || sec === undefined || isNaN(sec)) return '00:00';
+  if (sec > 31536000) return 'invalid';      // a span of more than a year comes from mixed clocks in the file, not from a recording
   const total = Math.max(0, Math.floor(sec));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
@@ -92,58 +94,28 @@ export async function copyToClipboard(text) {
   }
 }
 
-function classificationStyle(cls, imported) {
-  if (imported) {
-    return { label: 'IMPORTED', bg: 'rgba(168,85,247,0.16)', fg: '#c084fc', border: 'rgba(168,85,247,0.35)' };
-  }
-  switch (cls) {
-    case 'VERIFIED_PHYSICAL':
-      return { label: 'VERIFIED_PHYSICAL', bg: 'rgba(16,185,129,0.16)', fg: '#34d399', border: 'rgba(16,185,129,0.4)' };
-    case 'SIMULATION':
-      return { label: 'SIMULATION', bg: 'rgba(56,189,248,0.16)', fg: '#38bdf8', border: 'rgba(56,189,248,0.35)' };
-    case 'PHYSICAL_UNVERIFIED':
-      return { label: 'PHYSICAL_UNVERIFIED', bg: 'rgba(245,158,11,0.16)', fg: '#fbbf24', border: 'rgba(245,158,11,0.35)' };
-    case 'TEST_GENERATED_PHYSICAL':
-      return { label: 'TEST_GENERATED', bg: 'rgba(148,163,184,0.15)', fg: '#94a3b8', border: 'rgba(148,163,184,0.3)' };
-    case 'DEVELOPMENT_RUN':
-      return { label: 'DEV_RUN', bg: 'rgba(148,163,184,0.15)', fg: '#94a3b8', border: 'rgba(148,163,184,0.3)' };
-    default:
-      return { label: cls || 'UNKNOWN', bg: 'rgba(239,68,68,0.14)', fg: '#f87171', border: 'rgba(239,68,68,0.3)' };
-  }
+// The recording's class in plain words. The code stays in the tooltip; a class the backend excludes from use says "Excluded" in words, not by colour alone.
+export function classificationLabel(cls, imported, reason = '') {
+  const mixed = /mixed|appended|another source/i.test(reason || '');
+  if (cls === 'TEST_GENERATED_PHYSICAL') return { label: mixed ? 'Excluded: mixed sources' : 'Excluded: test data, not physical', tone: 'crit' };
+  if (cls === 'UNKNOWN' || !cls) return { label: mixed ? 'Excluded: mixed sources' : 'Excluded: origin unknown', tone: 'crit' };
+  if (cls === 'DEVELOPMENT_RUN') return { label: 'Development run', tone: 'off' };
+  if (imported) return { label: 'Imported, unverified', tone: 'warn' };
+  if (cls === 'VERIFIED_PHYSICAL') return { label: 'Verified physical', tone: 'ok' };
+  if (cls === 'PHYSICAL_UNVERIFIED') return { label: 'Physical, unverified', tone: 'warn' };
+  if (cls === 'SIMULATION') return { label: 'Simulation', tone: 'sim' };
+  return { label: cls, tone: 'off' };
 }
 
-function Badge({ children, bg = 'rgba(148,163,184,0.14)', fg = 'inherit', border = 'rgba(148,163,184,0.25)', title }) {
-  return (
-    <span
-      title={title}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '3px',
-        padding: '1px 6px',
-        borderRadius: '4px',
-        fontSize: '0.7rem',
-        fontWeight: 600,
-        background: bg,
-        color: fg,
-        border: `1px solid ${border}`,
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {children}
-    </span>
-  );
+function Badge({ children, tone, title }) {
+  return <span title={title} className={`tq-recws-badge${tone ? ` is-${tone}` : ''}`}>{children}</span>;
 }
 
 /** Compact deterministic multi-trace SVG chart (no ResizeObserver flakiness in tests). */
 function CompactTraceSvg({ points, seriesDefs, xKey = 't_s', height = 150, emptyText = 'No telemetry points' }) {
   const validPts = useMemo(() => (Array.isArray(points) ? points : []), [points]);
   if (!validPts.length) {
-    return (
-      <div style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--tq-text-muted, #94a3b8)', fontSize: '0.8rem' }}>
-        {emptyText}
-      </div>
-    );
+    return <div className="tq-recws-trace-empty" style={{ height }}>{emptyText}</div>;
   }
 
   const W = 540;
@@ -161,10 +133,10 @@ function CompactTraceSvg({ points, seriesDefs, xKey = 't_s', height = 150, empty
 
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: `${height}px`, display: 'block', background: 'rgba(15,23,42,0.25)', borderRadius: '6px' }}>
-        <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} stroke="rgba(148,163,184,0.25)" strokeWidth="1" />
-        <text x={padL} y={H - 4} fontSize="9" fill="#94a3b8">{xMin.toFixed(1)}s</text>
-        <text x={W - padR} y={H - 4} fontSize="9" fill="#94a3b8" textAnchor="end">{xMax.toFixed(1)}s</text>
+      <svg viewBox={`0 0 ${W} ${H}`} className="tq-recws-trace" style={{ height }} role="img" aria-label={`Recorded traces over time: ${seriesDefs.map((sd) => sd.label).join(', ')}`}>
+        <line x1={padL} y1={H - padB} x2={W - padR} y2={H - padB} className="tq-recws-trace-axis" />
+        <text x={padL} y={H - 4}>{xMin.toFixed(1)}s</text>
+        <text x={W - padR} y={H - 4} textAnchor="end">{xMax.toFixed(1)}s</text>
         {seriesDefs.map((sd) => {
           const vals = validPts.map((p) => p[sd.key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
           if (!vals.length) return null;
@@ -189,7 +161,7 @@ function CompactTraceSvg({ points, seriesDefs, xKey = 't_s', height = 150, empty
             <polyline
               key={`${sd.key}-${si}`}
               fill="none"
-              stroke={sd.color}
+              style={{ stroke: sd.color }}
               strokeWidth="1.7"
               strokeLinejoin="round"
               points={ptsStr}
@@ -197,20 +169,21 @@ function CompactTraceSvg({ points, seriesDefs, xKey = 't_s', height = 150, empty
           ));
         })}
       </svg>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '6px', fontSize: '0.72rem' }}>
+      <div className="tq-recws-legend">
         {seriesDefs.map((sd) => {
           const vals = validPts.map((p) => p[sd.key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
           const latest = vals.length ? vals[vals.length - 1] : null;
           const maxV = vals.length ? Math.max(...vals) : null;
           return (
-            <span key={sd.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ width: '10px', height: '3px', background: sd.color, display: 'inline-block', borderRadius: '2px' }} />
+            <span key={sd.key}>
+              <i style={{ background: sd.color }} aria-hidden="true" />
               <span>{sd.label}:</span>
               <strong>{vals.length ? `${Number(latest).toFixed(sd.digits ?? 1)} (max ${Number(maxV).toFixed(sd.digits ?? 1)})` : '—'}</strong>
             </span>
           );
         })}
       </div>
+      <p className="tq-recws-hint">Each trace is scaled to its own minimum and maximum, so the lines show shape; read values from the legend.</p>
     </div>
   );
 }
@@ -284,19 +257,18 @@ export function RunComparisonTable({ compareIds, sessions, notes, comparisonData
 
   return (
     <div
-      className="tq-card"
-      style={{ padding: '12px', marginBottom: '12px', background: 'var(--tq-surface-2, rgba(255,255,255,0.06))', borderRadius: '6px', overflowX: 'auto' }}
+      className="tq-recws-panel tq-recws-compare"
       data-testid="run-comparison-view"
     >
-      <h4 style={{ margin: '0 0 8px 0', fontSize: '0.9rem' }}>Side-by-Side Run Comparison</h4>
-      <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
+      <h4>Side-by-Side Run Comparison</h4>
+      <table className="tq-table">
         <thead>
-          <tr style={{ borderBottom: '1px solid var(--tq-border, #334155)', textAlign: 'left' }}>
-            <th style={{ padding: '6px' }}>Metric</th>
+          <tr>
+            <th>Metric</th>
             {compareIds.map((cid, idx) => {
               const s = compRuns.find((r) => r.session_id === cid) || sessions.find((x) => x.session_id === cid);
               return (
-                <th key={cid} style={{ padding: '6px' }}>
+                <th key={cid}>
                   <code title={cid}>{cid.length > 28 ? `…${cid.slice(-26)}` : cid}</code> ({s?.mode || '—'}){idx === 0 ? ' [Base]' : ''}
                 </th>
               );
@@ -306,12 +278,12 @@ export function RunComparisonTable({ compareIds, sessions, notes, comparisonData
         <tbody>
           {statRows ? (
             statRows.map((row) => (
-              <tr key={row.key} style={{ borderBottom: '1px solid var(--tq-border, #334155)' }}>
-                <td style={{ padding: '6px', fontWeight: 600 }}>{row.label}</td>
+              <tr key={row.key}>
+                <td className="tq-recws-metric">{row.label}</td>
                 {compareIds.map((cid, idx) => {
                   const run = compRuns.find((r) => r.session_id === cid);
                   return (
-                    <td key={cid} style={{ padding: '6px' }}>
+                    <td key={cid}>
                       {run ? row.render(run, idx) : '—'}
                     </td>
                   );
@@ -320,26 +292,26 @@ export function RunComparisonTable({ compareIds, sessions, notes, comparisonData
             ))
           ) : (
             <>
-              <tr style={{ borderBottom: '1px solid var(--tq-border, #334155)' }}>
-                <td style={{ padding: '6px', fontWeight: 600 }}>Duration</td>
+              <tr>
+                <td className="tq-recws-metric">Duration</td>
                 {compareIds.map((cid) => (
-                  <td key={cid} style={{ padding: '6px' }}>
+                  <td key={cid}>
                     {formatDuration(sessions.find((s) => s.session_id === cid)?.duration_s)}
                   </td>
                 ))}
               </tr>
-              <tr style={{ borderBottom: '1px solid var(--tq-border, #334155)' }}>
-                <td style={{ padding: '6px', fontWeight: 600 }}>Points Recorded</td>
+              <tr>
+                <td className="tq-recws-metric">Points Recorded</td>
                 {compareIds.map((cid) => (
-                  <td key={cid} style={{ padding: '6px' }}>
+                  <td key={cid}>
                     {sessions.find((s) => s.session_id === cid)?.readings_count || 0}
                   </td>
                 ))}
               </tr>
-              <tr style={{ borderBottom: '1px solid var(--tq-border, #334155)' }}>
-                <td style={{ padding: '6px', fontWeight: 600 }}>Notes</td>
+              <tr>
+                <td className="tq-recws-metric">Notes</td>
                 {compareIds.map((cid) => (
-                  <td key={cid} style={{ padding: '6px' }}>
+                  <td key={cid}>
                     {notes?.[cid] || sessions.find((s) => s.session_id === cid)?.annotations?.notes || <span className="tq-muted">No notes</span>}
                   </td>
                 ))}
@@ -356,19 +328,17 @@ export function RunComparisonTable({ compareIds, sessions, notes, comparisonData
 export function SessionNoteEditor({ sessionId, initialText = '', onSave, onCancel }) {
   const [text, setText] = useState(initialText);
   return (
-    <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+    <div className="tq-recws-noteedit">
       <input
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        style={{ fontSize: '0.75rem', padding: '2px 4px', width: '110px' }}
         placeholder="Add note…"
         aria-label={`Note for session ${sessionId}`}
       />
       <button
         type="button"
         className="tq-btn tq-primary"
-        style={{ padding: '2px 6px', fontSize: '0.75rem' }}
         onClick={() => onSave(sessionId, text)}
       >
         Save
@@ -377,7 +347,6 @@ export function SessionNoteEditor({ sessionId, initialText = '', onSave, onCance
         <button
           type="button"
           className="tq-btn tq-ghost"
-          style={{ padding: '2px 6px', fontSize: '0.75rem' }}
           onClick={onCancel}
         >
           Cancel
@@ -777,66 +746,91 @@ export function RecordingModal({
   const selectedSession = sessions.find((s) => s.session_id === selectedSid) || null;
   const activeTemplateObj = templates.find((t) => t.id === annForm.experiment_template);
 
+  // Dialog behaviour: focus moves in, Tab stays inside, Escape closes, focus returns to what opened it.
+  const dialogRef = useRef(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return undefined;
+    const opener = document.activeElement;
+    dialogRef.current?.focus();
+    const onKey = (e) => {
+      const box = dialogRef.current;
+      if (!box) return;
+      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeRef.current(); return; }
+      if (e.key !== 'Tab') return;
+      const all = [...box.querySelectorAll('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled);
+      if (!all.length) return;
+      const first = all[0], last = all[all.length - 1], at = document.activeElement;
+      if (e.shiftKey && (at === first || at === box || !box.contains(at))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (at === last || !box.contains(at))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); if (opener?.isConnected) opener.focus?.(); };
+  }, [open]);
+
   if (!open) return null;
 
-  return (
+  const selectedClass = selectedSession ? classificationLabel(selectedSession.classification, selectedSession.imported, selectedSession.classification_reason) : null;
+
+  // Rendered at the shell, not inside the header that holds the REC button.
+  return createPortal((
     <div className="tq-modal-scrim" onClick={onClose}>
       <div
         className="tq-modal tq-recws"
         data-testid="recording-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tq-recws-title"
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="tq-modal-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span className={`tq-rec-dot ${status.active ? 'pulsing' : ''}`} style={{ fontSize: '1.2rem', color: status.active ? '#ef4444' : '#64748b' }}>●</span>
-            <h3 style={{ margin: 0 }}>Dataset & Recording Workspace</h3>
+        <div className="tq-modal-head tq-recws-head">
+          <div className="tq-recws-title">
+            <span className={`tq-rec-dot ${status.active ? 'pulsing' : ''}`} aria-hidden="true">●</span>
+            <h3 id="tq-recws-title">Dataset & Recording Workspace</h3>
             {facets && (
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <>
                 <Badge>{facets.total_sessions} sessions</Badge>
                 <Badge>{Number(facets.total_points || 0).toLocaleString()} pts</Badge>
-                {facets.incomplete_count > 0 && (
-                  <Badge bg="rgba(245,158,11,0.14)" fg="#fbbf24" border="rgba(245,158,11,0.3)">
-                    {facets.incomplete_count} incomplete
-                  </Badge>
-                )}
-                <Badge title={(facets.indexed_dirs || []).join('\n')}>
-                  {(facets.indexed_dirs || []).length || 1} folder(s)
-                </Badge>
-              </div>
+                {facets.incomplete_count > 0 && <Badge tone="warn">{facets.incomplete_count} incomplete</Badge>}
+                <Badge title={(facets.indexed_dirs || []).join('\n')}>{(facets.indexed_dirs || []).length || 1} folder(s)</Badge>
+              </>
             )}
           </div>
           <button type="button" className="tq-iconbtn" onClick={onClose} aria-label="Close modal">
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
         <div className="tq-modal-body tq-recws-body">
           {actionError && (
-            <div className="tq-callout crit" style={{ marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <AlertCircle size={14} /> <span>{actionError}</span>
+            <div className="tq-error" role="alert">
+              <AlertCircle size={14} aria-hidden="true" /> <span>{actionError}</span>
             </div>
           )}
           {actionMessage && (
-            <div className="tq-callout" style={{ marginBottom: '10px', padding: '8px 12px', borderRadius: '6px', background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.35)', fontSize: '0.8rem' }}>
+            <div className="tq-callout ok" role="status">
               {actionMessage}
             </div>
           )}
 
           {/* Active Recording Strip */}
-          <div className="tq-card" style={{ padding: '10px 12px', marginBottom: '12px', background: 'var(--tq-surface-2, rgba(255,255,255,0.04))', borderRadius: '6px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+          <div className="tq-recws-panel tq-recws-strip">
+            <div className="tq-recws-bar">
               <div>
                 <strong>Status: </strong>
-                <span style={{ color: status.active ? '#ef4444' : 'inherit', fontWeight: 600 }}>
+                <span className={status.active ? 'tq-recws-live' : 'tq-recws-idle'}>
                   {status.active ? 'RECORDING' : 'IDLE'}
                 </span>
                 {status.active ? (
-                  <div className="tq-small tq-muted" style={{ marginTop: '4px' }}>
+                  <div className="tq-small tq-muted">
                     Session: <code>{status.session_id}</code> ({status.mode}) · {status.readings_count ?? status.sample_count ?? 0} pts · {formatDuration(status.duration_s)}
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '6px', flexWrap: 'wrap' }}>
+                  <div className="tq-row">
                     <select
                       value={startTemplate}
                       onChange={(e) => setStartTemplate(e.target.value)}
@@ -860,15 +854,14 @@ export function RecordingModal({
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <div className="tq-row">
                 {status.active ? (
                   <button
                     type="button"
-                    className="tq-btn tq-btn-danger"
+                    className="tq-btn tq-danger"
                     onClick={handleStop}
                     disabled={!isOperator}
                     data-testid="recording-stop-btn"
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
                   >
                     <Square size={14} /> Stop Recording
                   </button>
@@ -879,7 +872,6 @@ export function RecordingModal({
                     onClick={handleStart}
                     disabled={!isOperator}
                     data-testid="recording-start-btn"
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
                   >
                     <Play size={14} /> Start Recording ({physicalMode ? 'PHYSICAL' : 'SIMULATION'})
                   </button>
@@ -892,7 +884,7 @@ export function RecordingModal({
           {/* Search & Filter Toolbar: one compact responsive row group */}
           <div className="tq-recws-filters" data-testid="recording-filters">
             <div className="tq-recws-search">
-              <Search size={13} className="tq-recws-search-ico" />
+              <Search size={13} className="tq-recws-search-ico" aria-hidden="true" />
               <input
                 type="text"
                 value={q}
@@ -910,13 +902,13 @@ export function RecordingModal({
 
             <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)} aria-label="Filter by classification">
               <option value="">All classifications</option>
-              <option value="VERIFIED_PHYSICAL">VERIFIED_PHYSICAL</option>
-              <option value="PHYSICAL_UNVERIFIED">PHYSICAL_UNVERIFIED</option>
-              <option value="IMPORTED">IMPORTED</option>
-              <option value="SIMULATION">SIMULATION</option>
-              <option value="TEST_GENERATED_PHYSICAL">TEST_GENERATED</option>
-              <option value="DEVELOPMENT_RUN">DEV_RUN</option>
-              <option value="UNKNOWN">UNKNOWN</option>
+              <option value="VERIFIED_PHYSICAL">Verified physical</option>
+              <option value="PHYSICAL_UNVERIFIED">Physical, unverified</option>
+              <option value="IMPORTED">Imported, unverified</option>
+              <option value="SIMULATION">Simulation</option>
+              <option value="TEST_GENERATED_PHYSICAL">Excluded: test or mixed data</option>
+              <option value="DEVELOPMENT_RUN">Development run</option>
+              <option value="UNKNOWN">Excluded: origin unknown</option>
             </select>
 
             <select value={completeFilter} onChange={(e) => setCompleteFilter(e.target.value)} aria-label="Filter by completeness">
@@ -964,7 +956,7 @@ export function RecordingModal({
                 </button>
               )}
               <button type="button" className="tq-btn tq-ghost" onClick={() => loadWorkspace(page)} disabled={loadingSessions}>
-                <RefreshCw size={13} className={loadingSessions ? 'spin' : ''} /> Refresh
+                <RefreshCw size={13} className={loadingSessions ? 'tq-spin' : ''} /> Refresh
               </button>
             </div>
           </div>
@@ -982,7 +974,7 @@ export function RecordingModal({
                   ? 'Loading recorded sessions…'
                   : filtersActive
                     ? 'No recorded sessions match these filters. Clear the filters to see every recording.'
-                    : 'No recorded sessions found.'}
+                    : 'No recorded sessions yet. Start a recording above, or import a dataset below.'}
               </p>
             ) : (
               <table className="tq-recws-table">
@@ -994,23 +986,23 @@ export function RecordingModal({
                   <col style={{ width: '104px' }} />
                   <col style={{ width: '72px' }} />
                   <col style={{ width: '19%' }} />
-                  <col style={{ width: '236px' }} />
+                  <col style={{ width: '250px' }} />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th style={{ padding: '6px 8px', width: '28px' }}>Cmp</th>
-                    <th style={{ padding: '6px 8px' }}>Session / Provenance</th>
-                    <th style={{ padding: '6px 8px' }}>Mode & Channels</th>
-                    <th style={{ padding: '6px 8px' }}>Points</th>
-                    <th style={{ padding: '6px 8px' }}>Duration</th>
-                    <th style={{ padding: '6px 8px' }}>Quality</th>
-                    <th style={{ padding: '6px 8px' }}>Notes & Tags</th>
-                    <th style={{ padding: '6px 8px', textAlign: 'right' }}>Exports</th>
+                    <th><abbr title="Select for comparison">Cmp</abbr></th>
+                    <th>Session / Provenance</th>
+                    <th>Mode & Channels</th>
+                    <th>Points</th>
+                    <th>Duration</th>
+                    <th>Quality</th>
+                    <th>Notes & Tags</th>
+                    <th>Exports</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sessions.map((s) => {
-                    const clsStyle = classificationStyle(s.classification, s.imported);
+                    const cls = classificationLabel(s.classification, s.imported, s.classification_reason);
                     const qScore = s.quality?.quality_score ?? (s.quality?.valid_fraction != null ? s.quality.valid_fraction * 100 : null);
                     const isSelected = selectedSid === s.session_id;
                     const sNote = s.annotations ? (s.annotations.notes || '') : (notes[s.session_id] ?? '');
@@ -1018,12 +1010,9 @@ export function RecordingModal({
                     return (
                       <tr
                         key={s.session_id}
-                        style={{
-                          borderBottom: '1px solid var(--tq-border, #334155)',
-                          background: isSelected ? 'rgba(56,189,248,0.08)' : 'transparent',
-                        }}
+                        className={isSelected ? 'is-selected' : undefined}
                       >
-                        <td style={{ padding: '6px 8px' }}>
+                        <td>
                           <input
                             type="checkbox"
                             checked={compareIds.includes(s.session_id)}
@@ -1031,30 +1020,29 @@ export function RecordingModal({
                             aria-label={`Select session ${s.session_id} for comparison`}
                           />
                         </td>
-                        <td style={{ padding: '6px 8px' }}>
+                        <td>
                           <button
                             type="button"
                             className="tq-linkbtn"
                             onClick={() => { setSelectedSid(s.session_id); if (activeTab === 'import') setActiveTab('preview'); }}
-                            style={{ textAlign: 'left', padding: 0, fontWeight: isSelected ? 700 : 500 }}
+                            aria-pressed={isSelected}
                           >
-                            <code style={{ fontSize: '0.78rem' }}>{s.session_id}</code>
+                            <code>{s.session_id}</code>
                           </button>
-                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '3px' }}>
+                          <div className="tq-recws-badges">
                             {s.classification && (
-                              <Badge bg={clsStyle.bg} fg={clsStyle.fg} border={clsStyle.border} title={s.classification_reason}>
-                                {s.classification === 'VERIFIED_PHYSICAL' ? <ShieldCheck size={10} /> : <ShieldAlert size={10} />}
-                                {clsStyle.label}
+                              <Badge tone={cls.tone} title={[s.classification, s.classification_reason].filter(Boolean).join(': ')}>
+                                {cls.tone === 'ok' ? <ShieldCheck size={11} aria-hidden="true" /> : <ShieldAlert size={11} aria-hidden="true" />}
+                                {cls.label}
                               </Badge>
                             )}
                             {s.incomplete && !s.recovered && (
                               <>
-                                <Badge bg="rgba(245,158,11,0.16)" fg="#fbbf24" border="rgba(245,158,11,0.35)">INCOMPLETE</Badge>
+                                <Badge tone="warn">INCOMPLETE</Badge>
                                 {isOperator && (
                                   <button
                                     type="button"
-                                    className="tq-btn tq-ghost"
-                                    style={{ padding: '1px 5px', fontSize: '0.68rem', border: '1px solid rgba(245,158,11,0.4)' }}
+                                    className="tq-btn tq-recws-recover"
                                     onClick={() => handleRecover(s.session_id)}
                                     disabled={recoveringSid === s.session_id}
                                     data-testid={`recover-btn-${s.session_id}`}
@@ -1065,24 +1053,24 @@ export function RecordingModal({
                               </>
                             )}
                             {s.recovered && (
-                              <Badge bg="rgba(16,185,129,0.14)" fg="#34d399" border="rgba(16,185,129,0.3)">RECOVERED</Badge>
+                              <Badge tone="ok">RECOVERED</Badge>
                             )}
                           </div>
                         </td>
-                        <td style={{ padding: '6px 8px' }}>
-                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                            <span className="tq-pill" style={{ padding: '1px 6px', fontSize: '0.72rem' }}>{s.mode}</span>
+                        <td>
+                          <div className="tq-recws-badges">
+                            <Badge tone={s.mode === 'SIMULATION' ? 'sim' : undefined}>{s.mode}</Badge>
                             {s.has_vib && <Badge>VIB</Badge>}
                             {s.has_audio && <Badge>SND</Badge>}
-                            {s.has_rfid && <Badge bg="rgba(56,189,248,0.14)" fg="#38bdf8">RFID</Badge>}
+                            {s.has_rfid && <Badge>RFID</Badge>}
                           </div>
                         </td>
-                        <td style={{ padding: '6px 8px' }}>{s.readings_count ?? s.sample_count ?? 0}</td>
-                        <td style={{ padding: '6px 8px' }}>{formatDuration(s.duration_s)}</td>
-                        <td style={{ padding: '6px 8px' }}>
+                        <td>{s.readings_count ?? s.sample_count ?? 0}</td>
+                        <td>{formatDuration(s.duration_s)}</td>
+                        <td>
                           {qScore != null ? `${Number(qScore).toFixed(1)}%` : '—'}
                         </td>
-                        <td style={{ padding: '6px 8px' }} className="tq-recws-notecell">
+                        <td className="tq-recws-notecell">
                           {editingNoteId === s.session_id ? (
                             <div className="tq-recws-noteedit">
                               <input
@@ -1092,13 +1080,13 @@ export function RecordingModal({
                                 onChange={(e) => setNoteText(e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') saveNote(s.session_id, noteText);
-                                  else if (e.key === 'Escape') setEditingNoteId(null);
+                                  else if (e.key === 'Escape') { e.preventDefault(); setEditingNoteId(null); }   // ends the edit, not the dialog
                                 }}
                                 aria-label={`Note for ${s.session_id}`}
                                 placeholder="Add note…"
                               />
                               <button type="button" className="tq-btn tq-primary" onClick={() => saveNote(s.session_id, noteText)}>Save</button>
-                              <button type="button" className="tq-btn tq-ghost" onClick={() => setEditingNoteId(null)} aria-label="Cancel note edit"><X size={12} /></button>
+                              <button type="button" className="tq-btn tq-ghost" onClick={() => setEditingNoteId(null)} aria-label="Cancel note edit"><X size={12} aria-hidden="true" /></button>
                             </div>
                           ) : (
                             <div>
@@ -1106,12 +1094,12 @@ export function RecordingModal({
                                 type="button"
                                 className="tq-linkbtn tq-small"
                                 onClick={() => { setEditingNoteId(s.session_id); setNoteText(sNote); }}
-                                style={{ fontSize: '0.74rem' }}
+                                title={sNote || undefined}
                               >
                                 {sNote ? sNote.slice(0, 36) + (sNote.length > 36 ? '…' : '') : '+ Add note'}
                               </button>
                               {sTags.length > 0 && (
-                                <div style={{ display: 'flex', gap: '3px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                <div className="tq-recws-badges">
                                   {sTags.slice(0, 3).map((tg) => (
                                     <Badge key={tg}><Tag size={9} /> {tg}</Badge>
                                   ))}
@@ -1120,7 +1108,7 @@ export function RecordingModal({
                             </div>
                           )}
                         </td>
-                        <td style={{ padding: '6px 8px', textAlign: 'right' }}>
+                        <td>
                           <div className="tq-recws-exports">
                             <a
                               href={api.recordingExportUrl(s.session_id)}
@@ -1135,7 +1123,7 @@ export function RecordingModal({
                               title="Download ZIP bundle"
                               data-testid={`export-zip-${s.session_id}`}
                             >
-                              <Download size={11} /> ZIP
+                              <Download size={11} aria-hidden="true" /> ZIP
                             </a>
                             <button
                               type="button"
@@ -1167,7 +1155,7 @@ export function RecordingModal({
                               title="Open HTML session report"
                               data-testid={`view-report-${s.session_id}`}
                             >
-                              <FileText size={11} /> Report
+                              <FileText size={11} aria-hidden="true" /> Report
                             </a>
                           </div>
                         </td>
@@ -1186,11 +1174,10 @@ export function RecordingModal({
                 ? `0 matching sessions${facets ? ` of ${facets.total_sessions} recorded` : ''}`
                 : `Showing ${(page - 1) * PAGE_SIZE + 1}–${(page - 1) * PAGE_SIZE + sessions.length} of ${total} matching sessions${facets && facets.total_sessions !== total ? ` (${facets.total_sessions} recorded)` : ''} · page ${page} / ${totalPages}`}
             </span>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div className="tq-row">
               <button
                 type="button"
-                className="tq-btn tq-ghost"
-                style={{ padding: '3px 8px', fontSize: '0.75rem' }}
+                className="tq-btn tq-ghost tq-recws-small"
                 disabled={page <= 1 || loadingSessions}
                 onClick={() => loadWorkspace(page - 1)}
               >
@@ -1198,8 +1185,7 @@ export function RecordingModal({
               </button>
               <button
                 type="button"
-                className="tq-btn tq-ghost"
-                style={{ padding: '3px 8px', fontSize: '0.75rem' }}
+                className="tq-btn tq-ghost tq-recws-small"
                 disabled={page >= totalPages || loadingSessions}
                 onClick={() => loadWorkspace(page + 1)}
               >
@@ -1209,9 +1195,9 @@ export function RecordingModal({
           </div>
 
           {/* Details / Preview / Annotations / Compare / Import Pane */}
-          <div className="tq-card" style={{ padding: '12px', borderRadius: '6px', border: '1px solid var(--tq-border, #334155)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--tq-border, #334155)', paddingBottom: '8px', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <div className="tq-recws-panel">
+            <div className="tq-recws-bar tq-recws-tabbar">
+              <div className="tq-row">
                 {[
                   { id: 'preview', label: 'Preview & Replay', icon: Activity },
                   { id: 'annotate', label: 'Annotations & Metadata', icon: Tag },
@@ -1224,8 +1210,8 @@ export function RecordingModal({
                     <button
                       key={tab.id}
                       type="button"
-                      className={`tq-btn ${active ? 'tq-primary' : 'tq-ghost'}`}
-                      style={{ padding: '4px 10px', fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                      className={`tq-btn tq-recws-small ${active ? 'tq-primary' : 'tq-ghost'}`}
+                      aria-pressed={active}
                       onClick={() => setActiveTab(tab.id)}
                       data-testid={`workspace-tab-${tab.id}`}
                     >
@@ -1238,67 +1224,72 @@ export function RecordingModal({
                 <span className="tq-small tq-muted">Selected: <code>{selectedSid}</code></span>
               )}
             </div>
+            {selectedClass && (activeTab === 'preview' || activeTab === 'annotate') && (
+              <p className="tq-recws-prov" data-testid="recording-provenance">
+                <Badge tone={selectedClass.tone} title={selectedSession.classification}>{selectedClass.label}</Badge>
+                {selectedSession.classification_reason && <span>{selectedSession.classification_reason}</span>}
+              </p>
+            )}
 
             {activeTab === 'preview' && (
               <div>
                 {!selectedSid ? (
-                  <p className="tq-muted" style={{ margin: 0, fontSize: '0.82rem' }}>Select a session above to inspect telemetry, quality audit, and events.</p>
+                  <p className="tq-recws-hint">Select a session above to inspect telemetry, quality audit, and events.</p>
                 ) : loadingDetail ? (
-                  <p className="tq-muted" style={{ margin: 0, fontSize: '0.82rem' }}>Loading telemetry preview…</p>
+                  <p className="tq-recws-hint">Loading telemetry preview…</p>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+                  <div className="tq-recws-split">
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <strong style={{ fontSize: '0.82rem' }}>Synchronized Telemetry Replay</strong>
-                        {selectedSession?.mode === 'SIMULATION' && <Badge bg="rgba(56,189,248,0.16)" fg="#38bdf8">SIMULATED</Badge>}
+                      <div className="tq-recws-bar tq-recws-subhead">
+                        <strong>Synchronized Telemetry Replay</strong>
+                        {selectedSession?.mode === 'SIMULATION' && <Badge tone="sim">SIMULATED</Badge>}
                       </div>
                       <CompactTraceSvg
                         points={previewPoints}
                         seriesDefs={[
-                          { key: 'rpm', label: 'RPM', color: '#38bdf8', digits: 0 },
-                          { key: 'current', label: 'Current (A)', color: '#f59e0b', digits: 2 },
-                          { key: 'temp', label: 'Temp (°C)', color: '#ef4444', digits: 1 },
-                          { key: 'vib', label: 'Vib RMS (g)', color: '#10b981', digits: 3 },
+                          { key: 'rpm', label: 'RPM', color: 'var(--tq-viz-1)', digits: 0 },
+                          { key: 'current', label: 'Current (A)', color: 'var(--tq-viz-2)', digits: 2 },
+                          { key: 'temp', label: 'Temp (°C)', color: 'var(--tq-viz-4)', digits: 1 },
+                          { key: 'vib', label: 'Vib RMS (g)', color: 'var(--tq-viz-3)', digits: 3 },
                         ]}
                       />
                     </div>
 
                     <div>
-                      <strong style={{ fontSize: '0.82rem', display: 'block', marginBottom: '6px' }}>Quality & Channel Audit</strong>
+                      <strong className="tq-recws-subhead">Quality & Channel Audit</strong>
                       {previewQuality ? (
-                        <div style={{ fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                            <Badge>Valid: {previewQuality.quality_score}%</Badge>
-                            <Badge>Rate: {previewQuality.estimated_sample_rate_hz} Hz</Badge>
+                        <div className="tq-recws-audit">
+                          <div className="tq-recws-badges">
+                            <Badge>Valid: {previewQuality.quality_score != null ? `${previewQuality.quality_score}%` : '—'}</Badge>
+                            <Badge>Rate: {previewQuality.estimated_sample_rate_hz != null ? `${previewQuality.estimated_sample_rate_hz} Hz` : '—'}</Badge>
                             <Badge>Gaps: {previewQuality.missing_nan_gaps}</Badge>
                             <Badge>Dropouts: {previewQuality.stall_dropout_count}</Badge>
                           </div>
-                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                          <div className="tq-recws-badges">
                             {Object.entries(previewQuality.channels || {}).map(([ch, info]) => (
                               <Badge
                                 key={ch}
-                                bg={info.present && info.valid_count > 0 ? 'rgba(16,185,129,0.14)' : 'rgba(148,163,184,0.1)'}
-                                fg={info.present && info.valid_count > 0 ? '#34d399' : '#94a3b8'}
+                                tone={info.present && info.valid_count > 0 ? 'ok' : 'off'}
                               >
                                 {ch}: {info.present ? `${info.valid_count}` : 'absent'}
                               </Badge>
                             ))}
                           </div>
-                          <p style={{ margin: 0, color: 'var(--tq-text-muted, #94a3b8)' }}>{previewQuality.suitability_summary}</p>
+                          <p className="tq-recws-hint">{previewQuality.suitability_summary}</p>
                         </div>
                       ) : (
-                        <p className="tq-muted" style={{ margin: 0, fontSize: '0.78rem' }}>Quality metrics unavailable.</p>
+                        <p className="tq-recws-hint">Quality metrics unavailable.</p>
                       )}
 
-                      <strong style={{ fontSize: '0.82rem', display: 'block', marginTop: '10px', marginBottom: '4px' }}>
+                      <strong className="tq-recws-subhead tq-mt">
                         Event Timeline ({(previewRows?.events || []).length})
                       </strong>
-                      <div style={{ maxHeight: '110px', overflowY: 'auto', fontSize: '0.74rem', border: '1px solid var(--tq-border, #334155)', borderRadius: '4px', padding: '4px 6px' }}>
+                      <div className="tq-recws-events" tabIndex={0} aria-label="Recorded events">
                         {(previewRows?.events || []).length === 0 ? (
                           <span className="tq-muted">No recorded events.</span>
                         ) : (
                           (previewRows.events || []).slice(-25).map((ev, i) => (
-                            <div key={i} style={{ padding: '2px 0', borderBottom: '1px solid rgba(148,163,184,0.12)' }}>
+                            <div key={i}>
                               <code>{ev.time_s != null ? `${ev.time_s}s` : '—'}</code> · <strong>{ev.type}</strong> ({ev.level}) — {ev.details}
                             </div>
                           ))
@@ -1313,10 +1304,10 @@ export function RecordingModal({
             {activeTab === 'annotate' && (
               <div>
                 {!selectedSid ? (
-                  <p className="tq-muted" style={{ margin: 0, fontSize: '0.82rem' }}>Select a session above to edit server-persisted annotations and metadata.</p>
+                  <p className="tq-recws-hint">Select a session above to edit server-persisted annotations and metadata.</p>
                 ) : (
-                  <form onSubmit={handleSaveAnnotations} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '0.8rem' }}>
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <form onSubmit={handleSaveAnnotations} className="tq-recws-form">
+                    <label>
                       <span>Experiment Template</span>
                       <select
                         value={annForm.experiment_template}
@@ -1338,7 +1329,7 @@ export function RecordingModal({
                       </select>
                     </label>
 
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label>
                       <span>Tags (comma-separated)</span>
                       <input
                         type="text"
@@ -1349,7 +1340,7 @@ export function RecordingModal({
                       />
                     </label>
 
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label>
                       <span>Fault Label</span>
                       <input
                         type="text"
@@ -1360,7 +1351,7 @@ export function RecordingModal({
                       />
                     </label>
 
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label>
                       <span>Severity Label</span>
                       <input
                         type="text"
@@ -1372,7 +1363,7 @@ export function RecordingModal({
                     </label>
 
                     {activeTemplateObj?.fields?.map((f) => (
-                      <label key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <label key={f.key}>
                         <span>{f.label}</span>
                         {f.type === 'select' ? (
                           <select
@@ -1395,7 +1386,7 @@ export function RecordingModal({
                       </label>
                     ))}
 
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', gridColumn: '1 / -1' }}>
+                    <label className="tq-recws-wide">
                       <span>Operator Notes</span>
                       <textarea
                         rows={2}
@@ -1406,7 +1397,7 @@ export function RecordingModal({
                       />
                     </label>
 
-                    <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                    <div className="tq-recws-wide tq-recws-end">
                       <button type="submit" className="tq-btn tq-primary" disabled={!isOperator || savingAnn}>
                         {savingAnn ? 'Saving…' : 'Save Annotations'}
                       </button>
@@ -1419,18 +1410,18 @@ export function RecordingModal({
             {activeTab === 'compare' && (
               <div>
                 {compareIds.length < 2 ? (
-                  <p className="tq-muted" style={{ margin: 0, fontSize: '0.82rem' }}>
+                  <p className="tq-recws-hint">
                     Check 2 to 4 sessions in the table above to compare stats, deltas against Run 1, and aligned traces.
                   </p>
                 ) : (
                   <div>
-                    {loadingCompare && <p className="tq-muted" style={{ fontSize: '0.78rem' }}>Computing multi-run alignment…</p>}
+                    {loadingCompare && <p className="tq-recws-hint" role="status">Computing multi-run alignment…</p>}
                     <RunComparisonTable compareIds={compareIds} sessions={sessions} notes={notes} comparisonData={compareData} />
                     {compareData?.aligned_series?.length > 0 && (
                       <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                          <strong style={{ fontSize: '0.82rem' }}>Aligned Multi-Run Overlay</strong>
-                          <select value={compareChannel} onChange={(e) => setCompareChannel(e.target.value)} style={{ fontSize: '0.75rem', padding: '2px 6px' }}>
+                        <div className="tq-recws-bar tq-recws-subhead">
+                          <strong>Aligned Multi-Run Overlay</strong>
+                          <select value={compareChannel} onChange={(e) => setCompareChannel(e.target.value)} className="tq-recws-ctl" aria-label="Channel shown in the overlay">
                             <option value="rpm">RPM</option>
                             <option value="current">Current (A)</option>
                             <option value="temp">Housing Temp (°C)</option>
@@ -1442,7 +1433,7 @@ export function RecordingModal({
                           seriesDefs={compareData.sessions.map((r, idx) => ({
                             key: `s${idx}_${compareChannel}`,
                             label: r.session_id.slice(-14),
-                            color: ['#38bdf8', '#f59e0b', '#10b981', '#c084fc'][idx % 4],
+                            color: `var(--tq-viz-${(idx % 4) + 1})`,
                             digits: compareChannel === 'vib' ? 3 : compareChannel === 'current' ? 2 : 1,
                           }))}
                         />
@@ -1454,12 +1445,12 @@ export function RecordingModal({
             )}
 
             {activeTab === 'import' && (
-              <form onSubmit={handleImportSubmit} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '0.8rem' }}>
-                <div style={{ gridColumn: '1 / -1', padding: '6px 10px', borderRadius: '4px', background: 'rgba(168,85,247,0.1)', border: '1px solid rgba(168,85,247,0.3)', color: '#d8b4fe', fontSize: '0.76rem' }}>
+              <form onSubmit={handleImportSubmit} className="tq-recws-form">
+                <div className="tq-recws-wide tq-callout warn">
                   Imported datasets are always labelled <strong>IMPORTED / unverified</strong> and are never promoted to <code>VERIFIED_PHYSICAL</code>.
                 </div>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label>
                   <span>Bundle (.zip) or Telemetry (.csv)</span>
                   <input
                     type="file"
@@ -1469,7 +1460,7 @@ export function RecordingModal({
                   />
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label>
                   <span>Dataset Name</span>
                   <input
                     type="text"
@@ -1480,7 +1471,7 @@ export function RecordingModal({
                   />
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label>
                   <span>Mode Label</span>
                   <select value={importMode} onChange={(e) => setImportMode(e.target.value)} disabled={!isOperator || importing}>
                     <option value="PHYSICAL">PHYSICAL (unverified import)</option>
@@ -1488,7 +1479,7 @@ export function RecordingModal({
                   </select>
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label>
                   <span>Experiment Template</span>
                   <select value={importTemplate} onChange={(e) => setImportTemplate(e.target.value)} disabled={!isOperator || importing}>
                     <option value="">None</option>
@@ -1498,7 +1489,7 @@ export function RecordingModal({
                   </select>
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label>
                   <span>Tags</span>
                   <input
                     type="text"
@@ -1509,7 +1500,7 @@ export function RecordingModal({
                   />
                 </label>
 
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <label>
                   <span>Notes</span>
                   <input
                     type="text"
@@ -1520,10 +1511,10 @@ export function RecordingModal({
                   />
                 </label>
 
-                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div className="tq-recws-wide tq-recws-bar">
                   <span className="tq-muted">{importProgress != null ? `Uploading: ${importProgress}%` : 'Requires time_s and rpm headers.'}</span>
                   <button type="submit" className="tq-btn tq-primary" disabled={!isOperator || importing}>
-                    <Upload size={13} /> {importing ? 'Importing…' : 'Import Dataset'}
+                    <Upload size={13} aria-hidden="true" /> {importing ? 'Importing…' : 'Import Dataset'}
                   </button>
                 </div>
               </form>
@@ -1531,14 +1522,14 @@ export function RecordingModal({
           </div>
         </div>
 
-        <div className="tq-modal-foot" style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '10px', borderTop: '1px solid var(--tq-border, #334155)' }}>
+        <div className="tq-modal-foot tq-recws-foot">
           <button type="button" className="tq-btn" onClick={onClose}>
             Done
           </button>
         </div>
       </div>
     </div>
-  );
+  ), document.querySelector('.tq-shell') || document.body);
 }
 
 /** Header Recording Indicator and Sessions Manager Modal */

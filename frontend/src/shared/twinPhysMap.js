@@ -116,14 +116,14 @@ export function physTwin(snap, { unreachable = false } = {}) {
   };
 
   const om = getOperatingMode(snap);
-  const modeText = `${om.extended ? 'Extended' : 'Regular'} mode (0–${om.maxRpm} rpm, PWM up to ${om.pwmCapabilityPct}%, protection limit ${om.effectiveLimitPct}%)`;
+  const modeText = `${om.extended ? 'Extended' : 'Regular'} mode (0–${om.maxRpm} rpm, PWM up to ${om.pwmCapabilityPct}%)`;
   const opTier = snap.operating_classification?.tier;
   const opZone = snap.operating_classification?.zone_label;
   const isEstop = snap.safety_state === 'EMERGENCY_STOP';
   const isWarnSafety = snap.safety_state === 'WARNING_LIMIT' || snap.safety_state === 'WARN';
   const liveTone = (isEstop || opTier === 'CRITICAL') ? 'crit' : (isWarnSafety || opTier === 'WARNING') ? 'warn' : 'ok';
   const liveDetail = isEstop
-    ? (snap.trip_reason || snap.stop_reason || 'Emergency stop protection is latched')
+    ? (snap.trip_reason || snap.stop_reason || 'The device reports an emergency stop; it gave no reason')
     : `${snap.operating_classification?.summary || 'Drive state as reported by the firmware (not measured motion)'} · ${modeText}`;
   const state = unreachable ? { tone: 'crit', label: 'BACKEND UNREACHABLE', detail: handshake ? `Device state unknown. The values shown are the last ones received (${ago(snap.last_rx_unix)}), not live.` : 'Device state unknown: the backend is not answering.' }
     : !handshake ? { tone: snap.connection === 'ERROR' ? 'crit' : 'off', label: 'HARDWARE NOT CONNECTED', detail: snap.error?.message || 'Physical readings are unavailable.' }
@@ -150,8 +150,7 @@ export function physTwin(snap, { unreachable = false } = {}) {
     ['Last frame', ago(snap.last_rx_unix)],
     ['Wiring', 'Intended pin map only (pinmap.h); not verified on the real rig'],
   ];
-  // Component-level evidence only, and only while the device state is known: a reading the device itself marked invalid, and a latched safety trip
-  // attributed to the reading it tripped on. Neither is a diagnosis of the part.
+  // Component-level evidence only, and only while the device state is known: a reading the device itself marked invalid. It is not a diagnosis of the part.
   const alerts = [];
   if (handshake && !unreachable) {
     for (const p of parts) for (const r of p.readings) if (r.status === 'invalid' && !r.optional) alerts.push({ part: p.id, tone: 'crit', kind: 'observation', label: `${r.label}: invalid`,

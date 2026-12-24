@@ -80,7 +80,7 @@
   --tq-grid: #293242;
   --tq-accent: #82A8FF;
   --tq-accent-solid: #3A6BF0;
-  --tq-accent-hover: #5280F8;
+  --tq-accent-hover: #2F5DDB;
   --tq-accent-soft: #1B2844;
   --tq-nav-bg: #13161C; --tq-nav-border: #20252D;
   --tq-shadow-1: 0 1px 2px rgba(0, 0, 0, .28), 0 0 0 1px rgba(255, 255, 255, .02);
@@ -158,6 +158,9 @@
 .tq-seg .tq-btn { min-height: 34px; border-radius: 8px; }
 .tq-seg .tq-btn[aria-pressed="true"] { box-shadow: 0 1px 2px rgba(16, 24, 40, .08), 0 0 0 1px var(--tq-border); }
 .tq-theme-dark .tq-seg .tq-btn[aria-pressed="true"] { background: var(--tq-s3); box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+/* The dark button fill above also reached segmented controls, so the selected segment looked like the others. */
+.tq-theme-dark .tq-seg .tq-btn:not(.tq-primary):not(.is-primary):not(.tq-danger):not(.tq-ghost) { background: transparent; border-color: transparent; }
+.tq-theme-dark .tq-seg .tq-btn:not(.tq-primary):not(.is-primary):not(.tq-danger):not(.tq-ghost)[aria-pressed="true"] { background: var(--tq-s3); }
 .tq-link { transition: color var(--tq-t) var(--tq-ease); }
 
 /* ------------------------------------------------------------------ Inputs */
@@ -207,6 +210,11 @@
 
 /* ------------------------------------------------------------------ Focus: one visible ring everywhere */
 .tq-shell :is(button, a, summary, [role=tab], [tabindex]):focus-visible { outline: 2px solid color-mix(in srgb, var(--tq-accent) 75%, transparent); outline-offset: 2px; }
+
+/* ------------------------------------------------------------------ Pointer targets: at least 24 px high without moving the surrounding layout */
+.tq-shell :is(.tq-link, .tq-linkbtn) { min-height: 24px; margin-block: -2px; }
+.tq-shell .tq-th-sort { min-height: 24px; margin-block: -2px; }
+.tq-shell .tq-term-btn { width: 24px; height: 24px; margin: -1px; }
 
 /* ------------------------------------------------------------------ Reduced motion */
 @media (prefers-reduced-motion: reduce) {
