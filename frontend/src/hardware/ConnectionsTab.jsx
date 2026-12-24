@@ -21,7 +21,14 @@ function ConnPill({ snap }) {
   return <Pill tone={c === 'CONNECTED' ? 'ok' : c === 'STALE' || c === 'CONNECTING' ? 'warn' : c === 'ERROR' ? 'crit' : 'off'}>{c}</Pill>;
 }
 
-export function SummaryStrip({ snap, inventory, simMode }) {
+export function SummaryStrip({ snap, inventory, simMode, reading = false }) {
+  // Until the first status read has ended nothing is known: "No device" and "none" would be claims.
+  if (!snap && reading) {
+    return (
+      <div className="hw-strip" data-testid="hw-summary-loading" role="group" aria-label="Device summary" aria-busy="true">
+        {['Device', 'Board', 'Firmware', 'Connection', 'Availability', 'Active transport', 'Mode'].map((k) => <div key={k}><span className="hw-k">{k}</span><span className="tq-muted">Reading…</span></div>)}
+      </div>);
+  }
   const o = originOf(snap);
   const rdy = snap?.readiness;
   const handshake = !!snap?.handshake;
@@ -218,10 +225,10 @@ export function ConnectionsTab({ stream, role, physicalMode, simMode }) {
   const connected = snap?.connection && snap.connection !== 'DISCONNECTED' && snap.connection !== 'ERROR';
   return (
     <div className="hw-page hw-connections" data-testid="hw-connections">
-      <SummaryStrip snap={snap} inventory={inventory} simMode={simMode} />
+      <SummaryStrip snap={snap} inventory={inventory} simMode={simMode} reading={stream.answered === false} />
       {rdy && connected && (
         <p className={`tq-callout ${rdy.ready ? 'ok' : rdy.state === 'COMMUNICATION_FAILURE' ? 'crit' : 'warn'} tq-small`} role="status" data-testid="conn-readiness">
-          <strong>{rdy.label}</strong>{rdy.ready ? ' — commands are routed over this link.' : ' — commands are not routed yet.'}{rdy.reasons?.length > 0 && <> {rdy.reasons.join(' ')}</>}
+          <strong>{rdy.label}</strong>{rdy.ready ? ' — commands are routed over this link.' : ' — commands are not routed yet.'}{rdy.reasons?.length > 0 && <> {rdy.reasons.map((r) => `${r.charAt(0).toUpperCase()}${r.slice(1).replace(/\.?\s*$/, '.')}`).join(' ')}</>}
         </p>)}
       {snap?.error && (
         <div className="tq-callout crit" role="alert" data-testid="device-error">
@@ -232,7 +239,7 @@ export function ConnectionsTab({ stream, role, physicalMode, simMode }) {
           </Disclosure>
         </div>)}
       {snap?.connection === 'CONNECTING' && !snap?.error && <p className="tq-callout tq-small" data-testid="device-connecting">Port opened, waiting for the device handshake (a valid TORQVA status frame). Until then nothing is shown as a physical device.</p>}
-      {!snap?.handshake && <p className="tq-small tq-muted" data-testid="hw-no-handshake">No device handshake. {simMode ? <>The application is in <strong>SIMULATION</strong>; physical</> : 'Physical'}-device telemetry is unavailable and physical motor controls are disabled.</p>}
+      {snap && !snap.handshake && <p className="tq-small tq-muted" data-testid="hw-no-handshake">No device handshake. {simMode ? <>The application is in <strong>SIMULATION</strong>; physical</> : 'Physical'}-device telemetry is unavailable and physical motor controls are disabled.</p>}
       <div className="hw-two">
         <div className="hw-col">
           <UsbWorkspace snap={snap} admin={admin} stream={stream} ports={ports} />

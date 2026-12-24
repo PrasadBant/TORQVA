@@ -29,6 +29,7 @@ export function useDeviceStream(enabled, wsFactory = defaultWs, pollMs = 3000, o
   const [lastMsg, setLastMsg] = useState(null);
   const [error, setError] = useState(null);
   const [unreachable, setUnreachable] = useState(false);
+  const [answered, setAnswered] = useState(false);      // the first status read has ended (with an answer or an error): before that nothing is known about the device
   const [frameRate, setFrameRate] = useState(null);
   const frameTimesRef = useRef([]);
   const lastSocketUpdate = useRef(0);
@@ -57,12 +58,12 @@ export function useDeviceStream(enabled, wsFactory = defaultWs, pollMs = 3000, o
     try {
       const [s, c] = await Promise.all([api.deviceStatus(), api.deviceCommands()]);
       if (outdated()) return;
-      appliedRead.current = seq;
+      appliedRead.current = seq; setAnswered(true);
       if (isObj(s)) { setSnap(s); setError(null); setUnreachable(false); }
       if (isObj(c) && Array.isArray(c.commands)) setCommands(c.commands);
     } catch (e) {
       if (outdated()) return;
-      appliedRead.current = seq;
+      appliedRead.current = seq; setAnswered(true);
       setError(e);
       if (!lastSocketUpdate.current) setSnap((s) => (s?.telemetry_fresh ? { ...s, telemetry_fresh: false } : s));   // no socket and no read: nothing says it is live
       if (e instanceof ApiError && e.status === 401) authLost.current?.();
@@ -193,7 +194,7 @@ export function useDeviceStream(enabled, wsFactory = defaultWs, pollMs = 3000, o
   }, [shown]);
 
   return useMemo(
-    () => ({ snap: shown, setSnap, commands, events, ws, lastMsg, error, unreachable, refresh, connState, frameRate, droppedCount }),
-    [shown, commands, events, ws, lastMsg, error, unreachable, refresh, connState, frameRate, droppedCount],
+    () => ({ snap: shown, setSnap, commands, events, ws, lastMsg, error, unreachable, answered, refresh, connState, frameRate, droppedCount }),
+    [shown, commands, events, ws, lastMsg, error, unreachable, answered, refresh, connState, frameRate, droppedCount],
   );
 }

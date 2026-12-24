@@ -329,7 +329,7 @@ export function WifiProvisioningCard({ admin, snap, onDone }) {
                 <input type="text" value={form.ssid} onChange={set('ssid')} maxLength={32} placeholder="Enter your network name" data-testid="wifi-prov-ssid" autoComplete="off" />
               </label>)}
             <p className="tq-small tq-muted wifi-span" data-testid="wifi-prov-note">
-              {scanMsg ? `Scanning is unavailable: ${scanMsg} ` : ''}{scan?.note || 'The ESP32-S3 supports 2.4 GHz Wi-Fi only; 5 GHz networks cannot be seen or used. Hidden networks are not listed: type their name.'}
+              {scanMsg ? `Scanning is unavailable: ${scanMsg.replace(/\.?\s*$/, '.')} ` : ''}{scan?.note || 'The ESP32-S3 supports 2.4 GHz Wi-Fi only; 5 GHz networks cannot be seen or used. Hidden networks are not listed: type their name.'}
             </p>
             <label className="wifi-span">Wi-Fi password
               <span className="wifi-inline">

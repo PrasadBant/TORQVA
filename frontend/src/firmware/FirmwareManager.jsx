@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Code2, History as HistoryIcon, Upload } from 'lucide-react';
 import { api } from '../shared/api.js';
-import { ErrorBox, PageHead, Pill, TabPanel, Tabs } from '../components/components.jsx';
+import { Empty, ErrorBox, PageHead, Pill, TabPanel, Tabs } from '../components/components.jsx';
 import { HwBoundary } from '../hardware/HwBoundary.jsx';
 import { usePoll } from '../hardware/hwUtil.js';
 import { EditorTab } from './EditorTab.jsx';
@@ -20,8 +20,16 @@ const shapeOk = (d) => !!d && !!d.device && !!d.methods && !!d.infrastructure;
 function Chip({ tone = 'off', glyph, children }) { return <span className={`hw-chip hw-${tone}`}><i aria-hidden="true">{glyph}</i>{children}</span>; }
 
 /** Device, board, installed firmware, transport and availability: the same strip the Hardware Manager shows, from the backend's firmware status. */
-export function DeviceStrip({ status }) {
-  const d = status?.device || {};
+export function DeviceStrip({ status, error }) {
+  // Before the first answer nothing is known: no "No device", "none" or "unknown" is derived from an empty status.
+  if (!status) {
+    return (
+      <div className="hw-strip" data-testid="fw-strip-loading" role="group" aria-label="Device summary" aria-busy={!error}>
+        {['Device', 'Board', 'Installed firmware', 'Transport', 'Availability', 'Signing'].map((k) => (
+          <div key={k}><span className="hw-k">{k}</span><span className="tq-muted">{error ? 'Could not be read' : 'Reading…'}</span></div>))}
+      </div>);
+  }
+  const d = status.device || {};
   const hs = !!(d.connected && d.handshake);
   const kind = d.transport?.kind;
   const busy = (status?.active || []).length > 0;
@@ -63,13 +71,15 @@ export function FirmwareManager({ role, stream, dark = false }) {
     <div className="fw-page">
       <PageHead title="Firmware Manager" sub="Update, build and restore the firmware of the ESP32-S3 rig."
         right={<Pill tone="info">Physical device</Pill>} />
-      {tab !== 'editor' && <DeviceStrip status={s} />}      {/* the editor shows the same facts in its toolbar, so the source gets the screen */}
+      {(tab !== 'editor' || !s) && <DeviceStrip status={s} error={status.error} />}      {/* the editor shows the same facts in its toolbar, so the source gets the screen */}
       {s?.storage_problem && <p className="tq-callout warn" role="alert">{s.storage_problem}</p>}
       <ErrorBox error={status.error} />
       <Tabs label="Firmware Manager sections" idBase="tq-fw" value={tab} onChange={setTab} tabs={TABS} />
       <TabPanel tab={tab} idBase="tq-fw">
         <HwBoundary resetKey={tab}>
-          {!s ? <p className="tq-muted" role="status">{status.error ? 'The firmware status could not be read; trying again every few seconds.' : 'Reading the firmware status…'}</p> : (
+          {!s ? (status.error
+            ? <div className="tq-row" role="status"><span className="tq-muted">The firmware status could not be read; trying again every few seconds.</span><button type="button" className="tq-btn tq-small" onClick={reload}>Try again now</button></div>
+            : <Empty loading>Reading the firmware status…</Empty>) : (
             <>
               {tab === 'update' && <UpdateTab {...common} />}
               {seenEditor && <div hidden={tab !== 'editor'}><EditorTab {...common} dark={dark} /></div>}

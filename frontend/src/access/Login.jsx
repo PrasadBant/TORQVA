@@ -10,9 +10,11 @@ const LOGIN_POINTS = [
 
 export default function Login({ onLogin, error, theme }) {
   const [t, setT] = useState('');
+  // The sign-in page states a mode only when this browser will actually open in Simulation; the default is Physical.
+  const simulation = (() => { try { return window.localStorage.getItem('torqva.mode') === 'SIMULATION'; } catch { return false; } })();
   return (
     <main className={`tq-login tq-theme-${theme}`}>
-      <SimulationBanner />
+      {simulation && <SimulationBanner />}
       <div className="tq-login-body">
         <section className="tq-login-hero" aria-label="About TORQVA">
           <div className="tq-brand"><Logo size={34} /><span className="tq-brand-name"><strong>TORQVA</strong><small>Motor intelligence</small></span></div>

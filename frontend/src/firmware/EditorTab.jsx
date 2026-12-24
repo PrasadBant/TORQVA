@@ -358,7 +358,7 @@ export function EditorTab({ status, admin, jobId, setJobId, reloadStatus, dark }
             <div className="fw-envbox">
               <label className="fw-inline">Environment
                 <select value={env} onChange={(e) => { envPicked.current = true; setEnv(e.target.value); }} data-testid="fw-env" aria-label="PlatformIO environment">
-                  {Object.entries(envs).map(([k, v]) => <option key={k} value={k}>{v.label || k}{k === recommended ? (boardLinked ? ' (recommended for the connected board)' : ' (rig default)') : ''}</option>)}
+                  {Object.entries(envs).map(([k, v]) => <option key={k} value={k}>{v.label || k}{k === recommended ? (boardLinked ? ' (recommended for the connected board)' : String(v.label || k).includes('(rig default)') ? '' : ' (rig default)') : ''}</option>)}
                 </select></label>
               {recommended && boardLinked && tree?.environments?.[recommended] && (env === recommended
                 ? <span className="fw-envnote is-ok tq-small" data-testid="fw-env-note"><Check size={12} aria-hidden="true" />Recommended for the connected board</span>

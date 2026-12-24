@@ -27,7 +27,8 @@ export function Peripherals({ stream, role }) {
             <ul className="tq-list tq-small">{d.leds.meanings.map((m) => <li key={m.name}><strong>{m.name}:</strong> {m.text}</li>)}</ul>
             <p className="tq-small tq-muted">{d.leds.test}</p>
             <h4 className="tq-mon-subhead"><Volume2 size={14} aria-hidden="true" /> Buzzer</h4>
-            <p className="tq-small">{d.buzzer.meaning}. {d.buzzer.settings}</p>
+            <p className="tq-small" data-testid="hw-buzzer-meaning">{d.buzzer.meaning}</p>
+            <p className="tq-small tq-muted">{d.buzzer.settings}</p>
             <p className="tq-small tq-muted">{d.buzzer.test}</p>
           </Card>
         </div>)}

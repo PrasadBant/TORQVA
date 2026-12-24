@@ -147,11 +147,16 @@ function LiveEvents({ events }) {
       {!events?.length ? <Empty>No events yet.</Empty> : (
         <ul className="tq-feed">{events.slice(0, 12).map((e) => (
           <li key={e.k}><Pill tone={/error|disconnected|fault|timed|unknown|rejected/.test(e.name) ? 'crit' : 'info'}>{title(e.name)}{e.total > 1 ? ` ×${e.total}` : ''}</Pill>
-            <span className="tq-muted">{clock(e.ts)} · {JSON.stringify(e.data).slice(0, 140)}</span></li>))}</ul>)}
+            <span className="tq-muted hw-wrap">{clock(e.ts)} · {auditText(e.data)}</span></li>))}</ul>)}
     </Disclosure>);
 }
 
-const auditText = (x) => (x && typeof x === 'object' ? Object.entries(x).map(([k, v]) => `${plainLabel(k)}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : String(x ?? '')).slice(0, 140);
+/** Event details as words: lists joined, nested records unfolded, nothing cut off mid-value. */
+const KEY_LABEL = { frm: 'From' };
+const valueText = (v) => (Array.isArray(v) ? (v.length ? v.map(valueText).join(', ') : 'none')
+  : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${KEY_LABEL[k] || plainLabel(k)}: ${valueText(x)}`).join('; ') || 'none' : String(v ?? 'none'));
+const auditText = (x) => (x && typeof x === 'object'
+  ? Object.entries(x).map(([k, v]) => `${KEY_LABEL[k] || plainLabel(k)}: ${valueText(v)}`).join(' · ') : String(x ?? ''));
 
 /** What this sign-in may do to the hardware. The backend enforces it; this only tells the person. */
 function SessionAccess({ user, role }) {
@@ -186,7 +191,7 @@ export function DiagnosticsTab({ stream, role, user, auditRows, auditError }) {
             <ErrorBox error={auditError} />
             <DataTable testid="audit-trail" caption="Audit history" rows={(auditRows || []).slice(-30).reverse()} rowKey={(r) => r.n} empty="No audit events yet." stack
               columns={[{ key: 'n', label: '#', align: 'num' }, { key: 'kind', label: 'Event', render: (r) => plainLabel(r.kind) }, { key: 'actor', label: 'By' },
-                { key: 'detail', label: 'Detail', render: (r) => <span className="tq-muted">{auditText(r.detail)}</span> }]} />
+                { key: 'detail', label: 'Detail', render: (r) => <span className="tq-muted hw-wrap">{auditText(r.detail)}</span> }]} />
           </Disclosure>)}
       </div>
     </div>);

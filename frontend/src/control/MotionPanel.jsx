@@ -34,7 +34,10 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
   const [busy, setBusy] = useState(false);
   const [stopBusy, setStopBusy] = useState(false);   // STOP has its own in-flight state: a pending START or speed request never holds STOP back
   const [err, setErr] = useState(null);
-  const [last, setLast] = useState(null);
+  const [last, setLastAnswer] = useState(null);
+  // The "last command" is the one sent last, not the one answered last: a slow answer to a speed request must not cover a STOP that was sent after it.
+  const sent = useRef(0); const shownSeq = useRef(0);
+  const setLast = (seq, res) => { if (seq >= shownSeq.current) { shownSeq.current = seq; setLastAnswer(res); } };
   const operator = !role || role === 'operator' || role === 'admin';
   const connected = !stream.unreachable && snap?.connection && !['DISCONNECTED', 'ERROR'].includes(snap.connection);
   const fresh = connected && snap.telemetry_fresh;
@@ -59,10 +62,11 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
   };
 
   const send = (body) => async () => {
+    const seq = ++sent.current;
     setBusy(true);
     setErr(null);
     try {
-      setLast(await dispatch(body));
+      setLast(seq, await dispatch(body));
     } catch (e) {
       setErr(e);
     } finally {
@@ -74,11 +78,12 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
   // Mode switch: a pure configuration change. It never starts or accelerates the motor and needs no approval step.
   const selectMode = async (mode) => {
     if (mode === om.mode || modeBusy) return;
+    const seq = ++sent.current;
     setModeBusy(true);
     setErr(null);
     try {
       const res = await dispatch({ action: 'SET_OPMODE', mode });
-      setLast(res);
+      setLast(seq, res);
       if (!res?.state || !['REJECTED', 'FAILED'].includes(res.state)) setLocalMode(mode);
     } catch (e) {
       setErr(e);
@@ -89,11 +94,12 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
   };
 
   const sendStop = async () => {
+    const seq = ++sent.current;
     setStopBusy(true);
     setErr(null);
     try {
       // A viewer may not use the operator drive route; their STOP goes through the existing stop route (simulation only).
-      if (modeRef.current === 'SIMULATION' && !operator && simStop) { await simStop(); setLast(null); } else setLast(await dispatch({ action: 'STOP' }));
+      if (modeRef.current === 'SIMULATION' && !operator && simStop) { await simStop(); setLast(seq, null); } else setLast(seq, await dispatch({ action: 'STOP' }));
     } catch (e) {
       setErr(e);
     } finally {
@@ -154,7 +160,7 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
     ? `${cmdSt.acknowledgement}${cmdSt.reason ? ` (${cmdSt.reason})` : ''}`
     : (rec ? `${rec.state}${rec.ack_reason ? ` (${rec.ack_reason})` : ''}` : 'None');
   const execStatusLabel = cmdSt?.execution_status
-    || (running ? (snap.drive === 'CLOSED_LOOP' ? (rpmFeedbackAvailable ? 'Closed-loop tracking' : 'Waiting for Hall RPM feedback') : 'Active (OPEN_LOOP)') : 'Stopped (IDLE)');
+    || (running ? (snap.drive === 'CLOSED_LOOP' ? (rpmFeedbackAvailable ? 'Closed-loop tracking' : 'Waiting for Hall RPM feedback') : 'Active (OPEN_LOOP)') : connected ? 'Stopped (IDLE)' : 'Unknown');          // no link: nobody can say that the motor is stopped
   const dutyVal = fresh && !vals.duty?.stale ? readingOf(vals.duty) : null;
   const effMaxDuty = Number.isFinite(cmdSt?.max_duty_pct) ? cmdSt.max_duty_pct : maxDuty;
   const pwmSaturated = Boolean(
@@ -173,7 +179,8 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
         <Pill tone={stream.unreachable ? 'crit' : stream.ws === 'open' ? 'ok' : 'off'}>
           {stream.unreachable ? 'Backend unreachable' : stream.ws === 'open' ? 'Backend live stream' : stream.ws === 'connecting' ? 'Connecting to backend stream' : 'Backend status checks'}
         </Pill>
-        <Pill tone={fresh ? 'ok' : 'off'}>{simulated ? (connected ? 'Simulated device (software only)' : 'No simulation loaded') : (transportOf(snap) || 'ESP32 link unavailable')}</Pill>
+        <Pill tone={fresh ? 'ok' : connected && !simulated ? 'warn' : 'off'}>{simulated ? (connected ? 'Simulated device (software only)' : 'No simulation loaded')
+          : fresh ? `ESP32 link live${transportOf(snap) ? ` (${transportOf(snap)})` : ''}` : connected ? 'ESP32 link: telemetry stale' : 'ESP32 link unavailable'}</Pill>
         {fresh && snap.last_rx_unix != null && <span>Last received {ago(snap.last_rx_unix)}</span>}
       </div>
       {/* Operating mode: minimal segmented control. Switching is configuration only; it never starts or accelerates the motor. */}
@@ -288,7 +295,7 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
       )}
       {!connected && operator && !simulated && (
         <p className="tq-muted tq-small" role="status" data-testid="motion-offline-note">
-          No device is connected. A command sent now is not delivered, and nothing is queued: it will not run when the device reconnects.
+          No device is connected. The controls stay enabled, but a command sent now is not delivered, and nothing is queued: it will not run when the device reconnects.
         </p>
       )}
       <div className="tq-motion-controls-grid">
@@ -315,6 +322,7 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
                 <Play size={14} aria-hidden="true" />
                 {running ? 'Apply PWM' : 'START'}
               </button>
+              {!running && operator && duty !== '' && Number(duty) === 0 && <span className="tq-muted tq-small" data-testid="start-hint">Set a duty above 0 % to start.</span>}
             </div>
             <div className="tq-row" style={{ gap: '0.35rem', marginTop: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="tq-muted" style={{ fontSize: '0.75rem' }}>Presets:</span>
@@ -403,7 +411,7 @@ export function MotionPanel({ stream, role, mode = 'PHYSICAL', simDrive = null, 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
             <div>
               <strong>{shownCmd.id === 'RFID' ? `RFID ${shownCmd.action}${shownCmd.requested_rpm ? ` (${fmt(shownCmd.requested_rpm, 0)} rpm)` : ''}:` : `Command #${shownCmd.id} ${shownCmd.action}:`}</strong>{' '}
-              <Pill tone={STATE_TONE[shownCmd.state] || 'info'}>{shownCmd.state}</Pill>
+              <Pill tone={STATE_TONE[shownCmd.state] || 'info'} title={shownCmd.state}>{String(shownCmd.state).replace(/_/g, ' ')}</Pill>
               {shownCmd.source && <span className="tq-small tq-muted" style={{ marginLeft: 8 }}>{shownCmd.source}</span>}
             </div>
             <div className="tq-cmd-progress" data-testid="cmd-progress-steps" style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', fontSize: '0.75rem' }}>

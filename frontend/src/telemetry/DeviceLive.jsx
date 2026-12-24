@@ -134,9 +134,16 @@ const HEALTH_PILL_KEYS = ['rpm', 'current', 'voltage', 'power', 'housing', 'soun
 const SIG_ICON = { rpm: Gauge, setpoint: SlidersHorizontal, rpm_error: Activity, current: Zap, housing: Thermometer, voltage: Plug, power: Zap, acceleration: Move3d, accel_x: Move3d, accel_y: Move3d, accel_z: Move3d, vibration: Waves, vib_peak: Waves, vib_dom_freq: Waves, dynamic_acceleration: Waves, sound_dbfs: Volume2, sound_dom_freq: Waves, sound_centroid: Activity, duty: SlidersHorizontal };
 const rangeName = (s) => (s < 120 ? `${s} s` : `${s / 60} min`);
 const SAMPLE_KEYS = ['rpm', 'setpoint', 'rpm_error', 'current', 'voltage', 'power', 'housing', 'duty'];        // one backend history record per frame: these share timestamps
+const ROW_KEYS = ['rpm', 'current', 'voltage', 'power', 'housing', 'duty'];                                       // the columns of the sample table
+
+/** Channels with something to draw (or a current reading) first; the rest stay listed, compactly. */
+const splitSignals = (data, vals) => {
+  const has = ([k]) => readingOf(vals[k]) !== null || (data[k] || []).some((p) => p.v !== null);
+  return [[false, LIVE_SIGNALS.filter(has)], [true, LIVE_SIGNALS.filter((s) => !has(s))]];
+};
 
 const SignalChartCard = React.memo(function SignalChartCard({
-  sigKey, name, unit, digits, prov, color, note, reading, isStale, isInvalid, data, stat, seconds,
+  sigKey, name, unit, digits, prov, color, note, reading, isStale, isInvalid, data, stat, seconds, empty,
 }) {
   const I = SIG_ICON[sigKey] || Activity;
   const minMaxTxt = stat ? ` · min ${fmt(stat.min, digits)} / max ${fmt(stat.max, digits)}` : '';
@@ -151,7 +158,7 @@ const SignalChartCard = React.memo(function SignalChartCard({
       right={reading !== null && isStale ? <SourceTag kind="STALE" /> : null}
       foot={`${note} · last ${rangeName(seconds)}${data.length ? ` · ${data.length} pts${minMaxTxt}` : ''}${reading === null && isInvalid ? ' · invalid sensor reading' : ''}`}
     >
-      {data.length ? (
+      {empty ? <p className="tq-mon-nochart">No history in this window.</p> : data.length ? (
         <div role="img" aria-label={`${name} history, last ${rangeName(seconds)}`} className="tq-chart">
           <HistoryChart data={data} name={`${name} (${unit})`} height={150} color={color} digits={digits} unit={unit} />
         </div>
@@ -268,8 +275,10 @@ export function DeviceLive({ stream }) {
 
   const rows = useMemo(() => {
     const m = new Map();
-    for (const k of SAMPLE_KEYS) for (const [t, v] of series[k] || []) { const r = m.get(t) || { t }; r[k] = v; m.set(t, r); }
-    return [...m.values()].sort((a, b) => b.t - a.t).slice(0, 10);
+    for (const k of ROW_KEYS) for (const [t, v] of series[k] || []) { const r = m.get(t) || { t }; r[k] = v; m.set(t, r); }
+    // A long window is thinned for each signal on its own, so a time can lack a signal that did have a reading. Such a row would show it as missing: only complete rows are shown.
+    const all = [...m.values()]; const whole = all.filter((r) => ROW_KEYS.every((k) => k in r));
+    return (whole.length ? whole : all).sort((a, b) => b.t - a.t).slice(0, 10);
   }, [series]);
   const n = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '—' : fmt(v, d));
 
@@ -282,7 +291,7 @@ export function DeviceLive({ stream }) {
       <RpmAlarmBanner rpm={rpmReading} />
 
       {/* Sensor Health, Frame Rate, and Dropped Frames */}
-      <div className="tq-card" style={{ padding: '10px 14px', background: 'var(--tq-surface-2, rgba(255,255,255,0.03))', borderRadius: '6px' }} data-testid="sensor-health-bar">
+      <div className="tq-card" style={{ padding: '10px 14px', background: 'var(--tq-s2)', borderRadius: '6px' }} data-testid="sensor-health-bar">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.85rem' }}>
             <strong>Telemetry Health:</strong>
@@ -297,7 +306,7 @@ export function DeviceLive({ stream }) {
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', fontSize: '0.75rem' }}>
             {opClass && (
               <span
-                className={`tq-pill tq-pill--${SEVERITY_TIER_TONE[opClass.tier] || 'off'}`}
+                className={`tq-pill tq-${SEVERITY_TIER_TONE[opClass.tier] || 'off'}`}
                 data-testid="operating-severity-pill"
                 title={opClass.reasons?.[0] || opClass.zoneLabel}
               >
@@ -312,7 +321,7 @@ export function DeviceLive({ stream }) {
               const stateText = isOk ? 'VALID' : isStale ? 'STALE' : isInvalid ? 'INVALID' : 'UNAVAILABLE';
               const label = k === 'rpm' ? 'RPM' : k === 'housing' ? 'TEMP' : k === 'sound_dbfs' ? 'MIC' : k.toUpperCase();
               return (
-                <span key={k} className={`tq-pill tq-pill--${isOk ? 'ok' : (isStale || isInvalid) ? 'warn' : 'off'}`} data-testid={`sensor-status-${k}`} title={`${label}: ${stateText}`}>
+                <span key={k} className={`tq-pill tq-${isOk ? 'ok' : (isStale || isInvalid) ? 'warn' : 'off'}`} data-testid={`sensor-status-${k}`} title={`${label}: ${stateText}`}>
                   {label}: {stateText}
                 </span>
               );
@@ -383,12 +392,17 @@ export function DeviceLive({ stream }) {
         </Card>
       ) : (
         <div className="tq-mon-livegrid">
+          <div className="tq-stack">
+          {splitSignals(chartDataBySignal, vals).map(([empty, list]) => list.length > 0 && (
+          <div key={String(empty)} className={empty ? 'tq-mon-nodata' : undefined}>
+          {empty && <p className="tq-small tq-muted">No reading in this window. History exists only while the device sends valid readings for a channel.</p>}
           <div className="tq-mon-charts">
-            {LIVE_SIGNALS.map(([k, name, unit, d, prov, color, note]) => {
+            {list.map(([k, name, unit, d, prov, color, note]) => {
               const v = vals[k];
               const x = readingOf(v);
               return (
                 <SignalChartCard
+                  empty={empty}
                   key={k}
                   sigKey={k}
                   name={name}
@@ -406,6 +420,8 @@ export function DeviceLive({ stream }) {
                 />
               );
             })}
+          </div>
+          </div>))}
           </div>
           <div className="tq-stack">
             <Card title="Telemetry details" id="c-devdetails" sub={snap?.last_rx_unix ? `last frame ${clock(snap.last_rx_unix)}` : 'no frame received'}>

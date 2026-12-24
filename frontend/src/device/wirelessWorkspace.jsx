@@ -114,7 +114,7 @@ export function WirelessControlCard({ admin, operator, snap, onRefreshed, part =
   return (
     <Card
       title={part === 'wifi' ? 'Direct Wi-Fi update (older firmware)' : part === 'discovery' ? 'Wireless Discovery & Live Link' : 'Wireless Discovery, Wi-Fi & Device Control'}
-      id="dev-wireless-mgr"
+      id={part === 'wifi' ? 'dev-wireless-direct' : 'dev-wireless-mgr'}
       icon={Wifi}
       testid="wireless-control-card"
       sub={part === 'wifi' ? 'Only for boards whose firmware cannot stage a network change' : part === 'discovery' ? 'mDNS discovery (_torqva._tcp), manual IP probe fallback, live Wi-Fi diagnostics and safe remote restart' : 'mDNS discovery (_torqva._tcp), manual IP probe fallback, live Wi-Fi diagnostics, credentials, and safe remote restart'}
